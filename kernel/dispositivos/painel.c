@@ -49,6 +49,13 @@ static uint32_t pacotes, bytes_ok, bytes_mal;   /* bytes_*: la ventana de la vig
 static uint32_t alps_firma;
 static char     nome[40] = "nenhum";
 
+/* D514: un panel por I2C-HID (i2c_hid.c), con sus propios gestos y la misma configuración. */
+static bool            i2c_registrado, i2c_ptp;
+static painel_modelo_t modelo_i2c;
+static painel_gestos_t ges_i2c;
+static uint32_t        pacotes_i2c, invalidos_i2c;
+static char            nome_i2c[40];
+
 /* ------------------------------------------------------------ órdenes al panel */
 
 static bool cmd(uint8_t c) { return i8042_rato_cmd(c) == 0xFA; }
@@ -296,6 +303,11 @@ void painel_byte(uint8_t b)
 
 void painel_tique(void)
 {
+    if (i2c_registrado && i2c_ptp) {
+        painel_saida_t si;
+        painel_gestos_tique(&ges_i2c, relogio_tiques() * 10, &si);
+        entregar(&si);
+    }
     if (pedir_reinicio) {
         /* Desde el tic del reloj, con las interrupciones desactivadas: tarda un momento (como al arrancar), pero
          * pasa como mucho una vez y deja un ratón que funciona. Sin modo absoluto hasta el próximo arranque o
@@ -338,6 +350,17 @@ int32_t painel_info(uint32_t ptr, uint32_t n)
     i.ratos_usb = hid_ratos();
     i.desligado = caido || (ativo && sem_usb && i.ratos_usb > 0);
     txt_copia_n(i.nome, nome, sizeof i.nome);
+    if (!reconhecido && i2c_registrado) {   /* D514 */
+        i.tipo = i2c_ptp ? PAINEL_TIPO_I2C : PAINEL_TIPO_NENHUM;
+        i.reconhecido = PAINEL_TIPO_I2C;
+        i.versao_hw = 0; i.firmware = 0; i.capacidades = 0;
+        i.xmin = modelo_i2c.xmin; i.xmax = modelo_i2c.xmax; i.ymin = modelo_i2c.ymin; i.ymax = modelo_i2c.ymax;
+        i.multidedo = i2c_ptp; i.dois_dedos_pos = i2c_ptp; i.palanca = 0;
+        i.pacotes = pacotes_i2c; i.invalidos = invalidos_i2c;
+        i.toques = ges_i2c.toques; i.rolagens = ges_i2c.rolagens; i.palmas = ges_i2c.palmas; i.por_teclado = ges_i2c.teclado;
+        i.desligado = sem_usb && i.ratos_usb > 0;
+        txt_copia_n(i.nome, nome_i2c, sizeof i.nome);
+    }
     int_restaura(ints);
     if (n > sizeof i) n = sizeof i;
     if (!usuario_ok((void *)ptr, n, true)) return ERRO_ENDERECO;
@@ -371,4 +394,54 @@ int32_t painel_gravar(uint32_t ptr, uint32_t n)
         klog("[PAINEL] modo %s -> %s (raton %s)\n", ps2 ? "PS/2" : "absoluto", ativo ? "absoluto" : "PS/2", ok ? "bien" : "sin respuesta");
     }
     return 0;
+}
+
+/* ------------------------------------------------------------ D514: paneles I2C-HID */
+
+void painel_i2c_registrar(const char *n, const void *m)
+{
+    bool ints = int_salva_desliga();
+    if (!conf_pronta) { painel_conf_padrao(&conf); conf_pronta = true; }
+    txt_copia_n(nome_i2c, n, sizeof nome_i2c);
+    memset(&modelo_i2c, 0, sizeof modelo_i2c);
+    if (m) memcpy(&modelo_i2c, m, sizeof modelo_i2c);
+    painel_gestos_iniciar(&ges_i2c);
+    pacotes_i2c = invalidos_i2c = 0;
+    i2c_ptp = m != NULL;
+    i2c_registrado = true;
+    int_restaura(ints);
+    klog("[PAINEL] %s por I2C-HID: %s; toque %d, dos dedos %d, borde %d, natural %d, sensibilidad %d, al escribir %d ms\n",
+         n, m ? "panel de precision con gestos" : "modo raton (sin gestos)", conf.toque, conf.dois_dedos, conf.borda,
+         conf.natural, conf.sensib, conf.ms_teclado);
+}
+
+void painel_i2c_quadro(const void *quadro)
+{
+    const painel_quadro_t *q = quadro;
+    bool ints = int_salva_desliga();
+    if (i2c_registrado && i2c_ptp) {
+        pacotes_i2c++;
+        conf.desligado = sem_usb && hid_ratos() > 0;
+        painel_saida_t s;
+        uint32_t agora = relogio_tiques();
+        painel_gestos_quadro(&ges_i2c, &modelo_i2c, &conf, q, agora * 10, teclado_ultima_tecla() * 10, &s);
+        conf.desligado = false;
+        entregar(&s);
+    }
+    int_restaura(ints);
+}
+
+void painel_i2c_rato(int dx, int dy, int rv, int rh, uint8_t botoes)
+{
+    bool ints = int_salva_desliga();
+    pacotes_i2c++;
+    if (!(sem_usb && hid_ratos() > 0)) mouse_painel(dx, dy, rv, rh, botoes);
+    int_restaura(ints);
+}
+
+void painel_i2c_invalido(void)
+{
+    bool ints = int_salva_desliga();
+    invalidos_i2c++;
+    int_restaura(ints);
 }

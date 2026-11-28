@@ -33,6 +33,7 @@
  * portátil, sin recompilar. */
 #include "audio.h"
 #include "hda_ajustes.h"
+#include "hda_cavs.h"
 #include "console.h"
 #include "portas.h"
 #include "paginacao.h"
@@ -832,16 +833,83 @@ static bool iniciar_corb(uint32_t mem_fis, uint8_t *mem)
     return (le8(CORBCTL) & 2) && (le8(RIRBCTL) & 2);
 }
 
-static bool tentar(pci_disp_t *d, placa_som_t *p)
-{
-    uint32_t bar = pci_le32(d, 0x10);
-    if (bar & 1) return false;
-    if ((bar & 6) == 4 && pci_le32(d, 0x14)) { klog("[HDA] BAR acima de 4 GB\n"); return false; }
-    pci_escreve32(d, 0x04, (pci_le32(d, 0x04) | 0x6) & ~(1u << 10));
-    regs = (volatile uint8_t *)janela_mapear(bar & ~0xFu, 16384);
-    if (!regs) return false;
+/* ------------------------------------------------------------ cAVS (D513) */
 
-    /* Reinicio del controlador: CRST a 0 y de vuelta a 1. */
+/* La función PCI en D0 (la BIOS puede dejarla en D3hot: entonces el MMIO lee unos).
+ * Devuelve el estado que tenía (0-3) o -1 sin capacidad de energía. */
+static int pci_para_d0(pci_disp_t *d)
+{
+    if (!((pci_le32(d, 0x04) >> 16) & 0x10)) return -1;   /* sin lista de capacidades */
+    uint32_t c = pci_le32(d, 0x34) & 0xFC;
+    for (int i = 0; i < 48 && c >= 0x40; i++) {
+        uint32_t h = pci_le32(d, (uint8_t)c);
+        if ((h & 0xFF) == 1) {
+            uint32_t pm = pci_le32(d, (uint8_t)(c + 4));
+            if (pm & 3) {
+                pci_escreve32(d, (uint8_t)(c + 4), pm & ~0x8003u);   /* D0; sin tocar PME_Status */
+                relogio_dormir_ms(10);           /* D3hot -> D0: 10 ms (PCI PM 1.2) */
+                klog("[HDA] la funcion estaba en D%u: pasada a D0 (PMCSR %x)\n", pm & 3,
+                     pci_le32(d, (uint8_t)(c + 4)) & 0xFFFF);
+            }
+            return (int)(pm & 3);
+        }
+        c = (h >> 8) & 0xFC;
+    }
+    return -1;
+}
+
+static uint32_t ler_mmio(void *ctx, uint32_t r) { (void)ctx; return le32(r); }
+
+/* Antes del reinicio: PCI en D0, TC0 en TCSEL y snoop (como Linux para el PCH de Intel). */
+static void cavs_antes(pci_disp_t *d, const char *nome, fis_t base)
+{
+    int pm = pci_para_d0(d);
+    uint32_t tcsel = pci_le32(d, HDA_PCI_TCSEL), devc = pci_le32(d, HDA_PCI_DEVC);
+    klog("[HDA] cAVS %s (8086:%04x, clase %02x:%02x): BAR %x:%08x, D%d, TCSEL %x, CGCTL %x, DEVC %x\n", nome,
+         d->modelo, d->classe, d->subclasse, (uint32_t)(base >> 32), (uint32_t)base, pm, tcsel & 0xFF,
+         pci_le32(d, HDA_PCI_CGCTL), devc & 0xFFFF);
+    if (tcsel & 7) pci_escreve32(d, HDA_PCI_TCSEL, tcsel & ~7u);
+    if (devc & (1u << 11)) pci_escreve32(d, HDA_PCI_DEVC, devc & ~(1u << 11));
+}
+
+/* Después del reinicio: el DSP fuera del camino del DMA (GPROCEN = 0, modo HDA clásico) y el
+ * reloj del enlace 0 como lo deja Linux (solo si la BIOS lo dejó en 6 MHz, SCF = 0). Todo con
+ * esperas acotadas; si el enlace no vuelve, el driver lo dice y sigue (STATESTS dirá si hay códecs). */
+static void cavs_depois(void)
+{
+    uint32_t llch = le16(HDA_LLCH);
+    uint32_t pp = hda_cap_procurar(ler_mmio, NULL, llch, HDA_CAP_PP, 16384);
+    uint32_t ml = hda_cap_procurar(ler_mmio, NULL, llch, HDA_CAP_ML, 16384);
+    uint32_t ppctl = pp ? le32(pp + HDA_PP_PPCTL) : 0;
+    uint32_t lcap = ml ? le32(ml + HDA_ML_LCAP0) : 0, lctl = ml ? le32(ml + HDA_ML_LCTL0) : 0;
+    klog("[HDA] cAVS: GCAP %04x, LLCH %x, PP en %x (PPCTL %x), ML en %x (LCAP %x, LCTL %x)\n", le16(GCAP), llch, pp,
+         ppctl, ml, lcap, lctl);
+    if (pp && (ppctl & HDA_PPCTL_GPROCEN)) {
+        es32(pp + HDA_PP_PPCTL, ppctl & ~(HDA_PPCTL_GPROCEN | (1u << 31)));
+        klog("[HDA] cAVS: el DMA pasaba por el DSP (GPROCEN): apagado (PPCTL %x)\n", le32(pp + HDA_PP_PPCTL));
+    }
+    if (!ml) return;
+    uint32_t scf = hda_cavs_scf(lcap);
+    if (!(lctl & HDA_LCTL_CPA) || ((lctl & HDA_LCTL_SCF) == 0 && scf)) {
+        /* 1. enlace apagado; 2. frecuencia; 3. encendido (cada paso, como mucho 50 ms) */
+        es32(ml + HDA_ML_LCTL0, lctl & ~HDA_LCTL_SPA);
+        uint32_t lim = relogio_tiques() + 5, v = 0;
+        while ((le32(ml + HDA_ML_LCTL0) & HDA_LCTL_CPA) && antes(lim) && v++ < VOLTAS_MAX) porta_pausa();
+        uint32_t novo = (le32(ml + HDA_ML_LCTL0) & ~HDA_LCTL_SCF) | ((lctl & HDA_LCTL_SCF) ? (lctl & HDA_LCTL_SCF) : scf);
+        es32(ml + HDA_ML_LCTL0, novo);
+        es32(ml + HDA_ML_LCTL0, novo | HDA_LCTL_SPA);
+        lim = relogio_tiques() + 5;
+        v = 0;
+        while (!(le32(ml + HDA_ML_LCTL0) & HDA_LCTL_CPA) && antes(lim) && v++ < VOLTAS_MAX) porta_pausa();
+        lctl = le32(ml + HDA_ML_LCTL0);
+        klog("[HDA] cAVS: enlace 0 %s (LCTL %x, SCF %u)\n", (lctl & HDA_LCTL_CPA) ? "encendido" : "NO se encendio",
+             lctl, lctl & HDA_LCTL_SCF);
+    }
+}
+
+/* Reinicio del controlador: CRST a 0 y de vuelta a 1. */
+static bool reiniciar_controlador(void)
+{
     es32(INTCTL, 0);
     es8(CORBCTL, 0);
     es8(RIRBCTL, 0);
@@ -852,10 +920,37 @@ static bool tentar(pci_disp_t *d, placa_som_t *p)
     es32(GCTL, le32(GCTL) | 1);
     lim = relogio_tiques() + 5;
     while (!(le32(GCTL) & 1) && antes(lim)) porta_pausa();
-    if (!(le32(GCTL) & 1)) { klog("[HDA] controlador nao saiu do reset\n"); return false; }
+    return (le32(GCTL) & 1) != 0;
+}
+
+static bool tentar(pci_disp_t *d, placa_som_t *p)
+{
+    const char *cavs = hda_cavs_nome(d->fabricante, d->modelo);
+    uint32_t bar = pci_le32(d, 0x10);
+    if (bar & 1) return false;
+    fis_t base = bar & ~0xFu;
+    if ((bar & 6) == 4) base |= (fis_t)pci_le32(d, 0x14) << 32;
+    if (cavs) cavs_antes(d, cavs, base);
+    pci_escreve32(d, 0x04, (pci_le32(d, 0x04) | 0x6) & ~(1u << 10));
+    /* D513: sin caché (es MMIO; por encima de 4 GB las MTRR pueden no cubrirlo) y de 64 bits con PAE (D510). */
+    regs = (volatile uint8_t *)janela_mapear_tipo(base, 16384, PG_PCD | PG_PWT);
+    if (!regs) {
+        klog("[HDA] no se pudo mapear la BAR %x:%08x (por encima de 4 GB hace falta PAE, D510)\n",
+             (uint32_t)(base >> 32), (uint32_t)base);
+        return false;
+    }
+
+    /* cAVS: la puerta del reloj del backbone apagada durante el reinicio (Linux, Skylake y posteriores). */
+    uint32_t cgctl = cavs ? pci_le32(d, HDA_PCI_CGCTL) : 0;
+    if (cavs) pci_escreve32(d, HDA_PCI_CGCTL, cgctl & ~HDA_CGCTL_MISCBDCGE);
+    bool ok = reiniciar_controlador();
+    if (cavs) pci_escreve32(d, HDA_PCI_CGCTL, cgctl | HDA_CGCTL_MISCBDCGE);
+    if (!ok) { klog("[HDA] controlador nao saiu do reset (GCTL %x)\n", le32(GCTL)); return false; }
+    if (cavs) cavs_depois();
     relogio_dormir_ms(20);               /* los códecs se presentan en hasta 521 µs; margen */
     uint16_t presentes = le16(STATESTS);
     uint16_t gcap = le16(GCAP);
+    if (cavs) klog("[HDA] cAVS: STATESTS %04x (codecs presentes), GCAP %04x\n", presentes, gcap);
     uint32_t iss = (gcap >> 8) & 0xF, oss = (gcap >> 12) & 0xF;
     if (!oss) { klog("[HDA] sem fluxos de saida\n"); return false; }
     sd_indice = iss;
@@ -904,8 +999,8 @@ static bool tentar(pci_disp_t *d, placa_som_t *p)
     cap_preparar(cad_uso, iss);
     p->cap = cap_hw;
     fluxo_reiniciar();
-    klog("[HDA] %02x:%02x.%x (%04x:%04x) em %x, irq %d, %u fluxos de saida, %s\n", d->barramento, d->dispositivo,
-         d->funcao, d->fabricante, d->modelo, bar & ~0xFu, p->irq, oss, descr);
+    klog("[HDA] %02x:%02x.%x (%04x:%04x) em %x:%08x, irq %d, %u fluxos de saida, %s\n", d->barramento, d->dispositivo,
+         d->funcao, d->fabricante, d->modelo, (uint32_t)(base >> 32), (uint32_t)base, p->irq, oss, descr);
     return true;
 }
 
@@ -995,5 +1090,17 @@ bool hda_procurar(placa_som_t *p)
     int n = pci_procurar_classe(0x04, 0x03, v, 4);   /* multimedia, HD Audio */
     for (int i = 0; i < n; i++)
         if (tentar(&v[i], p)) return true;
+    /* D513: el HDA de Intel con el DSP activado (cAVS) se presenta como 04:01 («controlador de audio»).
+     * 04:01 es también el AC'97: solo los de la tabla. */
+    n = pci_procurar_classe(0x04, 0x01, v, 4);
+    for (int i = 0; i < n; i++) {
+        if (!hda_aceitar(v[i].classe, v[i].subclasse, v[i].fabricante, v[i].modelo)) {
+            if (v[i].fabricante == 0x8086 && v[i].modelo > 0x3000)
+                klog("[HDA] %04x:%04x (clase 04:01) no esta en la tabla de cAVS (D513): no se prueba\n",
+                     v[i].fabricante, v[i].modelo);
+            continue;
+        }
+        if (tentar(&v[i], p)) return true;
+    }
     return false;
 }

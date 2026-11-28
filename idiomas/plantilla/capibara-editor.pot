@@ -564,3 +564,27 @@ msgstr ""
 msgid "Hay cambios sin guardar. ¿Salir sin guardar?"
 msgstr ""
 
+
+#: userland/capibara/editor/editor.c
+msgid "Duplicar nodos"
+msgstr ""
+
+#: userland/capibara/editor/editor.c
+msgid "Mover con flechas"
+msgstr ""
+
+#: userland/capibara/editor/editor.c
+msgid "Duplicar arrastrando"
+msgstr ""
+
+#: userland/capibara/editor/editor.c
+msgid "Borrar rectángulo de casillas"
+msgstr ""
+
+#: userland/capibara/editor/editor.c
+msgid "Rellenar casillas"
+msgstr ""
+
+#: userland/capibara/editor/editor.c
+msgid "Añadir sonido"
+msgstr ""

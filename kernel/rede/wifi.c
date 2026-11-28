@@ -38,12 +38,20 @@
  * RTL8188EU o al AR9485 según cuál esté (por ahora solo uno a la vez). El AR9485
  * se asocia como b/g (sin HT) y su CCMP va por software (ar9485.c lo explica).
  *
+ * D499 (v8.5.7, EXPERIMENTAL): el Aicsemi AIC8800D80 (kernel/rede/aic8800.c) es FullMAC: el firmware
+ * busca, se autentica y se asocia (SCANU_START, SM_CONNECT); aquí quedan la lista de redes (con las
+ * mismas balizas, que llegan en SCANU_RESULT_IND), el saludo de WPA/WPA2 (el EAPOL va como datos), las
+ * claves (MM_KEY_ADD) y el puerto controlado. Las tramas van y vienen como Ethernet. Sin WEP ni WPA3
+ * todavía (el SAE lo pediría el firmware con SM_EXTERNAL_AUTH_REQUIRED_IND).
+ *
  * No se admiten: Enterprise, A-MPDU, 40 MHz, ahorro de energía ni 5 GHz (el
  * RTL8188EU no lo tiene; el AR9485 es de 2,4 GHz). */
 #include "wifi.h"
 #include "acoes.h"
 #include "ar9485.h"
+#include "ar5008.h"
 #include "wifi_pcie.h"
+#include "wifi_iwlwifi.h"   /* D516: Intel AX201/AX210, fase A */
 #include "wpa.h"
 #include "wpa_cifra.h"
 #include "sae.h"
@@ -60,6 +68,7 @@
 #include "texto.h"
 #include "vfs.h"
 #include "conf_sistema.h"
+#include "aic8800_logica.h"   /* D499: los mensajes del AIC8800 (los resultados, la conexión) */
 
 #define DIR_FIRMWARE "/lib/firmware/"   /* D409: el archivo lo dice la familia del pincho (r88e_nome_firmware) */
 #define CONFIG   "/home/.config/wifi.conf"
@@ -75,13 +84,18 @@ static r88e_t chip = { .rx_h = -1 };
 static usb_disp_t *disp_novo;          /* lo apuntó usb.c: la tarea lo arranca */
 static bool tarefa_criada;
 static bool via_pci;                   /* D280: el chip es el AR9485 (PCIe), no el pincho USB */
+static bool pci_5008;                  /* D511: la tarjeta PCIe es una Atheros AR5008/AR9002 (ar5008.c), no el AR9485 */
+/* D511: la misma interfaz en los dos drivers PCIe; PCI(canal) llama a ar9485_canal o a ar5008_canal. */
+#define PCI(f) (pci_5008 ? ar5008_##f : ar9485_##f)
 static bool pci_novo;                  /* la tarjeta PCI está por encender: la tarea la arranca */
 static bool ajuste_cifra_hw;           /* «cifrado hw» en wifi-desempenho.conf: CCMP del AR9485 por hardware */
+static int  ajuste_iwlwifi;            /* D516: «iwlwifi 1» (fase A: arrancar y parar), «iwlwifi 2» (B: buscar), «iwlwifi 3» (C: conectar) */
+static bool pci_iwl;                   /* D516: la tarjeta PCIe es una Intel iwlwifi (wifi_iwlwifi.c) */
 static const char canal_tarefa = 0;
 
 static uint32_t estado = WIFI_SEM_PINCHO;
 static char erro[80];
-static char nome_chip[40];
+static char nome_chip[48];
 
 typedef struct {
     uint8_t   bssid[6];
@@ -108,6 +122,7 @@ static uint64_t pn_tx;                 /* contador del CCMP o TSC del TKIP de lo
 static uint64_t pn_rx_par[17], pn_rx_grupo; /* contra la repetición (por TID; 16 = sin QoS) */
 static uint32_t ultima_baliza, conectado_em, saudacao_desde;
 static int sinal = -100;
+static uint32_t ind_ignoradas;   /* D515: avisos periódicos del firmware (AIC8800) que no aportan */
 static uint32_t rx_quadros, tx_quadros, balizas, respostas_sondeo, swdec;
 
 /* D220: cómo es la conexión en curso. */
@@ -159,7 +174,7 @@ static void anotar_erro(const char *s);
 static void chip_sincronizar(void)
 {
     if (!via_pci) return;
-    const ar9485_t *a = ar9485_info();
+    const ar9485_t *a = PCI(info)();
     memcpy(chip.mac, a->mac, 6);
     chip.canal = a->canal;
     chip.taxa = a->taxa;
@@ -169,34 +184,46 @@ static void chip_sincronizar(void)
 /* D409: el pincho USB puede ser el RTL8188EU (probado), los RTL8188CU/8192CU (rtl8188eu.c con la familia C)
  * o los Ralink RT2870/RT3070/RT5370 (rt2870.c): los dos primeros comparten las funciones r88e_*. */
 static bool via_rt(void) { return !via_pci && chip.familia == WUSB_RT2870; }
+static bool via_iwl(void) { return via_pci && pci_iwl; }   /* D516: la Intel; nada de PCI(...) (es del AR9485) */
+static bool via_aic(void) { return !via_pci && chip.familia == WUSB_AIC8800; }   /* D499: FullMAC */
+static void aic_eth(const uint8_t *eth, uint32_t n, int rssi, bool eapol);
+static void aic_ind(uint16_t id, const uint8_t *par_, uint16_t npar);
+
+/* D516: la recepción de la Intel llega con canal y señal; la pila quiere (trama, señal, descifrada). */
+static r88e_rx_t iwl_cb;
+static void iwl_rx(const uint8_t *q, uint32_t n, int dbm, uint8_t canal) { (void)canal; if (iwl_cb) iwl_cb(q, n, dbm, false); }
 
 static int drv_enviar(r88e_t *c, const uint8_t *q, uint32_t n, int tipo, bool cifrar)
 {
+    if (via_iwl()) return iwl_enviar(q, n, tipo == R88E_TX_GESTAO, tipo == R88E_TX_EAPOL);   /* D516 fase C (CCMP por software) */
     if (via_rt()) return rt28_enviar(c, q, n, tipo, cifrar);
     if (!via_pci) return r88e_enviar(c, q, n, tipo, cifrar);
-    int r = ar9485_enviar(q, n, tipo == R88E_TX_GESTAO ? AR9485_TX_GESTAO : tipo == R88E_TX_EAPOL ? AR9485_TX_EAPOL : AR9485_TX_DADOS,
+    int r = PCI(enviar)(q, n, tipo == R88E_TX_GESTAO ? AR9485_TX_GESTAO : tipo == R88E_TX_EAPOL ? AR9485_TX_EAPOL : AR9485_TX_DADOS,
                           cifrar);
-    chip.taxa = ar9485_info()->taxa;
+    chip.taxa = PCI(info)()->taxa;
     return r;
 }
 
 static int drv_receber(r88e_t *c, r88e_rx_t cb)
 {
+    if (via_aic()) return aic8800_receber(c, aic_eth, aic_ind);
+    if (via_iwl()) { iwl_cb = cb; return iwl_receber(iwl_rx); }   /* D516 fase C: tramas 802.11 enteras, sin descifrar */
     if (via_rt()) return rt28_receber(c, cb);
     if (!via_pci) return r88e_receber(c, cb);
-    int r = ar9485_receber(cb);
-    ar9485_periodico();
+    int r = PCI(receber)(cb);
+    PCI(periodico)();
     chip_sincronizar();
     return r;
 }
 
 static void drv_canal(r88e_t *c, uint8_t canal)
 {
+    if (via_aic() || via_iwl()) { c->canal = canal; return; }   /* el firmware elige el canal */
     if (via_rt()) { rt28_canal(c, canal); return; }
     if (!via_pci) { r88e_canal(c, canal); return; }
-    ar9485_canal(canal);
+    PCI(canal)(canal);
     chip_sincronizar();
-    if (!ar9485_info()->pronto && estado != WIFI_FALHOU) {   /* el reinicio falló: el registro dice por qué */
+    if (!PCI(info)()->pronto && estado != WIFI_FALHOU) {   /* el reinicio falló: el registro dice por qué */
         estado = WIFI_FALHOU;
         anotar_erro("el chip dejó de responder al cambiar de canal (ver el registro [AR9485])");
     }
@@ -204,47 +231,55 @@ static void drv_canal(r88e_t *c, uint8_t canal)
 
 static void drv_modo_busca(r88e_t *c, bool b)
 {
-    if (via_pci) ar9485_modo_busca(b);
+    if (via_aic() || via_iwl()) return;
+    if (via_pci) PCI(modo_busca)(b);
     else if (via_rt()) rt28_modo_busca(c, b);
     else r88e_modo_busca(c, b);
 }
 static void drv_desassociado(r88e_t *c)
 {
-    if (via_pci) ar9485_desassociado();
+    if (via_aic()) { aic8800_desconectar(c); return; }
+    if (via_iwl()) { iwl_desassociar(); return; }
+    if (via_pci) PCI(desassociado)();
     else if (via_rt()) rt28_desassociado(c);
     else r88e_desassociado(c);
 }
 static void drv_associado(r88e_t *c, const uint8_t b[6], uint16_t intervalo, bool slot_curto, bool preambulo_curto)
 {
+    if (via_aic()) return;
     if (via_rt()) rt28_associado(c, b, intervalo, slot_curto, preambulo_curto);
     else r88e_associado(c, b, intervalo, slot_curto, preambulo_curto);
 }
 static void drv_limpar_chaves(r88e_t *c)
 {
-    if (via_pci) ar9485_limpar_chaves();
+    if (via_aic() || via_iwl()) return;   /* las claves se van con la desconexión (SM_DISCONNECT) */
+    if (via_pci) PCI(limpar_chaves)();
     else if (via_rt()) rt28_limpar_chaves(c);
     else r88e_limpar_chaves(c);
 }
-static void drv_rx_simples(r88e_t *c) { if (!via_pci && !via_rt()) r88e_rx_simples(c); }
+static void drv_rx_simples(r88e_t *c) { if (!via_pci && !via_rt() && !via_aic()) r88e_rx_simples(c); }
 static void drv_em_voo(r88e_t *c, uint32_t *rx, uint32_t *tx)
 {
-    if (via_pci || via_rt()) *rx = *tx = 0;
+    if (via_pci || via_rt() || via_aic()) *rx = *tx = 0;
     else r88e_em_voo(c, rx, tx);
 }
 static void drv_chave(r88e_t *c, int entrada, const uint8_t k[16], const uint8_t *mac, uint8_t keyid)
 {
-    if (via_pci) ar9485_chave(entrada, k, mac);
+    if (via_aic() || via_iwl()) return;   /* D499: instalar_chaves lo hace con MM_KEY_ADD */
+    if (via_pci) PCI(chave)(entrada, k, mac);
     else if (via_rt()) rt28_chave(c, entrada, k, mac, keyid);
     else r88e_chave(c, entrada, k, mac, keyid);
 }
 static void drv_ht(r88e_t *c, bool ht, bool sgi, uint8_t mcs)
 {
-    if (via_pci) { c->ht = false; c->sgi = false; c->taxa = ar9485_info()->taxa; }
+    if (via_iwl()) { c->ht = ht; c->sgi = sgi; iwl_taxa(ht, mcs); return; }   /* D516: TLC del firmware */
+    if (via_aic()) { c->ht = ht; c->sgi = sgi; return; }   /* la tasa la lleva el firmware */
+    if (via_pci) { c->ht = false; c->sgi = false; c->taxa = PCI(info)()->taxa; }
     else if (via_rt()) rt28_ht(c, ht, sgi, mcs);
     else r88e_ht(c, ht, sgi, mcs);
 }
 /* El CCMP de los datos lo hace el chip (RTL8188EU siempre; AR9485 solo si se pide). */
-static bool ccmp_por_hw(void) { return via_rt() ? false : (!via_pci || ar9485_info()->cifra_hw); }   /* D409: los RT, todo por software */
+static bool ccmp_por_hw(void) { return via_rt() || via_iwl() ? false : (!via_pci || PCI(info)()->cifra_hw); }   /* D409: los RT, todo por software */
 
 static bool wl_enviar(const void *q, uint32_t n)
 {
@@ -462,6 +497,7 @@ static void ler_ajustes(void)
     uint32_t tam;
     ajuste_ht = ajuste_filas = true;
     ajuste_cifra_hw = false;
+    ajuste_iwlwifi = 0;
     const char *arq = conf_sistema_separada() ? "/etc/wifi-desempenho.conf" : AJUSTES;   /* D371: de la máquina */
     if (!vfs_existe_arquivo(arq) || vfs_ler_inteiro(arq, &txt, &tam) < 0) return;
     for (uint32_t i = 0; i < tam;) {
@@ -473,6 +509,7 @@ static void ler_ajustes(void)
         if (nl == 4 && !memcmp(l, "ht 0", 4)) ajuste_ht = false;
         else if (nl == 7 && !memcmp(l, "filas 0", 7)) ajuste_filas = false;
         else if (nl == 10 && !memcmp(l, "cifrado hw", 10)) ajuste_cifra_hw = true;   /* D280: CCMP del AR9485 por hardware */
+        else if (nl == 9 && !memcmp(l, "iwlwifi ", 8) && (l[8] >= '1' && l[8] <= '3')) ajuste_iwlwifi = l[8] - '0';   /* D516 */
         i = f + 1;
     }
     kfree(txt);
@@ -502,6 +539,11 @@ static void recusar_addba(const uint8_t *b, uint32_t nb)
 static void enviar_dados(const uint8_t *eth, uint32_t n, bool eapol)
 {
     if (n < 14 || n > ETH_MAX) return;
+    if (via_aic()) {   /* D499: el firmware arma la 802.11 y cifra */
+        (void)eapol;
+        if (aic8800_enviar_eth(&chip, eth, n) == 0) tx_quadros++;
+        return;
+    }
     /* El CCMP lo hace el chip (el RTL8188EU siempre; el AR9485 solo con «cifrado hw»,
      * D280); si no, y TKIP y WEP, el software (D220). */
     uint8_t cifra = modo == MODO_WEP ? WPA_CIFRA_WEP40 : par.cifra_par;
@@ -553,6 +595,17 @@ static void desconectar(const char *motivo, bool avisar_ap);
  * las usa el software (D220). La IGTK (802.11w) también es del software. */
 static void instalar_chaves(bool de_par)
 {
+    if (via_aic()) {
+        /* D499: CCMP o TKIP al firmware (TKIP: la TK y las dos claves de Michael, 32 bytes, como
+         * las da wpa_supplicant), y luego se abre el puerto controlado. */
+        bool tp = par.cifra_par == WPA_CIFRA_TKIP, tg = par.cifra_grupo == WPA_CIFRA_TKIP;
+        if (de_par && aic8800_chave(&chip, true, 0, sup.ptk + 32, tp ? 32 : 16, tp) < 0)
+            klog("[WIFI] AIC8800: no se pudo instalar la clave de par\n");
+        if (sup.ngtk && aic8800_chave(&chip, false, sup.gtk_id, sup.gtk, sup.ngtk, tg) < 0)
+            klog("[WIFI] AIC8800: no se pudo instalar la clave de grupo %u\n", sup.gtk_id);
+        if (de_par && aic8800_porta(&chip, true) < 0) klog("[WIFI] AIC8800: no se pudo abrir el puerto controlado\n");
+        return;
+    }
     if (de_par && par.cifra_par == WPA_CIFRA_CCMP) drv_chave(&chip, 4, sup.ptk + 32, alvo.bssid, 0);
     if (sup.ngtk == 16 && par.cifra_grupo == WPA_CIFRA_CCMP)
         drv_chave(&chip, sup.gtk_id, sup.gtk, (const uint8_t *)0, sup.gtk_id);
@@ -900,12 +953,121 @@ static void escutar(uint32_t tiques, volatile int *parar)
     }
 }
 
+/* ------------------------------------------------------------ AIC8800 (D499) */
+
+static volatile bool aic_busca_fim;   /* llegó SCANU_START_CFM */
+
+/* Una trama de datos ya en Ethernet: el EAPOL al suplicante y lo demás, conectados, a la pila IP. */
+static void aic_eth(const uint8_t *eth, uint32_t n, int rssi, bool eapol)
+{
+    rx_quadros++;
+    sinal = (sinal * 7 + rssi) / 8;
+    if (eapol) {
+        if (n > 14 && estado >= WIFI_CONECTANDO && estado <= WIFI_CONECTADO) eapol_chegou(eth + 14, n - 14);
+        return;
+    }
+    if (estado == WIFI_CONECTADO) entregar_eth(eth, n);
+}
+
+static void aic_ind(uint16_t id, const uint8_t *par_, uint16_t npar)
+{
+    static uint32_t desconhecidas;
+    aic_pacote_t p;
+    memset(&p, 0, sizeof p);
+    p.tipo = AIC_USB_CFG_RESP;
+    p.id = id;
+    p.par = par_;
+    p.npar = npar;
+    if (id == AIC_SCANU_RESULT_IND) {
+        aic_resultado_t r;
+        if (buscando && aic_resultado(&p, &r)) {
+            chip.canal = (uint8_t)aic_canal_de(r.freq);
+            guardar_bss(r.q, r.n, r.rssi);
+        }
+    } else if (id == AIC_SCANU_START_CFM) {
+        aic_busca_fim = true;
+    } else if (id == AIC_SM_CONNECT_IND) {
+        aic_conexao_t c;
+        if (aic_conexao(&p, &c)) {
+            aid = c.aid;
+            klog("[WIFI] AIC8800: SM_CONNECT_IND estado %u, AP en la estación %u, AID %u, %s\n", c.estado, c.ap_idx, c.aid,
+                 c.qos ? "QoS" : "sin QoS");
+            resp_assoc = c.estado;
+        }
+    } else if (id == AIC_SM_DISCONNECT_IND) {
+        unsigned motivo = npar >= 2 ? (unsigned)(par_[0] | par_[1] << 8) : 0;
+        klog("[WIFI] AIC8800: SM_DISCONNECT_IND (motivo %u)\n", motivo);
+        if (estado >= WIFI_CONECTANDO && estado <= WIFI_CONECTADO) {
+            char m[80];
+            snformatar(m, sizeof m, "el punto de acceso o el firmware cortó la conexión (motivo %u)", motivo);
+            chaves_ok = false;
+            wpa_apagar(&sup, sizeof sup);
+            bool estava = estado == WIFI_CONECTADO;
+            estado = WIFI_PRONTO;
+            anotar_erro(m);
+            if (estava) rede_wifi_conectada(false);
+        }
+    } else if (id == AIC_ME_TKIP_MIC_FAILURE_IND) {
+        klog("[WIFI] AIC8800: fallo de Michael (TKIP) según el firmware\n");
+    } else if (id == AIC_SM_EXTERNAL_AUTH_IND) {
+        klog("[WIFI] AIC8800: el firmware pide autenticación externa (SAE): todavía no\n");
+    } else if (id == AIC_SCANU_START_CFM_ADD || id == AIC_ME_TX_CREDITS_UPDATE_IND) {
+    } else if (id == AIC_MM_AVISO_PERIODICO || id == 0x0044) {
+        /* D515: avisos de la tarea MM que el firmware repite sin que se haya pedido nada (el 0x004f de 12 bytes
+         * llega cada pocos segundos; el 0x0044 de 4, de vez en cuando). Nada que atender: solo se cuentan. */
+        ind_ignoradas++;
+    } else if (++desconhecidas <= 20) {
+        klog("[WIFI] AIC8800: mensaje %04x (tarea %u, %u bytes) sin atender\n", id, (unsigned)AIC_MSG_T(id), npar);
+    }
+}
+
 /* ------------------------------------------------------------ búsqueda */
+
+/* D516: cada trama de la búsqueda de la Intel, con su canal (el eco de canal vecino lo compara con chip.canal). */
+static void iwl_quadro(const uint8_t *q, uint32_t n, int dbm, uint8_t canal)
+{
+    chip.canal = canal;
+    chegou(q, n, dbm, false);
+}
 
 static void buscar(const pedido_wifi_t *oculta)
 {
     bool conectado = estado == WIFI_CONECTADO;
     if (conectado) return;   /* conectado: la lista se queda como estaba (no se deja la red) */
+    if (via_iwl()) {   /* D516 fase B: búsqueda pasiva del firmware en los canales de la NVM (2,4 y 5 GHz) */
+        iwl_desassociar();   /* lo que dejara un intento de conexión fallido */
+        buscando = true;
+        nredes = 0;
+        const char *m = "";
+        int r = iwl_buscar(iwl_quadro, &m);
+        buscando = false;
+        buscas++;
+        if (r < 0) {
+            klog("[WIFI] Intel: la búsqueda falló: %s\n", m);
+            anotar_erro(m);
+            if (!iwl_info()->arrancou || txt_compara_n(m, "la tarjeta falló", 16) == 0) estado = WIFI_FALHOU;
+        }
+        klog("[WIFI] busqueda: %d redes\n", nredes);
+        return;
+    }
+    if (via_aic()) {
+        /* D499: la búsqueda la hace el firmware (canales 1-13); las balizas y respuestas llegan
+         * en SCANU_RESULT_IND y SCANU_START_CFM dice que acabó. */
+        buscando = true;
+        nredes = 0;
+        aic_busca_fim = false;
+        const char *s = oculta && oculta->ssid[0] ? oculta->ssid : "";
+        if (aic8800_buscar(&chip, (const uint8_t *)s, (uint8_t)txt_tamanho(s)) == 0) {
+            uint32_t fim = agora() + 8 * TIQUES_POR_SEGUNDO;
+            while (!aic_busca_fim && !passou(fim) && chip.presente)
+                if (drv_receber(&chip, chegou) <= 0) dormir_tiques(1);
+            if (!aic_busca_fim) klog("[WIFI] AIC8800: la búsqueda no terminó en 8 s (sin SCANU_START_CFM)\n");
+        } else klog("[WIFI] AIC8800: el firmware no aceptó la búsqueda\n");
+        buscando = false;
+        buscas++;
+        klog("[WIFI] busqueda: %d redes\n", nredes);
+        return;
+    }
     uint32_t transf0 = chip.rx_transf;
     buscando = true;
     nredes = 0;
@@ -1005,7 +1167,7 @@ static void ficou_conectado(void)
 static void desconectar(const char *motivo, bool avisar_ap)
 {
     bool estava = estado == WIFI_CONECTADO;
-    if (avisar_ap && estado >= WIFI_CONECTANDO && estado <= WIFI_CONECTADO) enviar_deauth(3);   /* la estación se va */
+    if (avisar_ap && !via_aic() && estado >= WIFI_CONECTANDO && estado <= WIFI_CONECTADO) enviar_deauth(3);   /* la estación se va */
     if (estado >= WIFI_CONECTANDO && estado <= WIFI_CONECTADO) drv_desassociado(&chip);
     chaves_ok = false;
     saq_ativa = false;
@@ -1147,9 +1309,58 @@ static bool auth_sae(void)
     return false;
 }
 
+/* D499: la conexión con el AIC8800 (FullMAC): el suplicante listo, SM_CONNECT con el RSN y a esperar
+ * SM_CONNECT_IND; el saludo sigue como siempre (eapol_chegou) e instalar_chaves abre el puerto. */
+static void conectar_aic(void)
+{
+    if (modo == MODO_WEP) { estado = WIFI_PRONTO; anotar_erro("WEP todavía no con el AIC8800 (D499)"); return; }
+    if (modo == MODO_SAE) {
+        wpa_par_t p2;
+        if (pedido.tem_pmk && wpa_escolher(&alvo.i, false, true, &p2)) {
+            klog("[WIFI] AIC8800: WPA3 (SAE) todavía no; la red admite WPA2-PSK y se usa\n");
+            par = p2;
+            modo = MODO_WPA;
+        } else { estado = WIFI_PRONTO; anotar_erro("WPA3 (SAE) todavía no con el AIC8800 (D499)"); return; }
+    }
+    static uint8_t ies[256];
+    uint16_t nies = 0;
+    if (modo >= MODO_WPA) {
+        uint8_t snonce[WPA_NONCE_TAM];
+        aleatorio_bytes(snonce, sizeof snonce);
+        const uint8_t *ie = par.wpa1 ? alvo.i.wpa1_ie : alvo.i.rsn;
+        uint32_t nie = par.wpa1 ? alvo.i.nwpa1_ie : alvo.i.nrsn;
+        wpa_sup_preparar(&sup, &par, pedido.pmk, alvo.bssid, chip.mac, ie, nie,
+                         par.wpa1 ? (const uint8_t *)0 : alvo.i.rsnxe, par.wpa1 ? 0 : alvo.i.nrsnxe, (const uint8_t *)0, snonce);
+        wpa_apagar(snonce, sizeof snonce);
+        nies = (uint16_t)wpa_montar_ie(&par, ies);
+    }
+    chip.canal = alvo.i.canal;
+    resp_assoc = -1;
+    usar_ht = false;
+    if (aic8800_conectar(&chip, alvo.i.ssid, alvo.i.nssid, alvo.bssid, alvo.i.canal, modo >= MODO_WPA, ies, nies) < 0) {
+        estado = WIFI_PRONTO;
+        anotar_erro("el firmware del AIC8800 no aceptó la conexión (SM_CONNECT)");
+        return;
+    }
+    escutar(10 * TIQUES_POR_SEGUNDO, &resp_assoc);
+    if (resp_assoc != 0) {
+        char m[80];
+        if (resp_assoc < 0) snformatar(m, sizeof m, "el AIC8800 no se asoció en 10 s (sin SM_CONNECT_IND)");
+        else snformatar(m, sizeof m, "la conexión falló (estado %d)", resp_assoc);
+        if (estado != WIFI_FALHOU && estado != WIFI_SEM_PINCHO) estado = WIFI_PRONTO;
+        anotar_erro(m);
+        return;
+    }
+    ultima_baliza = agora();
+    if (modo == MODO_ABERTA) { ficou_conectado(); return; }
+    if (estado == WIFI_CONECTANDO) estado = WIFI_SAUDACAO;
+    if (!saudacao_desde) saudacao_desde = agora();
+}
+
 static void conectar(void)
 {
     erro[0] = 0;
+    if (via_iwl() && ajuste_iwlwifi < 3) { anotar_erro("conectar con la Intel necesita «iwlwifi 3» en wifi-desempenho.conf (fase C, D516)"); return; }
     ler_ajustes();
     if (!ajuste_filas && (chip.rx_fila || chip.tx_fila)) drv_rx_simples(&chip);
     int k = melhor(pedido.ssid);
@@ -1195,9 +1406,14 @@ static void conectar(void)
     aleatorio_bytes(&iv_wep, sizeof iv_wep);
     saudacao_desde = 0;
     sinal = alvo.rssi;
+    if (via_aic()) { conectar_aic(); return; }
     drv_limpar_chaves(&chip);
     drv_canal(&chip, alvo.i.canal);
     drv_modo_busca(&chip, false);
+    if (via_iwl()) {   /* D516 fase C: PHY, MAC, binding, estación y cola en la tarjeta antes de la autenticación */
+        const char *m = "";
+        if (iwl_preparar(alvo.bssid, alvo.i.canal, alvo.intervalo, &m) < 0) { estado = WIFI_PRONTO; anotar_erro(m); return; }
+    }
     int t;
     if (modo == MODO_SAE) {
         if (!auth_sae()) {
@@ -1261,7 +1477,13 @@ static void conectar(void)
         anotar_erro(m);
         return;
     }
-    if (via_pci) ar9485_associado(alvo.bssid, aid, (alvo.capacidade & 0x0400) != 0, (alvo.capacidade & 0x0020) != 0);
+    if (via_iwl()) {
+        if (iwl_associado(aid, alvo.intervalo, (alvo.capacidade & 0x0020) != 0, (alvo.capacidade & 0x0400) != 0) < 0) {
+            estado = WIFI_CONECTANDO;   /* para que desconectar() deshaga lo de la tarjeta */
+            desconectar("la tarjeta no aceptó la asociación (ver [IWL] en el registro)", true);
+            return;
+        }
+    } else if (via_pci) PCI(associado)(alvo.bssid, aid, (alvo.capacidade & 0x0400) != 0, (alvo.capacidade & 0x0020) != 0);
     else drv_associado(&chip, alvo.bssid, alvo.intervalo, (alvo.capacidade & 0x0400) != 0, (alvo.capacidade & 0x0020) != 0);
     /* D238: tasas HT solo si las anunciamos y el punto de acceso las aceptó
      * (su respuesta trae HT Capabilities); si no, la escalera b/g de siempre. */
@@ -1430,31 +1652,101 @@ static void arrancar_ar9485(void)
     nome_chip[0] = 0;
     chip.fw_versao[0] = 0;
     ler_ajustes();
-    ar9485_cifra_hw(ajuste_cifra_hw);
+    PCI(cifra_hw)(ajuste_cifra_hw);
     const char *motivo = "";
-    if (ar9485_iniciar(&motivo) < 0) {
+    if (pci_5008 ? ar5008_iniciar(&motivo) < 0 : ar9485_iniciar(&motivo) < 0) {
         estado = WIFI_FALHOU;
         anotar_erro(motivo);
-        klog("[WIFI] AR9485: no arranca: %s\n", motivo);
+        klog("[WIFI] %s: no arranca: %s\n", pci_5008 ? ar5008_nome() : "AR9485", motivo);
         return;
     }
-    const ar9485_t *a = ar9485_info();
-    snformatar(nome_chip, sizeof nome_chip, "Atheros AR9485 (revisión %u)", (unsigned)a->mac_rev);
+    const ar9485_t *a = PCI(info)();
+    if (pci_5008) snformatar(nome_chip, sizeof nome_chip, "Atheros %s (revisión %u, experimental)", ar5008_nome(), (unsigned)a->mac_rev);
+    else snformatar(nome_chip, sizeof nome_chip, "Atheros AR9485 (revisión %u)", (unsigned)a->mac_rev);
     chip_sincronizar();
     klog("[WIFI] %s, MAC %02x:%02x:%02x:%02x:%02x:%02x (ROM), CCMP por %s\n", nome_chip, chip.mac[0], chip.mac[1], chip.mac[2],
          chip.mac[3], chip.mac[4], chip.mac[5], a->cifra_hw ? "hardware" : "software");
     estado = WIFI_PRONTO;
-    registrar_placa("ar9485", "Atheros AR9485 (Wi-Fi PCIe)", 0x168C, 0x0032);
+    if (pci_5008) registrar_placa("ar5008", "Atheros AR5008/AR9002 (Wi-Fi PCIe, experimental)", 0x168C, 0x002B);
+    else registrar_placa("ar9485", "Atheros AR9485 (Wi-Fi PCIe)", 0x168C, 0x0032);
+}
+
+/* D516: Intel AX201/AX210. Fase A: arranca la tarjeta, carga el firmware, lee la NVM y la vuelve a parar.
+ * Solo si el mantenedor lo pide con «iwlwifi 1» en el fichero de ajustes; si no, ni se toca. Todavia no
+ * busca redes (fase B): el estado queda en «falló» con el resultado de la fase A en el texto del error. */
+static void arrancar_iwl(void)
+{
+    estado = WIFI_INICIANDO;
+    erro[0] = 0;
+    const iwl_info_t *i = iwl_info();
+    snformatar(nome_chip, sizeof nome_chip, "Intel %04x:%04x (iwlwifi, experimental)", i->pci.fabricante, i->pci.modelo);
+    ler_ajustes();
+    const char *arq = conf_sistema_separada() ? "/etc/wifi-desempenho.conf" : AJUSTES;
+    if (!ajuste_iwlwifi) {
+        char m[160];
+        snformatar(m, sizeof m, "Intel iwlwifi: driver experimental apagado; para probarlo, «iwlwifi 1» en %s y reiniciar (D516)", arq);
+        klog("[WIFI] %s\n", m);
+        estado = WIFI_FALHOU;
+        anotar_erro(m);
+        return;
+    }
+#ifdef SAGUI_SEM_FIRMWARE
+    estado = WIFI_SEM_FIRMWARE;
+    anotar_erro("esta compilación no lleva firmware (SEM_FIRMWARE=1): la Intel no se puede usar");
+    return;
+#else
+    klog("[WIFI] Intel iwlwifi: fase %c pedida en %s (D516, EXPERIMENTAL)\n", "?ABC"[ajuste_iwlwifi], arq);
+    const char *motivo = "";
+    if (iwl_iniciar(ajuste_iwlwifi >= 2, &motivo) < 0) {
+        char m[160];
+        snformatar(m, sizeof m, "Intel iwlwifi, fase %c: %s (paso «%s»)", i->arrancou ? 'B' : 'A', motivo, i->passo ? i->passo : "?");
+        if (i->arrancou) memcpy(chip.mac, i->mac, 6);   /* la fase A sí leyó la NVM */
+        estado = txt_compara_n(motivo, "falta el firmware", 17) == 0 ? WIFI_SEM_FIRMWARE : WIFI_FALHOU;
+        anotar_erro(m);
+        return;
+    }
+    snformatar(nome_chip, sizeof nome_chip, "%s", i->var.nome);
+    memcpy(chip.mac, i->mac, 6);
+    if (ajuste_iwlwifi >= 2) {   /* fase B: lista para «wifi buscar»; fase C: también para conectar */
+        klog("[WIFI] %s: firmware %s, MAC %02x:%02x:%02x:%02x:%02x:%02x; lista para %s (fase %c, D516)\n", nome_chip, i->fw_versao,
+             i->mac[0], i->mac[1], i->mac[2], i->mac[3], i->mac[4], i->mac[5], ajuste_iwlwifi >= 3 ? "buscar y conectar" : "buscar",
+             ajuste_iwlwifi >= 3 ? 'C' : 'B');
+        estado = WIFI_PRONTO;
+        return;
+    }
+    char m[160];
+    snformatar(m, sizeof m, "fase A bien: firmware %s, MAC %02x:%02x:%02x:%02x:%02x:%02x; buscar redes llega en la fase B (D516)",
+               i->fw_versao, i->mac[0], i->mac[1], i->mac[2], i->mac[3], i->mac[4], i->mac[5]);
+    klog("[WIFI] %s: %s\n", nome_chip, m);
+    estado = WIFI_FALHOU;   /* sin búsqueda todavía: que nada intente usarla */
+    anotar_erro(m);
+#endif
 }
 
 static void arrancar_chip(void)
 {
+    if (via_pci && pci_iwl) { arrancar_iwl(); return; }
     if (via_pci) { arrancar_ar9485(); return; }
     estado = WIFI_INICIANDO;
     erro[0] = 0;
     const char *motivo;
     chip.erros_usb = 0;
     int fam = chip.familia;
+    if (fam == WUSB_AIC8800) {
+        snformatar(nome_chip, sizeof nome_chip, "Aicsemi AIC8800D80 (experimental)");
+        int r = aic8800_iniciar(&chip, &motivo);
+        if (r < 0) { estado = WIFI_FALHOU; anotar_erro(motivo); return; }
+        if (r == 1) {   /* el firmware está arrancando: el pincho se va y vuelve como a69c:8d81 */
+            txt_copia_n(erro, "firmware cargado: esperando a que el pincho vuelva como a69c:8d81", sizeof erro);
+            return;
+        }
+        aic8800_receber(&chip, aic_eth, aic_ind);   /* deja puestos los avisos */
+        klog("[WIFI] %s, MAC %02x:%02x:%02x:%02x:%02x:%02x; EXPERIMENTAL: sin probar en hardware (D499)\n", nome_chip,
+             chip.mac[0], chip.mac[1], chip.mac[2], chip.mac[3], chip.mac[4], chip.mac[5]);
+        estado = WIFI_PRONTO;
+        registrar_placa("aic8800", "Aicsemi AIC8800D80 (Wi-Fi 6 USB, experimental)", chip.vid, chip.pid);
+        return;
+    }
     int le = fam == WUSB_RT2870 ? rt28_ler_efuse(&chip, &motivo) : r88e_ler_efuse(&chip, &motivo);
     if (le < 0) { estado = WIFI_FALHOU; anotar_erro(motivo); return; }
     if (fam == WUSB_RTL8192CU)
@@ -1604,12 +1896,12 @@ static void tarefa_wifi(void *arg)
                 enviar_sa_query(0, saq_id);
             }
         }
-        if (estado == WIFI_CONECTADO && passou(ultima_baliza + 10 * TIQUES_POR_SEGUNDO)) {
+        if (estado == WIFI_CONECTADO && !via_aic() && passou(ultima_baliza + 10 * TIQUES_POR_SEGUNDO)) {   /* D499: el AIC avisa él */
             desconectar("se perdió la señal del punto de acceso", false);
             proxima_auto = agora() + 2 * TIQUES_POR_SEGUNDO;
         }
         if (estado != WIFI_CONECTADO) { marca_em = agora(); marca_rx_bytes = rx_bytes; marca_tx_bytes = tx_bytes; }
-        if (estado == WIFI_PRONTO && auto_conectar && passou(proxima_auto)) {
+        if (estado == WIFI_PRONTO && auto_conectar && (!via_iwl() || ajuste_iwlwifi >= 3) && passou(proxima_auto)) {   /* D516 */
             proxima_auto = agora() + 30 * TIQUES_POR_SEGUNDO;
             bool i0 = int_salva_desliga();
             bool havia = pedido.ssid[0] != 0;
@@ -1630,7 +1922,7 @@ static void tarefa_wifi(void *arg)
 bool wifi_usb_reconhecer(usb_disp_t *d)
 {
     if (d->id_fabricante == 0x1111 && d->id_produto == 0x1111 && d->classe == 0x08) {
-        trocar_modo(d);
+        if (!aic8800_trocar_cd(d)) trocar_modo(d);   /* D499: el AIC8800 necesita su propia orden */
         return true;
     }
     int fam = wusb_familia(d->id_fabricante, d->id_produto);
@@ -1648,6 +1940,9 @@ bool wifi_usb_reconhecer(usb_disp_t *d)
     d->wifi = true;
     disp_novo = d;
     estado = WIFI_INICIANDO;
+    /* D499: el AIC8800 ya con firmware lleva también el Bluetooth (interfaz 0, HCI estándar). */
+    if (fam == WUSB_AIC8800 && aic_identidade(d->id_fabricante, d->id_produto) == AIC_FMAC && d->ep_int)
+        bt_usb_reconhecer_composto(d);
     if (!tarefa_criada) { tarefa_criada = true; tarefa_kernel("wifi", tarefa_wifi, (void *)0); }
     acordar(&canal_tarefa);
     return true;
@@ -1658,7 +1953,14 @@ bool wifi_usb_reconhecer(usb_disp_t *d)
 void wifi_pci_iniciar(void)
 {
     if (chip.presente || disp_novo || pci_novo) return;
-    if (!ar9485_procurar()) { wifi_pcie_identificar(); return; }   /* D410: otras Wi-Fi PCIe, solo se registran */
+    if (!ar9485_procurar()) {
+        /* D511: las Atheros AR5008/AR9002 (AR9285 del dv7...) tienen driver experimental; las demás, solo se registran (D410). */
+        if (!ar5008_procurar()) {
+            wifi_pcie_identificar();
+            if (!iwl_procurar()) return;
+            pci_iwl = true;   /* D516: la tarea decide (con el ajuste) si se toca */
+        } else pci_5008 = true;
+    }
     pci_novo = true;
     estado = WIFI_INICIANDO;
     if (!tarefa_criada) { tarefa_criada = true; tarefa_kernel("wifi", tarefa_wifi, (void *)0); }
@@ -1669,6 +1971,7 @@ void wifi_usb_retirado(usb_disp_t *d)
 {
     if (d != chip.d) { if (d == disp_novo) disp_novo = (usb_disp_t *)0; return; }
     klog("[WIFI] pincho retirado\n");
+    if (chip.familia == WUSB_AIC8800) aic8800_retirado();
     bool estava = estado == WIFI_CONECTADO;
     chip.presente = false;
     if (chip.rx_h >= 0 && d->tipo_ctl == USB_EHCI) usb_rx_fechar(d, chip.rx_h);
@@ -1722,6 +2025,8 @@ void wifi_info(info_wifi_t *v)
     v->rx_quadros = rx_quadros;
     v->tx_quadros = tx_quadros;
     v->balizas = balizas;
+    v->ind_ignoradas = ind_ignoradas;
+    v->fullmac = via_aic() ? 1 : 0;
     v->erros_usb = chip.erros_usb;
     v->respostas_sondeo = respostas_sondeo;
     if (estado == WIFI_CONECTADO) v->conectado_s = (agora() - conectado_em) / TIQUES_POR_SEGUNDO;

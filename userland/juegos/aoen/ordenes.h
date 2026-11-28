@@ -9,7 +9,7 @@
 
 enum {
 	OP_MOVE = 1, OP_TARGET, OP_BUILD, OP_TRAIN, OP_CANCELA, OP_TRADE, OP_STANCE, OP_GUARD, OP_RALLY, OP_RESEARCH, OP_AGE,
-	OP_COMERCIO, OP_DIPL, OP_TRIBUTO, OP_PEDIR, OP_MOVEQ, OP_PATRULLA, OP_ELIMINAR,
+	OP_COMERCIO, OP_DIPL, OP_TRIBUTO, OP_PEDIR, OP_MOVEQ, OP_PATRULLA, OP_ELIMINAR, OP_MURO,
 	/* de control (las aplica la red): pausa (alterna), velocidad (a = 1..4), soltar al jugador a (pasa a la IA), duración del turno (a = tics) */
 	OP_PAUSA = 40, OP_VELOCIDAD, OP_SOLTAR, OP_TURNO
 };

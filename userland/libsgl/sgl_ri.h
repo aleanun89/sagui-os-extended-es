@@ -123,6 +123,7 @@ typedef struct {
 #define RI_MAX_ENT  32
 #define RI_MAX_SAI  32
 #define RI_MAX_AMOST 16
+#define RI_MAX_TARR  16
 
 typedef struct ri_prog {
     int        tipo;            /* 0 vértices, 1 fragmentos */
@@ -138,7 +139,9 @@ typedef struct ri_prog {
     ri_var_t  *attr; int nattr;  /* atributos (vértices) */
     ri_var_t  *vary; int nvary;  /* varyings (SAI en vértices, ENT en fragmentos) */
     int        usa_kill, usa_ddx, usa_a0, usa_ponto_coord, usa_face, usa_fragcoord;
-    int        tarr_base, tarr_n; /* temporales de arrays con índice dinámico (no se compactan) */
+    int        tarr_base, tarr_n; /* temporales de arrays con índice dinámico (no se compactan): la unión */
+    int        tarr_nl;            /* D518: y cada array por separado (hasta RI_MAX_TARR; si hay más, solo la unión) */
+    uint16_t   tarr_lb[16], tarr_ln[16];
 } ri_prog_t;
 
 /* ---- compilador (sgl_glsl.c) */

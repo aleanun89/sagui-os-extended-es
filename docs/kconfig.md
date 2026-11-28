@@ -34,6 +34,7 @@ kconfig -h                                # qué hace cada opción y su rango
 | `serie_terminal` | si, no | el Terminal copia su salida al puerto serie (para depurar; D385). Las imágenes de serie la llevan en «no» (con un COM1 real, la copia limita la salida a unos 3,8 KB/s); las de prueba, en «si». La lee el Terminal al abrirse |
 | `volcado_gpu` | si, no | el volcado del escritorio a la pantalla lo hace la GPU leyendo la RAM por la GART (Radeon X1000/R5xx con PCI Express; D387). Encendido de serie, pero solo se usa si su autoprueba pasa; con «no», lo copia la CPU. Para probar sin reiniciar: `acel2d volcado apagar|encender` |
 | `vuelta_gpu` | si, no | cada cuadro del 3D por la GPU vuelve a la ventana del programa escrito por la GPU en la RAM (la misma GART), sin que la CPU lea la memoria de vídeo (Radeon X1000/R5xx con PCI Express; D391). Encendido de serie, pero solo se usa si su autoprueba pasa (y la de la lectura del volcado); con «no», lo lee la CPU. Para probar sin reiniciar: `acel2d vuelta apagar|encender` |
+| `msi` | si, no | interrupciones por mensaje (MSI/MSI-X) del xHCI y del HDA hacia la CPU 0 (D519): sin ellas, en los portátiles UEFI que no asignan línea INTx, el USB y el sonido van por sondeo. Encendido de serie, pero cada driver solo lo usa si su autoprueba pasa; con «no», todo como antes (INTx o sondeo). Imagen: `mkimagem.py --sin-msi` |
 
 ## Dependencias entre opciones (D367)
 

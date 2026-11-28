@@ -88,7 +88,7 @@ typedef struct {
 #define LISTA_FRANJAS (HILOS_MAX * 2)
 static int lista_activa;
 static OpDibujo *lista; static int lista_n, lista_cap;
-static u32 lista_pal[LISTA_PALETAS][256]; static int lista_pal_sombra[LISTA_PALETAS], lista_npal;
+static u32 lista_pal[LISTA_PALETAS][PAL_N]; static int lista_pal_sombra[LISTA_PALETAS], lista_npal;
 /* las operaciones que toca cada franja (índices en lista, en orden) */
 static int lista_partes, *franja_ops[LISTA_FRANJAS], franja_n[LISTA_FRANJAS], franja_cap[LISTA_FRANJAS];
 static void lista_reproducir(void);
@@ -337,7 +337,7 @@ void gfx_dim(int x, int y, int w, int h) {
 /* ---------- sprites ---------- */
 
 /* paletas con sombra de luz: se guardan las últimas porque casi siempre se pide 140, 170 o 130 */
-static u32 shade_pal[4][256];
+static u32 shade_pal[4][PAL_N];
 static int shade_val[4] = { -1, -1, -1, -1 }, shade_next;
 static int pal_version, shade_version[4];
 void gfx_pal_changed(void) { ++pal_version; }
@@ -346,7 +346,7 @@ int fb_pal_version(void) { return pal_version; }
 static const u32 *shaded_pal(int shade) {
 	for (int k = 0; k < 4; ++k) if (shade_val[k] == shade && shade_version[k] == pal_version) return shade_pal[k];
 	int k = shade_next; shade_next = (shade_next + 1) & 3;
-	for (int i = 0; i < 256; ++i) {
+	for (int i = 0; i < PAL_N; ++i) {
 		u32 c = fb.pal[i];
 		shade_pal[k][i] = 0xff000000u | ((((c >> 16) & 255) * shade >> 8) << 16) | ((((c >> 8) & 255) * shade >> 8) << 8) | ((c & 255) * shade >> 8);
 	}
@@ -433,7 +433,7 @@ static void sprite_en(const Sprite *s, int x, int y, int scale, int player, cons
 		return;
 	if (gfx_capa) gpu_capa_marca(cy0, cy1);
 
-	int poff = 16 * (player + 1);
+	int poff = poff_color(player);
 
 	if (gfx_smooth && scale != 256 && cx1 - cx0 <= 4096) {
 		sprite_smooth(s, dx0, dy0, dw, dh, cx0, cy0, cx1, cy1, scale, poff, pal, flip, tmp);
@@ -461,11 +461,11 @@ static void sprite_en(const Sprite *s, int x, int y, int scale, int player, cons
 
 		for (int i = 0; i < n; ++i) {
 			int sx = colmap[i];
-			u8 v = row[sx];
+			int v = row[sx];
 			if (!v)
 				continue;
 			if (prow[sx])
-				v = (u8)(v + poff);
+				v += poff;
 			u32 c = pal[v];
 			if ((c & 0xffffff) == 0)
 				shadow_px(&dst[i]);   /* los negros puros son sombras: se oscurece lo de debajo en vez de pintar un bloque */
@@ -764,6 +764,13 @@ static void texto8x16(int x, int y, const char *s, u32 col, int tam) {
 	while (*s) {
 		unsigned cp = cp_utf8(&s);
 		if (cp == 0x2014) { fill_raw(x, y + 8 * cell, 8 * cell, cell, col); x += 8 * cell; continue; }   /* «—» (D436: el HUD) */
+		if (cp == 0x2192) {   /* «→» (D530): la fuente es Latin-1; flecha de 7 columnas en la fila 8 con la punta en las 3 de arriba y abajo */
+			fill_raw(x, y + 8 * cell, 7 * cell, cell, col);
+			fill_raw(x + 5 * cell, y + 6 * cell, cell, cell, col); fill_raw(x + 5 * cell, y + 10 * cell, cell, cell, col);
+			fill_raw(x + 4 * cell, y + 5 * cell, cell, cell, col); fill_raw(x + 4 * cell, y + 11 * cell, cell, cell, col);
+			fill_raw(x + 6 * cell, y + 7 * cell, cell, cell, col); fill_raw(x + 6 * cell, y + 9 * cell, cell, cell, col);
+			x += 8 * cell; continue;
+		}
 		if (cp > 255) cp = '?';
 		const unsigned char *g = fonte_sagui[cp];
 		for (int r = 0; r < 16; ++r) {

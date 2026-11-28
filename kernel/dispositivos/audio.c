@@ -31,6 +31,7 @@
 #include "eq_fixo.h"
 #include "cpu.h"
 #include "memoria.h"
+#include "msi.h"
 #include "paginacao.h"
 #include "portas.h"
 #include "processo.h"
@@ -72,6 +73,7 @@ static uint32_t pos_ant, latencia;
 static uint32_t lat_base_ms = LATENCIA_MS;   /* D292: la latencia configurada */
 static uint8_t  balance = 100;               /* D292: 0 izquierda, 100 centro, 200 derecha */
 static uint32_t total_tocado, irqs, falhas, salto_max;
+static int msi_h = -1;   /* D519: la tarjeta PCI avisa por MSI/MSI-X (-1 = no) */
 static uint32_t ocioso_desde;
 static uint8_t volume_mestre = 100;
 static bool calado;
@@ -268,6 +270,29 @@ static void sonda_terminar(void *ctx, bool chegou)
     if (idx_pci >= 0 && placas_usada[idx_pci] && placas[idx_pci].fim_prova_irq) placas[idx_pci].fim_prova_irq();
 }
 
+/* D519: el MSI es solo de la tarjeta PCI: la causa la mira y la limpia atender() igual que con la línea. */
+static bool ao_msi(void *ctx)
+{
+    (void)ctx;
+    ao_irq();
+    return true;
+}
+
+/* D519: MSI/MSI-X con la autoprueba del verbo de la D211. Si no llega, msi_provar lo apaga y la tarjeta
+ * sigue con su línea o por sondeo, como antes. */
+static bool ligar_msi(placa_som_t *p)
+{
+    if (!p->pci.fabricante || !p->provocar_irq || !msi_disponivel(NULL)) return false;
+    int h = msi_ligar(&p->pci, p->driver && p->driver[0] ? (txt_compara(p->driver, "hda") == 0 ? "HDA" : p->driver) : "audio",
+                      ao_msi, NULL, 0);
+    if (h < 0) return false;
+    msi_h = h;   /* ao_irq ya puede contar */
+    irq_sonda_t s = { "HDA", p->pci, 0, sonda_provocar, sonda_contador, sonda_terminar, NULL };
+    if (msi_provar(h, &s)) return true;
+    msi_h = -1;
+    return false;
+}
+
 /* ------------------------------------------------------------ tarjetas (D275) */
 
 static void recalcular_passos(void)
@@ -371,20 +396,23 @@ void audio_iniciar(void)
         return;
     }
     com_irq = false;
-    if (nova.irq > 0 && nova.irq < 16 && nova.irq != 2) {
-        irq_compartilhar((uint8_t)nova.irq, ao_irq);
-        com_irq = true;
-    }
     int i = audio_registrar(&nova);
     if (i < 0) return;
     idx_pci = i;
     captura_registrar(&nova.cap, nova.placa);   /* D292: la entrada de sonido de la tarjeta PCI */
-    if (com_irq && nova.provocar_irq) {
-        irq_sonda_t s = { "HDA", nova.pci, (uint8_t)nova.irq, sonda_provocar, sonda_contador, sonda_terminar, NULL };
-        irq_sonda_registrar(&s);
+    /* D519: primero el MSI (la sonda necesita la tarjeta ya registrada); si no, la línea de siempre. */
+    if (ligar_msi(&placas[i])) com_irq = true;
+    else if (nova.irq > 0 && nova.irq < 16 && nova.irq != 2) {
+        irq_compartilhar((uint8_t)nova.irq, ao_irq);
+        com_irq = true;
+        if (nova.provocar_irq) {
+            irq_sonda_t s = { "HDA", nova.pci, (uint8_t)nova.irq, sonda_provocar, sonda_contador, sonda_terminar, NULL };
+            irq_sonda_registrar(&s);
+        }
     }
     klog("[AUDIO] %s: %s; %s; %u Hz, %s\n", nova.driver, nova.placa, nova.codec, nova.taxa,
-         com_irq ? "com interrupcao" : "por sondagem a cada tique");
+         msi_h >= 0 ? (msi_tipo(msi_h) == MSI_MSIX ? "com interrupcao (MSI-X)" : "com interrupcao (MSI)")
+                    : com_irq ? "com interrupcao" : "por sondagem a cada tique");
 }
 
 void audio_linha_boot(char *s, int max, bool *aviso)
@@ -621,7 +649,7 @@ int32_t audio_info(uint32_t ptr, uint32_t n)
     txt_copia_n(v->codec, placa.codec, sizeof v->codec);
     v->fabricante = placa.pci.fabricante;
     v->modelo = placa.pci.modelo;
-    if (com_irq && atual == idx_pci) v->irq = (unsigned char)placa.irq;
+    if (com_irq && atual == idx_pci) v->irq = msi_h >= 0 ? msi_vetor(msi_h) : (unsigned char)placa.irq;   /* D519: >= 0x40 = vector de MSI */
     v->taxa = placa.taxa;
     v->tocando = tocando;
     v->latencia_ms = latencia * 1000 / placa.taxa;

@@ -1,0 +1,3424 @@
+# Sombreadores de glmark2 2023.01 (GPL-3.0-or-later, datos de glmark2/data/shaders con las definiciones que añade cada
+# escena), capturados del glmark2 del PC con Mesa (MESA_SHADER_CAPTURE_PATH) para la prueba h491 (D491). Un
+# programa = «@@ vertices», el sombreador de vértices, «@@ fragmentos», el de fragmentos.
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+const vec4 MaterialDiffuse = vec4(1.000000, 1.000000, 1.000000, 1.000000);
+const vec4 LightSourcePosition = vec4(20.000000, 20.000000, 10.000000, 1.000000);
+attribute vec3 position;
+attribute vec3 normal;
+attribute vec2 texcoord;
+
+uniform mat4 ModelViewProjectionMatrix;
+uniform mat4 NormalMatrix;
+
+varying vec4 Color;
+varying vec2 TextureCoord;
+
+void main(void)
+{
+    // Transform the normal to eye coordinates
+    vec3 N = normalize(vec3(NormalMatrix * vec4(normal, 1.0)));
+
+    // The LightSourcePosition is actually its direction for directional light
+    vec3 L = normalize(LightSourcePosition.xyz);
+
+    // Multiply the diffuse value by the vertex color (which is fixed in this case)
+    // to get the actual color that we will use to draw this vertex with
+    float diffuse = max(dot(N, L), 0.0);
+    Color = vec4(diffuse * MaterialDiffuse.rgb, MaterialDiffuse.a);
+
+    // Set the texture coordinates as a varying
+    TextureCoord = texcoord;
+
+    // Transform the position to clip coordinates
+    gl_Position = ModelViewProjectionMatrix * vec4(position, 1.0);
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying vec4 Color;
+varying vec2 TextureCoord;
+
+void main(void)
+{
+    gl_FragColor = Color;
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+attribute vec3 position;
+attribute vec2 texcoord;
+
+uniform mat4 ModelViewProjectionMatrix;
+
+varying vec2 TextureCoord;
+
+void main(void)
+{
+    TextureCoord = texcoord;
+
+    // Transform the position to clip coordinates
+    gl_Position = ModelViewProjectionMatrix * vec4(position, 1.0);
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+const vec3 LightSourceHalfVector = vec3(0.408248, 0.408248, 0.816497);
+const vec4 LightSourcePosition = vec4(20.000000, 20.000000, 10.000000, 1.000000);
+uniform sampler2D NormalMap;
+uniform mat4 NormalMatrix;
+
+varying vec2 TextureCoord;
+
+void main(void)
+{
+    const vec4 LightSourceAmbient = vec4(0.1, 0.1, 0.1, 1.0);
+    const vec4 LightSourceDiffuse = vec4(0.8, 0.8, 0.8, 1.0);
+    const vec4 LightSourceSpecular = vec4(0.8, 0.8, 0.8, 1.0);
+    const vec4 MaterialAmbient = vec4(1.0, 1.0, 1.0, 1.0);
+    const vec4 MaterialDiffuse = vec4(1.0, 1.0, 1.0, 1.0);
+    const vec4 MaterialSpecular = vec4(0.2, 0.2, 0.2, 1.0);
+    const float MaterialShininess = 100.0;
+
+    // Get the raw normal XYZ data from the normal map
+    vec3 normal_raw = texture2D(NormalMap, TextureCoord).xyz;
+    // Map "color" range [0, 1.0] to normal range [-1.0, 1.0]
+    vec3 normal_scaled = normal_raw * 2.0 - 1.0;
+
+    // Convert the normal to eye coordinates. Note that the normal map
+    // we are using is using object coordinates (not tangent!) for the
+    // normals, so we can multiply by the NormalMatrix as usual.
+    vec3 N = normalize(vec3(NormalMatrix * vec4(normal_scaled, 1.0)));
+
+    // In the lighting model we are using here (Blinn-Phong with light at
+    // infinity, viewer at infinity), the light position/direction and the
+    // half vector is constant for the all the fragments.
+    vec3 L = normalize(LightSourcePosition.xyz);
+    vec3 H = normalize(LightSourceHalfVector);
+
+    // Calculate the diffuse color according to Lambertian reflectance
+    vec4 diffuse = MaterialDiffuse * LightSourceDiffuse * max(dot(N, L), 0.0);
+
+    // Calculate the ambient color
+    vec4 ambient = MaterialAmbient * LightSourceAmbient;
+
+    // Calculate the specular color according to the Blinn-Phong model
+    vec4 specular = MaterialSpecular * LightSourceSpecular *
+                    pow(max(dot(N,H), 0.0), MaterialShininess);
+
+    // Calculate the final color
+    gl_FragColor = ambient + specular + diffuse;
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+attribute vec3 position;
+attribute vec2 texcoord;
+attribute vec3 normal;
+attribute vec3 tangent;
+
+uniform mat4 ModelViewProjectionMatrix;
+uniform mat4 NormalMatrix;
+
+varying vec2 TextureCoord;
+varying vec3 NormalEye;
+varying vec3 TangentEye;
+varying vec3 BitangentEye;
+
+void main(void)
+{
+    TextureCoord = texcoord;
+
+    // Transform normal, tangent and bitangent to eye space, keeping
+    // all of them perpendicular to the Normal. That is why we use
+    // NormalMatrix, instead of ModelView, to transform the tangent and
+    // bitangent.
+    NormalEye = normalize(vec3(NormalMatrix * vec4(normal, 1.0)));
+    TangentEye = normalize(vec3(NormalMatrix * vec4(tangent, 1.0)));
+    BitangentEye = normalize(vec3(NormalMatrix * vec4(cross(normal, tangent), 1.0)));
+
+    // Transform the position to clip coordinates
+    gl_Position = ModelViewProjectionMatrix * vec4(position, 1.0);
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+const float TextureStepY = 0.000977;
+const float TextureStepX = 0.000977;
+const vec3 LightSourceHalfVector = vec3(0.408248, 0.408248, 0.816497);
+const vec4 LightSourcePosition = vec4(20.000000, 20.000000, 10.000000, 1.000000);
+uniform sampler2D HeightMap;
+
+varying HIGHP_OR_DEFAULT vec2 TextureCoord;
+
+varying vec3 NormalEye;
+varying vec3 TangentEye;
+varying vec3 BitangentEye;
+
+void main(void)
+{
+    const vec4 LightSourceAmbient = vec4(0.1, 0.1, 0.1, 1.0);
+    const vec4 LightSourceDiffuse = vec4(0.8, 0.8, 0.8, 1.0);
+    const vec4 LightSourceSpecular = vec4(0.8, 0.8, 0.8, 1.0);
+    const vec4 MaterialAmbient = vec4(1.0, 1.0, 1.0, 1.0);
+    const vec4 MaterialDiffuse = vec4(1.0, 1.0, 1.0, 1.0);
+    const vec4 MaterialSpecular = vec4(0.2, 0.2, 0.2, 1.0);
+    const float MaterialShininess = 100.0;
+    const float height_factor = 13.0;
+
+    // Get the data from the height map
+    float height0 = texture2D(HeightMap, TextureCoord).x;
+    float heightX = texture2D(HeightMap, TextureCoord + vec2(TextureStepX, 0.0)).x;
+    float heightY = texture2D(HeightMap, TextureCoord + vec2(0.0, TextureStepY)).x;
+    vec2 dh = vec2(heightX - height0, heightY - height0);
+
+    // Adjust the normal based on the height map data
+    vec3 N = NormalEye - height_factor * dh.x * TangentEye -
+                         height_factor * dh.y * BitangentEye;
+    N = normalize(N);
+
+    // In the lighting model we are using here (Blinn-Phong with light at
+    // infinity, viewer at infinity), the light position/direction and the
+    // half vector is constant for the all the fragments.
+    vec3 L = normalize(LightSourcePosition.xyz);
+    vec3 H = normalize(LightSourceHalfVector);
+
+    // Calculate the diffuse color according to Lambertian reflectance
+    vec4 diffuse = MaterialDiffuse * LightSourceDiffuse * max(dot(N, L), 0.0);
+
+    // Calculate the ambient color
+    vec4 ambient = MaterialAmbient * LightSourceAmbient;
+
+    // Calculate the specular color according to the Blinn-Phong model
+    vec4 specular = MaterialSpecular * LightSourceSpecular *
+                    pow(max(dot(N,H), 0.0), MaterialShininess);
+
+    // Calculate the final color
+    gl_FragColor = ambient + specular + diffuse;
+
+    //gl_FragColor = vec4(height_diff_raw.xy, 0.0, 1.0);
+    //gl_FragColor = vec4(height_diff_scaled.xy, 0.0, 1.0);
+    //gl_FragColor = vec4(Tangent, 1.0);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+attribute vec3 position;
+
+varying vec2 TextureCoord;
+
+void main(void)
+{
+    gl_Position = vec4(position, 1.0);
+
+    TextureCoord = position.xy * 0.5 + 0.5;
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+const float Kernel0 = 0.000000;
+const float Kernel1 = 0.250000;
+const float Kernel2 = 0.000000;
+const float Kernel3 = 0.250000;
+const float Kernel4 = -1.000000;
+const float Kernel5 = 0.250000;
+const float Kernel6 = 0.000000;
+const float Kernel7 = 0.250000;
+const float Kernel8 = 0.000000;
+const float TextureStepY = 0.015625;
+const float TextureStepX = 0.015625;
+uniform sampler2D Texture0;
+varying vec2 TextureCoord;
+
+void main(void)
+{
+    vec4 result;
+
+    result = texture2D(Texture0, TextureCoord + vec2(-1.0 * TextureStepX, 1.0 * TextureStepY)) * Kernel0 +
+texture2D(Texture0, TextureCoord + vec2(0.0 * TextureStepX, 1.0 * TextureStepY)) * Kernel1 +
+texture2D(Texture0, TextureCoord + vec2(1.0 * TextureStepX, 1.0 * TextureStepY)) * Kernel2 +
+texture2D(Texture0, TextureCoord + vec2(-1.0 * TextureStepX, 0.0 * TextureStepY)) * Kernel3 +
+texture2D(Texture0, TextureCoord + vec2(0.0 * TextureStepX, 0.0 * TextureStepY)) * Kernel4 +
+texture2D(Texture0, TextureCoord + vec2(1.0 * TextureStepX, 0.0 * TextureStepY)) * Kernel5 +
+texture2D(Texture0, TextureCoord + vec2(-1.0 * TextureStepX, -1.0 * TextureStepY)) * Kernel6 +
+texture2D(Texture0, TextureCoord + vec2(0.0 * TextureStepX, -1.0 * TextureStepY)) * Kernel7 +
+texture2D(Texture0, TextureCoord + vec2(1.0 * TextureStepX, -1.0 * TextureStepY)) * Kernel8;
+
+
+    gl_FragColor = vec4(result.xyz, 1.0);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+attribute vec3 position;
+
+varying vec2 TextureCoord;
+
+void main(void)
+{
+    gl_Position = vec4(position, 1.0);
+
+    TextureCoord = position.xy * 0.5 + 0.5;
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+const float Kernel0 = 0.066667;
+const float Kernel1 = 0.066667;
+const float Kernel2 = 0.066667;
+const float Kernel3 = 0.066667;
+const float Kernel4 = 0.066667;
+const float Kernel5 = 0.066667;
+const float Kernel6 = 0.066667;
+const float Kernel7 = 0.066667;
+const float Kernel8 = 0.066667;
+const float Kernel9 = 0.066667;
+const float Kernel10 = 0.066667;
+const float Kernel11 = 0.066667;
+const float Kernel12 = 0.066667;
+const float Kernel13 = 0.066667;
+const float Kernel14 = 0.066667;
+const float TextureStepY = 0.015625;
+const float TextureStepX = 0.015625;
+uniform sampler2D Texture0;
+varying vec2 TextureCoord;
+
+void main(void)
+{
+    vec4 result;
+
+    result = texture2D(Texture0, TextureCoord + vec2(-2.0 * TextureStepX, 1.0 * TextureStepY)) * Kernel0 +
+texture2D(Texture0, TextureCoord + vec2(-1.0 * TextureStepX, 1.0 * TextureStepY)) * Kernel1 +
+texture2D(Texture0, TextureCoord + vec2(0.0 * TextureStepX, 1.0 * TextureStepY)) * Kernel2 +
+texture2D(Texture0, TextureCoord + vec2(1.0 * TextureStepX, 1.0 * TextureStepY)) * Kernel3 +
+texture2D(Texture0, TextureCoord + vec2(2.0 * TextureStepX, 1.0 * TextureStepY)) * Kernel4 +
+texture2D(Texture0, TextureCoord + vec2(-2.0 * TextureStepX, 0.0 * TextureStepY)) * Kernel5 +
+texture2D(Texture0, TextureCoord + vec2(-1.0 * TextureStepX, 0.0 * TextureStepY)) * Kernel6 +
+texture2D(Texture0, TextureCoord + vec2(0.0 * TextureStepX, 0.0 * TextureStepY)) * Kernel7 +
+texture2D(Texture0, TextureCoord + vec2(1.0 * TextureStepX, 0.0 * TextureStepY)) * Kernel8 +
+texture2D(Texture0, TextureCoord + vec2(2.0 * TextureStepX, 0.0 * TextureStepY)) * Kernel9 +
+texture2D(Texture0, TextureCoord + vec2(-2.0 * TextureStepX, -1.0 * TextureStepY)) * Kernel10 +
+texture2D(Texture0, TextureCoord + vec2(-1.0 * TextureStepX, -1.0 * TextureStepY)) * Kernel11 +
+texture2D(Texture0, TextureCoord + vec2(0.0 * TextureStepX, -1.0 * TextureStepY)) * Kernel12 +
+texture2D(Texture0, TextureCoord + vec2(1.0 * TextureStepX, -1.0 * TextureStepY)) * Kernel13 +
+texture2D(Texture0, TextureCoord + vec2(2.0 * TextureStepX, -1.0 * TextureStepY)) * Kernel14;
+
+
+    gl_FragColor = vec4(result.xyz, 1.0);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+attribute vec3 position;
+attribute vec4 vtxcolor;
+attribute vec2 texcoord;
+attribute vec3 normal;
+
+uniform mat4 ModelViewProjectionMatrix;
+
+varying vec4 Color;
+varying vec2 TextureCoord;
+
+void main(void)
+{
+    Color = vtxcolor;
+    TextureCoord = texcoord;
+
+    // Transform the position to clip coordinates
+    gl_Position = ModelViewProjectionMatrix * vec4(position, 1.0);
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying vec4 Color;
+varying vec2 TextureCoord;
+
+void main(void)
+{
+    gl_FragColor = Color;
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+attribute vec2 position;
+attribute vec2 texcoord;
+
+varying vec2 TextureCoord;
+
+void main(void)
+{
+    gl_Position = vec4(position, 0.0, 1.0);
+
+    TextureCoord = texcoord;
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+uniform sampler2D MaterialTexture0;
+
+varying vec2 TextureCoord;
+
+void main(void)
+{
+    vec4 texel = texture2D(MaterialTexture0, TextureCoord);
+    gl_FragColor = texel;
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+// Wireframe shader based on:
+// J. A. Bærentzen, S. Munk-Lund, M. Gjøl, and B. D. Larsen,
+// “Two methods for antialiased wireframe drawing with hidden
+// line removal,” in Proceedings of the Spring Conference in
+// Computer Graphics, 2008.
+//
+// We are not using geometry shaders, though, as they are not
+// available in GLES 2.0.
+
+attribute vec3 position;
+// Coordinates of the triangle vertices this vertex belongs to
+attribute vec3 tvertex0;
+attribute vec3 tvertex1;
+attribute vec3 tvertex2;
+
+uniform vec2 Viewport;
+uniform mat4 ModelViewProjectionMatrix;
+
+varying vec4 dist;
+
+void main(void)
+{
+    // Get the clip coordinates of all vertices
+    vec4 pos  = ModelViewProjectionMatrix * vec4(position, 1.0);
+    vec4 pos0 = ModelViewProjectionMatrix * vec4(tvertex0, 1.0);
+    vec4 pos1 = ModelViewProjectionMatrix * vec4(tvertex1, 1.0);
+    vec4 pos2 = ModelViewProjectionMatrix * vec4(tvertex2, 1.0);
+
+    // Get the screen coordinates of all vertices
+    vec3 p  = vec3(0.5 * Viewport * (pos.xy / pos.w), 0.0);
+    vec3 p0 = vec3(0.5 * Viewport * (pos0.xy / pos0.w), 0.0);
+    vec3 p1 = vec3(0.5 * Viewport * (pos1.xy / pos1.w), 0.0);
+    vec3 p2 = vec3(0.5 * Viewport * (pos2.xy / pos2.w), 0.0);
+
+    // Get the vectors representing the edges of the current
+    // triangle primitive. 'vN' is the edge opposite vertex N.
+    vec3 v0 = p2 - p1;
+    vec3 v1 = p2 - p0;
+    vec3 v2 = p1 - p0;
+
+    // Calculate the distance of the current vertex from all
+    // the triangle edges. The distance of point p from line
+    // v is length(cross(p - p1, v)) / length(v), where
+    // p1 is any of the two edge points of v.
+    float d0 = length(cross(p - p1, v0)) / length(v0);
+    float d1 = length(cross(p - p2, v1)) / length(v1);
+    float d2 = length(cross(p - p0, v2)) / length(v2);
+
+    // OpenGL(ES) performs perspective-correct interpolation
+    // (it divides by .w) but we want linear interpolation. To
+    // work around this, we premultiply by pos.w here and then
+    // multiple with the inverse (stored in dist.w) in the fragment
+    // shader to undo this operation.
+    dist = vec4(pos.w * d0, pos.w * d1, pos.w * d2, 1.0 / pos.w);
+
+    gl_Position = pos;
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying vec4 dist;
+
+const vec4 LINE_COLOR = vec4(1.0);
+const vec4 TRIANGLE_COLOR = vec4(0.0, 0.5, 0.8, 0.8);
+
+void main(void)
+{
+    // Get the minimum distance of this fragment from a triangle edge.
+    // We need to multiply with dist.w to undo the workaround we had
+    // to perform to get linear interpolation (instead of perspective correct).
+    float d = min(dist.x * dist.w, min(dist.y * dist.w, dist.z * dist.w));
+
+    // Get the intensity of the wireframe line
+    float I = exp2(-2.0 * d * d);
+
+    gl_FragColor = mix(TRIANGLE_COLOR, LINE_COLOR, I);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+uniform mat4 projection;
+uniform mat4 modelview;
+uniform vec3 lightPosition;
+uniform vec3 logoDirection;
+uniform float currentTime;
+attribute vec3 vertex;
+varying vec4 color;
+
+void main()
+{
+    vec4 curVertex = vec4(vertex.x, vertex.y, vertex.z, 1.0);
+    gl_Position = projection * modelview * curVertex;
+    float referenceTime = 15.0;
+    vec3 lightDirection = normalize(lightPosition - vertex);    
+    float c = max(dot(lightDirection, logoDirection), 0.0);
+    c = c * c * c * lightDirection.y;
+    if ((currentTime > referenceTime - 5.0) && (currentTime < referenceTime - 3.0))
+    {
+        c *= 1.0 - (currentTime - (referenceTime - 5.0)) * 0.5;
+    }
+    color = vec4(c, c, c, 1.0);
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying vec4 color;
+
+void main()
+{
+    gl_FragColor = color;
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+attribute vec2 position;
+attribute vec2 uvIn;
+
+varying vec2 uv;
+
+void main()
+{
+    uv = uvIn;
+    gl_Position = vec4(position, 1.0, 1.0);
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+uniform vec3 color1;
+uniform vec3 color2;
+
+varying vec2 uv;
+
+void main()
+{
+    vec3 color = mix(color1, color2, uv.x * uv.y);
+    gl_FragColor = vec4(color, 1.0);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+const vec4 MaterialDiffuse = vec4(1.000000, 1.000000, 1.000000, 1.000000);
+const vec4 LightSourcePosition = vec4(20.000000, 20.000000, 10.000000, 1.000000);
+attribute vec3 position;
+attribute vec3 normal;
+attribute vec2 texcoord;
+
+uniform mat4 ModelViewProjectionMatrix;
+uniform mat4 NormalMatrix;
+
+varying vec4 Color;
+varying vec2 TextureCoord;
+
+void main(void)
+{
+    // Transform the normal to eye coordinates
+    vec3 N = normalize(vec3(NormalMatrix * vec4(normal, 1.0)));
+
+    // The LightSourcePosition is actually its direction for directional light
+    vec3 L = normalize(LightSourcePosition.xyz);
+
+    // Multiply the diffuse value by the vertex color (which is fixed in this case)
+    // to get the actual color that we will use to draw this vertex with
+    float diffuse = max(dot(N, L), 0.0);
+    Color = vec4(diffuse * MaterialDiffuse.rgb, MaterialDiffuse.a);
+
+    // Set the texture coordinates as a varying
+    TextureCoord = texcoord;
+
+    // Transform the position to clip coordinates
+    gl_Position = ModelViewProjectionMatrix * vec4(position, 1.0);
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+uniform sampler2D MaterialTexture0;
+
+varying vec4 Color;
+varying vec2 TextureCoord;
+
+void main(void)
+{
+    vec4 texel = texture2D(MaterialTexture0, TextureCoord);
+    gl_FragColor = texel * Color;
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+uniform vec2 uvOffset;
+uniform MEDIUMP_OR_DEFAULT vec2 uvScale;
+
+attribute vec3 position;
+
+varying vec2 vUv;
+
+void main()
+{
+    vUv = uvScale * (position.xy * 0.5 + 0.5) + uvOffset;
+    gl_Position = vec4( position, 1.0);
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+//
+// Description : Array and textureless GLSL 3D simplex noise function.
+//      Author : Ian McEwan, Ashima Arts.
+//  Maintainer : ijm
+//     Lastmod : 20110409 (stegu)
+//     License : Copyright (C) 2011 Ashima Arts. All rights reserved.
+//               Distributed under the MIT License. See LICENSE file.
+//
+
+uniform float time;
+uniform MEDIUMP_OR_DEFAULT vec2 uvScale;
+varying vec2 vUv;
+
+// x should be passed as highp since the intermediate multiplications can
+// overflow with mediump
+vec4 permute(HIGHP_OR_DEFAULT vec4 x)
+{
+    return mod(((x * 34.0) + 1.0) * x, 289.0);
+}
+
+vec4 taylorInvSqrt(vec4 r)
+{
+    return 1.79284291400159 - 0.85373472095314 * r;
+}
+
+float snoise(vec3 v)
+{
+    const vec2 C = vec2(1.0 / 6.0, 1.0 / 3.0);
+    const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
+
+    // First corner
+    vec3 i  = floor(v + dot(v, C.yyy));
+    vec3 x0 = v - i + dot(i, C.xxx);
+
+    // Other corners
+    vec3 g = step(x0.yzx, x0.xyz);
+    vec3 l = 1.0 - g;
+    vec3 i1 = min(g.xyz, l.zxy);
+    vec3 i2 = max(g.xyz, l.zxy);
+
+    vec3 x1 = x0 - i1 + 1.0 * C.xxx;
+    vec3 x2 = x0 - i2 + 2.0 * C.xxx;
+    vec3 x3 = x0 - 1. + 3.0 * C.xxx;
+
+    // Permutations
+    i = mod(i, 289.0);
+    vec4 p = permute(permute(permute(
+                    i.z + vec4(0.0, i1.z, i2.z, 1.0))
+                + i.y + vec4(0.0, i1.y, i2.y, 1.0))
+            + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+
+    // Gradients
+    // (N*N points uniformly over a square, mapped onto an octahedron.)
+
+    float n_ = 1.0 / 7.0; // N=7
+
+    vec3 ns = n_ * D.wyz - D.xzx;
+
+    vec4 j = p - 49.0 * floor(p * ns.z *ns.z);  //  mod(p,N*N)
+
+    vec4 x_ = floor(j * ns.z);
+    vec4 y_ = floor(j - 7.0 * x_);    // mod(j,N)
+
+    vec4 x = x_ *ns.x + ns.yyyy;
+    vec4 y = y_ *ns.x + ns.yyyy;
+    vec4 h = 1.0 - abs(x) - abs(y);
+
+    vec4 b0 = vec4(x.xy, y.xy);
+    vec4 b1 = vec4(x.zw, y.zw);
+
+
+    vec4 s0 = floor(b0) * 2.0 + 1.0;
+    vec4 s1 = floor(b1) * 2.0 + 1.0;
+    vec4 sh = -step(h, vec4(0.0));
+
+    vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;
+    vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;
+
+    vec3 p0 = vec3(a0.xy, h.x);
+    vec3 p1 = vec3(a0.zw, h.y);
+    vec3 p2 = vec3(a1.xy, h.z);
+    vec3 p3 = vec3(a1.zw, h.w);
+
+    // Normalise gradients
+
+    vec4 norm = taylorInvSqrt(vec4(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3)));
+    p0 *= norm.x;
+    p1 *= norm.y;
+    p2 *= norm.z;
+    p3 *= norm.w;
+
+    // Mix final noise value
+
+    vec4 m = max(0.6 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.0);
+    m = m * m;
+    return 42.0 * dot(m*m, vec4(dot(p0, x0), dot(p1, x1),
+                dot(p2, x2), dot(p3, x3)));
+}
+
+float surface3(vec3 coord)
+{
+    float n = 0.0;
+
+    n += 1.0 * abs(snoise(coord));
+    n += 0.5 * abs(snoise(coord * 2.0));
+    n += 0.25 * abs(snoise(coord * 4.0));
+    n += 0.125 * abs(snoise(coord * 8.0));
+
+    return n;
+}
+
+void main(void)
+{
+    vec3 coord = vec3(vUv.x, uvScale.y - vUv.y, -time);
+    float n = surface3(coord);
+
+    gl_FragColor = vec4(vec3(n, n, n), 1.0);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+attribute vec3 position;
+
+uniform mat4 ModelViewProjectionMatrix;
+
+// Removing this varying causes an inexplicable performance regression
+// with r600g... Keeping it for now.
+varying vec4 dummy;
+
+void main(void)
+{
+    dummy = vec4(1.0);
+
+    float d = fract(position.x);
+
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+
+
+    vec4 pos = vec4(position.x,
+                    position.y + 0.1 * d * fract(position.x),
+                    position.z, 1.0);
+
+    // Transform the position to clip coordinates
+    gl_Position = ModelViewProjectionMatrix * pos;
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying vec4 dummy;
+
+void main(void)
+{
+    // should be declared highp since the multiplication can overflow in
+    // mediump, particularly if mediump is implemented as fp16
+    HIGHP_OR_DEFAULT vec2 FragCoord = gl_FragCoord.xy;
+    float d = fract(FragCoord.x * FragCoord.y * 0.0001);
+
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+
+
+    gl_FragColor = vec4(d, d, d, 1.0);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+attribute vec3 position;
+
+uniform mat4 ModelViewProjectionMatrix;
+
+// Removing this varying causes an inexplicable performance regression
+// with r600g... Keeping it for now.
+varying vec4 dummy;
+
+void main(void)
+{
+    dummy = vec4(1.0);
+
+    float d = fract(position.x);
+
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+
+
+    vec4 pos = vec4(position.x,
+                    position.y + 0.1 * d * fract(position.x),
+                    position.z, 1.0);
+
+    // Transform the position to clip coordinates
+    gl_Position = ModelViewProjectionMatrix * pos;
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying vec4 dummy;
+
+void main(void)
+{
+    // should be declared highp since the multiplication can overflow in
+    // mediump, particularly if mediump is implemented as fp16
+    HIGHP_OR_DEFAULT vec2 FragCoord = gl_FragCoord.xy;
+    float d = fract(FragCoord.x * FragCoord.y * 0.0001);
+
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+    if (d >= 0.5)
+        d = fract(2.0 * d);
+    else
+        d = fract(3.0 * d);
+    if (d >= 0.5)
+        d = fract(2.0 * d);
+    else
+        d = fract(3.0 * d);
+    if (d >= 0.5)
+        d = fract(2.0 * d);
+    else
+        d = fract(3.0 * d);
+    if (d >= 0.5)
+        d = fract(2.0 * d);
+    else
+        d = fract(3.0 * d);
+    if (d >= 0.5)
+        d = fract(2.0 * d);
+    else
+        d = fract(3.0 * d);
+
+
+    gl_FragColor = vec4(d, d, d, 1.0);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+attribute vec3 position;
+
+uniform mat4 ModelViewProjectionMatrix;
+
+// Removing this varying causes an inexplicable performance regression
+// with r600g... Keeping it for now.
+varying vec4 dummy;
+
+void main(void)
+{
+    dummy = vec4(1.0);
+
+    float d = fract(position.x);
+
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+    if (d >= 0.5)
+        d = fract(2.0 * d);
+    else
+        d = fract(3.0 * d);
+    if (d >= 0.5)
+        d = fract(2.0 * d);
+    else
+        d = fract(3.0 * d);
+    if (d >= 0.5)
+        d = fract(2.0 * d);
+    else
+        d = fract(3.0 * d);
+    if (d >= 0.5)
+        d = fract(2.0 * d);
+    else
+        d = fract(3.0 * d);
+    if (d >= 0.5)
+        d = fract(2.0 * d);
+    else
+        d = fract(3.0 * d);
+
+
+    vec4 pos = vec4(position.x,
+                    position.y + 0.1 * d * fract(position.x),
+                    position.z, 1.0);
+
+    // Transform the position to clip coordinates
+    gl_Position = ModelViewProjectionMatrix * pos;
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying vec4 dummy;
+
+void main(void)
+{
+    // should be declared highp since the multiplication can overflow in
+    // mediump, particularly if mediump is implemented as fp16
+    HIGHP_OR_DEFAULT vec2 FragCoord = gl_FragCoord.xy;
+    float d = fract(FragCoord.x * FragCoord.y * 0.0001);
+
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+
+
+    gl_FragColor = vec4(d, d, d, 1.0);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+attribute vec3 position;
+
+uniform mat4 ModelViewProjectionMatrix;
+
+// Removing this varying causes an inexplicable performance regression
+// with r600g... Keeping it for now.
+varying vec4 dummy;
+
+float process(float d)
+{
+        d = fract(3.0 * d);
+
+    return d;
+}
+
+void main(void)
+{
+    dummy = vec4(1.0);
+
+    float d = fract(position.x);
+
+    #if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+    d = process(d);
+
+
+    vec4 pos = vec4(position.x,
+                    position.y + 0.1 * d * fract(position.x),
+                    position.z, 1.0);
+
+    // Transform the position to clip coordinates
+    gl_Position = ModelViewProjectionMatrix * pos;
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying vec4 dummy;
+
+float process(float d)
+{
+    d = fract(3.0 * d);
+
+    return d;
+}
+
+void main(void)
+{
+    // should be declared highp since the multiplication can overflow in
+    // mediump, particularly if mediump is implemented as fp16
+    HIGHP_OR_DEFAULT vec2 FragCoord = gl_FragCoord.xy;
+    float d = fract(FragCoord.x * FragCoord.y * 0.0001);
+
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+    d = process(d);
+    d = process(d);
+    d = process(d);
+    d = process(d);
+    d = process(d);
+
+
+    gl_FragColor = vec4(d, d, d, 1.0);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+attribute vec3 position;
+
+uniform mat4 ModelViewProjectionMatrix;
+
+// Removing this varying causes an inexplicable performance regression
+// with r600g... Keeping it for now.
+varying vec4 dummy;
+
+float process(float d)
+{
+        d = fract(3.0 * d);
+
+    return d;
+}
+
+void main(void)
+{
+    dummy = vec4(1.0);
+
+    float d = fract(position.x);
+
+    #if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+    d = process(d);
+
+
+    vec4 pos = vec4(position.x,
+                    position.y + 0.1 * d * fract(position.x),
+                    position.z, 1.0);
+
+    // Transform the position to clip coordinates
+    gl_Position = ModelViewProjectionMatrix * pos;
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying vec4 dummy;
+
+float process(float d)
+{
+    d = fract(3.0 * d) * fract(3.0 * d);
+    d = fract(sqrt(d));
+
+    return d;
+}
+
+void main(void)
+{
+    // should be declared highp since the multiplication can overflow in
+    // mediump, particularly if mediump is implemented as fp16
+    HIGHP_OR_DEFAULT vec2 FragCoord = gl_FragCoord.xy;
+    float d = fract(FragCoord.x * FragCoord.y * 0.0001);
+
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+    d = process(d);
+    d = process(d);
+    d = process(d);
+    d = process(d);
+    d = process(d);
+
+
+    gl_FragColor = vec4(d, d, d, 1.0);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+attribute vec3 position;
+
+uniform mat4 ModelViewProjectionMatrix;
+uniform int VertexLoops;
+
+// Removing this varying causes an inexplicable performance regression
+// with r600g... Keeping it for now.
+varying vec4 dummy;
+
+void main(void)
+{
+    dummy = vec4(1.0);
+
+    float d = fract(position.x);
+
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+    for (int i = 0; i < VertexLoops; i++)
+        d = fract(3.0 * d);
+
+
+    vec4 pos = vec4(position.x,
+                    position.y + 0.1 * d * fract(position.x),
+                    position.z, 1.0);
+
+    // Transform the position to clip coordinates
+    gl_Position = ModelViewProjectionMatrix * pos;
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying vec4 dummy;
+uniform int FragmentLoops;
+
+void main(void)
+{
+    // should be declared highp since the multiplication can overflow in
+    // mediump, particularly if mediump is implemented as fp16
+    HIGHP_OR_DEFAULT vec2 FragCoord = gl_FragCoord.xy;
+    float d = fract(FragCoord.x * FragCoord.y * 0.0001);
+
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+    d = fract(3.0 * d);
+    d = fract(3.0 * d);
+    d = fract(3.0 * d);
+    d = fract(3.0 * d);
+    d = fract(3.0 * d);
+
+
+    gl_FragColor = vec4(d, d, d, 1.0);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+attribute vec3 position;
+
+uniform mat4 ModelViewProjectionMatrix;
+uniform int VertexLoops;
+
+// Removing this varying causes an inexplicable performance regression
+// with r600g... Keeping it for now.
+varying vec4 dummy;
+
+void main(void)
+{
+    dummy = vec4(1.0);
+
+    float d = fract(position.x);
+
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+    for (int i = 0; i < VertexLoops; i++)
+        d = fract(3.0 * d);
+
+
+    vec4 pos = vec4(position.x,
+                    position.y + 0.1 * d * fract(position.x),
+                    position.z, 1.0);
+
+    // Transform the position to clip coordinates
+    gl_Position = ModelViewProjectionMatrix * pos;
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying vec4 dummy;
+uniform int FragmentLoops;
+
+void main(void)
+{
+    // should be declared highp since the multiplication can overflow in
+    // mediump, particularly if mediump is implemented as fp16
+    HIGHP_OR_DEFAULT vec2 FragCoord = gl_FragCoord.xy;
+    float d = fract(FragCoord.x * FragCoord.y * 0.0001);
+
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+    for (int i = 0; i < 5; i++)
+        d = fract(3.0 * d);
+
+
+    gl_FragColor = vec4(d, d, d, 1.0);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+attribute vec3 position;
+
+uniform mat4 ModelViewProjectionMatrix;
+uniform int VertexLoops;
+
+// Removing this varying causes an inexplicable performance regression
+// with r600g... Keeping it for now.
+varying vec4 dummy;
+
+void main(void)
+{
+    dummy = vec4(1.0);
+
+    float d = fract(position.x);
+
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+    for (int i = 0; i < VertexLoops; i++)
+        d = fract(3.0 * d);
+
+
+    vec4 pos = vec4(position.x,
+                    position.y + 0.1 * d * fract(position.x),
+                    position.z, 1.0);
+
+    // Transform the position to clip coordinates
+    gl_Position = ModelViewProjectionMatrix * pos;
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying vec4 dummy;
+uniform int FragmentLoops;
+
+void main(void)
+{
+    // should be declared highp since the multiplication can overflow in
+    // mediump, particularly if mediump is implemented as fp16
+    HIGHP_OR_DEFAULT vec2 FragCoord = gl_FragCoord.xy;
+    float d = fract(FragCoord.x * FragCoord.y * 0.0001);
+
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+    for (int i = 0; i < FragmentLoops; i++)
+        d = fract(3.0 * d);
+
+
+    gl_FragColor = vec4(d, d, d, 1.0);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+const vec4 MaterialDiffuse = vec4(0.000000, 0.000000, 1.000000, 1.000000);
+const vec4 LightSourcePosition = vec4(20.000000, 20.000000, 10.000000, 1.000000);
+attribute vec3 position;
+attribute vec3 normal;
+attribute vec2 texcoord;
+
+uniform mat4 ModelViewProjectionMatrix;
+uniform mat4 NormalMatrix;
+
+varying vec4 Color;
+varying vec2 TextureCoord;
+
+void main(void)
+{
+    // Transform the normal to eye coordinates
+    vec3 N = normalize(vec3(NormalMatrix * vec4(normal, 1.0)));
+
+    // The LightSourcePosition is actually its direction for directional light
+    vec3 L = normalize(LightSourcePosition.xyz);
+
+    // Multiply the diffuse value by the vertex color (which is fixed in this case)
+    // to get the actual color that we will use to draw this vertex with
+    float diffuse = max(dot(N, L), 0.0);
+    Color = vec4(diffuse * MaterialDiffuse.rgb, MaterialDiffuse.a);
+
+    // Set the texture coordinates as a varying
+    TextureCoord = texcoord;
+
+    // Transform the position to clip coordinates
+    gl_Position = ModelViewProjectionMatrix * vec4(position, 1.0);
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying vec4 Color;
+varying vec2 TextureCoord;
+
+void main(void)
+{
+    gl_FragColor = Color;
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+attribute vec3 position;
+attribute vec3 normal;
+
+uniform mat4 ModelViewProjectionMatrix;
+uniform mat4 NormalMatrix;
+
+varying vec3 Normal;
+
+void main(void)
+{
+    // Transform the normal to eye coordinates
+    Normal = normalize(vec3(NormalMatrix * vec4(normal, 1.0)));
+
+    // Transform the position to clip coordinates
+    gl_Position = ModelViewProjectionMatrix * vec4(position, 1.0);
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+const vec3 LightSourceHalfVector = vec3(0.408248, 0.408248, 0.816497);
+const vec4 LightSourcePosition = vec4(20.000000, 20.000000, 10.000000, 1.000000);
+varying vec3 Normal;
+
+void main(void)
+{
+    const vec4 LightSourceAmbient = vec4(0.1, 0.1, 0.1, 1.0);
+    const vec4 LightSourceDiffuse = vec4(0.8, 0.8, 0.8, 1.0);
+    const vec4 LightSourceSpecular = vec4(0.8, 0.8, 0.8, 1.0);
+    const vec4 MaterialAmbient = vec4(1.0, 1.0, 1.0, 1.0);
+    const vec4 MaterialDiffuse = vec4(0.0, 0.0, 1.0, 1.0);
+    const vec4 MaterialSpecular = vec4(1.0, 1.0, 1.0, 1.0);
+    const float MaterialShininess = 100.0;
+
+    vec3 N = normalize(Normal);
+
+    // In the lighting model we are using here (Blinn-Phong with light at
+    // infinity, viewer at infinity), the light position/direction and the
+    // half vector is constant for the all the fragments.
+    vec3 L = normalize(LightSourcePosition.xyz);
+    vec3 H = normalize(LightSourceHalfVector);
+
+    // Calculate the diffuse color according to Lambertian reflectance
+    vec4 diffuse = MaterialDiffuse * LightSourceDiffuse * max(dot(N, L), 0.0);
+
+    // Calculate the ambient color
+    vec4 ambient = MaterialAmbient * LightSourceAmbient;
+
+    // Calculate the specular color according to the Blinn-Phong model
+    vec4 specular = MaterialSpecular * LightSourceSpecular *
+                    pow(max(dot(N,H), 0.0), MaterialShininess);
+
+    // Calculate the final color
+    gl_FragColor = vec4((ambient + specular + diffuse).xyz, 1.0);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+attribute vec3 position;
+attribute vec3 normal;
+
+uniform mat4 ModelViewProjectionMatrix;
+uniform mat4 NormalMatrix;
+uniform mat4 ModelViewMatrix;
+
+varying vec3 vertex_normal;
+varying vec4 vertex_position;
+
+void main(void)
+{
+    vec4 current_position = vec4(position, 1.0);
+
+    // Transform the normal to eye coordinates
+    vertex_normal = normalize(vec3(NormalMatrix * vec4(normal, 1.0)));
+
+    // Transform the current position to eye coordinates
+    vertex_position = ModelViewMatrix * current_position;
+
+    // Transform the current position to clip coordinates
+    gl_Position = ModelViewProjectionMatrix * current_position;
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+const vec4 MaterialDiffuse = vec4(0.000000, 0.000000, 1.000000, 1.000000);
+const vec4 LightColor0 = vec4(0.800000, 0.800000, 0.800000, 1.000000);
+const vec4 LightSourcePosition0 = vec4(0.000000, 1.000000, 0.000000, 1.000000);
+varying vec3 vertex_normal;
+varying vec4 vertex_position;
+
+vec4
+compute_color(vec4 light_position, vec4 diffuse_light_color)
+{
+    const vec4 lightAmbient = vec4(0.1, 0.1, 0.1, 1.0);
+    const vec4 lightSpecular = vec4(0.8, 0.8, 0.8, 1.0);
+    const vec4 matAmbient = vec4(0.2, 0.2, 0.2, 1.0);
+    const vec4 matSpecular = vec4(1.0, 1.0, 1.0, 1.0);
+    const float matShininess = 100.0;
+    vec3 eye_direction = normalize(-vertex_position.xyz);
+    vec3 light_direction = normalize(light_position.xyz/light_position.w -
+                                     vertex_position.xyz/vertex_position.w);
+    vec3 normalized_normal = normalize(vertex_normal);
+    vec3 reflection = reflect(-light_direction, normalized_normal);
+    float specularTerm = pow(max(0.0, dot(reflection, eye_direction)), matShininess);
+    float diffuseTerm = max(0.0, dot(normalized_normal, light_direction));
+    vec4 specular = (lightSpecular * matSpecular);
+    vec4 ambient = (lightAmbient * matAmbient);
+    vec4 diffuse = (diffuse_light_color * MaterialDiffuse);
+    vec4 result = (specular * specularTerm) + ambient + (diffuse * diffuseTerm);
+    return result;
+}
+
+void main(void)
+{
+    gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
+    gl_FragColor += compute_color(LightSourcePosition0, LightColor0);
+
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+attribute vec3 position;
+attribute vec3 normal;
+
+uniform mat4 ModelViewProjectionMatrix;
+uniform mat4 NormalMatrix;
+uniform mat4 ModelViewMatrix;
+
+varying vec3 vertex_normal;
+varying vec4 vertex_position;
+
+void main(void)
+{
+    vec4 current_position = vec4(position, 1.0);
+
+    // Transform the normal to eye coordinates
+    vertex_normal = normalize(vec3(NormalMatrix * vec4(normal, 1.0)));
+
+    // Transform the current position to eye coordinates
+    vertex_position = ModelViewMatrix * current_position;
+
+    // Transform the current position to clip coordinates
+    gl_Position = ModelViewProjectionMatrix * current_position;
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying vec3 vertex_normal;
+varying vec4 vertex_position;
+
+void main(void)
+{
+    const vec4 OutlineColor = vec4(0.0, 0.0, 0.0, 1.0);
+    const vec2 OutlineThickness = vec2(0.1, 0.4);
+    const vec4 BaseColor = vec4(0.0, 0.3, 0.0, 1.0);
+    const vec4 LightColor = vec4(1.0, 1.0, 1.0, 1.0);
+    const vec4 LightSourcePosition = vec4(4.0, 3.0, 1.0, 1.0);
+    const vec4 DiffuseColor = vec4(0.0, 0.6, 0.0, 1.0);
+    const vec4 SpecularColor = vec4(1.0, 1.0, 1.0, 0.7);
+    const float DiffuseThreshold = 0.1;
+    const float SpecularThreshold = 0.5;
+    const float Shininess = 10.0;
+
+    // Initialize the fragment color with an unlit value.
+    vec4 fragColor = BaseColor;
+
+    // Set up factors for computing diffuse illumination
+    vec3 vertex_light = LightSourcePosition.xyz - vertex_position.xyz;
+    vec3 N = normalize(vertex_normal);
+    vec3 L = normalize(vertex_light);
+    float NdotL = dot(N, L);
+    float maxNdotL = max(NdotL, 0.0);
+    float attenuation = length(LightSourcePosition) / length(vertex_light);
+
+    // See if we have a diffuse contribution...
+    // This will only be true if the interpolated normal and the light
+    // are pointing in the "same" direction, and the attenuation due to
+    // distance allows enough light for diffuse reflection.
+    if (attenuation * maxNdotL >= DiffuseThreshold) {
+        fragColor = LightColor * DiffuseColor;
+    }
+
+    // See if this fragment is part of the silhouette
+    // If it is facing away from the viewer enough not to get any
+    // diffuse illumination contribution, then it is close enough
+    // to the silouhette to be painted with the outline color rather
+    // than the unlit color.
+    vec3 V = normalize(-vertex_position.xyz);
+    if (dot(V, N) <
+        mix(OutlineThickness.x, OutlineThickness.y, maxNdotL)) {
+        fragColor = LightColor * OutlineColor;
+    }
+
+    // See if we have a specular contribution...
+    // If the interpolated normal direction and the light direction
+    // are facing the "same" direction, and the attenuated specular
+    // intensity is strong enough, then we have a contribution.
+    vec3 R = reflect(-L, N);
+    float specularIntensity = pow(max(0.0, dot(R, V)), Shininess);
+    if (NdotL > 0.0 && attenuation * specularIntensity > SpecularThreshold) {
+        fragColor = SpecularColor.a * LightColor * SpecularColor +
+            (1.0 - SpecularColor.a) * fragColor;
+    }
+
+    // Emit the final color
+    gl_FragColor = vec4(fragColor.xyz, 1.0);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+attribute vec3 position;
+attribute vec3 normal;
+
+uniform mat4 ModelViewProjectionMatrix;
+uniform mat4 NormalMatrix;
+
+varying vec3 Normal;
+
+void main(void)
+{
+    // Transform the normal to eye coordinates
+    Normal = normalize(vec3(NormalMatrix * vec4(normal, 1.0)));
+
+    // Transform the position to clip coordinates
+    gl_Position = ModelViewProjectionMatrix * vec4(position, 1.0);
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+const vec3 LightSourceHalfVector = vec3(0.408248, 0.408248, 0.816497);
+const vec4 LightSourcePosition = vec4(20.000000, 20.000000, 10.000000, 1.000000);
+varying vec3 Normal;
+
+void main(void)
+{
+    const vec4 LightSourceAmbient = vec4(0.1, 0.1, 0.1, 1.0);
+    const vec4 LightSourceDiffuse = vec4(0.8, 0.8, 0.8, 1.0);
+    const vec4 LightSourceSpecular = vec4(0.8, 0.8, 0.8, 1.0);
+    const vec4 MaterialAmbient = vec4(1.0, 1.0, 1.0, 1.0);
+    const vec4 MaterialDiffuse = vec4(1.0, 1.0, 1.0, 1.0);
+    const vec4 MaterialSpecular = vec4(0.2, 0.2, 0.2, 1.0);
+    const float MaterialShininess = 100.0;
+
+    vec3 N = normalize(Normal);
+
+    // In the lighting model we are using here (Blinn-Phong with light at
+    // infinity, viewer at infinity), the light position/direction and the
+    // half vector is constant for the all the fragments.
+    vec3 L = normalize(LightSourcePosition.xyz);
+    vec3 H = normalize(LightSourceHalfVector);
+
+    // Calculate the diffuse color according to Lambertian reflectance
+    vec4 diffuse = MaterialDiffuse * LightSourceDiffuse * max(dot(N, L), 0.0);
+
+    // Calculate the ambient color
+    vec4 ambient = MaterialAmbient * LightSourceAmbient;
+
+    // Calculate the specular color according to the Blinn-Phong model
+    vec4 specular = MaterialSpecular * LightSourceSpecular *
+                    pow(max(dot(N,H), 0.0), MaterialShininess);
+
+    // Calculate the final color
+    gl_FragColor = ambient + specular + diffuse;
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+uniform mat4 projection;
+uniform mat4 modelview;
+attribute vec3 vertex;
+varying vec4 color;
+
+void main()
+{
+    vec4 curVertex = vec4(vertex.x, vertex.y, vertex.z, 1.0);
+    gl_Position = projection * modelview * curVertex;
+    color = vec4(0.0, 0.0, 0.0, 1.0);
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying vec4 color;
+
+void main()
+{
+    gl_FragColor = color;
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+// Transformation matrices
+uniform mat4 modelViewMatrix;
+uniform mat4 normalMatrix;
+uniform mat4 projectionMatrix;
+
+// Vertex attributes
+attribute vec3 position;
+attribute vec3 normal;
+attribute vec3 tangent;
+attribute vec2 uv;
+
+// Uniforms
+uniform sampler2D tNormal;
+uniform sampler2D tDisplacement;
+uniform float uDisplacementScale;
+uniform float uDisplacementBias;
+
+// Varyings
+varying vec3 vTangent;
+varying vec3 vBinormal;
+varying vec3 vNormal;
+varying vec2 vUv;
+varying vec3 vViewPosition;
+
+void main()
+{
+    vec4 mvPosition = modelViewMatrix * vec4( position, 1.0 );
+    vViewPosition = -mvPosition.xyz;
+    vNormal = normalize(vec3(normalMatrix * vec4(normal, 1.0)));
+
+    // tangent and binormal vectors
+    vTangent = normalize(vec3(normalMatrix * vec4(tangent, 1.0)));
+    vBinormal = cross( vNormal, vTangent );
+    vBinormal = normalize( vBinormal );
+
+    // texture coordinates
+    vUv = uv;
+
+    // displacement mapping
+    vec3 dv = texture2D( tDisplacement, uv ).xyz;
+    float df = uDisplacementScale * dv.x + uDisplacementBias;
+    vec4 displacedPosition = vec4(vNormal.xyz * df, 0.0 ) + mvPosition;
+    gl_Position = projectionMatrix * displacedPosition;
+
+    vec3 normalTex = texture2D(tNormal, uv).xyz * 2.0 - 1.0;
+    vNormal = vec3(normalMatrix * vec4(normalTex, 1.0));
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+uniform vec3 uAmbientColor;
+uniform vec3 uDiffuseColor;
+uniform vec3 uSpecularColor;
+uniform float uShininess;
+uniform float uOpacity;
+uniform sampler2D tDiffuse1;
+uniform sampler2D tDiffuse2;
+uniform sampler2D tDetail;
+uniform sampler2D tNormal;
+uniform sampler2D tSpecular;
+uniform sampler2D tDisplacement;
+uniform float uNormalScale;
+uniform vec2 uRepeatOverlay;
+uniform vec2 uOffset;
+varying vec3 vTangent;
+varying vec3 vBinormal;
+varying vec3 vNormal;
+varying vec2 vUv;
+uniform vec3 ambientLightColor;
+uniform mat4 viewMatrix;
+
+#define MAX_POINT_LIGHTS 1
+//#define USE_FOG
+//#define FOG_EXP2
+
+#if MAX_POINT_LIGHTS > 0
+uniform vec3 pointLightColor[ MAX_POINT_LIGHTS ];
+uniform vec3 pointLightPosition[ MAX_POINT_LIGHTS ];
+uniform float pointLightDistance[ MAX_POINT_LIGHTS ];
+#endif
+
+varying vec3 vViewPosition;
+
+// CHUNK: fog_pars_fragment
+#ifdef USE_FOG
+uniform vec3 fogColor;
+#ifdef FOG_EXP2
+uniform float fogDensity;
+#else
+uniform float fogNear;
+uniform float fogFar;
+#endif
+#endif
+
+void main() {
+    gl_FragColor = vec4( vec3( 1.0 ), uOpacity );
+    vec3 specularTex = vec3( 1.0 );
+    vec2 uvOverlay = uRepeatOverlay * vUv + uOffset;
+    vec3 normalTex = texture2D( tDetail, uvOverlay ).xyz * 2.0 - 1.0;
+    normalTex.xy *= uNormalScale;
+    normalTex = normalize( normalTex );
+
+    vec4 colDiffuse1 = texture2D( tDiffuse1, uvOverlay );
+    vec4 colDiffuse2 = texture2D( tDiffuse2, uvOverlay );
+    gl_FragColor = gl_FragColor * mix ( colDiffuse1, colDiffuse2, 1.0 - texture2D( tDisplacement, vUv) );
+
+    specularTex = texture2D( tSpecular, uvOverlay ).xyz;
+
+    mat3 tbn= mat3( vTangent, vBinormal, vNormal );
+    vec3 finalNormal = tbn * normalTex;
+    vec3 normal = normalize( finalNormal );
+    vec3 viewPosition = normalize( vViewPosition );
+
+    // point lights
+#if MAX_POINT_LIGHTS > 0
+    vec3 pointDiffuse = vec3( 0.0 );
+    vec3 pointSpecular = vec3( 0.0 );
+    for ( int i = 0; i < MAX_POINT_LIGHTS; i ++ ) {
+        vec4 lPosition = viewMatrix * vec4( pointLightPosition[ i ], 1.0 );
+        // should be highp for correct behaviour if mediump is implemented as fp16
+        HIGHP_OR_DEFAULT vec3 lVector = lPosition.xyz + vViewPosition.xyz;
+        float lDistance = 1.0;
+        if ( pointLightDistance[ i ] > 0.0 )
+            lDistance = 1.0 - min( ( length( lVector ) / pointLightDistance[ i ] ), 1.0 );
+        lVector = normalize( lVector );
+        vec3 pointHalfVector = normalize( lVector + viewPosition );
+        float pointDistance = lDistance;
+        float pointDotNormalHalf = max( dot( normal, pointHalfVector ), 0.0 );
+        float pointDiffuseWeight = max( dot( normal, lVector ), 0.0 );
+        float pointSpecularWeight = specularTex.r * pow( pointDotNormalHalf, uShininess );
+        pointDiffuse += pointDistance * pointLightColor[ i ] * uDiffuseColor * pointDiffuseWeight;
+        pointSpecular += pointDistance * pointLightColor[ i ] * uSpecularColor * pointSpecularWeight * pointDiffuseWeight;
+    }
+#endif
+
+    // all lights contribution summation
+    vec3 totalDiffuse = vec3( 0.0 );
+    vec3 totalSpecular = vec3( 0.0 );
+
+
+#if MAX_POINT_LIGHTS > 0
+    totalDiffuse += pointDiffuse;
+    totalSpecular += pointSpecular;
+#endif
+
+    gl_FragColor.xyz = gl_FragColor.xyz * ( totalDiffuse + ambientLightColor * uAmbientColor + totalSpecular );
+
+    //CHUNK: fog_fragment
+#ifdef USE_FOG
+    float depth = gl_FragCoord.z / gl_FragCoord.w;
+#ifdef FOG_EXP2
+    const float LOG2 = 1.442695;
+    float fogFactor = exp2( - fogDensity * fogDensity * depth * depth * LOG2 );
+    fogFactor = 1.0 - clamp( fogFactor, 0.0, 1.0 );
+#else
+    float fogFactor = smoothstep( fogNear, fogFar, depth );
+#endif
+    gl_FragColor = mix( gl_FragColor, vec4( fogColor, gl_FragColor.w ), fogFactor );
+#endif
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+attribute vec2 position;
+attribute vec2 texcoord;
+
+varying vec2 TextureCoord;
+
+void main(void)
+{
+    gl_Position = vec4(position, 0.0, 1.0);
+
+    TextureCoord = texcoord;
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+const float TextureStepX = 0.015625;
+const float Kernel5 = 0.002659;
+const float Kernel4 = 0.013437;
+const float Kernel3 = 0.047370;
+const float Kernel2 = 0.116512;
+const float Kernel1 = 0.199935;
+const float Kernel0 = 0.239365;
+uniform sampler2D Texture0;
+
+varying vec2 TextureCoord;
+
+void main(void)
+{
+    vec4 result;
+
+    result = 
+texture2D(Texture0, TextureCoord + vec2(-5.0 * TextureStepX, 0.0)) * Kernel5 +
+texture2D(Texture0, TextureCoord + vec2(-4.0 * TextureStepX, 0.0)) * Kernel4 +
+texture2D(Texture0, TextureCoord + vec2(-3.0 * TextureStepX, 0.0)) * Kernel3 +
+texture2D(Texture0, TextureCoord + vec2(-2.0 * TextureStepX, 0.0)) * Kernel2 +
+texture2D(Texture0, TextureCoord + vec2(-1.0 * TextureStepX, 0.0)) * Kernel1 +
+texture2D(Texture0, TextureCoord + vec2(0.0 * TextureStepX, 0.0)) * Kernel0 +
+texture2D(Texture0, TextureCoord + vec2(1.0 * TextureStepX, 0.0)) * Kernel1 +
+texture2D(Texture0, TextureCoord + vec2(2.0 * TextureStepX, 0.0)) * Kernel2 +
+texture2D(Texture0, TextureCoord + vec2(3.0 * TextureStepX, 0.0)) * Kernel3 +
+texture2D(Texture0, TextureCoord + vec2(4.0 * TextureStepX, 0.0)) * Kernel4 +
+texture2D(Texture0, TextureCoord + vec2(5.0 * TextureStepX, 0.0)) * Kernel5 +
+0.0 ;
+
+
+    gl_FragColor = vec4(result.xyz, 1.0);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+uniform mat4 projection;
+uniform mat4 modelview;
+uniform mat3 normalMatrix;
+varying vec3 vertex_normal;
+varying vec4 vertex_position;
+varying vec3 eye_direction;
+attribute vec3 vertex;
+attribute vec3 normal;
+
+vec3 unitvec(vec4 v1, vec4 v2)
+{
+    if (v1.w == 0.0 && v2.w == 0.0)
+        return vec3(v2 - v1);
+    if (v1.w == 0.0)
+        return vec3(-v1);
+    if (v2.w == 0.0)
+        return vec3(v2);
+    return v2.xyz/v2.w - v1.xyz/v1.w;
+}
+
+void main()
+{
+    vec4 curVertex = vec4(vertex.x, vertex.y, vertex.z, 1.0);
+    gl_Position = projection * modelview * curVertex;
+    vertex_normal = normalMatrix * normal;
+    vertex_position = modelview * curVertex;
+    eye_direction = normalize(unitvec(vertex_position, vec4(0.0, 0.0, 0.0, 1.0)));
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+uniform vec4 light0Position;
+varying vec3 vertex_normal;
+varying vec4 vertex_position;
+varying vec3 eye_direction;
+
+vec3 unitvec(vec4 v1, vec4 v2)
+{
+    if (v1.w == 0.0 && v2.w == 0.0)
+        return vec3(v2 - v1);
+    if (v1.w == 0.0)
+        return vec3(-v1);
+    if (v2.w == 0.0)
+        return vec3(v2);
+    return v2.xyz/v2.w - v1.xyz/v1.w;
+}
+
+void main()
+{
+    vec4 lightAmbient = vec4(0.0, 0.0, 0.0, 1.0);
+    vec4 lightDiffuse = vec4(1.0, 1.0, 1.0, 1.0);
+    vec4 lightSpecular = vec4(1.0, 1.0, 1.0, 1.0);
+    vec4 matAmbient = vec4(0.1, 0.1, 0.1, 1.0);
+    vec4 matDiffuse = vec4(0.5, 0.4, 0.7, 1.0);
+    vec4 matSpecular = vec4(1.0, 1.0, 1.0, 1.0);
+    float matShininess = 30.0;
+    vec3 light_direction = normalize(unitvec(vertex_position, light0Position));
+    vec3 normalized_normal = normalize(vertex_normal);
+    vec3 reflection = reflect(-light_direction, normalized_normal);
+    float specularTerm = pow(max(0.0, dot(reflection, eye_direction)), matShininess);
+    float diffuseTerm = max(0.0, dot(normalized_normal, light_direction));
+    vec4 specular = (lightSpecular * matSpecular);
+    vec4 ambient = (lightAmbient * matAmbient);
+    vec4 diffuse = (lightDiffuse * matDiffuse);
+    gl_FragColor = (specular * specularTerm) + ambient + (diffuse * diffuseTerm);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+uniform vec2 uvOffset;
+uniform MEDIUMP_OR_DEFAULT vec2 uvScale;
+
+attribute vec3 position;
+
+varying vec2 vUv;
+
+void main()
+{
+    vUv = uvScale * (position.xy * 0.5 + 0.5) + uvOffset;
+    gl_Position = vec4( position, 1.0);
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+const float TextureStepX = 0.015625;
+const float TiltShift = 0.000000;
+const float Kernel2 = 0.187627;
+const float Kernel1 = 0.206068;
+const float Kernel0 = 0.212609;
+uniform sampler2D Texture0;
+
+varying vec2 vUv;
+
+void main(void)
+{
+    vec4 result;
+    vec2 TextureCoord = vUv;
+
+    float stepX = TextureStepX * abs(TiltShift - TextureCoord.y) / abs(1.0 - TiltShift);
+result = 
+texture2D(Texture0, TextureCoord + vec2(-2.0 * stepX, 0.0)) * Kernel2 +
+texture2D(Texture0, TextureCoord + vec2(-1.0 * stepX, 0.0)) * Kernel1 +
+texture2D(Texture0, TextureCoord + vec2(0.0 * stepX, 0.0)) * Kernel0 +
+texture2D(Texture0, TextureCoord + vec2(1.0 * stepX, 0.0)) * Kernel1 +
+texture2D(Texture0, TextureCoord + vec2(2.0 * stepX, 0.0)) * Kernel2 +
+0.0 ;
+
+
+    gl_FragColor = vec4(result.xyz, 1.0);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+attribute vec2 position;
+attribute vec2 texcoord;
+
+varying vec2 TextureCoord;
+
+void main(void)
+{
+    gl_Position = vec4(position, 0.0, 1.0);
+
+    TextureCoord = texcoord;
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+const float TextureStepY = 0.015625;
+const float Kernel5 = 0.002659;
+const float Kernel4 = 0.013437;
+const float Kernel3 = 0.047370;
+const float Kernel2 = 0.116512;
+const float Kernel1 = 0.199935;
+const float Kernel0 = 0.239365;
+uniform sampler2D Texture0;
+
+varying vec2 TextureCoord;
+
+void main(void)
+{
+    vec4 result;
+
+    result = 
+texture2D(Texture0, TextureCoord + vec2(0.0, -5.0 * TextureStepY)) * Kernel5 +
+texture2D(Texture0, TextureCoord + vec2(0.0, -4.0 * TextureStepY)) * Kernel4 +
+texture2D(Texture0, TextureCoord + vec2(0.0, -3.0 * TextureStepY)) * Kernel3 +
+texture2D(Texture0, TextureCoord + vec2(0.0, -2.0 * TextureStepY)) * Kernel2 +
+texture2D(Texture0, TextureCoord + vec2(0.0, -1.0 * TextureStepY)) * Kernel1 +
+texture2D(Texture0, TextureCoord + vec2(0.0, 0.0 * TextureStepY)) * Kernel0 +
+texture2D(Texture0, TextureCoord + vec2(0.0, 1.0 * TextureStepY)) * Kernel1 +
+texture2D(Texture0, TextureCoord + vec2(0.0, 2.0 * TextureStepY)) * Kernel2 +
+texture2D(Texture0, TextureCoord + vec2(0.0, 3.0 * TextureStepY)) * Kernel3 +
+texture2D(Texture0, TextureCoord + vec2(0.0, 4.0 * TextureStepY)) * Kernel4 +
+texture2D(Texture0, TextureCoord + vec2(0.0, 5.0 * TextureStepY)) * Kernel5 +
+0.0 ;
+
+
+    gl_FragColor = vec4(result.xyz, 1.0);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+uniform mat4 projection;
+uniform mat4 modelview;
+attribute vec3 vertex;
+
+void main()
+{
+    vec4 curVertex = vec4(vertex.x, vertex.y, vertex.z, 1.0);
+    gl_Position = projection * modelview * curVertex;
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+uniform vec4 logoColor;
+
+void main()
+{
+    gl_FragColor = logoColor;
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+uniform vec2 uvOffset;
+uniform MEDIUMP_OR_DEFAULT vec2 uvScale;
+
+attribute vec3 position;
+
+varying vec2 vUv;
+
+void main()
+{
+    vUv = uvScale * (position.xy * 0.5 + 0.5) + uvOffset;
+    gl_Position = vec4( position, 1.0);
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+const float TextureStepY = 0.003906;
+const float TiltShift = 0.000000;
+const float Kernel2 = 0.187627;
+const float Kernel1 = 0.206068;
+const float Kernel0 = 0.212609;
+uniform sampler2D Texture0;
+
+varying vec2 vUv;
+
+void main(void)
+{
+    vec4 result;
+    vec2 TextureCoord = vUv;
+
+    float stepY = TextureStepY * abs(TiltShift - TextureCoord.y) / abs(1.0 - TiltShift);
+result = 
+texture2D(Texture0, TextureCoord + vec2(0.0, -2.0 * stepY)) * Kernel2 +
+texture2D(Texture0, TextureCoord + vec2(0.0, -1.0 * stepY)) * Kernel1 +
+texture2D(Texture0, TextureCoord + vec2(0.0, 0.0 * stepY)) * Kernel0 +
+texture2D(Texture0, TextureCoord + vec2(0.0, 1.0 * stepY)) * Kernel1 +
+texture2D(Texture0, TextureCoord + vec2(0.0, 2.0 * stepY)) * Kernel2 +
+0.0 ;
+
+
+    gl_FragColor = vec4(result.xyz, 1.0);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+uniform mat4 projection;
+uniform mat4 modelview;
+attribute vec3 vertex;
+
+void main()
+{
+    vec4 curVertex = vec4(vertex.x, vertex.y, vertex.z, 1.0);
+    gl_Position = projection * modelview * curVertex;
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+uniform sampler2D tex;
+
+void main()
+{
+    vec2 curPos = gl_FragCoord.xy / 32.0;
+    vec4 color = texture2D(tex, curPos);
+    if (color.w < 0.5)
+        discard;
+    gl_FragColor = color;
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+uniform vec2 uvOffset;
+uniform MEDIUMP_OR_DEFAULT vec2 uvScale;
+
+attribute vec3 position;
+
+varying vec2 vUv;
+
+void main()
+{
+    vUv = uvScale * (position.xy * 0.5 + 0.5) + uvOffset;
+    gl_Position = vec4( position, 1.0);
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+uniform float opacity;
+uniform sampler2D tDiffuse;
+
+varying vec2 vUv;
+
+void main()
+{
+    vec4 texel = texture2D(tDiffuse, vUv);
+    gl_FragColor = opacity * texel;
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+uniform mat4 projection;
+uniform mat4 modelview;
+uniform mat3 normalMatrix;
+varying vec3 vertex_normal;
+varying vec4 vertex_position;
+varying vec3 eye_direction;
+attribute vec3 vertex;
+attribute vec3 normal;
+
+vec3 unitvec(vec4 v1, vec4 v2)
+{
+    if (v1.w == 0.0 && v2.w == 0.0)
+        return vec3(v2 - v1);
+    if (v1.w == 0.0)
+        return vec3(-v1);
+    if (v2.w == 0.0)
+        return vec3(v2);
+    return v2.xyz/v2.w - v1.xyz/v1.w;
+}
+
+void main()
+{
+    vec4 curVertex = vec4(vertex.x, vertex.y, vertex.z, 1.0);
+    gl_Position = projection * modelview * curVertex;
+    vertex_normal = normalMatrix * normal;
+    vertex_position = modelview * curVertex;
+    eye_direction = normalize(unitvec(vertex_position, vec4(0.0, 0.0, 0.0, 1.0)));
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+struct LightSourceParameters
+{
+    vec4 ambient;
+    vec4 diffuse;
+    vec4 specular;
+    vec4 position;
+};
+LightSourceParameters lightSource[3];
+uniform vec4 light0Position;
+uniform vec4 light1Position;
+uniform vec4 light2Position;
+varying vec3 vertex_normal;
+varying vec4 vertex_position;
+varying vec3 eye_direction;
+
+vec3 unitvec(vec4 v1, vec4 v2)
+{
+    if (v1.w == 0.0 && v2.w == 0.0)
+        return vec3(v2 - v1);
+    if (v1.w == 0.0)
+        return vec3(-v1);
+    if (v2.w == 0.0)
+        return vec3(v2);
+    return v2.xyz/v2.w - v1.xyz/v1.w;
+}
+
+void main()
+{
+    lightSource[0] = LightSourceParameters(
+        vec4(0.0, 0.0, 0.0, 1.0),
+        vec4(1.0, 1.0, 1.0, 1.0),
+        vec4(1.0, 1.0, 1.0, 1.0),
+        vec4(0.0, 1.0, 0.0, 0.0)
+    );
+    lightSource[1] = LightSourceParameters(
+        vec4(0.0, 0.0, 0.0, 1.0),
+        vec4(0.3, 0.3, 0.5, 1.0),
+        vec4(0.3, 0.3, 0.5, 1.0),
+        vec4(-1.0, 0.0, 0.0, 0.0)
+    );
+    lightSource[2] = LightSourceParameters(
+        vec4(0.2, 0.2, 0.2, 1.0),
+        vec4(0.2, 0.2, 0.2, 1.0),
+        vec4(0.2, 0.2, 0.2, 1.0),
+        vec4(0.0, -1.0, 0.0, 0.0)
+    );
+    vec4 matAmbient = vec4(0.0, 0.0, 0.0, 1.0);
+    vec4 matDiffuse = vec4(1.0, 0.2, 0.2, 1.0);
+    vec4 matSpecular = vec4(0.5, 0.5, 0.5, 1.0);
+    float matShininess = 20.0;
+    vec4 diffuseSum = vec4(0.0, 0.0, 0.0, 0.0);
+    vec4 specularSum = vec4(0.0, 0.0, 0.0, 0.0);
+    vec4 ambientSum = vec4(0.0, 0.0, 0.0, 0.0);
+    vec3 normalized_normal = normalize(vertex_normal);
+    lightSource[0].position = light0Position;
+    lightSource[1].position = light1Position;
+    lightSource[2].position = light2Position;
+    for (int light = 0; light < 3; light++) {
+        vec4 light_position = lightSource[light].position;
+        vec3 light_direction = normalize(unitvec(vertex_position, light_position));
+        vec3 reflection = reflect(-light_direction, normalized_normal);
+        specularSum += pow(max(0.0, dot(reflection, eye_direction)), matShininess) * lightSource[light].specular;
+        diffuseSum += max(0.0, dot(normalized_normal, light_direction)) * lightSource[light].diffuse;
+        ambientSum += lightSource[light].ambient;
+    }
+    gl_FragColor = (matSpecular * specularSum) + (matAmbient * ambientSum) + (matDiffuse * diffuseSum);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+uniform vec2 uvOffset;
+uniform MEDIUMP_OR_DEFAULT vec2 uvScale;
+
+attribute vec3 position;
+
+varying vec2 vUv;
+
+void main()
+{
+    vUv = uvScale * (position.xy * 0.5 + 0.5) + uvOffset;
+    gl_Position = vec4( position, 1.0);
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+const float TextureStepX = 0.015625;
+const float TiltShift = 0.500000;
+const float Kernel4 = 0.054409;
+const float Kernel3 = 0.087939;
+const float Kernel2 = 0.123913;
+const float Kernel1 = 0.152223;
+const float Kernel0 = 0.163030;
+uniform sampler2D Texture0;
+
+varying vec2 vUv;
+
+void main(void)
+{
+    vec4 result;
+    vec2 TextureCoord = vUv;
+
+    float stepX = TextureStepX * abs(TiltShift - TextureCoord.y) / abs(1.0 - TiltShift);
+result = 
+texture2D(Texture0, TextureCoord + vec2(-4.0 * stepX, 0.0)) * Kernel4 +
+texture2D(Texture0, TextureCoord + vec2(-3.0 * stepX, 0.0)) * Kernel3 +
+texture2D(Texture0, TextureCoord + vec2(-2.0 * stepX, 0.0)) * Kernel2 +
+texture2D(Texture0, TextureCoord + vec2(-1.0 * stepX, 0.0)) * Kernel1 +
+texture2D(Texture0, TextureCoord + vec2(0.0 * stepX, 0.0)) * Kernel0 +
+texture2D(Texture0, TextureCoord + vec2(1.0 * stepX, 0.0)) * Kernel1 +
+texture2D(Texture0, TextureCoord + vec2(2.0 * stepX, 0.0)) * Kernel2 +
+texture2D(Texture0, TextureCoord + vec2(3.0 * stepX, 0.0)) * Kernel3 +
+texture2D(Texture0, TextureCoord + vec2(4.0 * stepX, 0.0)) * Kernel4 +
+0.0 ;
+
+
+    gl_FragColor = vec4(result.xyz, 1.0);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+uniform mat4 projection;
+uniform mat4 modelview;
+attribute vec3 vertex;
+varying vec4 color;
+
+void main()
+{
+    vec4 curVertex = vec4(vertex.x, vertex.y, vertex.z, 1.0);
+    gl_Position = projection * modelview * curVertex;
+    color = vec4(1.0, 1.0, 1.0, 1.0);
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying vec4 color;
+
+void main()
+{
+    gl_FragColor = color;
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+uniform vec2 uvOffset;
+uniform MEDIUMP_OR_DEFAULT vec2 uvScale;
+
+attribute vec3 position;
+
+varying vec2 vUv;
+
+void main()
+{
+    vUv = uvScale * (position.xy * 0.5 + 0.5) + uvOffset;
+    gl_Position = vec4( position, 1.0);
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+const float TextureStepY = 0.015625;
+const float TiltShift = 0.500000;
+const float Kernel4 = 0.054409;
+const float Kernel3 = 0.087939;
+const float Kernel2 = 0.123913;
+const float Kernel1 = 0.152223;
+const float Kernel0 = 0.163030;
+uniform sampler2D Texture0;
+
+varying vec2 vUv;
+
+void main(void)
+{
+    vec4 result;
+    vec2 TextureCoord = vUv;
+
+    float stepY = TextureStepY * abs(TiltShift - TextureCoord.y) / abs(1.0 - TiltShift);
+result = 
+texture2D(Texture0, TextureCoord + vec2(0.0, -4.0 * stepY)) * Kernel4 +
+texture2D(Texture0, TextureCoord + vec2(0.0, -3.0 * stepY)) * Kernel3 +
+texture2D(Texture0, TextureCoord + vec2(0.0, -2.0 * stepY)) * Kernel2 +
+texture2D(Texture0, TextureCoord + vec2(0.0, -1.0 * stepY)) * Kernel1 +
+texture2D(Texture0, TextureCoord + vec2(0.0, 0.0 * stepY)) * Kernel0 +
+texture2D(Texture0, TextureCoord + vec2(0.0, 1.0 * stepY)) * Kernel1 +
+texture2D(Texture0, TextureCoord + vec2(0.0, 2.0 * stepY)) * Kernel2 +
+texture2D(Texture0, TextureCoord + vec2(0.0, 3.0 * stepY)) * Kernel3 +
+texture2D(Texture0, TextureCoord + vec2(0.0, 4.0 * stepY)) * Kernel4 +
+0.0 ;
+
+
+    gl_FragColor = vec4(result.xyz, 1.0);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+uniform mat4 projection;
+uniform mat4 modelview;
+uniform vec3 lightPosition;
+uniform vec3 logoDirection;
+uniform float currentTime;
+attribute vec3 vertex;
+varying vec4 color;
+
+void main()
+{
+    vec4 curVertex = vec4(vertex.x, vertex.y, vertex.z, 1.0);
+    gl_Position = projection * modelview * curVertex;
+    float referenceTime = 15.0;
+    vec3 lightDirection = normalize(lightPosition - vertex);    
+    float c = max(dot(lightDirection, logoDirection), 0.0);
+    c = c * c * c * lightDirection.y;
+    if ((currentTime > referenceTime - 5.0) && (currentTime < referenceTime - 3.0))
+    {
+        c *= 1.0 - (currentTime - (referenceTime - 5.0)) * 0.5;
+    }
+    color = vec4(c, c, (c * 0.78125), 1.0);
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying vec4 color;
+
+void main()
+{
+    gl_FragColor = color;
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+attribute vec3 aVertexPosition;
+attribute vec3 aVertexNormal;
+attribute vec3 aVertexColor;
+attribute vec3 aTextureCoord;
+
+uniform mat4 uWorld;
+uniform mat4 uWorldViewProj;
+uniform mat4 uWorldInvTranspose;
+uniform vec3 uLightPos;
+uniform float uLightRadius;
+uniform vec4 uLightCol;
+uniform vec4 uAmbientCol;
+uniform vec4 uFresnelCol;
+uniform float uFresnelPower;
+uniform float uCurrentTime;
+
+varying vec2 vTextureCoord;
+varying vec4 vWorld;
+varying vec3 vDiffuse;
+varying vec3 vAmbient;
+varying vec3 vFresnel;
+  
+void main(void)
+{ 
+    //Vertex Animation
+    float speed = uCurrentTime / 15.0;
+    float offset = smoothstep(0.0, 1.0, max(0.0, -aVertexPosition.y-0.8) / 10.0);
+    vec3 pos = aVertexPosition +
+        aVertexColor / 12.0 *
+        sin(speed * 15.0 + aVertexPosition.y / 2.0) * (1.0 - offset);
+    pos = pos + aVertexColor / 8.0 *
+        sin(speed * 30.0 + aVertexPosition.y / 0.5) * (1.0 - offset);
+    vec4 pos4 = vec4(pos, 1.0);
+    gl_Position = uWorldViewProj * pos4; 
+
+    vWorld = uWorld * pos4;
+    vec3 vVertexNormal = normalize((uWorldInvTranspose * vec4(aVertexNormal, 1.0)).xyz);
+
+    //diffuse
+    vec3 lightDir = normalize(uLightPos - vWorld.xyz);
+    float diffuseProduct = max(dot(normalize(vVertexNormal.xyz), lightDir), 0.0);
+    float lightFalloff = pow(max(1.0-(distance(uLightPos, vWorld.xyz)/uLightRadius), 0.0),2.0);
+    vDiffuse = uLightCol.rgb * vec3(diffuseProduct * lightFalloff * uLightCol.a);
+
+    //ambient (top)
+    vAmbient = uAmbientCol.rgb * vec3(uAmbientCol.a) * vVertexNormal.y;
+
+    //fresnel
+    vec4 worldPos = uWorld * pos4;
+    vec3 vWorldEyeVec = normalize(worldPos.xyz/worldPos.w); 
+    float fresnelProduct = pow(1.0 - max(abs(dot(vVertexNormal, -vWorldEyeVec)), 0.0), uFresnelPower);
+    vFresnel = uFresnelCol.rgb * vec3(uFresnelCol.a * fresnelProduct);
+
+    // texcoord
+    vTextureCoord = aTextureCoord.xy;
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+uniform sampler2D uSampler;
+uniform sampler2D uSampler1;
+uniform float uCurrentTime;
+  
+varying vec2 vTextureCoord;
+varying vec4 vWorld;
+varying vec3 vDiffuse;
+varying vec3 vAmbient;
+varying vec3 vFresnel;
+
+void main(void)
+{
+    vec4 caustics = texture2D(uSampler1, vec2(vWorld.x / 24.0 + uCurrentTime / 20.0, (vWorld.z - vWorld.y)/48.0 + uCurrentTime / 40.0));
+    vec4 colorMap = texture2D(uSampler, vTextureCoord);
+    float transparency = colorMap.a + pow(vFresnel.r, 2.0) - 0.3;
+    gl_FragColor = vec4(((vAmbient + vDiffuse + caustics.rgb) * colorMap.rgb), transparency);
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+uniform vec2 uvOffset;
+uniform MEDIUMP_OR_DEFAULT vec2 uvScale;
+
+attribute vec3 position;
+
+varying vec2 vUv;
+
+void main()
+{
+    vUv = uvScale * (position.xy * 0.5 + 0.5) + uvOffset;
+    gl_Position = vec4( position, 1.0);
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+uniform float height;
+uniform vec2 resolution;
+uniform sampler2D heightMap;
+
+varying vec2 vUv;
+
+void main()
+{
+    float val = texture2D( heightMap, vUv ).x;
+
+    float valU = texture2D( heightMap, vUv + vec2( 1.0 / resolution.x, 0.0 ) ).x;
+    float valV = texture2D( heightMap, vUv + vec2( 0.0, 1.0 / resolution.y ) ).x;
+
+    gl_FragColor = vec4( ( 0.5 * normalize( vec3( val - valU, val - valV, height  ) ) + 0.5 ), 1.0 );
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+uniform mat4 projection;
+uniform mat4 modelview;
+uniform float currentTime;
+attribute vec2 vertex;
+varying vec4 color;
+
+void main()
+{
+    vec4 curVertex = vec4(vertex.x, vertex.y, 0.0, 1.0);
+    gl_Position = projection * modelview * curVertex;
+    float referenceTime = 15.0;
+    float c = 0.0;
+    if (currentTime > referenceTime * 1.0 - 5.0)
+    {
+        c = (currentTime - (referenceTime * 1.0 - 5.0)) / 2.0;
+    }
+    color = vec4(c, c, c, 1.0);
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying vec4 color;
+
+void main()
+{
+    gl_FragColor = color;
+}
+@@ vertices
+#if defined(GL_ES)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+uniform vec2 uvOffset;
+uniform MEDIUMP_OR_DEFAULT vec2 uvScale;
+
+attribute vec3 position;
+
+varying vec2 vUv;
+
+void main()
+{
+    vUv = uvScale * (position.xy * 0.5 + 0.5) + uvOffset;
+    gl_Position = vec4( position, 1.0);
+}
+@@ fragmentos
+#if defined(GL_ES) && defined(GL_FRAGMENT_PRECISION_HIGH)
+#define HIGHP_OR_DEFAULT highp
+#else
+#define HIGHP_OR_DEFAULT
+#endif
+#if defined(GL_ES)
+#define MEDIUMP_OR_DEFAULT mediump
+#else
+#define MEDIUMP_OR_DEFAULT
+#endif
+#ifdef GL_ES
+precision mediump float;
+#endif
+uniform sampler2D tDiffuse;
+
+varying vec2 vUv;
+
+void main()
+{
+    vec4 texel = texture2D( tDiffuse, vUv );
+
+    vec3 luma = vec3( 0.299, 0.587, 0.114 );
+
+    float v = dot( texel.xyz, luma );
+
+    gl_FragColor = vec4( v, v, v, texel.w );
+}

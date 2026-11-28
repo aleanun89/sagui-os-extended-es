@@ -27243,3 +27243,1701 @@ Código nuevo, sin terceros: `userland/web/rede.c` (cookies, caché, armado de p
 **No hecho / pendiente.** HTTP/2 (no hubo tiempo). `<input type=file>` en los formularios. Aislar `sessionStorage` por pestaña (hoy es por origen y proceso). La jarra no
 tiene lista pública de sufijos (aproximación por etiquetas: `co.uk`, `com.br`...). `localStorage` no emite el evento `storage` a otras pestañas. El tope de pedidos
 por página es 400. No se comprueba SameSite en sub-pestañas ni iframes (no hay).
+
+## D496. Quati: maquetación al estilo de Microsoft Publisher con exportación a PDF de calidad (decidido el 2026-11-26; v8.5.8, rama `v8.5.8-quati`)
+
+Pedido del mantenedor: una aplicación de maquetación en la línea de Pluma, Macaco, Tucán, Arara y PlanoMini, simplificada respecto a Publisher, cuyo punto fuerte sea
+**exportar bien a PDF**. Se llama **Quati** (`/apps/bin/quati`, Inicio > Accesorios; no existe un grupo «Oficina»: está con Pluma, Macaco, Tucán y Arara; icono propio de 16x16
+`arte_mini_quati`); sus archivos son **`.quati`** y Archivos los abre con ella. Licencia GPL v3 (SPDX en la cabecera). **No toca el núcleo del kernel**: el menú Inicio, un icono y
+la asociación de Archivos; lo demás es programa de usuario y libsagui.
+
+**Qué hace.**
+- **Documento de páginas** con tamaño real (A4, A5, A3, A6, Carta, tarjeta de visita 85x55, cuadrado y «personalizado»; vertical u horizontal; márgenes y sangrado), hasta 64 páginas,
+  120 cuadros por página y 96 textos. **Cuadros por capas**: texto enriquecido (fuente, cuerpo, negrita, cursiva, subrayado y color por carácter; alineación, también justificada,
+  e interlineado por texto; **columnas** con canal y margen interior por cuadro), imagen (PNG, JPEG, GIF y BMP; rellenar, ajustar o estirar, con recorte), formas (rectángulo,
+  redondeado, elipse, triángulo, rombo, estrella y flecha, con alfa), líneas (rayas, puntos, flechas), **WordArt** (el de Pluma y Tucán: la libsagui `wordart.h`) y tablas sencillas.
+  Mover, redimensionar, **girar** (cualquier ángulo), alinear (6 modos), distribuir, **agrupar**, traer al frente y enviar atrás, deshacer y rehacer (60 pasos, por copias del
+  documento como Arara), copiar, cortar, pegar y duplicar; un cuadro arrastrado a otra página pasa a ella.
+- **Texto enlazado**: una historia fluye por una cadena de cuadros (de la misma o de otra página); el cuadro que se queda corto lleva un cuadradito rojo «+» y *Continuar en un
+  cuadro nuevo* crea el siguiente (y la página si falta); *Enlazar con otro cuadro* y *Romper el enlace* a mano.
+- **Guías, retícula y ajuste** (imán a guías, márgenes, centro y bordes de la página), **reglas en milímetros** de las que se sacan guías, zoom (rueda con Ctrl, «tamaño real» a 96 ppp),
+  **dos páginas enfrentadas** y **panel de páginas** con miniaturas (nueva, duplicar, borrar, subir, bajar).
+- **Páginas maestras** (cabecera, pie, fondo; el carácter `0x01` es el **número de página automático**), aplicables por página desde el inspector.
+- **Plantillas** (códigos en `quati_plantillas.h`): folleto, tríptico, cartel, tarjeta de visita, tarjetas (10 por hoja), boletín (maestra y texto enlazado por tres páginas), diploma,
+  calendario y etiquetas (24 por hoja). Ejemplos en `rootfs/ejemplos/quati/` (los genera `tools/quati_ejemplos.py`) con un `contactos.csv` sintético.
+- **Combinar correspondencia**: campos `{{nombre}}` en textos, tablas y WordArt; datos de un **CSV** (coma, punto y coma o tabulador; comillas; UTF-8 o Latin-1) o de un **libro de
+  Macaco** (`.mxs`, por `macaco --convertir`, que ya calcula las fórmulas); **una copia del documento por registro** o **varios por hoja** (etiquetas y tarjetas: cada ocurrencia
+  del primer campo es una ranura que toma registros seguidos; la última hoja deja en blanco las que sobran). El resultado es **un solo PDF**.
+- **Imprimir**: el gancho está (*Archivo > Imprimir...*): hoy dice que no hay impresoras y ofrece exportar a PDF; la impresión por red (IPP Everywhere) llegará en otra fase y usará el PDF de Quati.
+- **Formato `.quati`**: JSON legible en UTF-8 (`quati_serializar` / `quati_cargar`, con el lector de `json_mini`); estilos y recursos aparte, cada historia con su texto y los estilos por
+  carácter en una cadena `estilo*cuenta`, y las **imágenes incrustadas** en base64 (o solo por ruta, si se desmarca). Un archivo roto se rechaza sin tocar lo abierto.
+
+**Exportar a PDF (lo que se pidió que fuera bueno).** Una sola descripción de la página (`dib_pagina`) va a un «sumidero»; el de PDF usa la `pdf_escribir` de la libsagui, ampliada para esto
+sin romper a Pluma, Tucán, Macaco, GebraMini ni PlanoMini: `pdfw_ruta_*` (rutas con líneas y curvas de Bézier, relleno y trazo, rayas y puntos), `pdfw_guardar/restaurar`, `pdfw_girar`
+(matriz de giro con senos de cinco cifras), `pdfw_recorte`, `pdfw_opacidad` (`/ExtGState` con `ca` y `CA`), `pdfw_imagem_rgba` (con `/SMask`), `pdfw_cajas` (`/TrimBox` y `/BleedBox`),
+`pdfw_autor` y `pdfw_productor`. **Las imágenes repetidas se guardan una sola vez** (huella de los bytes) y **solo se citan en los recursos de la página las fuentes estándar que se
+usan** (así `pdffonts` no lista fuentes sin incrustar). Calidad:
+  - **Fuentes incrustadas**: Quati trabaja siempre con familias del sistema (DejaVu por defecto, más las de `/apps/fuentes` y `/home/fuentes`) y la `pdf_escribir` incrusta el
+    **subconjunto TrueType** de las usadas (`FontFile2`, con `Widths`); las cursivas sintéticas se inclinan con la matriz de texto. Las familias clásicas (Helvetica, Times, Courier)
+    solo se usan si no hay ninguna fuente del sistema.
+  - **Texto seleccionable y buscable**: cada tramo de una línea es un `Tj` WinAnsi con las anchuras reales; la maquetación (`quati_texto.h`) usa las mismas anchuras
+    (`pdfw_largura_char`) que el PDF, así que pantalla y PDF rompen las líneas igual y el justificado va con `Tw`.
+  - **Imágenes**: un JPEG baseline va **tal cual** (`DCTDecode`, los mismos bytes), recortado con una máscara rectangular; las demás con su resolución completa (RGB con Flate). Los
+    WordArt se dibujan **sobre blanco y sobre negro** y de la diferencia sale el alfa (`wordart_renderizar_rgba`: como todo es mezcla lineal con el fondo, es exacto), que va como
+    máscara suave, a 300 ppp con tope de 2400x1600.
+  - **Vectores como vectores**: formas, líneas, bordes y tablas son rutas; las elipses y los rectángulos redondeados, curvas de Bézier.
+  - **Tamaños exactos**: la hoja mide lo del documento en twips (1/20 pt); con sangrado y/o marcas de corte la hoja del PDF crece (sangrado + 7 mm para las marcas) y lleva `TrimBox` y
+    `BleedBox`; las marcas son ocho trazos fuera de la sangría; lo que sobresale se recorta a la sangría.
+  - Metadatos: título y autor del documento y productor «Quati (SaguiOS)».
+  - **Comprobado** con el validador propio (`tests/pdf_validar.py`: xref con desplazamientos exactos, `Length` de cada flujo, recursos, fuentes con tablas obligatorias y suma de
+    comprobación) y con **FreeType** (`fc-scan` abre cada fuente incrustada y da su juego de caracteres). En el PC de desarrollo **no hay poppler ni qpdf** (`pdffonts`, `pdftotext`,
+    `qpdf`): la prueba los usa **si existen** (fuentes incrustadas, texto extraído y `qpdf --check`); mientras tanto el texto se extrae con el propio validador (los `Tj`).
+
+**Cómo está hecho.** Cinco cabeceras en `userland/programas/` más `quati.c` (la interfaz): `quati_modelo.h` (documento, estilos de carácter con tabla de estilos, historias, cuadros,
+recursos, historial por copias, JSON, CSV y combinar), `quati_texto.h` (maquetación en twips por columnas y cuadros enlazados; posición del cursor y acierto del ratón), `quati_dibujo.h`
+(las formas y el dibujo de cada cuadro; los dos sumideros: el **rasterizador** con antialias —cuatro muestras verticales por píxel y cobertura horizontal exacta—, giros de texto, imágenes y
+WordArt por mapeo inverso, y el de **PDF**), `quati_plantillas.h` y `quati_pdf.h` (exportar, PNG por página, combinar y el **modo sin ventana**: `quati --abrir f | --plantilla nombre
+[--imagen f] [--pdf f [--marcas] [--sangrado dmm]] [--png prefijo [--dpi n]] [--combinar datos.csv [--hoja]] [--guardar g] [--info]`). Unidades: **décimas de milímetro** en el documento y
+**twips** en el texto y el PDF. Componentes de la libsagui reutilizados: `edvista_t` (lienzo con zoom y asas), `inspetor_t`, el selector de color, `pilha_desfazer_t`, `combo_fuentes_t`, la
+barra de menús, `mbotao_t`, `combo_t`, el WordArt, los diálogos y las fuentes de la libfontes. **Lo que Quati añadió a la libsagui**, para que lo usen otras: `json_mini` (el lector y el
+escritor de JSON de Arara, generalizado: cadenas de cualquier largo; Arara conserva su copia, queda por migrarla), las ampliaciones de `pdf_escribir`, `wordart_renderizar_fondo` y
+`_rgba`. Para el portable se añadió a la capa el stub de `ponte_op` y los módulos `gui_progreso`, `unidades_red` y `json_mini` (las unidades de red de D485 dejaron sin enlazar a todas las
+apps portables: Arara tampoco enlazaba en `main`).
+
+**Pruebas.** `tests/h496_quati.py` (con KVM: `sg kvm -c ". ~/.local/saguitools/env.sh; SAGUI_TURNOS=8 tools/turno.sh python3 tests/h496_quati.py"`; `H496_SIN_PORTABLE=1` se salta la parte
+del anfitrión y `H496_SOLO_PORTABLE=1` la de QEMU), con las imágenes sintéticas de `tests/quati_imagenes.py` (un JPEG baseline hecho a mano y un PNG):
+(1) PC, compilación portable: un documento hecho a mano en JSON (maestra con número de página, historia de 2325 caracteres por tres cuadros enlazados en tres páginas con columnas, JPEG,
+PNG recortado, WordArt, tabla, estrella con alfa girada, rectángulo redondeado girado y texto girado) se abre, se guarda y se reabre (ida y vuelta campo a campo) y se exporta a PDF:
+`pdf_validar` lo acepta, la hoja mide lo esperado, **ninguna fuente estándar sin incrustar**, todas subconjuntos TrueType que **FreeType abre**, el texto sale entero y en orden a través de
+los cuadros y las páginas (incluido el número de página de la maestra y el texto girado), el JPEG va con los mismos bytes, hay máscara suave y `ExtGState`, `TrimBox` y `BleedBox`,
+título, autor y productor, y solo cuatro imágenes (JPEG, PNG, WordArt y su máscara: lo demás son vectores); con `--marcas --sangrado 50` la hoja crece lo esperado y están las marcas;
+(2) las nueve plantillas se crean, se exportan a PDF y PNG y validan igual; el boletín enlaza sus tres páginas; un texto que no cabe se marca como desbordado; (3) combinar: un CSV con
+punto y coma, comillas, coma dentro de un campo y UTF-8 da 25 diplomas (una variante por registro), 3 hojas de tarjetas (10 por hoja, la última con huecos en blanco) y 2 de etiquetas, sin
+ningún `{{...}}` sin rellenar y sin repetir fuentes por página; (4) un `.quati` roto o ajeno se rechaza; con ventana (SDL con `dummy`), un guion de ratón crea un cuadro de texto con la
+herramienta, escribe, guarda y el PDF lleva lo escrito; el repositorio portable (`tools/portable_repos.py quati`) compila solo; (5) en SaguiOS (QEMU): el motor sin ventana con el documento de
+prueba, tres plantillas y la combinación con el CSV, sacados por un pendrive y validados en el anfitrión con el mismo rigor; la ventana con clics (herramienta de texto arrastrando, escribir,
+mover el cuadro con el ratón, guardar con Ctrl+S, exportar a PDF por el menú Archivo y reabrir lo guardado); el menú Inicio trae «Quati (maquetación)» y siguen «Apagar...» y «Reiniciar...».
+Capturas `docs/capturas/H496-*.png`.
+
+**Sin hacer (pendiente).** Impresión real (otra fase). Un solo alineado e interlineado por texto (no por párrafo) y sin viñetas, tabuladores ni sangrías; sin separación silábica ni
+kerning; sin estilos de párrafo con nombre. Las tablas son de una línea por celda (sin combinar celdas ni ajustar el alto); los cuadros no admiten texto dentro de las formas (se pone un cuadro
+de texto encima); el texto de los cuadros girados no se edita en la ventana (se quita el giro). Las miniaturas del panel se redibujan enteras en cada repintado. Sin PDF/X ni perfiles de
+color (todo RGB; para imprenta de verdad falta CMYK), sin enlaces ni marcadores en el PDF, y las imágenes PNG con transparencia se mezclan con blanco (la `imagem_t` no guarda alfa). El
+subconjunto TrueType usa la codificación WinAnsi de 8 bits (sin caracteres fuera de Latin-1). Los dos catálogos en y pt_BR están completos para la interfaz; la ayuda también.
+Arara y Quati duplican un lector de JSON (migrar Arara a `json_mini`). Sin Windows/MinGW en el portable.
+
+## D498. Quati: PDF/X-4 y PDF/X-1a para imprenta, perfil ICC propio, conversión a CMYK y comprobador previo (decidido el 2026-11-26; v8.5.8, rama `v8.5.8-quati`)
+
+Pedido del mantenedor («PDF/X primero»), sobre Quati (D496): *Archivo > Exportar a PDF para imprenta* produce PDF/X listos para una imprenta, con el perfil que se elija.
+No toca el núcleo del kernel (solo la libsagui, Quati y herramientas).
+
+**Qué cumple cada perfil.**
+- **PDF/X-4** (de serie): PDF 1.6; sigue el RGB, la transparencia (máscaras suaves y `ExtGState`) y los JPEG sin recomprimir. Cada página lleva `/Group` de transparencia y
+  `/DefaultRGB` con un **perfil sRGB incrustado** (el RGB sin perfil se interpreta como sRGB). `OutputIntent` (`/S /GTS_PDFX`) con `OutputConditionIdentifier`, `OutputCondition`
+  y el `DestOutputProfile` ICC CMYK incrustado (flujo con Flate, `/N 4`). Info: `Title`, `CreationDate`, `ModDate`, `Trapped /False`, `GTS_PDFXVersion (PDF/X-4)`; **XMP** sin comprimir
+  (`dc:title`, `dc:creator`, fechas, `pdf:Producer`, `pdf:Trapped`, `xmpMM:DocumentID/InstanceID/VersionID`, `pdfxid:GTS_PDFXVersion`); `/ID` en el trailer (16 bytes);
+  `TrimBox` y `BleedBox` en cada página (aunque no haya sangrado, entonces valen la hoja); fuentes TrueType incrustadas; sin cifrado, JavaScript, anotaciones ni nada prohibido.
+- **PDF/X-1a:2003** (PDF 1.4): lo mismo, más: **todo en `DeviceCMYK`** (operadores `k`/`K`, ninguno RGB; imágenes `DeviceCMYK`/`DeviceGray`), **sin transparencia** (sin `SMask`, `ca`/`CA`
+  ni `/Group`) y Info con `GTS_PDFXConformance (PDF/X-1a:2003)`. El RGB se convierte a CMYK con `pdfw_rgb_a_cmyk` (GCR sencillo: K = 1 - max(r, g, b), el resto proporcional; **los neutros
+  salen solo con K y el negro puro es K 100 %**, también el del texto); las **imágenes** se convierten píxel a píxel (un JPEG en RGB se decodifica y se recomprime; el de grises va tal cual; las de
+  más de 450 ppp efectivos se bajan a 300 ppp). **Lo que tiene transparencia se aplana**: cada cuadro con alfa (relleno o borde parcial, líneas con alfa) y cada WordArt se dibuja, junto con todo lo
+  que tenga debajo, en una imagen a 300 ppp (menos si es muy grande) que se pone en su lugar; el resto sigue siendo vectorial. Opción de **sobreimpresión** del texto negro (`--sobreimprimir`, casilla del
+  diálogo): `/GSOP gs` con `OP`, `op` y `OPM 1` alrededor del texto K 100 %.
+- **Perfil ICC.** Se genera con `tools/gerar_icc.py` (determinista, comprobado por la prueba): ICC v2.1, clase `prtr`, espacio CMYK, PCS Lab, tablas `lut8` A2B0 (9 puntos por canal) y B2A0, descripción,
+  copyright y blanco; más el sRGB (`mntr`, matriz y curva de 256 puntos). Describe un papel estucado con un modelo simple y la conversión de Quati; **no es una caracterización medida de FOGRA39
+  ni de SWOP**. `OutputConditionIdentifier` «Quati CMYK» sin registro. **Licencia:** obra del proyecto (GPL-3.0-or-later). **No se incluye ningún perfil de la ECI ni de Fogra:** no se pudo comprobar
+  su licencia de redistribución (la descarga no se obtuvo desde el entorno y la página no la deja clara para copiarlos dentro de un repositorio GPL); queda anotado en `docs/terceros.md`. Quien necesite
+  FOGRA39 de verdad lo da con `--icc perfil.icc --condicion FOGRA39` (o en el diálogo): se incrusta **tal cual**, con `RegistryName (http://www.color.org)` si la condición no es «Custom». La conversión
+  a CMYK sigue siendo la de Quati (aproximación) aunque el perfil sea otro, y eso se dice en el comprobador.
+
+**Comprobador previo (preflight)** (`preflight()` en `quati_pdf.h`; *Archivo > Comprobar antes de imprimir*, el diálogo de exportación y `--preflight`): errores (fuente que no se puede incrustar, imágenes que faltan) y
+avisos/notas: imágenes de menos de 150 ppp efectivos (con los ppp), transparencia que se aplanará (X-1a), conversión a CMYK, objetos fuera de la hoja o que sobresalen del sangrado, fondos o imágenes que llegan al
+borde con menos de 3 mm de sangrado, sin sangrado, texto de menos de 5 pt, texto de menos de 8 pt en cuatricromía, líneas más finas de 0,1 mm, título vacío, y qué perfil de salida se usa. Con errores, el
+diálogo pregunta «Exportar igualmente».
+
+**Cómo está hecho.** `pdf_escribir` (libsagui) gana `pdfw_pdfx`, `pdfw_intencion`, `pdfw_perfil_rgb`, `pdfw_negro_sobreimpreso`, `pdfw_fecha` y `pdfw_rgb_a_cmyk`; `pdfw_finalizar` escribe el catálogo con
+`/OutputIntents` y `/Metadata`, el perfil ICC, el XMP, el estado de sobreimpresión y el `/ID`, y **devuelve false si falta un perfil** (un PDF/X sin perfil no es PDF/X). El PDF normal no cambia. Quati añade
+`quati_icc.h` (generado), el aplanado (`aplanar_cuadro`, `dib_pagina_aplanada`), el comprobador y las opciones `--pdfx x4|x1a`, `--icc`, `--condicion`, `--sobreimprimir` y `--preflight`.
+
+**Qué se validó y qué no.** `tests/h498_quati_pdfx.py` con `pdf_validar.validar_pdfx` (reglas que se pueden verificar sin herramienta oficial): versión del PDF, `/ID`, Info, `OutputIntent` y su perfil (cabecera,
+tabla de etiquetas, tamaños de las tablas `lut8`), XMP como XML bien formado con `pdfxid:GTS_PDFXVersion`, `TrimBox` y `BleedBox` dentro de `MediaBox` en cada página, fuentes todas con `FontDescriptor` y archivo,
+nada prohibido, objetos citados existentes y, por perfil, `DefaultRGB`/`Group` (X-4) o solo CMYK, sin RGB ni transparencia (X-1a); además valores concretos de la conversión (negro K 100 %, un azul, los píxeles
+del JPEG), el aplanado, la sobreimpresión, el perfil propio con su condición, el comprobador (cada aviso con un documento hecho para provocarlo) y, en SaguiOS, los mismos PDF y la ventana con todos sus diálogos.
+**No se pudo validar:** no hay **validador libre oficial de PDF/X** (la comprobación de conformidad real es de Acrobat Preflight, callas pdfToolbox o PitStop, de pago); en este equipo **no están** qpdf, Ghostscript ni poppler
+(y no se instalaron: el entorno no permite instalar paquetes), así que no se ha abierto ningún PDF con otro lector ni rasterizado con Ghostscript; la prueba los usa si existen (`qpdf --check`, `gs`, `pdftotext`, `pdffonts`).
+Tampoco se ha comprobado el perfil ICC con LittleCMS ni con otra herramienta de color: solo su estructura.
+
+**Sin hacer (pendiente).** Perfil medido (FOGRA39, SWOP) redistribuible; conversión RGB a CMYK por perfil (hoy GCR sencillo; negro enriquecido, límite de tinta total, colores directos o planos); PDF/X-1a:2001 (1.3) y
+PDF/X-3; trazado de rotura de fondos (`Trapped` siempre `/False`); límite de cobertura de tinta; sobreimpresión de líneas y de otros negros; aplanar solo la parte transparente en vez de la caja entera; `OutputIntent`
+con el perfil de verdad cuando el sistema tenga los de la ECI; comprobador de PDF/X de lo ya escrito (hoy se comprueba el documento antes de exportar, no el PDF).
+
+## D490. SaguiGL 2.0, fase 3a: OpenGL ES 2.0 por la GPU en las Radeon R5xx (Mobility X1400 del Amilo): RI -> R500 y gpu3d v4 (decidido el 2026-11-26; v8.5.7, rama `v8.5.7-x1400`)
+
+**Qué.** Tercera fase de SaguiGL 2.0 (D475, D480) para las Radeon R5xx (X1300-X1950; el objetivo es la Mobility X1400 del Amilo,
+RV515 `1002:7145`): (1) un **traductor de la RI al código de la R500** en la `libsgl` (`sgl_ri_plano.c` + `sgl_r500.c`): el programa de
+vértices para el PVS y el de fragmentos para el US; (2) **gpu3d v4 en el driver de la R5xx** (`gpu3d_r500.c` con `r500_v4.h`); (3) el
+backend de la `libsgl` (`sgl2_gpu.c`) usa ese formato cuando el driver lo anuncia (`gpu3d_v4_caps_t.formato = G3D4_FMT_R500`) y hace una
+**autoprueba escena a escena contra la CPU** que apaga lo que no cuadre; (4) la validación sin la tarjeta: un **simulador de la R500 en el
+PC** (`tests/sgl/r500_sim.h`) contra el intérprete de la RI con todos los sombreadores de es20conf, es20demo, es20ext y glmark2.
+Autorizado por el mantenedor el 2026-11-26 («X1400 lo hará Opus alto»).
+
+**Decisiones.**
+1. **Sin control de flujo en la máquina: la RI se aplana** (`ri_aplanar`). El control de flujo del US y del PVS de la R500 existe, pero
+   equivocarse ahí cuelga la tarjeta y no se puede probar sin ella. El aplanado recorre el programa de forma simbólica con un valor por
+   componente de cada temporal: conocido (de inmediatos: se calcula, con las mismas operaciones que `sgl_ri_cpu.c`, solo las exactas),
+   conocido por los uniformes de ese dibujo (lo calcula la GPU, pero decide saltos) o desconocido. Los **bucles se desenrollan** hasta que no
+   queda ninguna vía dentro (contadores de `for` y condiciones de salida conocidos; también hasta un uniforme, como `loop` de glmark2); los
+   **IF que varían por píxel o vértice son selecciones** con una máscara de ±1 (sin fiarse del signo del cero) y `CMP`; `discard` es un
+   `KIL` con su máscara; los índices de arrays con `a0` conocido pasan a ser fijos. Lo que no tiene final conocido (un `while` que depende
+   de un dato) o un índice que varía por píxel no se aplana: ese programa va por la CPU. El resultado vale para los uniformes de ese dibujo:
+   se apuntan los que decidieron y la `libsgl` traduce **otra variante** (hasta 4 por programa, la menos usada se va) cuando cambian. Sin
+   saltos, el **reparto de registros por intervalos de vida es exacto** y los registros caben (con el código muerto quitado y las máscaras
+   recortadas).
+2. **Las reglas de la máquina, de Mesa 25.2.5 (MIT), sin portar su compilador**: PVS sin leer dos entradas ni dos constantes distintas en
+   una instrucción (MOV a un temporal), MAD de tres temporales con la macro de dos ciclos, CMP de tres temporales bajado a MUL/MAD exacto,
+   ceros de los orígenes sin usar del mismo registro (D386), SIN/COS del PVS en [-pi, pi]; US con la mitad de color y la de alfa y tres
+   orígenes compartidos, las funciones solo en el alfa (el color las copia con SOP), CMP con los argumentos al revés, MOV como MAX sin
+   modificador de salida, SIN/COS con `fract(x / 2pi)`, DDX/DDY como MDH/MDV con B = -1 y NOP en la instrucción anterior, SLT/SGE/SEQ/SNE
+   bajadas a CMP, FLR/TRUNC/POW bajadas, RSQ de |x|, lecturas de textura en bloques con los semáforos solo en la última de cada bloque
+   (D426) y una ALU de espera delante de una lectura que depende de otra del mismo bloque. Las varyings van en 8 coordenadas de 4
+   componentes (el RS escribe los registros 2 ..; los dos colores de v1/v2 se siguen interpolando a 0 y 1 para no tocar la configuración
+   probada) y gl_FragCoord es una coordenada más (la posición de recorte) que el sombreador pasa a ventana con dos constantes escondidas.
+   Lo que la R500 no tiene va por la CPU: `gl_FrontFacing`, `gl_PointCoord`, texturas en el sombreador de vértices.
+3. **Límites del RV515** (comprobados al traducir y otra vez en el kernel): PVS 1024 instrucciones y 32 temporales (30 + 2 para los
+   conflictos), US **512 instrucciones** y 128 temporales, 256 constantes por etapa, 8 coordenadas interpoladas, 16 atributos. Un programa
+   que no cabe va por la CPU (de glmark2, solo `terrain-noise`: seis ruidos simplex).
+4. **Formato del programa en la ABI** (`gpu3d_r5_prog_t` en `abi.h`): una cabecera (instrucciones, temporales, constantes, entradas,
+   coordenadas, unidades de textura y cuáles son cubos) y las palabras, en los dos «textos» de `GPU3D_OP_V4_PROGRAMA` con su 0 final. **El
+   kernel lo comprueba entero** (`r5v4_validar_vs/fs`): operaciones de la lista, ningún bit de predicado, de control de flujo ni de
+   direccionamiento relativo, registros dentro de lo declarado, la salida la última, LAST solo en ella. Un programa raro nunca llega al PVS
+   ni al US: el dibujo se rechaza y lo hace la CPU.
+5. **gpu3d v4 en el driver** (`r5v4_*`, todo por la cola del CP, como v1-v3; ningún registro por MMIO, toda espera con plazo): recursos en
+   un montón de la zona 3D (hasta 96 MB) con la **disposición de Mesa para texturas lineales** (paso de 8 texels, alto potencia de 2 con
+   mipmaps, niveles seguidos, las 6 caras de cada nivel juntas en los cubos; NPOT de un nivel con el paso propio de 16 de D287); un dibujo
+   manda el estado (el programa solo si cambia, con el vaciado y la espera delante, D451; constantes de vértices con `PVS_FLUSH`, de
+   fragmentos sin espera como v2; destino; texturas con mipmaps, cubos, filtros y repetición; Z, **esténcil de las dos caras**, mezcla
+   separada, máscaras, tijera, caras, vista) y los vértices **dentro de las órdenes** (`3D_DRAW_IMMD_2`, el camino de v1/v2 que funciona en el
+   Amilo: cada atributo como 4 floats; índices, tiras y abanicos deshechos en una lista de triángulos por la CPU del kernel, con cada índice
+   comprobado antes). Limpiar es un rectángulo con dos programas propios (`r5v4_prog_limpar`); leer, la CPU desde la VRAM. Los dibujos
+   v1/v2/v3 deshacen antes lo que v4 dejó (`v4_sair`). Va por la CPU (G3D_NAO): polygon offset y el color constante de la mezcla (necesitan
+   coma flotante en el kernel), NPOT con repetición o con mipmaps, un destino de menos de 16 de paso. `inicio 4ff0 8000` en
+   `/sistema/conf/gpu3d-r500.conf` lo apaga; `inicio 4ff0 10000` pone el vaciado y la espera delante de cada dibujo v4; con `2` (D426) cada
+   dibujo se espera y se dice en el registro.
+6. **La autoprueba v4 de la R500** (en la `libsgl`, la primera vez que se abre la GPU): la de siempre (D480) y nueve escenas más,
+   dibujadas por la CPU y por la GPU y comparadas: vértices (rejilla con índices, perspectiva, Z y caras), mipmaps, cubo, esténcil, FBO,
+   control de flujo (bucle, IF por píxel, discard), seno, derivadas y gl_FragCoord. Si una no cuadra se prueban las otras convenciones
+   posibles de la tarjeta (signo de las derivadas, radianes en SIN/COS: `SGL_R5_OP_*`); si ninguna, **eso va por la CPU en ese proceso**
+   (los programas que lo usan, o las texturas o destinos que lo necesitan). La de vértices es la base: si no cuadra, la GPU no se usa. Cada
+   escena deja una línea en el registro del kernel (`[GPU3D] v4 (libsgl): autoprueba R500, ...`; `GPU3D_OP_V4_INFORME` con texto).
+7. De `docs/mesa-trucos.md` (rama `v8.5.7-mesa-trucos`) se aplicó: R5-01 (menos temporales: el reparto exacto tras aplanar), R5-03
+   (bloques de texturas), R5-04 (KIL con -0: las máscaras son ±1), R5-06 (conflictos del PVS), R5-07 sin el control de flujo de la máquina
+   (aplanado, C10/C11/C12 a la vez), R5-08 y C19 (bajadas y trigonometría), R5-09 (lo que no cabe, a la CPU), y la fila de fallos de la
+   R5xx (`US_PIXSIZE` cubre lo que escribe el RS). Quedan: el emparejamiento de operaciones distintas en las dos mitades (R5-02; hoy una
+   operación de la RI es una instrucción), presubtract y literales en línea (R5-05), HyperZ (R5-10), la ruta de constantes rotatoria de
+   Mesa (sin `PVS_FLUSH`) y leer el destino por la GART (D391).
+
+**Validación sin la tarjeta.** QEMU no emula ninguna Radeon. `tests/sgl/r500_sim.h` es un modelo del PVS y del US escrito desde la
+descripción de los campos (independiente del emisor), que además vigila las reglas de la máquina (semáforos, LAST, conflictos del PVS,
+argumento de SIN/COS, lecturas de textura del mismo bloque, KIL con -0). `tests/sgl/es20_r500.c` traduce cada programa del corpus (las
+fuentes que vuelca `SGL2_FONTES=fichero` al enlazar) y compara el simulador con el intérprete de la CPU con entradas al azar.
+Resultado: es20conf + es20demo + es20ext, **44 de 47 programas** traducidos (por la CPU: gl_PointCoord, gl_FrontFacing, texturas en
+vértices), 0 de 11264 píxeles distintos; **glmark2 (33 escenas), 46 de 48** (por la CPU: `terrain-noise`, que no cabe, y el sombreador de
+vértices de `terrain` con texturas), 0 de 11776 píxeles distintos en fp32; con fp24 aproximado (16 bits de mantisa) 63 de 11776 (0,5 %,
+los hashes con `fract` de números grandes). `tests/r500_v4_unidad.c`: el comprobador del kernel acepta los 90 programas traducidos y
+rechaza 691 mutaciones; disposición de texturas, montón, estado, tiras y abanicos. Y una **R500 de mentira en el PC**
+(`tests/sgl/r500_falso.c`: el simulador más un rasterizador sencillo enchufados en `sgl2_gpu.c` con `SGL2_R500_FALSO=1`) hace pasar a
+es20conf, es20ext y es20demo por **todo el camino de la libsgl** (traducción en el primer dibujo, variantes, constantes, limpiezas parciales,
+autoprueba escena a escena, recursos, lecturas): conformidad **156/0** y **106/0**, las cuatro escenas como la CPU salvo bordes (6-30 píxeles
+de 76 800), las nueve escenas de la autoprueba BIEN, limpio con ASan y UBSan; con una «tarjeta» de otras convenciones (seno en radianes,
+derivada vertical al revés) la autoprueba las encuentra y la conformidad sigue 156/0. Lo único que no corre fuera del Amilo es el
+código del kernel que escribe las órdenes (`r5v4_*`; su lógica pura sí, en `r500_v4_unidad`).
+
+**Lo que NO está probado en hardware**: todo lo de la R500 (el formato de las instrucciones, las convenciones de MDH/MDV y de SIN/COS, la
+disposición de las texturas con mipmaps y cubos, el RS con coordenadas de 4 componentes, el esténcil de dos caras, el estado del PVS al
+cambiar de programa). Por eso la autoprueba v4 decide en cada máquina y lo que falle va por la CPU, sin apagar el resto; un cuelgue del CP
+apaga el 3D (vigilante, D244) y la pantalla y el 2D siguen. **Para el Amilo**: `es20demo --informe` (todo en una pasada) y `dmesg > /home/x.txt`.
+
+**Tercera pantalla roja (Amilo, 4c28e689, `gpu3d encender; es20conf` sin es20demo antes).** Fallo de página en 0x78000000 dentro de
+`r5v4_monte_soltar` (en `r5v4_recurso`): el montón tenía `n` = 0x20202020 (texto) y el bucle que desplaza los huecos recorrió la memoria
+hasta el fin del mapa 1:1. **Causa**: `v4r` (los 512 recursos) y el montón se pedían con `kmalloc`, que no pone a cero, en el primer
+`caps`; la limpieza de `soltar_tudo` va antes (al abrir), cuando aún no existen. Un recurso con basura que decía «usado» hacía soltar un
+sitio de un montón que todavía no se había iniciado (con lo que hubiera en esas páginas: texto de otro). Con es20demo antes, la basura
+fue cero por suerte. **Arreglo**: `kcalloc` y el montón iniciado al pedirlo. **Defensas**: el montón lleva una marca a cada lado
+(`magia`, `fim`) y `n <= R5V4_MONTE_N`, comprobados en cada operación (si no, no toca nada); copias negadas de los punteros `v4r`/`v4m`
+lejos de ellos; cada función v4 empieza con `v4_mem_ok`: si algo no cuadra, lo dice en el registro con un volcado (hexadecimal y texto)
+de los punteros y del montón y apaga v4 en ese arranque (ES 2.0 por la CPU), sin leer fuera; un recurso «usado» con un sitio imposible
+se olvida. La R500 falsa del PC no lo reproduce: su montón es el de la libsgl, no el del kernel.
+
+**Lo caro, solo en modo depuración (pedido del mantenedor).** Siempre activo (barato): los límites (`r->id`, `n` del montón), las
+marcas del montón y `v4_mem_ok` con ellas, `kcalloc`, la comprobación de las funciones v4 al elegir el driver, la comparación de CPU
+en `tratar_sistema` (solo escribe si pasa algo), la pantalla roja con CPU, proceso y pila, y el rastro de 4 páginas (solo cuesta al
+caer). **Solo con la depuración del 3D** (`gpu3d_depurar`, apagada de serie): la vigía con DR0/DR1 en cada función v4 (apagada,
+`VIGIA_MARCO` solo mira una variable) y sus dos autopruebas (la primera vez que se enciende, no al arrancar), las copias de los
+punteros y los volcados; los «programa rechazado» de la R500 pasan de todos a los 8 primeros. Se enciende con **`gpu3d depurar si|no`**
+(al momento, root; `INFO_GPU3D_CTL` 7/8) o con `depurar=si` en **`/sistema/conf/gpu3d.conf`** (SAGUI-CONF), que se lee en cada
+`gpu3d encender` si no se cambió a mano; las imágenes de depuración (`tools/debug_conf.py`, D418) lo traen. `gpu3d`, `gpu3d probar` e
+`infopc` dicen si está encendida (`GPU3D_VAR_DEPURAR` en `info_gpu3d_t.variante`). No se hizo con `kconfig`: sus opciones valen en el
+siguiente arranque y un SINO toma el valor de serie de un bit de la imagen que significa «no» (aquí haría falta el contrario).
+
+**Siguiente mejora (medido en el Amilo, D493).** glmark2-es2 a 320x240 por la GPU: todas las escenas a ~48-51 fps (Score 43, igual que
+por la CPU: build 37, texture 112, shading 14, bump 63, effect2d 9, loop 32, conditionals 40). La GPU queda limitada a ~20 ms por cuadro
+por **leer el cuadro desde la VRAM con la CPU** (`r5v4_ler`, la ventana sin caché): leerlo por la GART (CP_DMA a la RAM, D391/D406) o
+presentar sin volver a la RAM (D432) es lo siguiente.
+
+**Pruebas.** `tests/h490_saguigl2_r500.py` (`fuentes`, `traduccion`, `unidad`, `falso`, `glmark2` en QEMU con KVM, `qemu` sin Radeon). Se
+repitieron h475, h480, h486, h285 y h457 (esta con su comprobación de `gpu3d_driver_t` al día: el campo `v4` de D480 va detrás de `desenhar3`).
+
+**Unificación con D491 (al fusionar `v8.5.7-x1400` en `v8.5.7-integracion`, 2026-11-26).** Las dos ramas eligieron sitios distintos
+para decir el formato de los programas; queda un solo mecanismo para los dos drivers y VirGL. **ABI**: el formato va en el campo con nombre `gpu3d_v4_caps_t.formato` (el de D490,
+en el mismo sitio que el `reservado[0]` de D491) y lo que el traductor necesite en `formato_info` (el `reservado[1]` de D491: la
+familia de la R6xx/R7xx); quedan `reservado[8]` y el tamaño no cambia. Números: `G3D4_FMT_TGSI` 0 (VirGL no toca el campo: sigue
+igual), `G3D4_FMT_R600` 1 y `G3D4_FMT_R500` **2** (en la rama era 1; nada publicado lo usaba). **libsgl** (`sgl2_gpu.c`): `G.caps.formato`
+es la única fuente (el `G.r5` de D490 pasa a la macro `G_R500`); `sesion_abrir` no abre la GPU con un formato que no conoce
+(`formato_conhecido`: nunca se manda TGSI a un driver que espera otra cosa); el despacho de cada dibujo es `prog_preparar`
+(TGSI y R600: una traducción por etapa, `prog_gpu` + `traduzir`, que ahora es un `switch`; R500: `r5_variante`, las dos etapas juntas
+con variantes por uniformes); el programa de las **limpiezas parciales** sale de `limpar_programa`: con TGSI, el texto de siempre;
+con los demás, el mismo GLSL (el de D490) compilado una vez a la RI y pasado por el traductor del formato. Para R600 eso da **palabra
+a palabra lo mismo** que la RI hecha a mano de D491 (comprobado en la RV710 y la RV610 al fusionar), así que nada cambia en la tarjeta.
+La autoprueba escena a escena de D490 (`r5_provas`) solo corre con `G_R500`; R600 y VirGL siguen con la de D480. `sgl2_gpu_informe`
+dice también «R600 (D491)». Pruebas: `h480` vigila el mecanismo (campo, TGSI = 0, despacho, VirGL sin tocarlo). Con KVM, tras la fusión: h490, h491, h475, h480, h486, h285, h457, h432 y h81 bien; `make SEM_GPL=1` compila (`h490` añade `sgl_r600` a su lista de fuentes del PC).
+
+## D491. SaguiGL 2.0, fase 3b: OpenGL ES 2.0 por la GPU en las Radeon R6xx/R7xx (HD 4500 del HP dv7) (decidido el 2026-11-26; v8.5.7, rama `v8.5.7-hd4500`)
+
+**Qué.** Tercera fase de SaguiGL 2.0 (D475, D480) para la HD 4500 del HP dv7 (RV710 `1002:9553`) y el resto de R6xx/R7xx: (1) un
+**traductor propio de la RI al código máquina de la R600/R700** en la libsgl (`userland/libsgl/sgl_r600.c`), (2) **gpu3d v4 en el
+driver de las R6xx/R7xx** (`kernel/dispositivos/gpu3d_r600_v4.inc`, incluido en `gpu3d_r600.c`, y la lógica pura en
+`r600_v4_pacotes.c`), (3) un **simulador en el PC** de lo que emite el traductor para validarlo sin hardware (QEMU no emula ninguna
+Radeon) y (4) `sgl2diag`, la orden de diagnóstico para el dv7. Autorizado por el mantenedor (`especialista-drivers`, Opus alto).
+**Sin probar en hardware**: por eso v4 no se anuncia solo (abajo).
+
+**Decisiones.**
+1. **La libsgl traduce, el kernel comprueba.** El driver anuncia en `gpu3d_v4_caps_t.reservado[0]` el formato de los programas
+   (`G3D4_FMT_TGSI` 0, el de VirGL; `G3D4_FMT_R600` 1) y en `reservado[1]` la familia; `sgl2_gpu.c` elige el traductor (`traduzir`) y
+   el programa de las limpiezas parciales se escribe en la RI y se traduce igual. El formato (`kernel/inc/r600_v4.h`): cabecera
+   (GPR, pila, atributos, semánticas del SPI, `gl_FragCoord`/`gl_FrontFacing`, samplers de cubo, la palabra de cada lectura de
+   atributo) + el código tal cual va a la VRAM + una palabra 0 (la capa exige el 0 final, como con el texto de TGSI; no cambia
+   `gpu3d.c`). El kernel copia el programa a su memoria y lo pasa por **`r6v4_validar`** antes de escribir nada en la VRAM: solo
+   cláusulas ALU (sin kcache), TEX y VTX dentro del programa, saltos y bucles a direcciones del flujo y exportaciones a la pantalla
+   (PIXEL 0; POS0 y PARAM); nada de `MEM_*` (escribiría en la memoria), llamadas ni geometría; lecturas solo de los recursos y
+   muestreadores del programa; GPR dentro de los suyos.
+2. **Agrupado VLIW sencillo** (la política del mantenedor sobre Mesa): cada instrucción de la RI se baja a ranuras (una operación por
+   canal; las transcendentes en la t) y forma un grupo; sola cumple siempre las reglas de lectura con el reparto fijo VEC_012/SCL_210
+   (cada fuente lee un solo registro en su ciclo), salvo constantes y literales, que se copian a un auxiliar si no caben. El grupo
+   siguiente se junta con el anterior si no lee lo que este escribe, las ranuras están libres y las reglas (las de `check_vector`,
+   `check_scalar` y `reserve_cfile` de Mesa, `r600_asm.c`, MIT, como en D457) se cumplen. Resultado en glmark2: 2,8 ranuras por grupo.
+3. **Constantes en el «constant file»** (`DX9_CONSTS`, lo de v3 probado en el dv7): uniforme i = origen 256 + i (vértices: constante
+   256 + i; fragmentos: i), con índice por `a0`; se mandan por la cola solo si cambian. Inmediatos como literales (0, 1 y 0,5 con las
+   constantes del ALU). No hay búferes de constantes ni kcache (eso es lo que necesitará Evergreen).
+4. **Control de flujo como el camino TGSI de Mesa** (`r600_shader.c`: `emit_if`, `tgsi_else`, `tgsi_endif`, `tgsi_bgnloop`,
+   `tgsi_endloop`, `tgsi_loop_brk_cont`): `ALU_PUSH_BEFORE` con `PRED_SETNE` + `JUMP`, `ELSE`, `POP`, `LOOP_START_DX10`,
+   `LOOP_END`, `LOOP_BREAK`, `LOOP_CONTINUE`. La pila con la fórmula de `callstack_update_max_depth` (entradas de 8 en las de onda de
+   16 y 32: RV710, RV730, RV610/620, RV630/635; el hardware cuenta de 4 en 4) y una de margen. `discard` = `KILLGT` (con
+   `KILL_ENABLE` y Z tarde). `a0` = `FLOOR` + `FLT_TO_INT` (ranura t) + `MOVA_INT` al empezar cada cláusula que lo usa
+   (`MOVA_GPR_INT` en las R6xx salvo la RV670) y un grupo vacío tras escribir con índice (R6-06 de `mesa-trucos`). SIN/COS con la
+   reducción de `tgsi_setup_trig` (en R7xx la entrada va en «vueltas»; en R6xx en radianes de -pi a pi). Cubos con `CUBE` +
+   `RECIP_IEEE` + `MULADD 1,5` (`tgsi_tex`); derivadas con `GET_GRADIENTS_H/V`; texturas en cláusulas TEX de 8 (una lectura que
+   depende de otra abre cláusula). Solo `gl_PointCoord` no se traduce (los puntos van por la CPU, como con VirGL).
+5. **Entradas de fragmentos como Mesa** (`r600_update_ps_state`): la entrada r en el GPR r, también `gl_FragCoord` (POSITION_ENA,
+   PROVIDE_Z_TO_SPI, `.w` = 1/w en el programa) y `gl_FrontFacing` (FRONT_FACE_ENA, `>= 0`), con semántica 0 y planas.
+6. **Atributos con su formato en cada dibujo**: el sombreador de vértices lee cada atributo de su búfer (160 + k) como en v1-v3 (sin
+   sombreador de lectura aparte); el driver guarda hasta 4 **variantes** por programa, una por formato (1 a 4 floats), cambiando solo
+   `DATA_FORMAT` y `DST_SEL` de esas lecturas (`r6v4_vtx_formato`). Los datos de cada dibujo van a un anillo de 4 MB en la VRAM (al
+   dar la vuelta se espera a la GPU); los atributos intercalados se copian una vez; un atributo constante se repite. 32 bytes de
+   relleno detrás de cada trozo (la lectura MEGA_FETCH es de 32).
+7. **Recursos**: un montón (hasta 96 MB de la zona del 3D) para texturas 2D con niveles, cubos (6 caras por nivel), destinos de color
+   (texturas lineales alineadas, que también se muestrean) y Z/esténcil (mosaico 1D, `DEPTH_8_24`); la disposición de los niveles es la
+   de `r600_texture_size` de Linux (los niveles > 0 ocupan el tamaño redondeado a potencia de 2; el 1 alineado al grupo). Leer un
+   destino: por la GART (CP_DMA a la RAM, D406) si está encendida, si no por la ventana sin caché. Al cambiar de destino se vacían las
+   cachés de color y Z del anterior; la de texturas se invalida solo para lo que cambió.
+8. **Cada dibujo pone todo su estado** (destino, programas, SPI, texturas, atributos, Z, esténcil por cara, mezcla separada con color
+   constante, tijera, vista, caras, desplazamiento de polígonos) salvo las constantes: así nada depende de lo que dejen v1-v3 o la
+   presentación (D432). `modo_sh` 4 = «el motor tiene el estado de v4»; v1, v2, v3 y la presentación deshacen lo que ellos no ponen
+   (`r6v4_sair`). La limpieza entera es un rectángulo con un programa del propio driver.
+9. **No se anuncia solo** (lo de D457 con v3): v4 solo con `inicio 28ffc 40` en `/sistema/conf/gpu3d-r600.conf` (o en
+   `v4_confirmadas`, vacía); `80` lo quita, `100` espera y anota cada dibujo (`r600 v4 sinc`). Aun anunciado, la libsgl hace su
+   autoprueba v4 contra la CPU y, si no cuadra, todo sigue por la CPU; si la GPU deja de responder, el vigilante apaga el 3D como siempre.
+   Y el 3D de las R6xx/R7xx sigue apagado por defecto (`gpu3d encender`).
+
+**Validación sin hardware.** `tests/sgl/r600_sim.c`: un simulador propio (decodifica las palabras con los campos del ISA, no usa nada del
+traductor) que comprueba otra vez las reglas de lectura de cada grupo, ejecuta las cuatro vías con máscaras y la pila (PUSH/POP/ELSE/
+JUMP/LOOP/BREAK/CONTINUE, KILL), las lecturas de vértices (con el formato puesto por `r6v4_vtx_formato`) y de texturas (con cubos), las
+exportaciones, y compara con el intérprete de la RI (48 pruebas al azar por etapa; se descartan las que caen en una discontinuidad o un
+NaN de la CPU, y los índices fuera de su fichero). Cada programa pasa también por `r6v4_validar`. Resultado: **92 programas, todos
+iguales a la CPU en la RV710 (R7xx) y en la RV610 (R6xx)**: 41 de es20conf (más uno con `gl_PointCoord`, por la CPU), 4 de es20demo, 3
+de es20ext y **los 44 sombreadores distintos de las 33 escenas de glmark2** (capturados del glmark2 del PC con Mesa,
+`MESA_SHADER_CAPTURE_PATH`, en `tests/sgl/glmark2_sombreadores.txt`). `tests/r600_v4_unidad.c` (31 928 comprobaciones): la disposición
+de las texturas contra la cuenta de Linux, el comprobador (acepta los programas del driver; rechaza `MEM_SCRATCH`, `MEM_STREAM`,
+kcache, `CALL`, saltos y lecturas fuera, GPR ajenos, exportaciones a Z o POS1...), formatos, double -> float y los registros del estado.
+
+**Lo que el simulador no puede saber** (lo dirá el dv7): si la tarjeta entiende igual el `CUBE` y la orientación de las caras, la escala
+del SIN/COS en R7xx, `MOVA_INT` con `INDEX_MODE_LOOP`, el SPI de `gl_FragCoord`/`gl_FrontFacing`, los recursos de textura del
+sombreador de vértices (160 + 16 + i y muestreadores 18 + i), la disposición de los niveles NPOT y de las caras de los cubos, y el
+rendimiento. Cada una sale en una prueba distinta de `es20conf` (cubos, `discard`, bucles, índice dinámico, caras, mipmaps).
+
+**Evergreen/NI (HD 7600M): no sale con poco esfuerzo; fase 4.** Es otro ISA en lo que importa: sin «constant file» (constantes por
+búferes y `kcache` con `ALU_EXTENDED`), la interpolación la hace el programa (`INTERP_XY/ZW`), otra codificación de CF (`CF_WORD1` con
+`COUNT` de 6 bits, otras instrucciones de bucle y `ALU_POP_AFTER` distintas), el Z y el `CB_SHADER_MASK` exactos y el orden de átomos de
+la tabla de fallos de `mesa-trucos`. Se aprovecha: el agrupado y las reglas de lectura (las mismas con 4 ranuras en Cayman), el simulador
+(con su decodificador cambiado) y todo el lado de la libsgl (formato propio, `traduzir`).
+
+**Cambios en piezas comunes** (lo mínimo): `abi.h` (`G3D4_FMT_TGSI`, `G3D4_FMT_R600` en `reservado[0..1]` de las capacidades v4: la
+X1400 puede usar el mismo hueco con su formato), `sgl2_gpu.c` (`traduzir` y el programa de limpiar en la RI; el gancho del simulador,
+solo en el PC), y la lista de fuentes de la libsgl (`Makefile` `SGL2_SOLO` y `tests/h475_saguigl2.py`). `gpu3d.c` y `sgl_ri.*` sin tocar.
+
+**Falta.** Probarlo en el dv7 (`sgl2diag --ligar --glmark2`); la presentación directa (D432) desde SaguiGL 2.0 (ni VirGL la tiene: pide
+EGL y la capa); puntos y líneas por la GPU; VBO residentes en la VRAM (hoy cada dibujo copia sus vértices); Evergreen.
+
+**Prueba:** `tests/h491_r600_es2.py` (`fuentes`, `unidad`, `simulador`, `qemu`: `sgl2diag` entero en el SaguiOS sin Radeon). Se
+repitieron con KVM h475, h480, h486, h285, h457, h432 y h81 (`SEM_GPL=1` y auditoría): todas bien; h480 y h457 cambiadas (ya no exigen
+que las R6xx/R7xx no tengan v4; h457 ya fallaba desde la D480 por el campo `v4` de `gpu3d_driver_t`).
+
+**Unificación con D490 (al fusionar `v8.5.7-x1400` en `v8.5.7-integracion`, 2026-11-26).** Lo de arriba sobre `reservado[0..1]` y
+`limpar_r600` queda así: un solo mecanismo para los dos drivers y VirGL. **ABI**: el formato va en el campo con nombre `gpu3d_v4_caps_t.formato` (el de D490,
+en el mismo sitio que el `reservado[0]` de D491) y lo que el traductor necesite en `formato_info` (el `reservado[1]` de D491: la
+familia de la R6xx/R7xx); quedan `reservado[8]` y el tamaño no cambia. Números: `G3D4_FMT_TGSI` 0 (VirGL no toca el campo: sigue
+igual), `G3D4_FMT_R600` 1 y `G3D4_FMT_R500` **2** (en la rama era 1; nada publicado lo usaba). **libsgl** (`sgl2_gpu.c`): `G.caps.formato`
+es la única fuente (el `G.r5` de D490 pasa a la macro `G_R500`); `sesion_abrir` no abre la GPU con un formato que no conoce
+(`formato_conhecido`: nunca se manda TGSI a un driver que espera otra cosa); el despacho de cada dibujo es `prog_preparar`
+(TGSI y R600: una traducción por etapa, `prog_gpu` + `traduzir`, que ahora es un `switch`; R500: `r5_variante`, las dos etapas juntas
+con variantes por uniformes); el programa de las **limpiezas parciales** sale de `limpar_programa`: con TGSI, el texto de siempre;
+con los demás, el mismo GLSL (el de D490) compilado una vez a la RI y pasado por el traductor del formato. Para R600 eso da **palabra
+a palabra lo mismo** que la RI hecha a mano de D491 (comprobado en la RV710 y la RV610 al fusionar), así que nada cambia en la tarjeta.
+La autoprueba escena a escena de D490 (`r5_provas`) solo corre con `G_R500`; R600 y VirGL siguen con la de D480. `sgl2_gpu_informe`
+dice también «R600 (D491)». Pruebas: `h480` vigila el mecanismo (campo, TGSI = 0, despacho, VirGL sin tocarlo). Con KVM, tras la fusión: h490, h491, h475, h480, h486, h285, h457, h432 y h81 bien; `make SEM_GPL=1` compila (`h490` añade `sgl_r600` a su lista de fuentes del PC).
+
+**Prueba en el dv7 (2026-11-26, `depurador-drivers`, Opus; rama `v8.5.7-sgl2-motivos`).** `sgl2diag --ligar --glmark2` iba bien
+(autoprueba v4 BIEN, glmark2 436) salvo `es20conf`: 156/0 pero **6 dibujos por la GPU y 74 por la CPU**. El registro tenía la pista:
+ocho «la orden 21 (V4_RECURSO) no se hace: no la admite». El EGL de es20conf pide **Z de 16 con esténcil** y el driver de las
+R6xx/R7xx solo tiene esténcil con `DEPTH_8_24` (`v4_recurso` lo rechaza; el de la R500 lo cambia por dentro al de 24): cada dibujo al
+framebuffer por defecto volvía a intentarlo y caía a la CPU. Arreglos:
+1. **libsgl** (`alvo_gpu`): si el driver rechaza Z 16 + esténcil, pide el de 24 (y lo recuerda en la sesión); `estado` multiplica por 256
+   las unidades de `glPolygonOffset` para que valgan las de un Z de 16 (las de 24 son 2^-24). Sin cambiar el ABI ni los otros drivers.
+2. Con es20conf ya por la GPU salió un fallo real: **«textura de cubo: las seis caras»** (cara +X 221 11 34 en vez de 255 0 0): la RV710
+   mezcla en el filtro lineal los téxeles de las caras vecinas. Los cubos de ES 2.0 no son «seamless»: **`DISABLE_CUBE_WRAP`** (bit 0
+   de `TA_CNTL_AUX`, 0x9508) en el arranque del motor de las R6xx y R7xx, como `r600_emit_seamless_cube_map` de Mesa
+   (`src/gallium/drivers/r600/r600_state.c`) sin `seamless_cube_map`. `tests/r600_3d_unidad.c` lo vigila.
+3. **Motivos de cada vuelta a la CPU**: `sgl2_gpu.c` cuenta cada dibujo o limpieza que no hace la GPU por su motivo (hasta 12 distintos:
+   destino, Z, textura de profundidad, programa con el error del traductor, índices, puntos o líneas, la GPU dejó de responder...);
+   `es20conf`/`es20ext` los imprimen («por la CPU: N x motivo»), `es20demo --informe` también (`sgl2_gpu_motivos`), y al cerrar la sesión
+   o apagar la GPU queda **una línea por motivo** en el registro del kernel. `n_cpu` cuenta ahora también lo que antes salía sin contar
+   (destinos que no están en la GPU, puntos...): por eso es20ext pasa de 9 a 18 «devueltos» con los mismos 34 por la GPU.
+4. **`glGetString(GL_RENDERER)`** dice el camino real (`sgl2_gpu_nome`): «SaguiGL 2.0 (Radeon R7xx)», «(Radeon R6xx)», «(Radeon R5xx)»,
+   «(VirGL)» o «(CPU)»; si la sesión aún no está abierta, la abre (con su autoprueba) para que glmark2 vea lo que se usará.
+5. `gpu3d_r600_v4.inc`: el lote que devuelve el motor a v1 al cerrar la sesión no cabía en 96 palabras (en el dv7, «un lote de ordenes
+   no cupo en su bufer» al cerrar cada sesión: v1 no recuperaba su estado ni su destino allí); ahora 384 (`r600_v4_unidad` lo mide).
+   Y el `Makefile` cuenta los `.inc` del kernel como cabeceras: cambiar `gpu3d_r600_v4.inc` no recompilaba `gpu3d_r600.o`.
+
+Resultado en el dv7 (kernel de prueba por `actualizar_remoto.sh --probar`, sin confirmar): `es20conf` **156/0 con 80 dibujos por la GPU
+y 2 por la CPU** (puntos), `es20ext` 106/0 (34 por la GPU; lo demás, texturas de profundidad: D486), `es20demo --informe` 0 a la CPU,
+glmark2 corto **482** (antes 436) con «SaguiGL 2.0 (Radeon R7xx)»; ni un «no cupo». Queda una sola negativa en el registro por proceso
+(el primer intento del Z de 16 con esténcil). `tests/h490_saguigl2_r500.py falso` repite lo del Z con la R500 de mentira rechazándolo
+(`SGL2_R500_FALSO_SEM_Z16E=1`): los mismos dibujos por la GPU y 156/0. Falta: la X1400 con esta libsgl (el Amilo) y las R6xx.
+
+## D493. Amilo (X1400), primer `es20demo --informe`: EIP=0x20 al volver de `r5v4_recurso`; la vigía de la pila de los drivers v4 (2026-11-26; v8.5.7, `depurador-drivers`)
+
+**El fallo.** Con la imagen de depuración de f107999d, `gpu3d encender` (autoprueba superada) y `es20demo --informe` dieron la pantalla
+roja: excepción 14, ejecución en 0x00000020 (NX, modo kernel), EIP=0x20, EAX=EBX=ECX=1, ESI=0x0105eeb8, EDI=0x00210d94,
+EBP=0x0105edf8, ESP=0x0105ed50.
+
+**Lo que dicen los registros** (con el `kernel.elf` de esa compilación). EDI=0x210d94 es la dirección de vuelta de la llamada
+`drv->v4->recurso(&g)` de `op_dentro` (`gpu3d.c:1767`, `call *0x8(%eax)`). La tabla `r5_v4` está bien (`.rodata` 0x31a280: el tercer
+campo es `r5v4_recurso`, 0x15ac50) y la de la HD 4500 (`r3_v4`) y la de VirGL también: **no es la tabla**. El marco de `op_dentro` tiene
+EBP=0x105eeb8 y reserva 0x168 bytes: su ESP en la llamada es 0x105ed50, el mismo de la pantalla roja, así que el fallo es el `ret` de
+`r5v4_recurso` (que tiene un solo epílogo: `add $0x13c,%esp; pop ebx, esi, edi, ebp; ret`). Lo que sacó ese epílogo, comparado con lo
+que había: EBX=1 (el EDI de `op_dentro`), ESI=0x105eeb8 (su EBP), EDI=0x210d94 (la vuelta), EBP=0x105edf8 (`&g`, el argumento) y la
+vuelta 0x20 (lo que `op_dentro` tenía en `4(%esp)`). Es decir: **las cinco palabras de [0x105ed3c, 0x105ed50) tenían lo que había 8
+bytes más arriba**, como si algo hubiera copiado la pila sobre sí misma dos palabras más abajo durante la llamada. Nada en
+`r5v4_recurso` ni en lo que llama (memset, `g3d_arena_livre`, `r5_criar`, klog, `sincronizar`) escribe ahí; la pantalla roja no dice
+la CPU (era la imagen SMP) ni qué había alrededor. Con esos datos no se puede saber si escribió el código de la CPU 0 (una interrupción,
+otro proceso), la otra CPU o la GPU por DMA: **no se cambia nada del camino v4 a ciegas**; se prepara el diagnóstico que lo dirá.
+
+**Decisiones.**
+1. **La vigía** (`kernel/arch/vigia.c`, `vigia.h`): `VIGIA_MARCO()` en la primera línea de las ocho funciones v4 de la R5xx, de la
+   R6xx/R7xx y de VirGL. Al entrar copia las palabras de alrededor del marco y arma DR0/DR1 de esa CPU sobre el EBP guardado y la
+   vuelta (escritura, 4 bytes). Si escribe la CPU, salta la excepción 1 después de la instrucción culpable: pantalla roja con «VIGIA», la
+   función y el EIP del culpable. Si al salir esas palabras cambiaron **sin** aviso (otra CPU o DMA), se apunta en el registro (antes y
+   después, la CPU y el proceso), se devuelven a su sitio (la función vuelve bien) y la capa apaga el 3D (`vigia_pisada()` en
+   `op_dentro`): el sistema sigue y el `dmesg` se puede guardar. Al arrancar, dos autopruebas: los registros de depuración avisan (si no,
+   sin vigía) y una vuelta pisada con 0x20 (lo del Amilo) vuelve a su sitio. El aviso de una vigía que salió en otra CPU (el proceso
+   cambió de CPU) se ignora y se desarma.
+2. **La pantalla roja** dice también la CPU, el proceso y 16 palabras alrededor de ESP (solo si ESP cae en su pila del kernel), y en la
+   excepción 1, qué vigía saltó.
+3. **Las tablas v4**, con inicializadores con nombre (nunca por posición) en los tres drivers, y el orden de `gpu3d_v4_driver_t` fijado
+   con `_Static_assert`. **La capa** comprueba al elegir el driver que cada función v4 cae dentro del código del kernel
+   (`_kernel_inicio`.. `_texto_fim`, nuevo en `ligacao.ld`): si no, el driver sigue sin v4 (ES 2.0 por la CPU) y lo dice en el registro;
+   `op_dentro` llama por `v4d`, la tabla ya comprobada.
+4. Revisión del resto del camino v4 de la R5xx contra Mesa 25.2.5 (`r300_reg.h`, `r300_state_derived.c`, `r300_texture_desc.c`,
+   `r500_fragprog_emit.c`): ZB_CNTL y ZSTENCILCNTL (las dos caras, funciones y operaciones), REFMASK y REFMASK_BF, RS_IP/RS_INST de 4
+   componentes, `TX_NUM_LEVELS` (= último nivel, bits 26-29) con `TX_MAX_MIP_LEVEL` 0 (el más fino, como Mesa), cubos (las 6 caras de
+   cada nivel seguidas, `TX_FORMAT_CUBIC_MAP`), paso de 8 texels y alto potencia de 2 con mipmaps o cubos, `PVS_FLUSH` antes del código y
+   de las constantes, VAP_CNTL, y `v4_sair` (lo que v1/v2/v3 no vuelven a poner): coincide. `IGNORE_UNCOVERED`: Mesa solo lo pone en el
+   control de flujo, que v4 no usa (aplanado). **Corregido**: al soltar un recurso, `v4_cor_posto`/`v4_z_posto` (dirección de la GPU + 1)
+   se comparaban con el desplazamiento en el montón y no casaban nunca: un recurso nuevo en el mismo sitio y con otro paso heredaba el
+   destino puesto (dibujo con el paso viejo, sin cuelgue). **Dudoso** (lo dirá la autoprueba escena a escena): la disposición de los
+   niveles pequeños de un cubo, y `R500_BORDER_FIX` (bit 31 de `TX_FILTER1`), que Mesa pone siempre en las R5xx (`r300_state.c`) y v1-v4 no (0, lo probado en el Amilo con v1/v2): si los bordes de las texturas con CLAMP_TO_EDGE salen mal en la autoprueba, es lo primero que probar.
+
+**Pruebas.** `h480` (VirGL v4 en QEMU con KVM pasa entero por la vigía): las dos autopruebas bien, ninguna pila pisada, las tablas con
+nombre y `VIGIA_MARCO` en los tres drivers. h490, h491, h475, h486, h285 y h457 con KVM, bien.
+
+**Segunda prueba en el Amilo (kernel e534d245 sobre la imagen SMP+uACPI).** La vigía arranca bien; `es20demo --informe` va todo por
+la GPU (escenas BIEN; triángulo, cubo, fbo y plasma como la CPU salvo bordes; 2 ms por cuadro frente a 4-145 ms) y la vigía dijo
+`[VIGIA] r5v4_ler: salio en la CPU 1 (entro en la 0)`. `es20conf`: 152 bien y 4 mal por redondeo. `glmark2-es2` dio otra pantalla roja
+(nombraba al proceso glmark2; sin foto ni registro).
+
+**La causa probable y su arreglo (núcleo, planificador).** Desde la D165 cualquier CPU entra en el kernel con el cerrojo general, y un
+programa que se quedaba parado DENTRO del kernel (marco del anillo 0: cede en una espera del driver, `gpu3d_respirar` → `ceder`, o en
+`cpu_espera`) podía seguir en otra CPU (`planificador_pode_cpu` solo miraba la máscara). El código del kernel, escrito para un
+procesador, cuenta entre una espera y la siguiente con lo de su CPU: los registros de depuración (la vigía lo vio), la FPU del kernel
+(`fpu_kernel_inicio`), la TSS (`tss_definir_pilha` solo al elegir), el estado a medias del driver. **Decisión**: un programa con su marco
+guardado del anillo 0 solo lo puede tomar la CPU donde paró (`planificador_pode_cpu`, que usan todas las políticas, la elección de la CPU
+ociosa a despertar y el reparto). En modo usuario, o repitiendo su llamada (`SIS_REPETIR`, marco del anillo 3, la forma de casi todas las
+esperas), sigue pudiendo cambiar de CPU. Coste: un programa que espera dentro del kernel espera a que su CPU planifique (como mucho una
+rebanada). **Comprobación permanente**: `tratar_sistema` compara la CPU de entrada y de salida de cada llamada y lo dice en el registro
+(`[SMP] la llamada N del proceso P ... entro en la CPU a y salio en la b`, las 16 primeras): no debe salir nunca. No se puede afirmar que
+esto sea lo que pisó la pila (no se ha reproducido), pero quita el único camino conocido por el que el código del kernel de un proceso
+cambia de CPU a mitad de una llamada; la vigía sigue puesta para decir si vuelve a pasar.
+
+**El redondeo de la R500 (`es20conf`).** Tres de los cuatro (`0,5` → 127 en vez de 128, la mezcla SRC_ALPHA 126 en vez de 128 y
+REVERSE_SUBTRACT 62 en vez de 64, que arrastra el anterior) vienen de que la R5xx trunca la salida a 8 bits (`RB3D_DITHER_CTL` 0, como
+deja Mesa salvo con tramado). Se probó `ROUND` (bits 0 y 2) en v4 y en el Amilo fue peor: 1,0 salía 254 en casi todo (es20conf 124/32);
+se quitó, y v4 trunca como v1-v3. Esas tres pasan a ser tolerancia de la prueba: 1 en la de enteros (un entero mal da 64 de
+diferencia) y 2 en las dos mezclas (el alfa y el resultado truncados, y la segunda parte del resultado de la primera). El cuarto (filtro
+bilineal 128 128 131 frente a 128 131 131) es la precisión de los pesos del filtro de la R5xx, que ES 2.0 no fija: tolerancia 3.
+
+**El registro de la pantalla roja, en la RAM.** El rastro (página de marcas que sobrevive a un reinicio en caliente) pasa a cuatro páginas:
+`excecao_fatal` copia el fin del registro del kernel (12 KB, con la propia excepción y la pantalla roja) a las tres nuevas, y ofrece
+**R para reiniciar en caliente** (8042 y si no un triple fallo; nunca 0xCF9, que puede borrar la RAM) o lo hace sola a los 2 minutos si
+el equipo llevaba más de 60 s encendido (un fallo al arrancar no reinicia en bucle). El arranque siguiente escribe ese registro en el suyo
+como `[RASTRO] | ...` y lo avisa en pantalla: `dmesg | grep RASTRO` (o `dmesg > /logs/x.txt`). Se prefirió a escribir en disco desde la
+pantalla roja (sin interrupciones ni drivers fiables en ese momento). `h05` lo prueba entero en QEMU (R, reinicio, registro anterior en
+el nuevo; `Maquina(reiniciar=True)` quita `-no-reboot`).
+
+**Para el Amilo** (imagen nueva de esta rama): ver `ayudame.md`.
+
+## D494. AoEN: banco de perlas (oro de los mares) y dos mejoras del Muelle para los barcos de pesca (decidido el 2026-11-26; v8.5.7, rama `v8.5.7-aoen-perlas`)
+
+Pedido del mantenedor. Un recurso marítimo nuevo que da **oro** y dos mejoras del Muelle que aceleran a los barcos de pesca.
+
+- **Banco de perlas** (`E_PEARL`, recurso, oro). **10 000** de oro por banco (`PERLA_ORO`). Solo lo recogen los **barcos de pesca**, a un **80 %** de la velocidad con la
+  que ese mismo barco pesca en un banco de peces (`PERLA_FACTOR`; es la tasa de pesca con sus mismas mejoras y bonificaciones de comida, `tasa_recoleccion()`;
+  la bonificación de oro de una civilización no cuenta). Lo entrega el barco en el **Muelle** como entrega la comida (el Muelle acepta oro solo de un barco de
+  pesca). **Como mucho 4 barcos recogen a la vez** de un banco: el quinto, al llegar, mira cada segundo si hay otro banco a menos de 18 casillas con sitio y, si no
+  lo hay, **espera junto a él** sin recoger; al elegir banco (órdenes y siguiente banco tras entregar) se prefieren los que tienen sitio. Los barcos buscan el banco
+  siguiente hasta a 60 casillas (los de peces, 18: las perlas están mar adentro). **La carga del barco es comida u oro:** si se le manda a otro recurso se pierde lo
+  que llevaba (como a los aldeanos, el mismo comportamiento que ya había con las bayas y la madera). Un aldeano no recoge perlas (solo anda hasta el banco). Al
+  vaciarse, el banco desaparece como los peces.
+- **Generador** (`place_perlas`, tras los peces: los mapas con agua sin cambios en lo demás, pero la semilla ya no da el mismo mundo desde ahí: es una entidad más):
+  **2 bancos por jugador** (3 en mapas de 200 o más) en los mapas de **islas, continentes y costa** cuando su muelle tiene mar; ninguno si no hay agua (tierra
+  adentro, tierras altas). El primero a unas 24 casillas del inicio y el segundo a unas 34 (margen ±4 que se relaja si no hay sitio), en **mar abierto** (sin tierra
+  a 3 casillas, nunca a menos de 2: los peces están pegados a la orilla), en la **masa de agua del muelle** del jugador (la del sitio de muelle más cercano a su
+  centro urbano, o la mayor si es un estanque; los barcos llegan siempre), más cerca de su dueño que de los demás (un 10 %, relajado si hace falta), a 20 casillas o
+  más de cualquier inicio y a 8 o más de otro banco. Resultado medido: en islas, 2 bancos para cada jugador en todas las semillas probadas (2, 4, 6 y 8 jugadores),
+  y distancias parecidas. `Entity.variant` guarda para quién se puso (solo lo mira la prueba). No hay editor ni escenarios en AoEN: nada que añadir ahí.
+- **Mejoras del Muelle** (`T_FISH_NETS`, `T_FISH_HULLS`, al final de `TechId`: la máscara de mejoras de las partidas viejas sigue valiendo). Se **suman** y valen para
+  peces y perlas. **Redes de lino trenzado**: Edad del Bronce, 150 de comida y 100 de madera, 40 s; recogida +20 % y velocidad +10 %. **Cascos de cedro y buzos de
+  apnea**: Edad del Hierro, 250 de comida, 150 de madera y 100 de oro, 50 s, requiere las Redes; recogida +25 % y velocidad +15 % (juntas: +45 % y +25 %). Botón en
+  el Muelle con **icono propio** (red con un pez y boyas; casco de cedro con burbujas y una perla, `IC_REDES`, `IC_CASCOS`, dibujados con primitivas), ayuda
+  emergente con coste, tiempo y efecto, motivo si está gris, y al terminar el aviso «Mejora terminada» con su icono y el sonido de siempre. En el barco, la mejora
+  de velocidad multiplica el paso (`walk_step`): el barco «salta» al centro de cada casilla de la ruta al pasar a menos de 0,4, así que la distancia medida crece un
+  poco menos que el multiplicador (x1,09 y x1,21 medidos; 1,10 y 1,25 por fórmula).
+- **Gráfico propio:** no hay sprite de perlas en los datos originales (ni se tocan). `perla_banco_dibujar()` (render.c, solo `gfx_fill` y `gfx_ellipse`, así sale igual por la
+  CPU y por la GPU) dibuja dos ondas que se abren sobre el agua y hasta cuatro **ostras abiertas con su perla**, que se mecen y lanzan un destello en cruz con fase
+  distinta; quedan menos ostras según se vacía el banco. Código propio (GPL-3.0-or-later): no hay terceros que anotar en `docs/terceros.md`. En el minimapa (filtro
+  de recursos) sale como punto rosado claro. **Ficha:** al elegir un banco, icono de oro, «Banco de perlas», «N de oro» y ayuda con las reglas.
+- **La máquina:** (1) sus pesqueros inactivos van a un banco de perlas con sitio y en su mar (`mar_de` == mar del muelle) cuando le **falta oro** (menos de 250), si
+  no a los peces y, si no hay, a las perlas; (2) si le falta oro y hay un pesquero con casi nada encima (≤ 2) pescando comida, se cambia uno por tic a las perlas, y al
+  revés si sobra oro (≥ 1000) y falta comida (< 200); (3) pide hasta 2 pesqueros más si conoce bancos con oro a 45 casillas; (4) **investiga las dos mejoras como
+  economía** (con su colchón menor) solo si tiene al menos un barco de pesca; (5) no manda aldeanos a las perlas ni a las colonias por ellas.
+- **Guardado:** **sin subir la versión del formato (sigue la 6)**: `E_PEARL` va al final de `EntType` y las dos mejoras al final de `TechId` (la máscara cabe en 32
+  bits), `Entity`, `Player` y `Setup` no cambian de tamaño, y la validación (`E_TYPE_COUNT`, `T_COUNT`) los acepta. **Las partidas viejas cargan** (sin bancos ni
+  mejoras); las nuevas con bancos las cargaría una versión anterior como entidades de un tipo desconocido solo si no valida (rechaza el fichero): no hay vuelta atrás
+  para partidas nuevas con perlas en versiones viejas. En red (D461) todo va por las mismas órdenes (`OP_TARGET`, `OP_RESEARCH`), sin mensajes nuevos.
+- **Pruebas:** `tests/h494_aoen_perlas.py` (arnés `tests/aoen_perlas.c`, sin datos del juego original): cálculo de tasas (80 %, +20 %/+45 %, velocidad) por fórmula y en
+  la simulación, límite de 4 barcos, 10 000 de oro, entrega y conservación, cambio de recurso, costes, edades, requisito y tiempos de las mejoras, reparto justo del
+  generador (islas, continentes, costa), la máquina (usa perlas, respeta el límite, investiga), guardar y cargar (también una partida «vieja»), y en SaguiOS la escena
+  `AOEN_ESCENA=perlas` con la ficha y las ayudas (capturas H494-1 a H494-3). Rendimiento: el límite se comprueba recorriendo las entidades una vez por barco que recoge
+  perlas y tic (unos 10 barcos x unas miles de entidades): no se nota; si hiciera falta se cacharía por banco.
+- **No hecho:** reparto con bancos compartidos entre dos jugadores en el centro del mapa, aviso al agotarse un banco y cursor propio sobre un banco con barcos elegidos.
+
+**Nota de adaptación a 12 jugadores (2026-11-28, rama `v8.5.8-aoen-12`, D530).** El mantenedor decidió que las partidas guardadas de 8 jugadores **no tienen que cargar**. Cambios en lo de D494:
+- **Generador:** los bancos se reparten **por vueltas** (primero el banco cercano de todos los jugadores y luego el lejano, no jugador a jugador), para que con 9 a 12 jugadores
+  los últimos no se queden con lo que sobra; la distancia mínima de un banco a cualquier inicio baja de 20 a 0,8 veces la distancia mínima entre inicios (con 12 inicios en el anillo
+  de 100x100 dos vecinos quedan a unas 18 casillas) y no baja de 14. Medido con 3 semillas: islas 160x160 y 12 jugadores, 24 bancos (2 por jugador); costa 100x100 y 12 jugadores,
+  todos con 1 o 2 (antes los primeros se llevaban los dos y los últimos ninguno); lo que falta en continentes es geografía (sin mar en el inicio), como con 8.
+- **IA:** sin cambios de código (las tablas ya eran `MAX_PLAYERS`); prueba nueva con 12 jugadores sin oro (`PERLAS_SIN_ORO`): 3 o más recogen perlas, ningún banco pasa de 4 barcos.
+- **Guardado:** una partida con perlas de 12 jugadores se guarda y se carga con el jugador 12 intacto (`guardar12`); el formato es el **9** (ver la nota de D530).
+- **Prueba:** `h494` suma 12 jugadores al generador (100x100 y 160x160), a la máquina y al guardado.
+
+## D495. AoEN: Castillo, Pólvora, Torre de bombardeo y Galeón cañonero, con arte libre CC0 y camino privado con los gráficos de Age of Empires II (decidido el 2026-11-26; v8.5.7, rama `v8.5.7-aoen-castillo`)
+
+**Pedido del mantenedor.** Cuatro piezas nuevas de la Edad del Hierro con la IA que las usa, gráficos libres y, si el usuario tiene Age of Empires II +
+The Conquerors en `input_share/Age of Empires II/`, los sprites originales de esas tres piezas (sin que nada de AoE II llegue a git, a las imágenes públicas ni a capturas).
+Pruebas: `tests/h495_castillo.py` y las partes `canon` y `canon-aoe2` de `tests/h389_aoen.py` (arnés del PC `tests/aoen_ia.c`).
+
+**Decisión.**
+- **Castillo** (`E_CASTLE`, Hierro, 650 de piedra, 120 s, 2400 PV, 4x4): tres flechas a la vez (alcance 10, daño 9, 1,5 s; mejoras de torres); no hay guarnición porque AoEN
+  no la tiene. **Pólvora** (`T_GUNPOWDER`, 400 de comida + 300 de oro, 60 s, en el Castillo) desbloquea: **Torre de bombardeo** (`E_BOMBARD`, 50 madera + 100 oro + 150
+  piedra, 50 s, 2x2, `bld_tech_req`): bala de cañón cada 4 s, alcance 3-11 con **alcance mínimo 3**, daño 28 / 70 a edificios / x1,5 a barcos, explosión de radio 1 con la
+  mitad del daño (regla de fuego amigo igual que la catapulta), prioridad barcos > unidades > edificios; y **Galeón cañonero** (`E_GALLEON`, Muelle, 150 madera + 150 oro,
+  `unit_tech_req`): alcance 9, daño 22/55, x1,5 a barcos, radio 0,9, el barco más fuerte. Proyectil de tipo 4 (`shots`) con estela y fogonazo, y cañonazo **generado**
+  (`cannon_sound`), sin muestras de terceros.
+- **Partidas guardadas, formato 7 (superado por el 8 tras la fusión con D494, ver la nota al final).** Insertar tipos desplaza los números de las unidades, los animales y los recursos: se sube `SAVE_VERSION` a 7 y las de formato 5 y 6 se
+  convierten al cargar con `tipo_antiguo` (`type`, cola de producción y el animal de la carne). Alternativa descartada: añadir los tipos al final del enum (no mueve nada pero
+  rompe `is_building`/`bld_def[t]`/`unit_def[t - E_VILLAGER]`, que son rangos, en 70 sitios). Si otra rama añade tipos, hay que sumar su salto a `tipo_antiguo`.
+- **IA:** Castillo en el Hierro (normal y difícil) con ahorro de piedra y 5-8 aldeanos a la obra; investiga Pólvora con las demás mejoras; torres de bombardeo (1 normal, 3
+  difícil; la primera junto al muelle) y galeones en vez de trirremes. Se probó con IA contra IA en 25 min en tierra y en islas (los dos niveles usan las cuatro piezas).
+- **Arte libre** (CC0; paleta y escala de AoEN): castillo de feudalwars, torre de feudalwars con cañón y estandarte dibujados, galeón de City Building Game Art con velas del
+  color del jugador. Se guardan ya convertidos (215 KB, PNG RGBA con «alfa 254 = color del jugador») y se compilan dentro del ejecutable con `.incbin`; `arte.c` los
+  pasa a la **paleta del juego** al arrancar (así valen para CPU, GPU, niebla y sombras sin tocar el dibujo). `tools/aoen_arte_libre.sh` los rehace con sumas fijas. Licencias
+  y autores en `docs/terceros.md`. No se usó Blender: las ocho vistas ya vienen renderizadas en las direcciones que AoEN necesita (E, SE, S, SO, O, NO, N, NE en pantalla).
+- **Camino privado con Age of Empires II.** `arte.c` busca `AOEN_AOE2` o `/jogos/AOE2/Data` (`graphics.drs` e `interfac.drs`); si los encuentra, sustituye el arte libre de las
+  tres piezas por los SLP originales (castillo 302, torre de bombardeo 2549, galeón = casco 4244 + velas 4245, de The Conquerors), reducidos a 2/3 (casilla de 96x48 a 64x32) y
+  convertidos a la paleta de AoEN; el color del jugador de AoE II (8 tonos, índices 16 x (jugador+1) + 0..7) pasa a la rampa de 16 tonos de AoEN (`slp_load2` salta las
+  órdenes de contorno de AoE II). `tools/copiar_jogos.sh` copia esos dos DRS a `/jogos/AOE2/Data` **solo con INPUT_SHARE** (imágenes privadas); las públicas siguen con el arte
+  libre. **Reglas:** nada de AoE II a git, ni recortes, ni capturas versionadas; la prueba (`canon-aoe2`) se salta sola sin los datos y comprueba que no hay `.drs` en git.
+
+**No hecho / pendiente.** Sonidos de AoE II para el cañón (no encajan con lo generado; el camino privado solo cambia gráficos). Ids de AoE II reconocidos a ojo con una sola
+edición de The Conquerors: otras ediciones podrían numerar distinto (cae al arte libre). Ruina del castillo al caer (hoy desaparece como los demás edificios), guarnición y
+otros castillos únicos de cada civilización. La prueba visual del camino privado se hizo en el PC con el decodificador, no con captura (no se versiona nada). Cañón de la
+torre de bombardeo poco visible en el arte libre (hierro oscuro sobre madera oscura). Medidas de rendimiento: no se tocó el bucle caliente; solo se añade una pasada de
+conversión de ~60 000 píxeles al arrancar.
+
+**Nota de fusión D494 + D495 (2026-11-26, rama `v8.5.7-aoen-union`).** Las dos ramas partían del mismo punto. Orden final de tipos: Castillo y Torre de bombardeo tras la Maravilla,
+Galeón tras el carro mercante, `E_PEARL` al final (tras `E_RELIC`); tecnologías: ..., `T_LOGISTICS`, `T_FISH_NETS`, `T_FISH_HULLS`, `T_GUNPOWDER` (la Pólvora pasa del bit 27 al 29 para no
+chocar con las Redes de las partidas del 6 con perlas; `T_COUNT` = 30, caben 32). `SAVE_VERSION` sube a **8**: `tipo_antiguo` convierte las de formato 5 y 6 (también las del 6 con perlas, cuyo
+`E_PEARL` antiguo, `E_RELIC`+1, cae justo en el de hoy) y `world_load` corrige los bits de las del 7 (rama del Castillo, sin publicar). Conflictos resueltos a mano: `game.h` (TechId), `game.c`
+(`tech_def`), `ia.c` (la máquina pide galeones con Pólvora y a la vez manda pesqueros a las perlas; la lógica de guerra naval usa `naval_guerra`), `tests/h389_aoen.py` (Muelle con galeón y
+mejoras, y Castillo), `docs/decisoes.md`; además `ui_comun.c` (tabla de iconos de mejoras reordenada). Tabla completa en `docs/aoen.md`.
+
+**Nota de adaptación a 12 jugadores (2026-11-28, rama `v8.5.8-aoen-12`, D530).** Las partidas guardadas de 8 jugadores ya no cargan (formato **9**): se **quitó `tipo_antiguo`** y las conversiones de los formatos 5, 6 y 7
+(`world_load` solo acepta el 9; `SETUP_TAM_V5` también desaparece) y las pruebas que reescribían partidas antiguas ahora comprueban que se **rechazan** y que la partida en marcha queda intacta.
+- **Color de jugador 9 a 12:** el arte libre y los sprites de AoE II llegan al motor con el color de jugador marcado (`pc`: el estandarte, las velas), no con un color fijo: los píxeles de la rampa de jugador de
+  AoE II (solo 8 en su SLP) pasan al convertirse a la rampa de 16 tonos de AoEN, que se desplaza con `poff_color` (rampas propias 9 a 12 de `render.c`), igual que el arte libre. Así los 12 colores salen por el mismo camino
+  y no hay que recolorear nada aparte. Se cambió el color 11 de **blanco a lima** (160, 235, 40): el blanco quedaba a 18 de distancia CIELAB del gris del jugador 7 y a 12 en los tonos medios (se confundían);
+  ahora el peor par de los 12 está a 31,6 (pleno brillo) y 21,5 (tono medio), y los colores medios de los estandartes del Castillo, de la Torre de bombardeo y de las velas del Galeón se distinguen (peor par 20,5).
+  Prueba: `tests/aoen_area.py` (`colores` y `arte_colores`).
+- **IA:** partidas de IA contra IA de 12 jugadores (mapa de tierra y de islas, 2 semillas, 25 min): 19 castillos, 8 Pólvoras, bombardas y galeones; con AddressSanitizer/UBSan limpio. Los iconos, el minimapa y las banderas ya usaban `pcolor`.
+- **Red:** en `red.c`, `NENL` (enlaces del anfitrión) pasa de 8 a `MAX_PLAYERS`: con 12 plazas hacen falta hasta 11 clientes. Prueba nueva en `h461` (10 personas + 2 de la máquina, mapa de islas con perlas): misma suma en los 60 turnos.
+
+## D492. `actualizar-arranque`: cambiar la zona de arranque de una máquina por SSH, sin regrabar el pendrive (decidido el 2026-11-26; v8.5.7, rama `v8.5.7-actualizar-arranque`)
+
+**Problema.** Para probar un kernel corregido en una máquina real (el Amilo, con la imagen de depuración de D418, sshd y
+root) había que volver a grabar el pendrive cada vez. `arranque probar` (D392) ya arranca un kernel UNA vez, pero no
+cambia la etapa 2 ni la cabecera, y lo que se quiere a menudo es dejar la máquina con la zona de arranque de una imagen
+nueva entera (etapa 2, kernel e initramfs) conservando sus datos.
+
+**Decisión.**
+
+1. **`actualizar-arranque FICHERO`** (userland, solo root, **estático**: se sube suelto a una máquina que no lo trae y no
+   depende de sus `.so`). FICHERO es un **extracto** (`tools/extraer_arranque.py IMAGEN`: el MBR, la cabecera, la etapa
+   2, el kernel, el ramdisk y los EBR de las lógicas; unos 3 MB; formato `SGZONA1`: un sector con el sha256 de los datos,
+   una nota y hasta 32 piezas LBA/sectores, y detrás los sectores) o la propia **imagen** `.img` si mide menos de 2 GB
+   (`posicionar` es de 32 bits con signo; las persistentes miden más: entonces, el extracto).
+2. **Antes de escribir nada, comprueba:** la zona entera (SGHD, etapa 2 con la marca SGE2, `kernel.bin` por su primera
+   instrucción y su BSS, sumas `CAB_K_SOMA`/`CAB_R_SOMA`, SGFS entero, sha256 del extracto, no es un CD); que la **tabla de
+   particiones** del fichero es la del disco (tipo, inicio y tamaño de cada primaria y de cada lógica; la de SaguiOS en
+   el mismo sitio, su tamaño puede ser otro); que **cabe** en sitio libre de la partición de SaguiOS; y que la **versión**
+   del kernel nuevo (su texto «versión vX» del saludo) es la de la raíz (`/sistema/raiz/versao`): con otra, `raiz.c` no
+   monta la raíz y la live arranca en el modo rescate, **sin sshd** (la máquina quedaría inaccesible). Si algo no cuadra,
+   se niega y lo explica (`--tabla-distinta` y `--sin-comprobar-version` lo fuerzan). `--comprobar` solo hace esto.
+3. **Escritura A/B, como `arranque etapa2` y `confirmar` (D392).** Las piezas nuevas van a **sitio libre** de la
+   partición 0xDA (la etapa 2 en sus primeros 8 MB, por el MBR por CHS), nunca encima de lo que arranca ahora ni de los
+   tramos de las ranuras de D392; se escriben y se releen; la cabecera se relee (tiene que seguir igual que al empezar)
+   y se cambia la **última, en una escritura de un sector**. Un corte antes deja el disco como estaba; el riesgo que
+   queda es el de siempre (ese sector, D392 riesgo a). La siguiente actualización usa el sitio de la anterior. Luego
+   `desmontar("*")` (como `sync`), se relee la cabecera y se comprueban las sumas de lo que apunta. `--sin-ramdisk`:
+   solo el kernel (la etapa 2 y el ramdisk siguen; la dirección del ramdisk, la del kernel nuevo).
+4. **La cabecera nueva** es la de la imagen salvo lo propio de esta instalación, que se toma del disco (lo que conserva el
+   instalador o cambia el propio sistema): 128-131 (`pantalla --guardar`), 136 (`CAB_SIS_SETORES`), 144-155
+   (`CAB_ID_INSTALACAO`: la raíz instalada lleva el mismo, D379), 163 (`CAB_RAIZ_OPC`), 192-255 (`kconfig`) y los bits
+   smp/ioapic/uacpi de `arranque opciones`. Así una imagen compilada con otras opciones de prueba (`--acel2d`, `--gpu3d`…)
+   las trae, que es lo que se quiere al probar un kernel. `--opciones-del-disco` conserva todas las del disco (solo
+   cambia dónde está cada pieza). Se imprime qué grupos de bytes cambian. Las ranuras de D392 (256-511) quedan **a cero**:
+   con un último bueno fijado, la etapa 2 no arrancaría el kernel nuevo.
+5. **Copia para volver.** Antes de tocar el disco se guarda la zona actual (MBR, cabecera con sus ranuras, etapa 2,
+   kernel, ramdisk y EBR, en el mismo formato) en `/home/actualizar-arranque/anterior.sgza` si `/home` es una partición
+   de un disco montada con escritura, si no en la SAGUI-CONF montada (o `--copia CARPETA`); se escribe como `.nuevo`, se
+   relee (sha256) y **solo tras escribir bien el disco** pasa a `anterior.sgza` (la de antes, a `anterior-2.sgza`). Un
+   `historial.txt` al lado anota cada cambio (y el registro del sistema). `--volver` usa esa copia por el mismo camino
+   (misma tabla e identificador de instalación; la cabecera de la copia entera, salvo la disposición) y guarda a su vez
+   la de ahora: dos `--volver` seguidos se anulan.
+6. **`--estado`**: la disposición, versión y sha256 del kernel del disco, si **este arranque** usó la cabecera que hay
+   ahora (el kernel reconoce su disco comparando los 256 primeros bytes, D179: tras escribir, «con OTRA cabecera» hasta
+   reiniciar) y los últimos cambios.
+7. **Por UEFI** no hace falta tocar la ESP: el cargador (D270) lee el kernel y el ramdisk del disco cuando la cabecera
+   del disco no es la de `\SAGUI\CABECERA.BIN`.
+8. **`tools/actualizar_remoto.sh MAQUINA IMAGEN [LOCAL[:REMOTA]…]`** en el PC (las opciones de `ssh` de D418:
+   `known_hosts` de `~/SO/private/debug-ssh`, clave `~/.ssh/saguios_amilo`): extrae, copia por `scp`, sube el programa a
+   `/tmp` si la máquina no lo tiene igual, `--comprobar` allí, copia los ficheros de usuario (a `RUTA.actualizar-nuevo` y
+   `mv`; en las persistentes la raíz live escribe en SAGUI-PERSIST y sobreviven al reinicio, el guion lo comprueba),
+   `actualizar-arranque --si --reiniciar` (duerme 1,5 s para que la salida llegue antes del corte) y espera a que el SSH
+   vuelva **con la cabecera nueva** y el sha256 del kernel nuevo. **`--probar`** es la variante prudente para un kernel que
+   puede colgarse: el kernel y el ramdisk de la imagen van a la ranura de prueba de D392 (`arranque probar`), se arranca
+   una vez y, si se cuelga, basta con reiniciar a mano para volver al de antes; `--confirmar` lo deja como último bueno.
+
+**Riesgos y límites.** (a) Una actualización fija con un kernel que se cuelga deja la máquina sin volver sola (el modo
+rescate con Ctrl arranca lo mismo): para kernels dudosos, `--probar`. (b) Los ficheros de usuario no tienen vuelta atrás
+automática (se sobrescriben). (c) La relectura tras escribir puede venir de la caché de bloques (como `arranque`). (d)
+Solo discos MBR de bloques de 512 con la partición de SaguiOS desde el LBA 1 (la imagen grabada o instalados con MBR en
+el disco entero); GPT no. (e) Si la raíz es de otra versión, no sirve: hay que regrabar (o, en un sistema instalado,
+reinstalar). (f) No cambia el MBR (etapa 1): si el de la imagen es distinto, avisa.
+
+**Pruebas:** `tests/h492_actualizar_arranque.py` (QEMU con KVM, la máquina reinicia de verdad): imagen A persistente
+(SAGUI-PERSIST, `/home` FAT32, sshd y clave de prueba), B con otro kernel, C con otra tabla. Con C se niega sin tocar la
+cabecera ni reiniciar; con B (más un fichero para `/apps`) reinicia, vuelve el SSH con el kernel de B, la cabecera apunta
+a otro sitio y sin ranuras, y `/home` y el fichero siguen; `--volver` vuelve A; `--probar` con el extracto de B arranca B
+una vez y el reinicio siguiente vuelve A. Resultado (2026-11-26, KVM): h492 bien (30 comprobaciones, dos veces) y h462
+(BIN_ESTATICOS, con `actualizar-arranque` estático) bien.
+
+**Nota para el uso real.** Dos compilaciones de la misma variante no tienen por qué dar la misma tabla: SAGUI-RAIZ se
+dimensiona por su contenido (las imágenes de depuración de d215ee24 y f107999d difieren en el tamaño de la raíz y,
+por tanto, en el inicio de todas las lógicas de detrás). Con otra tabla, `actualizar-arranque` se niega: para cambiar
+solo el kernel, `--probar` (no compara la tabla: no la necesita) o, sabiendo lo que se hace, `--tabla-distinta`
+(`ACTUALIZAR_OPC=--tabla-distinta`), que sigue sin tocar las demás particiones.
+
+## D510. El framebuffer del GOP y las BAR por encima de 4 GB se mapean con PAE; no se recolocan (decidido el 2026-11-27; v8.5.8, rama `v8.5.8-fb-alto`)
+
+**Problema.** En el portátil del mantenedor (i5-1135G7 Tiger Lake, Iris Xe 8086:9a49, UEFI x64, panel 1920x1080)
+el firmware deja la BAR2 de la GPU (GMADR, la apertura, 64 bits prefetchable, donde está el framebuffer del GOP)
+en 0x40_0000_0000. El cargador avisaba «el framebuffer está por encima de 4 GB... Desactiva Above 4G Decoding» y
+el kernel arrancaba sin vídeo. En los portátiles no suele haber esa opción en la BIOS.
+
+**Opciones.** (1) Mapear la dirección alta con PAE: las entradas de 8 bytes llevan direcciones físicas hasta
+MAXPHYADDR (39 bits en ese Tiger Lake). (2) Recolocar la BAR por debajo de 4 GB con `pci_realoc.c` (como el NVMe
+de D283).
+
+**Decisión: (1).** Razones:
+- No toca el hardware. Recolocar la apertura de la GPU que está mostrando la pantalla exige apagar su
+  decodificación mientras se mueve y encontrar un hueco de 256 MB alineado en la ventana de 32 bits del puente
+  raíz sin leer su `_CRS`; en un chipset Intel hay decodificadores fijos que no salen en el E820 ni en el PCI
+  (dispositivos ocultos como el P2SB, TraceHub, ventanas del PCH): si el hueco pisa uno, las escrituras del
+  framebuffer van a parar a otro dispositivo. Con PAE lo peor que puede pasar es que no haya vídeo, como antes.
+- La alternativa sin PAE no hace falta en la práctica: solo un firmware UEFI x64 deja BAR por encima de 4 GB, y
+  toda CPU de 64 bits tiene PAE (está activa por defecto desde D349). Sin PAE (`--sem-pae`, `kconfig pae=no`)
+  se sigue como antes: sin vídeo, y el registro dice `hace falta la paginacion PAE (kconfig pae=si)`.
+- Sirve igual para cualquier BAR alta: SIS_MAPEAR_BAR (D158) y `janela_mapear_tipo()` del kernel aceptan ya
+  direcciones de 64 bits, que es lo que necesitan los drivers de Intel (BAR0 GTTMMADR también estará arriba).
+
+**Cómo.**
+- `info_boot.reservado2` pasa a `vesa_fb_pag_alta`: la página (`fb >> 12`, hasta 16 TB) del framebuffer cuando
+  está por encima de 4 GB. En ese caso el cargador deja `vesa_ok`, `vesa_ativo` y `vesa_fb` **a cero** y el resto
+  del modo relleno: un kernel anterior (por ejemplo el último bueno de la ranura, D392) arranca sin vídeo como
+  antes, en vez de pintar en la dirección truncada a 32 bits, que sería RAM. Un framebuffer alto sin alinear a
+  4 KB sigue con el aviso y sin vídeo.
+- El kernel (`video_fb_alto_preparar()`, justo después de `paginacao_escolher_modo()`) activa el modo si hay PAE
+  y la dirección cabe en MAXPHYADDR. `espaco_mapear()` admite hasta `paginacao_limite_endereco()` (4 GB sin PAE,
+  `1 << MAXPHYADDR` con PAE); la RAM usada sigue limitada a 64 GB por `fisica.c`. `janela_mapear(_tipo)` y
+  `wc_mapear()` toman `fis_t` y devuelven 0 (nunca truncan) si la dirección no cabe. El WC por PAT vale igual;
+  por MTRR, la máscara llega a MAXPHYADDR.
+- Lo que solo sabe de direcciones de 32 bits ve un cero: `info_boot.vesa_fb` (el infopc dice framebuffer 0) y el
+  2D por la GPU, que se queda en la CPU con el motivo «la pantalla esta por encima de 4 GB (D510)». Para que un
+  driver (Intel Gen12, rama `v8.5.8-intel-xe`) acelere en esa máquina tiene que llevar `fis_t` en
+  `acel_tela_t.fb_fisico`, `bars_memoria`/`dona_da_tela` de `acel2d.c` y sus BAR; queda para ese trabajo.
+  **Hecho para el 3D de Intel Gen9-12 (D500, rama `v8.5.8-u7411`)**: `acel_tela_t.fb_fis64`, `dona_da_tela_alta` y las BAR
+  de 64 bits en `gpu3d_intel9.c`; el 2D sigue en la CPU con la pantalla alta.
+
+**Prueba.** QEMU no tiene ninguna tarjeta con el framebuffer en una BAR de 64 bits (VGA, bochs-display y
+virtio-vga lo tienen en una BAR de 32). Se usa el **ramfb** (`-device ramfb`, con GOP en OVMF): su framebuffer es
+RAM que el invitado elige por fw_cfg con dirección de 64 bits. Con `mkimagem.py --fb-alto-prueba` (byte 168 de la
+cabecera, `CAB_VIDEO_OPC`, solo lo lee el cargador UEFI) el cargador reserva páginas por encima de 4 GB
+(`EfiReservedMemoryType`), reprograma `etc/ramfb` por DMA y pasa esa dirección como la del GOP. `tests/h510_fb_alto.py`:
+escritorio con sus colores en la captura de QEMU (que lee esa RAM alta), el 2D en la CPU; con `--sem-pae`, sin
+vídeo y arranca; y `amd --bar` lee por SIS_MAPEAR_BAR la BAR2 de 64 bits de un `ivshmem-plain` que OVMF deja por
+encima de 4 GB (los bytes que escribió el anfitrión).
+
+## D500. Intel Gen12 (Tiger Lake, Xe-LP): 3D por la GPU con el driver de Gen9, EXPERIMENTAL y sin probar en hardware (decidido el 2026-11-27; v8.5.8, rama `v8.5.8-intel-xe`)
+
+**Contexto.** El portátil del mantenedor tiene un i5-1135G7 con Iris Xe (`8086:9a49`, Gen12 «Xe-LP»). El 3D de Intel
+(D438, D448, D453, D457) solo arrancaba en Gen9; el codificador «sabía» Gen12 a medias y nada se había comprobado. En este
+PC no hay Gen12 ni QEMU la emula: todo lo de aquí está validado **solo en el PC**, contra Mesa.
+
+**Decisión.** El mismo driver (`gpu3d_intel9`) arranca también en Gen12 (lista exacta de D434: Tiger, Rocket y Alder Lake),
+**apagado** hasta `gpu3d probar` / `gpu3d encender` (o `--gpu3d=intel`) y con el aviso EXPERIMENTAL en `gpu3d` y en el log.
+Gen11 (Ice Lake) sigue sin arrancar. gpu3d v1, v2 y v3 (lo que usa SaguiGL 1.x: `sgldemo -g`, `es11demo`); **gpu3d v4
+(OpenGL ES 2.0) no está**: es la fase siguiente (abajo).
+
+**Qué cambia en Gen12 y de dónde sale** (valores y secuencias de Mesa 23.1.9 e i915 v6.6, MIT; código propio):
+
+- **Instrucciones de las EU** (`brw_inst.h`, columna «12+»): negación de fuentes (bits 45 y 121), `MATH` (función en 95:92),
+  NoMask (bit 31) y **SWSB**: toda instrucción en orden espera a la anterior (`@1`); `SEND` y `MATH` no van en orden en
+  Tiger Lake (`is_unordered` de `brw_fs_scoreboard.cpp`), así que ponen un testigo (el muestreador de la unidad *u* el *u*, los
+  URB 4 + *j*, `MATH` el 15) y un `sync nop` con `$t.dst` (`i9eu_esperar`) lo recoge antes de leer lo que escriben; el `SEND`
+  con EOT solo lleva `@1` (Wa_14013745556). Los sombreadores son los mismos de Gen9 más esas esperas (una por unidad con
+  textura en v2, una por `MATH` en v3, ninguna en v1). La carga del hilo SIMD8 de píxeles y de vértices no cambia.
+- **Tanda** (`gen12.xml`, `iris_state.c`): `PIPELINE_SELECT` con máscara 0x13 y el vaciado con *HDC Pipeline Flush*;
+  `STATE_BASE_ADDRESS` de 22 palabras; **`L3ALLOC` (0xB134) con *L3 Full Way Allocation*** (sin i915 nadie reparte el L3: en
+  Gen9 se programaba `L3CNTLREG`); `3DSTATE_DEPTH_BUFFER` con el formato en 26:24 y el tamaño en 14:1 / 30:17;
+  `3DSTATE_STENCIL_BUFFER` de 8 palabras con su tamaño y el **esténcil en mosaico Y** (en Gen9, W); un `PIPE_CONTROL` con
+  escritura tras el estado del Z (Wa_1408224581); todo vaciado del Z con su parada (Wa_1409600907); `3DSTATE_VS` con los
+  hilos en 31:22; búferes de vértices e índices con *L3 Bypass Disable*; `3DSTATE_CONSTANT_PS` antes de la tabla de enlaces
+  (Wa_1604061319); `COMMON_SLICE_CHICKEN1` sin RHWO (Wa_1508744258) y, con Z de 16 bits, sin los planos del HiZ
+  (Wa_14010455700). **El cierre va en dos `PIPE_CONTROL`** (`gen12_emit_fini_breadcrumb_rcs`): el vaciado de color, Z, datos,
+  **caché de mosaicos**, L3 y HDC, y después la marca. Sin HiZ, sin CCS ni superficies auxiliares (destino lineal, Z en
+  mosaico Y sin compresión): la tabla AUX no se toca.
+- **Driver**: envío por la cola **ELSQ** y `EXECLIST_CONTROL` (faltaba: mandaba por ELSP), `GFX_MODE` con
+  `GEN11_GFX_DISABLE_LEGACY_MODE`, `CONTEXT_CONTROL` sin los bits de Gen9, **MOCS globales** (0x4000) en vez de las del motor
+  (0xC800), **PAT por índice** (el 4 en 0x4810 = WB; Tiger Lake no tiene los bits de LLC), la frecuencia leída de
+  `GEN12_RPSTAT1`. El forcewake es el de Gen9 (mismos registros en Tiger Lake).
+- **Workarounds de Tiger Lake** (i915: `gen12_ctx_workarounds_init`, `rcs_engine_wa_init`, `general_render_compute_wa_init`):
+  5 de contexto por LRI en cada tanda (`COMMON_SLICE_CHICKEN3`, `CS_CHICKEN1`, `FF_MODE2` escrito entero, `HIZ_CHICKEN`,
+  `COMMON_SLICE_CHICKEN4`) y 5 del motor por MMIO con máscara (`ROW_CHICKEN2`, `CS_DEBUG_MODE1`, `ROW_CHICKEN4`,
+  `RING_PSMI_CTL`, `SAMPLER_MODE`). **No se ponen** los que tocan reloj o energía (`MISCCPCTL`, `DFR`), ni
+  `FF_THREAD_MODE` (teselación) ni los de media.
+
+**Seguridad.** Igual que D438: modelo exacto antes de leer nada, la sonda solo lee, todas las esperas con plazo, con el plazo
+agotado `STOP_RING` y no se repite hasta reiniciar, nunca se reinicia la GPU ni se toca la pantalla, el reloj o la energía.
+**BAR por encima de 4 GB**: el portátil real las tiene en `0x40_0000_0000` (dato del mantenedor, 2026-11-27); el driver lo
+detectaba antes de mapear y volvía a la CPU. **Desde la rama `v8.5.8-u7411` (2026-11-28, con D510 fusionada) ya no se
+rinde**: lee GTTMMADR (0x10/0x14) y GMADR (0x18/0x1C) como 64 bits, lleva en `uint64_t` el MMIO, el GTT, la apertura y la
+pantalla (`acel_tela_t.fb_fis64`, nuevo; `fb_fisico` sigue a 0 con la pantalla alta para que ningún driver de 32 bits la
+use) y los mapea con `janela_mapear_tipo` (PAE). Si la dirección no cabe (`paginacao_limite_endereco()`: sin PAE o fuera
+de MAXPHYADDR), `etapa 0 ...: BAR por encima de 4 GB ... (D510: sin PAE o fuera de MAXPHYADDR)`. Las direcciones gráficas
+(desplazamientos dentro de la apertura) y las físicas de la memoria robada no cambian. **El 2D con la pantalla alta sigue
+en la CPU** (D510): `acel2d.c` solo apunta qué tarjeta tiene la pantalla (`tela_alta_identificar`, leyendo el PCI) para que
+`acel2d_placa()` se la dé al 3D de Intel Gen9-12 y a nadie más; no elige ni inicia ningún driver 2D. Llevar
+`acel_intel_exec.c` a 64 bits es el mismo cambio (BAR, `tela->fb_fisico`, la zona por la apertura) más `preparar_zona` y la
+autoprueba de `acel2d.c`, que mapean la pantalla con direcciones de 32 bits: queda pendiente (no gana a la CPU, D434).
+Sin probar en hardware.
+
+**Diagnóstico.** `gpu3d probar --detalle` deja en `dmesg` cada etapa (0 a 6), los registros de antes y después de cada
+escritura y, si una tanda no termina o el motor marca un error, además de los registros del motor (ACTHD, IPEHR, INSTDONE,
+EIR, RING_FAULT, CSB en memoria y por MMIO), **las palabras del anillo alrededor de HEAD** (`log_anel`: la orden en la que se
+quedó) y el estado del contexto. Las banderas de `/sistema/conf/gpu3d-intel9.conf` (`inicio fff0 N`) siguen valiendo: 1 y 4
+(sin workarounds del motor o de contexto), 20 (sin MOCS), 40 (un lote por dibujo), 80 (sin WC), 100 (destino en la zona),
+8000 (sin L3ALLOC), 10000 / 100000 (sin v2 / sin v3).
+
+**Pruebas (solo en el PC).** `tests/h500_gpu3d_intel12.py` y `tests/intel12_3d_unidad.c`: 15 instrucciones de Gen12 iguales
+palabra a palabra a las que emite Mesa (`brw_eu_emit.c` con `ver = 12`); los sombreadores de Gen12 (v1, 400 combinaciones de
+v2, 300 formas de v3) dicen lo mismo que los de Gen9 instrucción a instrucción y cumplen las reglas de SWSB; la tanda de
+Gen12 se recorre con las longitudes de `gen12.xml` y se miran las órdenes que cambian; los workarounds. Además, durante el
+desarrollo, los tres sombreadores pasaron por el desensamblador y **el validador de Mesa** (`brw_validate_instructions`)
+compilados en el PC (herramienta de desarrollo, no versionada). Gen9 no cambia: `h438` y su unidad pasan igual.
+
+**Lo que no está probado y puede fallar en la máquina** (por orden de probabilidad): (1) la imagen del contexto y el envío
+por ELSQ (etapa 5); (2) L3ALLOC, MOCS globales y PAT (etapas 4 a 6; banderas 20 y 8000); (3) el estado del Z y del esténcil
+de Gen12 (autoprueba, pruebas con Z); (4) la coherencia del destino en RAM con la caché de mosaicos (bandera 100 o 200 si
+el cuadro leído sale viejo); (5) SWSB (colores erróneos o cuelgue de las EU: `ROW`/`SAMPLER INSTDONE`); (6) el gobernador
+`intel_rps.c` en Gen12 (bandera 1000).
+
+**Probado en el portátil (Fujitsu U7411, i5-1135G7, Iris Xe `8086:9a49`, 2026-11-28; depurador-drivers, rama `v8.5.8-xe-hw`).**
+Primer intento (kernel de u7411): etapas 0-4 bien (BAR altas con PAE); la 5 se paraba con «tanda de MI (sin cauce 3D): la tanda 1
+no termina en 250 ms (marca 1 de 1)». Los datos decían que **la tanda sí se ejecutaba** (la marca de `MI_STORE_DATA_IMM` llegó y el
+contexto guardado por la GPU tenía `CTX_CONTROL ffff0008` y HEAD = TAIL = 0x18) y que fallaba **ver el fin en el CSB**. El volcado
+«antes de encender» con todo a 0 no valía: se leía tras soltar el forcewake, con la GPU en RC6.
+**Causa (confirmada en el log del kernel corregido):** en Tiger Lake el puntero de escritura del CSB por MMIO
+(`RING_CONTEXT_STATUS_PTR`) va por detrás: con la entrada de fin ya escrita, el MMIO decía 1 y la página de estado 2 («el puntero
+del CSB avanza en la pagina de estado (2) y no en el MMIO (1)»); el driver solo miraba el MMIO y no veía nunca la entrada «motor
+libre» (`03ff8000 00008000`: destino 0x7FF, sale el contexto 1). i915 en Gen11+ lee ese puntero de la página de estado (palabra
+0x2F, `ICL_HWS_CSB_WRITE_INDEX`, `intel_execlists_submission.c`), no del MMIO. Además, las primeras entradas tardan en llegar a la
+memoria y se leen del MMIO (aviso «el CSB no llega a la pagina de estado»), como prevé el driver.
+**Arreglo** (commit 6d74e769): el puntero se toma de la página de estado cuando ha avanzado y el MMIO no (y se pone a 11 al reiniciar,
+como `reset_csb_pointers`); al agotarse un plazo se guarda un resumen (CSB, punteros, EXECLIST_STATUS, acuses) que `gpu3d probar
+--detalle` repite aunque el dmesg haya dado la vuelta; el detalle pide el forcewake de render solo para leer.
+**Resultado** (kernel de prueba 65104a9e por la ranura de prueba, UEFI): etapas 0-6 bien (forcewake render `a278` acuse 1, GT
+`a188` acuse 2; MOCS 0/1 `30 34 -> 5 30`; L3CC `100000 -> 100010`; 200 MHz en reposo, RP0 1300); **`gpu3d probar --detalle` BIEN, 8
+de 8**, 4 580 152 triángulos/s, 2 473 056 kpx/s, **35 265 puntos** (Gen9 del Dell: 27 069); `gpu3d` activo, autoprueba en 1 ms;
+`es11demo -n 300`: lightmap 3333 fps, partículas 2727, sombra 3750, reflejo 103, mundo 1500. `es20demo`: gpu3d v4 estado -1 (por la
+CPU, esperado). Falta: `sgldemo -g` (no se ejecutó), juegos y uso largo. Al reiniciar en caliente el pincho AIC8800 no vuelve solo
+(hay que quitarlo y ponerlo): las pruebas por SSH con `reiniciar` necesitan al mantenedor delante.
+
+**Fase siguiente: OpenGL ES 2.0 (gpu3d v4) en Xe y Gen9.** No está hecha. Necesita (a) el ensamblador con comparación,
+selección, control de flujo y las funciones de `MATH` de dos fuentes; (b) el traductor de la RI aplanada o estructurada a
+SIMD8 por componente con reparto de registros (como `sgl_r600.c`); (c) gpu3d v4 en el driver (programas comprobados enteros
+antes de aceptarlos, atributos genéricos, texturas 2D y cubo, FBO, esténcil por cara) y un simulador de las EU para las
+pruebas del PC (h490/h491). Se deja para después de confirmar en el portátil que v1-v3 funcionan: todo v4 se apoya en lo
+mismo (contexto, tanda, SWSB) y construirlo sobre una base sin probar multiplicaría las incógnitas.
+
+**Decisiones relacionadas.** D434 (execlists, lista de IDs), D438 (el driver), D448 (lotes, RP0), D453 (v2), D457 (v3),
+D475 (SaguiGL 2.0), D490/D491 (traductores de Radeon), D510 (MMIO por encima de 4 GB, otra rama).
+
+## D499. Pincho Wi-Fi 6 + Bluetooth Aicsemi AIC8800D80 («88M80»): cambio de modo, carga del firmware, FullMAC y Bluetooth (decidido el 2026-11-27; v8.5.7.x, rama `v8.5.7-aic8800`, EXPERIMENTAL)
+
+**Contexto.** El mantenedor tiene un pincho USB «AX900 / WIFI6 + BT 5.3» que se enumera como `1111:1111` (CD virtual,
+fabricante «AIC», producto «88M80», INQUIRY «LGX» / «WIFI6» / «2.30»). Es un **AIC8800D80** de Aicsemi (el núcleo Wi-Fi
+es RivieraWaves rwnx, **FullMAC**: el firmware hace la búsqueda, la autenticación y la asociación). Medido en el pincho
+real el 2026-11-27 (desde WSL por usbfs, con el código de este driver):
+- la expulsión de siempre (1E/1B de `usb_modeswitch`) **no** lo cambia: responde bien pero no se reenumera. Lo que
+  funciona es una orden SCSI de fabricante de 16 bytes, `FD 00 .. 00 F2` sin datos (ingeniería inversa de
+  `Usb_Driver.dll` en github.com/olamellberg/AIC8800D80, MIT). Tras ella vuelve como **`a69c:8d80`** «AIC Wlan»
+  (la ROM de arranque: una interfaz ff/ff/ff, bulk 01 y 82 de 512);
+- la ROM contesta a los mensajes «DBG» de RivieraWaves: registro `0x40500000 = f3078820` (revisión **U03**, sin MCU,
+  no «H»);
+- con la carga (parche del Bluetooth + `fmacfw_8800d80_u02.bin`, 399 KB en 400 bloques de 1 KB y 154 escrituras,
+  0,35 s) el firmware arranca (versión 06090101) y el pincho vuelve como **`a69c:8d81`** (Windows lo ve como
+  «Generic Bluetooth Adapter, Wlan»). Por **usbipd-win no se puede seguir**: al capturarlo lo resetea y vuelve a la ROM
+  (tres intentos). La parte FullMAC y el Bluetooth quedan para hardware real.
+
+**Decisión.**
+1. **Identidades y cambio de modo.** `1111:1111` de clase 08: si las cadenas dicen AIC/88M80 o el INQUIRY dice
+   LGX/WIFI6, `aic8800_trocar_cd` manda `FD..F2`; si no, la expulsión 1E/1B de siempre (los Realtek que comparten
+   el VID:PID no cambian). `a69c:8d80`/`8d40` = ROM; `a69c:8d81`/`8d41`/`8d83` = FullMAC. Familia `WUSB_AIC8800`.
+2. **Carga desde la ROM** (como `aic_load_fw` del driver de Linux para el 8800D80, U02/U03): leer el chip, la tabla
+   de parches `fw_patch_table_8800d80_u02.bin` (dice dónde van el ADID, el parche y los `_ext<n>`), subir ADID,
+   parche y extras, escribir los pares de la tabla (la sección BTMODE con los valores del driver: Bluetooth por USB,
+   no por UART; potencia 0x6F2F), subir `fmacfw_8800d80(_h)_u02.bin` a `0x120000`, la tabla de ajustes del firmware
+   (2,4 GHz, contador de agregación, `USER_PWROFST_COVER_CALIB`) y `DBG_START_APP` (AUTO). El pincho se va y vuelve.
+3. **FullMAC** (como `rwnx_cfg80211_init` + `rwnx_open` para el 8800D81): `MM_SET_STACK_START`, versión, potencia
+   (los valores de `aic_userconfig_8800d80.txt`), calibración, MAC de la eFuse, `MM_RESET`, `MM_VERSION`, `ME_CONFIG`
+   (HT a 20 MHz, sin VHT/HE ni ahorro de energía), `ME_CHAN_CONFIG` (1-13), `MM_START`, `MM_ADD_IF` (estación).
+   Búsqueda con `SCANU_START` (los resultados son las balizas enteras en `SCANU_RESULT_IND`: las lee el mismo
+   `guardar_bss` de la pila). Conexión con `SM_CONNECT` (el RSN de `wpa_montar_ie`, el puerto controlado en el
+   sistema): el saludo de cuatro pasos y la GTK siguen en `kernel/lib/wpa.c` (el EAPOL va como datos), las claves
+   con `MM_KEY_ADD` (CCMP o TKIP) y `ME_SET_CONTROL_PORT` abre el puerto. Datos: Ethernet con un `hostdesc` de 28
+   bytes delante; lo recibido es la MPDU 802.11 ya descifrada detrás de un `hw_rxhdr` de 60 bytes, y se pasa a
+   Ethernet. **Sin WEP ni WPA3 por ahora** (el SAE lo pide el firmware con `SM_EXTERNAL_AUTH_REQUIRED_IND`; si la red
+   admite WPA2 se usa). Los formatos de los mensajes se midieron con `offsetof` sobre las cabeceras del driver
+   (alineación natural de ARM/x86); los identificadores, del orden de los `enum` de `lmac_msg.h`.
+4. **USB compuesto.** El 8d81 lleva el Bluetooth (HCI estándar e0/01/01) en las interfaces 0-1 y el Wi-Fi en la 2.
+   `usb.c` elige como principal la interfaz ff/ff/ff si `usb_interface_vendor_primeiro` lo pide (solo el AIC8800); los
+   demás endpoints bulk van a `usb_disp_t.extra` (los de mensajes del Wi-Fi si los hay y los ACL del Bluetooth) y el
+   xHCI los configura todos. `usb_bulk_ep` y `usb_rx_abrir_ep`/`usb_rx_ler_ep` hablan por un endpoint cualquiera.
+   `wifi.c` pasa el mismo dispositivo a `bt_usb_reconhecer_composto` (eventos por el endpoint de interrupción de la
+   interfaz 0, ACL por los extra). El parche del Bluetooth ya lo cargó la ROM: no hace falta nada de fabricante.
+   **Límite con el EHCI:** una sola recepción continua por controlador: la usa el Wi-Fi; el de mensajes se lee con
+   plazos cortos y el Bluetooth se queda sin ACL (busca, pero no conecta HID). Con el xHCI no hay límite.
+5. **Firmware.** No está en linux-firmware y su licencia no está aclarada (radxa-pkg/aic8800 pone «GPL-2» a todo
+   `src/`, binarios incluidos, sin fuente ni licencia propia; en netdev, 2025-12-03, quienes llevan el driver a Linux
+   dicen que la redistribución sigue sin aclararse). Por eso, según la regla del mantenedor («en todas si la licencia
+   lo permite»): **no va en git ni en las públicas**. `tools/aic8800_firmware.sh` lo baja (commit fijo y SHA-256) a
+   `input_share/firmware/aic8800D80/`, `make priv_descargas` lo llama y el Makefile lo copia a
+   `/lib/firmware/aic8800D80/` solo con `INPUT_SHARE` (privadas). Sin él, el driver lo dice en el registro.
+6. **Código propio**: valores y secuencias del driver de Aicsemi (GPL-2.0, D073), nada copiado; entra también en
+   `SEM_GPL=1`. La orden de cambio de modo es un dato (MIT, citada).
+7. **Herramienta y pruebas.** `tools/aic8800_usbfs.c` usa el mismo `aic8800_logica.h` por usbfs (Linux o WSL, sin
+   root): `cd`, `chip`, `carregar DIR`, `fmac`, `buscar`; con ella se midió todo lo anterior. `tests/h499_aic8800.py`:
+   la lógica con ASan/UBSan contra un chip simulado (ROM y FullMAC) y, si está, el firmware real; fuentes y enganches;
+   QEMU sin pincho.
+
+**Sin probar** (EXPERIMENTAL en el registro, en el nombre del adaptador y en `wifi compatibles`): todo lo FullMAC
+(¿un segundo par de endpoints de mensajes en el 8d81?, el orden y los valores del arranque, la búsqueda, la conexión,
+el tráfico), el Bluetooth del compuesto y el cambio de modo y la carga hechos por SaguiOS (la misma lógica que se
+probó por usbfs, pero por el USB propio).
+
+## D511. Driver experimental de las Atheros AR5008/AR9002 PCIe (AR9285 del HP dv7) (decidido el 2026-11-27; v8.5.8, rama `v8.5.8-ath9k`, `especialista-drivers`)
+
+**Qué:** `kernel/rede/ar5008.c` (+ `ar5008_logica.h`, `kernel/inc/ar5008.h`), driver propio de la familia ath9k anterior al
+AR9003, con la **misma interfaz que el AR9485** (D280): `wifi.c` elige uno u otro con `PCI(f)` y la pila 802.11 (WPA2/WPA3,
+CCMP por software por defecto) no cambia. Escrito leyendo el **athn(4) de OpenBSD (ISC)**: `athn.c`, `ar5008.c`, `ar9280.c`,
+`ar9285.c`; se copian sin cambios (con SPDX ISC) `ar5008reg.h`, `ar9280reg.h` y `ar9285reg.h` en `kernel/terceros/bsd/athn/`.
+Nada del ath9k de Linux. Vale también para `SEM_GPL=1` (ISC). Sin firmware.
+
+**Alcance de esta fase:** solo el **AR9285** (168c:002b) y el **AR2427** (002c, el mismo chip): 2,4 GHz, HT20 como b/g, una
+cadena. ROM «4K» por palabras (magia 0xA55A y suma; las ROM al revés se rechazan), MAC, tablas `ar9285_1_2` y ganancia de TX
+(1.2 o 2.0/XE, normal o alta potencia), sintetizador `ar9280_set_synth`, espurias con máscara de Viterbi, PDADC y potencias de la
+ROM, calibración de fuga de portadora (con el arreglo de alta temperatura), **offset del PA** al arrancar y cada 4 min, ruido de
+fondo cada 4 min, IQ cada 30 s; DMA del AR5008: lista enlazada de 48 descriptores de recepción de 64 bytes y cola de
+descriptores de 128 bytes. El resto de la familia (AR5416/5418, AR9160, AR9280, AR9287, AR9227) **se reconoce por el PCI pero
+se rechaza sin tocar la tarjeta** (motivo en `wifi` y `dmesg`): AR9280/AR9287 necesitan su ROM (AR5416 de 3256 bytes y AR9287 de
+727), sus tablas y el control de potencia en lazo abierto (OLPC); el AR5416/AR9160, además, la radio externa por bancos. Queda
+para una fase siguiente (mismo fichero, mismas funciones puras).
+
+**Seguridad en hardware real:** identificador PCI → solo memoria (sin bus maestro) → lectura del SREV → si no es la versión
+0x0C0 (AR9285), se para sin escribir nada; el bus maestro se activa después. Esperas siempre acotadas (`esperar_reg`, DELAY por
+TSC); un fallo deja el chip dormido. Sin interrupciones (INTx fuera, IER = 0), ASPM fuera. Ningún acceso a discos ni pantalla.
+
+**Diagnóstico:** líneas `[AR5008]` en `dmesg` (tarjeta, SREV, ROM, ganancia, espurias, paso exacto en el que falla) y una
+línea de registros y contadores al quedar listo (`ar5008_diagnostico`).
+
+**dv7 (D405):** la tarjeta desaparece del PCI con la radio apagada y la BIOS no la ve; hay que **arrancar con la radio
+encendida** (botón táctil de Wi-Fi en blanco/azul antes de encender o desde el menú de la BIOS). Si se enciende después,
+`hp_wmi.c` avisa de reiniciar.
+
+**Pruebas:** `tests/h511_wifi_ar5008.py` (lógica en el anfitrión con ASan/UBSan: ROM sintética, ob/db, PDADC, potencias,
+espurias, IQ, descriptores, tablas; y fuentes). QEMU no emula Atheros: **sin probar en hardware** hasta que lo pruebe el
+mantenedor en el dv7.
+
+## D516. Intel iwlwifi (AX201 y familia): ficha, reconocimiento y sondeo apagado; firmware fuera de git (decidido el 2026-11-28; v8.5.8, rama `v8.5.8-iwlwifi`)
+
+**Contexto.** El portátil de pruebas del mantenedor (Lenovo, i5-1135G7 Tiger Lake) lleva el Wi-Fi integrado Intel AX201
+(`00:14.3`, `8086:a0f0`, CNVi: la MAC en el chipset y la radio en un módulo CRF). En Linux lo lleva `iwlwifi` (familia 22000,
+firmware de Intel). Es casi FullMAC: el firmware hace la pila 802.11; un driver completo no cabe en esta etapa.
+
+**Decisión.** Se hace por fases, en este orden, y cada una se queda donde se pueda sin romper nada:
+1. Ficha en `docs/wifi-pcie.md` con los IDs PCI de la tabla de `iwlwifi` (comprobada en el código fuente), el firmware que pide
+   cada familia y el plan. Corrección: 8086:51f0 y 8086:7af0 son la familia **So** (Alder Lake), no AX201.
+2. Reconocimiento en `kernel/rede/wifi_pcie_logica.h` y `kernel/rede/wifi_pcie.c`: `[WPCI] Intel AX201 (iwlwifi)... sin soporte todavia`,
+   y `wifi compatibles 8086:a0f0` (lo acepta el catálogo PCI).
+3. Sondeo experimental `kernel/rede/wifi_iwlwifi.c`, **apagado** (`SAGUI_IWLWIFI_SONDA` vale 0): mapea la BAR0, pide el control
+   (`PCI_OWN`), despierta la MAC (`MAC_ACCESS_REQ`), lee `CSR_HW_REV` y `CSR_HW_RF_ID` y suelta la MAC. No escribe nada más.
+4. Firmware: `tools/iwlwifi_firmware.sh` lo baja a `input_share/` (no a git), con commit fijo
+   (`66a9a75560fcb9fa1db6615e7ea3922ce0dbefea`) y SHA-256. La licencia (`LICENCE.iwlwifi_firmware`) aún no se ha traído.
+
+**Pendiente.** Carga del firmware, comandos y red (fases 3 y 4 de `docs/wifi-pcie.md`). Sin hardware no se prueba nada de ello.
+La prueba de este commit es `tests/h516_wifi_iwlwifi.py` (lógica en el anfitrión, fuentes y apagado por defecto).
+
+**Ampliación (2026-11-28): fase A del driver (AX201 y AX210, un solo driver con variantes).** `kernel/rede/wifi_iwlwifi.c` arranca
+la tarjeta, carga el firmware y lee la NVM siguiendo `iwx_preinit` de OpenBSD (`iwx(4)`, ISC; código propio, ver `docs/terceros.md`):
+- **Variantes** (`iwl_escolher_variante`, como `iwx_attach`): AX201 CNVi (8086:a0f0, 02f0, 06f0, 34f0, 3df0, 43f0, 4df0; MAC Qu/QuZ,
+  radio HR) con context info de la 22000; AX210 (8086:2725, MAC Ty, radio GF) con context info gen3, IML y PRPH de la UMAC en
+  +0x300000. Lo demás (AX200, So, radio JF) se rechaza **antes de escribir nada** en la tarjeta (ni en el PCI).
+- **Firmware de API 77** (la de iwx), no 59: `QuZ-a0-hr-b0-77`, `Qu-c0/b0-hr-b0-77`, `ty-a0-gf-a0-77` + `.pnvm`; con su licencia
+  (`LICENSES/LICENCE.iwlwifi_firmware`, ya encontrada) y SHA-256 en `tools/iwlwifi_firmware.sh`. Solo en las imágenes con
+  `INPUT_SHARE` (`FIRMWARE_IWLWIFI`, con `=`), como pidió el mantenedor, aunque la licencia permitiría las públicas.
+- **Sin interrupciones:** `CSR_INT_MASK` siempre a 0, INTx apagado en el PCI; se sondea `CSR_INT` y el índice de la cola RX (lo que
+  haría `iwx_intr`). Cuando llegue MSI (D519) se podrá pasar a interrupciones. Cada espera con plazo medido por el TSC.
+- **Comandos de la fase A:** `INIT_EXTENDED_CFG` (INIT_NVM), `NVM_ACCESS_COMPLETE`, espera de `INIT_COMPLETE` y `NVM_GET_INFO` (v4
+  si la API lo dice). La AX210 toca el timbre del PNVM **sin cargarlo** (el firmware sigue sin él); cargarlo queda para la fase B.
+- **Al terminar (bien o mal) la tarjeta se para** (`iwx_stop_device`: RX DMA parada, apm_stop, reinicio), se quita el bus master y
+  se libera la memoria (unos 2,3 MB de la zona baja: 512 búferes RX de 4 KB, colas y secciones del firmware).
+- **Solo a petición:** la tarea «wifi» toca la Intel únicamente con la línea `iwlwifi 1` en `wifi-desempenho.conf`; si no, deja el
+  aviso «driver experimental apagado» sin tocar la tarjeta. Tras la fase A el estado queda en «falló» con el resultado en el texto
+  (firmware y MAC): `wifi buscar` llega en la fase B.
+- **Corrección:** los tipos de `CSR_HW_REV` estaban un dígito desplazados (0x351 era el valor crudo de una AX201, no el tipo 0x35).
+- Diagnóstico: líneas `[IWL]` por paso (identificación, variante, firmware y sus secciones, hardware listo, ALIVE con versiones y
+  SKU, INIT_COMPLETE, NVM con MAC/bandas/antenas/canales); si falla, el paso, `CSR_INT`/`GP_CNTRL`/`RESET` y la tabla de error de la
+  UMAC leída de la SRAM.
+- Prueba: `tests/h516_wifi_iwlwifi.py` (firmware sintético y, si está en `input_share`, el de verdad; context info de las dos
+  generaciones; comandos, TFD, cola RX simulada con ALIVE v6 y NVM v4; MAC; reglas de seguridad en las fuentes).
+**Sin probar en hardware.**
+
+**Ampliación (2026-11-28): Bluetooth Intel de las mismas tarjetas y varios controladores a la vez.** Compila y pasan h516,
+h279, h411, h410 y h280 (2026-11-28); sin probar en hardware.
+- `kernel/bluetooth/bt_intel.c/.h`: AX201 `8087:0026` (versión clásica, variante 0x13: `intel/ibt-19-<rev>-<rev>.sfi`, y si falta,
+  `ibt-19-0-4`, al que apuntan todos los enlaces de linux-firmware) y AX210 `8087:0032` (TLV: `ibt-<cnvi_top>-<cnvr_top>`, ECDSA).
+  Secuencia de `iwmbtfw` de FreeBSD (BSD-2-Clause; código propio, ver `docs/terceros.md`): 0xFC05, 0xFC0D, «secure send» 0xFC09
+  por el bulk, evento 0x06, Intel_Reset 0xFC01 con el `boot_param` de la orden 0xFC0E del fichero, evento 0x02, DDC (0xFC8B) y
+  máscara (0xFC52). Se carga en `usbbt.c` antes del HCI y solo para el activo; si falla, el adaptador queda «con fallo» y el texto
+  dice el paso (`bluetooth estado`). Comprobado en el PC con los `.sfi` de verdad (se trocean enteros y se encuentra el
+  `boot_param`). `tools/iwlwifi_firmware.sh` baja `ibt-19-0-4` y `ibt-0041-0041` (`.sfi`/`.ddc`) y `LICENSES/LICENCE.ibt_firmware`
+  con SHA-256 a `input_share/firmware/intel`; el Makefile (`FIRMWARE_IBT`, con `=`) los pone en `/lib/firmware/intel` solo con INPUT_SHARE.
+- **Varios controladores** (`kernel/bluetooth/bt_adapt.h`, lógica pura): antes el primero que se enumeraba se quedaba la pila y
+  los demás se ignoraban (en el portátil, el Intel tapaba al AIC8800). Ahora todos entran en una lista con número fijo (hciN = su
+  hueco), uno solo ACTIVO (el primero), los demás ESPERAN sin que se les mande nada (ni firmware ni HCI); si el activo falla y hay
+  otro esperando, se pasa al siguiente; al retirarse, igual; `bluetooth usar N` (op `BT_USAR`, administrador) cambia a mano, y
+  `bluetooth adaptadores` (op `BT_ADAPTADORES`, libre) los lista. La pila se reinicia entera en cada cambio. Un mismo dispositivo
+  no entra dos veces. Prueba: `tests/bt_intel_unidad.c` (parte `bt` de h516, 51 comprobaciones, Intel + AIC8800 + CSR simulados).
+- Ventana `bluetooth --ventana`: con varios controladores, «hciN: chip (N controladores)» y el botón «Usar hciM» (el siguiente).
+
+**Ampliación (2026-11-28): fase B del Wi-Fi (búsqueda).** Compila y pasan h516, h279, h411, h410 y h280; sin probar en hardware.
+- `iwlwifi 2` en el fichero de ajustes: la fase A sin parar la tarjeta y la preparación de `iwx_init_hw` (TX_ANT_CONFIGURATION,
+  BT_CONFIG, SOC_CONFIGURATION —en las CNVi el retraso de LTR va en los bits 2-3, como Linux; iwx lo enmascara sin desplazar—, DQA,
+  POWER_TABLE sin ahorro, MCC «ZZ» si hay LAR, SCAN_CFG v5, filtro de balizas apagado). `iwlwifi 1` sigue siendo solo la fase A.
+- `wifi buscar` con la Intel: SCAN_REQ_UMAC (estructura v14 de iwx, 1940 bytes, en un búfer DMA aparte), **pasiva** (FORCE_PASSIVE:
+  nada sale al aire), un pase por los canales válidos de 2,4 y 5 GHz del perfil de la NVM; cada REPLY_RX_MPDU (descriptor de 48 o
+  64 bytes, CRC bien, sin el relleno) va a la pila de `wifi.c` como una baliza más (con su canal y su señal); fin con SCAN_COMPLETE
+  (15 s como mucho). `conectar` con la Intel da «llega en la fase C»; la reconexión automática no la usa; en `wifi.c` ninguna
+  función del AR9485 se llama con la Intel (`via_iwl()`).
+- **Prueba en el U7411 (2026-11-28):** fase A bien a la primera (ALIVE en 107 ms, INIT_COMPLETE, NVM v1227, MAC del OTP, 11ax,
+  38 canales, parada limpia). Fase B: el firmware rechazó MCC_UPDATE: se mandaban 32 bytes y la orden mide 28
+  (`LAR_UPDATE_MCC_CMD_API_S_VER_2`); corregido, y si la rechaza se sigue sin LAR (aviso con las versiones del TLV). El fichero
+  de ajustes, con la configuración del sistema aparte (D371), es `/etc/wifi-desempenho.conf`. Bluetooth: el Intel no arrancaba
+  porque la lista de controladores (estática) empezaba con `ativo = 0` en vez de -1: el primero se creía ya activo y nunca se
+  abría, y `bluetooth` no veía ninguno. Corregido.
+- **Segunda prueba en el U7411 (d9bd2444, sin pincho):** fase B bien: `wifi buscar` lista las redes (visto en pantalla). El
+  Bluetooth Intel ya arranca el cargador, pero decía «falta intel/ibt-19-0-4.sfi» aunque estaba: la tarea «bluetooth» corre al
+  enumerar el USB, antes de montarse SAGUI-RAIZ (donde está /lib/firmware en las imágenes con particiones). Arreglo común para
+  todos los firmwares del Bluetooth (Intel, Broadcom, Realtek, Atheros), en `p_firmware` de `usbbt.c`: la primera vez que falta un
+  fichero se espera, durmiendo en la tarea (no frena el arranque), a que haya raíz montada, hasta 60 s; después no se espera más.
+  Como el AIC8800 (D515). En una imagen sin particiones (sin raíz que montar) esa espera de 60 s ocurre una vez.
+- **Tercera prueba en el U7411 (a120c59d):** Bluetooth Intel bien: espera 500 ms a la raíz, firmware cargado, «listo», LMP 11,
+  `bluetooth buscar` encuentra dispositivos; hci0 Intel en uso y hci1 (AIC8800) en espera.
+
+**Ampliación (2026-11-28): fase C del Wi-Fi (conectar la AX201), EXPERIMENTAL.** Con `iwlwifi 3` en el fichero de ajustes.
+- Antes de autenticarse (como `iwx_auth`): PHY_CONTEXT en el canal del punto de acceso (20 MHz; v3/v4, la variante UHB si el
+  firmware la anuncia) y RLC_CONFIG (v2, con la versión en la cabecera), MAC_CONTEXT (estación BSS, nuestra MAC, EDCA por omisión,
+  balizas siempre), BINDING, ADD_STA del punto de acceso (estación 0), la cola 1 (SCD_QUEUE_CFG v0, TID 15, 256 TFD, tabla de
+  bytes) y SESSION_PROTECTION (9 intervalos de baliza). Tras la respuesta de asociación (como `iwx_run`): ADD_STA y MAC_CONTEXT
+  con el AID, SF_CFG, MCAST_FILTER; la tasa, TLC_CONFIG v4 (legadas: la asociación con la Intel es b/g/a de momento, como el
+  AR9485). Al irse: cola, estación, binding, MAC y PHY fuera, en orden inverso.
+- Las tramas las arma `wifi.c` (autenticación, asociación, el saludo de 4 pasos y los datos); salen por TX_CMD (cabecera estrecha
+  + `iwx_tx_cmd_gen2`, TFD de tres bloques): las de gestión a 1 Mb/s (CCK) o 6 Mb/s (OFDM) fijos, las de datos a la tasa del
+  firmware, todas con ENCRYPT_DIS: **el CCMP es por software** (el de `wifi.c`), y la tarjeta entrega las tramas sin descifrar
+  (sin claves instaladas). Las respuestas de TX liberan la cola por su SSN.
+- Sin ahorro de energía (POWER_TABLE en CAM; MAC_PM_POWER_TABLE no se manda). DHCP y la reconexión automática, los de siempre.
+- **Dos Wi-Fi a la vez no:** `wifi.c` lleva un solo adaptador (el primero que llega se queda; con el pincho AIC8800 enchufado al
+  arrancar, la Intel no se enciende). Hacerlo bien es separar el estado de `wifi.c` por adaptador (y dos interfaces de red): queda
+  para otra tanda. MSI-X tampoco (sigue el sondeo).
+- **Siguiente paso exacto:** probar en el portátil (`iwlwifi 1` y luego `iwlwifi 2` + `wifi buscar`; `bluetooth adaptadores`, `bluetooth estado`).
+
+**Prueba de la fase C en el U7411 (2026-11-28, kernel 8037170b, sin el pincho AIC): FALLA.** `wifi conectar` no llega a autenticarse: el firmware **rechaza PHY_CONTEXT** (la primera orden de la fase C). No se guardó el dmesg. Las fases A y B y el Bluetooth Intel sí funcionan en ese portátil. **Pendiente (se mira otro día y en otro PC):** comprobar la versión de PHY_CONTEXT que anuncia el firmware 77 en sus TLV (en iwx/Linux hay v1-v4, y desde cierta API el canal va en `iwl_fw_channel_info` de 8 bytes en vez de 4, y la parte de RX/TX chains cambia), el tamaño de la orden y el `apply_time`; guardar `dmesg > /home/iwl-c.txt` en la próxima prueba. Sigue también: dos adaptadores Wi-Fi a la vez (hoy, con el pincho AIC puesto, la Intel no se enciende) y MSI-X. Activación: `iwlwifi 3` en `/etc/wifi-desempenho.conf` (D371); dejarlo vacío para apagarlo.
+
+## D513. El HDA de Intel con DSP (cAVS, Skylake a Raptor Lake) en modo HDA clásico, sin firmware (decidido el 2026-11-28; v8.5.8, rama `v8.5.8-hda-tgl`, `especialista-drivers`)
+
+**Problema.** En el portátil del mantenedor (Fujitsu LIFEBOOK U7411, i5-1135G7 Tiger Lake) el audio es la función
+`00:1f.3 8086:a0c8` con clase **04:01** («controlador de audio») y no 04:03 (HDA): desde Skylake el HDA del PCH lleva un
+DSP (cAVS) y, con el DSP activado en la BIOS, la función se presenta así. `hda.c` solo buscaba 04:03 y `sonido` decía «no
+hay tarjeta HDA». Además la BAR0 es de 64 bits y, con UEFI x64, puede estar por encima de 4 GB (como la de la Xe, D510):
+el driver la rechazaba («BAR acima de 4 GB»). La NHLT del portátil (6302 bytes) declara un único punto final, de tipo
+**PDM (micrófonos digitales en el DSP)**.
+
+**Opciones.** (1) El modo HDA clásico, como `snd_hda_intel` de Linux con `dsp_driver=1`: los registros HDA siguen ahí y el
+DSP se deja apagado; el códec (Realtek) va por el enlace HDA como siempre. (2) SOF: el firmware del DSP (linux-firmware,
+licencia propia), su carga firmada por el ROM del DSP, la topología y el IPC: semanas, y solo da además los micrófonos.
+
+**Decisión: (1).** Lo que hace falta, todo con esperas acotadas:
+- `hda_cavs.c` (lógica pura, probada en el anfitrión): tabla de los cAVS de Intel (Skylake, Kaby Lake, Apollo/Gemini
+  Lake, Cannon/Coffee/Comet Lake, Ice Lake, Jasper/Elkhart Lake, Tiger Lake, Alder Lake, Raptor Lake; los mismos IDs que
+  Linux). `hda_procurar()` prueba 04:03 como antes y después 04:01 **solo** si está en la tabla (04:01 también es el
+  AC'97, que tiene su driver). Un Intel 04:01 desconocido deja una línea en el registro y no se toca.
+- BAR de 64 bits con PAE (D510), mapeada sin caché (`PG_PCD|PG_PWT`: por encima de 4 GB las MTRR pueden no cubrirla).
+- Solo en los cAVS (el resto, como antes): la función a D0 por su capacidad de energía PCI (si la BIOS la dejó en D3hot el
+  MMIO lee unos); TCSEL a TC0 y DEVC sin «no snoop», como Linux en el PCH; **la puerta del reloj del backbone
+  (CGCTL.MISCBDCGE, PCI 0x48 bit 6) apagada durante el reinicio CRST** y encendida después (Linux, Skylake y posteriores);
+  tras el reinicio, la lista de capacidades del MMIO (LLCH): si **PPCTL.GPROCEN** está a 1 (el DMA pasaría por el DSP) se
+  apaga, y si el enlace 0 (capacidad ML) está apagado o con la frecuencia a 6 MHz (SCF = 0) se apaga, se programa la SCF
+  que admite LCAP (preferencia 24 MHz, como Linux) y se vuelve a encender esperando CPA.
+- Sin línea de interrupción (la BIOS deja 0xFF en 0x3C) se usa el sondeo de cada tic (D089), como ya hacía `audio.c`.
+
+**Fuera:** los **micrófonos digitales** (van al DSP: hace falta SOF); el **HDMI/DP de la Iris Xe** (el códec de pantalla
+necesita que el driver de la GPU encienda el pozo de energía del audio y despierte el códec; sin eso no suele aparecer en
+STATESTS, y `hda.c` además salta los pines digitales); los ajustes («quirks») propios de cada Realtek (coeficientes de
+Linux): se añadirán si el códec del portátil lo pide.
+
+**Diagnóstico.** Líneas `[HDA] cAVS ...` en el `dmesg`: el modelo y la clase, la BAR completa, el estado D, TCSEL/CGCTL/
+DEVC, GCAP, LLCH, PPCTL, LCAP/LCTL del enlace 0, STATESTS (qué direcciones de códec responden) y lo que se cambió.
+
+**Prueba.** `tests/h513_hda_cavs.py`: `hda_cavs.c` con ASan/UBSan en el anfitrión (tabla, clases aceptadas, SCF y la lista
+de capacidades contra un MMIO simulado, con bucles y punteros malos), las fuentes, y el `intel-hda` de QEMU sigue igual
+(h70_sonido y h79 también). QEMU no emula ningún cAVS: el Tiger Lake solo se prueba en el portátil.
+
+**Probado en el Fujitsu LIFEBOOK U7411 (2026-11-28, kernel de v8.5.8-u7411 con esta rama, ranura de prueba, UEFI): suena
+por los altavoces** (`sonido --tono`, oído por el mantenedor). Lo que dijo el registro (`lenovo/k3-dmesg.txt`):
+- `8086:a0c8` clase 04:01, BAR 0x5c430000 (esta vez por debajo de 4 GB), ya en D0, TCSEL 0, CGCTL 0xfb09ff, DEVC 0x2800;
+- GCAP 0x9701 (9 flujos de salida, 7 de entrada), LLCH 0xc00, PP en 0x800, ML en 0xc00 con LCAP 7 y LCTL 0x810002
+  (enlace encendido, SCF 2 = 24 MHz: no se tocó);
+- **PPCTL 0x40000000: la BIOS deja GPROCEN encendido** (el DMA pasaría por el DSP). Apagarlo es lo que hace que suene:
+  sin esto el flujo correría y no saldría nada;
+- STATESTS 0x0005: códec 0 = **Realtek ALC255** (`10ec0255` rev 0x100002, subsistema PCI 1e26:006d, del códec 1e26:b19a,
+  3 GPIO, sin ajuste) y códec 2 = el HDMI/DP de la Xe (no se usa);
+- altavoz pin 0x14 (20, config 90170110) y auriculares pin 0x21 (33, config 04211020), los dos al DAC 0x02; sin IRQ
+  (0x3C = 0xFF): sondeo en cada tic.
+
+**Pendiente en el U7411:** auriculares (la detección de presencia y el autosilencio están, falta oírlo); el **micrófono
+de los auriculares**: la única entrada que vio el driver es el pin 0x1d (29, config 909701f0, «Auxiliar»: en los ALC255
+suele ser la entrada del pitido del PC, no un micrófono); el del jack combinado suele ser el pin 0x19 con la
+configuración sin conectar de la BIOS, y en Linux el ALC255 necesita para él un ajuste de «headset mode» (configuración del
+pin 0x19 y los coeficientes de modo de auriculares con micrófono de `patch_realtek.c`); queda para un ajuste en
+`hda_ajustes.c` cuando se pruebe con unos auriculares con micrófono. El EAPD ya funciona sin ajuste (suenan los
+altavoces). El HDMI (códec 2) y los micrófonos digitales del DSP siguen fuera.
+
+## D514. Paneles táctiles por I2C-HID: PNP0C50 por uACPI, DesignWare I2C del LPSS de Intel por sondeo, HID over I2C y panel de precisión con los gestos de D407 (decidido el 2026-11-28; v8.5.8, rama `v8.5.8-i2c-hid`, `especialista-drivers`)
+
+**Problema.** Desde ~2017 el panel táctil de casi todos los portátiles va por I2C (HID over I2C), no por PS/2. En el
+portátil de pruebas (i5-1135G7, Tiger Lake) SaguiOS decía «no se ha reconocido ninguno». El DSDT de ese portátil
+declara doce PNP0C50 posibles (TPD0, EPTP, TPL1 bajo I2C0-I2C3), con `_HID` (SYNA2393, ELAN2097, PNP0C50), `_STA`,
+dirección y velocidad del I2cSerialBus y el pin del GpioInt **rellenados en tiempo de ejecución** desde la GNVS: solo
+el AML evaluado en la máquina dice cuál existe.
+
+**Decisión.** `kernel/dispositivos/i2c_hid.c`, en cinco pasos:
+1. **ACPI** (en la tarea `acpi-aml`, tras `portatil_iniciar`): `uacpi_find_devices_at` con PNP0C50/ACPI0C50 (solo los
+   presentes por `_STA`); de cada uno, `_CRS` (I2cSerialBus de 7 bits, GpioInt o Interrupt: solo para el registro),
+   `_DSM` (GUID 3CDFF6F7-4267-4555-AD05-B30A3D8938DE, rev. 1, función 1 = registro del descriptor HID), el controlador
+   por la ruta del I2cSerialBus, su `_ADR` (dispositivo y función) con el padre puente raíz (bus = `_BBN`), las cuentas
+   del firmware `FMCN`/`SSCN` (Package {HCNT, LCNT, SDA_HOLD}) y `_PS0` del controlador y del panel.
+2. **Controlador** (tarea propia `i2c-hid`): solo si el PCI es 8086, clase 0x0C80 y el modelo está en una tabla de LPSS I2C
+   (SPT, CNP, CML, ICL, TGL-LP/H, JSL, ADL-P); D3 -> D0 por la capacidad de energía; BAR0 (64 bits, con PAE por D510)
+   sin caché; privados del LPSS (`+0x200`): tipo de función = I2C en CAPS, fuera de reinicio (RESETS = 7), REMAP_ADDR;
+   **IC_COMP_TYPE = 0x44570140** o no se toca nada más. Maestro sin interrupciones (IC_INTR_MASK = 0), modo rápido si el
+   `_CRS` pide 400 kHz. **Cuentas:** las de `FMCN` si las hay; si no, las calculadas para un reloj de **216 MHz** (el más
+   alto de los LPSS): con un reloj real más lento el bus solo va más despacio, nunca por encima de 400 kHz (no hace falta
+   saber el reloj de cada PCH).
+3. **Transferencias** (`dw_i2c_logica.h`, pura): escribir + reinicio + leer, con la parada en el último byte, sin pasarse
+   de las colas (IC_COMP_PARAM_1) y con plazo por TSC (`prazo.h`): `DW_ERRO_PRAZO`/`ABORT` (con IC_TX_ABRT_SOURCE)/
+   `OCUPADO`. Si la transferencia es más larga que la cola (el descriptor de informe), con las interrupciones apagadas
+   (que la cola no se vacíe a medias); las del sondeo caben en la cola.
+4. **HID over I2C** (`i2c_hid_logica.h`, pura): descriptor HID de 30 bytes (sin `_DSM`, se prueban 0x20 y 0x01),
+   SET_POWER(ON), RESET (se espera el informe de tamaño 0 hasta 1 s), descriptor de informe; el analizador de D307
+   (`hid_informe.c`) amplía con `hid_analisar_tudo` (Feature, colección de cada campo, rango físico y unidad;
+   `hid_analisar` sigue igual para USB y mandos). Si hay panel de precisión (aplicación 0x0D/0x05 con dedos 0x0D/0x22)
+   y el Feature «Input Mode» (0x0D/0x52): SET_REPORT con modo 3 y el informe selectivo (superficie y botón = 1). Si no,
+   el modo ratón (aplicación ratón con X/Y relativas).
+5. **Informes** por sondeo cada 10 ms (40 ms tras 1 s sin nada): sin el GPIO no se sabe si hay informe nuevo, así que
+   tamaño 0/0xFFFF = nada; en el panel de precisión un informe idéntico al anterior se tira (el tiempo de barrido cambia
+   en cada cuadro de verdad); en el modo ratón no (un movimiento constante da informes iguales) salvo que lleguen 50
+   iguales seguidos (el dispositivo repite el último). Cuadros del panel -> `painel_quadro_t` -> los **mismos gestos de
+   D407** (`painel_gestos_quadro`, con la configuración de `configuracion panel`: toque, dos dedos, borde, natural,
+   sensibilidad, al escribir): primario estable por identificador de contacto, palma = contactos sin confianza, cuadros
+   «hybrid» (varios informes), unidades cuadradas por el tamaño físico; clickpad: el botón se decide al pulsar (dos dedos
+   o el 20 % inferior de la mitad derecha = derecho). Si llegan informes del ratón estando en modo de precisión (el panel
+   se reinició solo), se vuelve a pedir el modo 3 (como mucho cada 5 s). `INFO_PAINEL` enseña el panel I2C (tipo
+   `PAINEL_TIPO_I2C` = 4) cuando no hay uno PS/2.
+
+**Por qué por sondeo y sin el GPIO.** El pin del GpioInt es del controlador GPIO del PCH (INT34C5 en Tiger Lake), con
+comunidades y desplazamientos por modelo; para empezar basta leer el registro de entrada a 100 Hz (~1 ms de bus por
+lectura de 30-60 bytes a 400 kHz). Leer el estado del pad (RX) para saber si hay informe es lo siguiente (ahorra el
+sondeo en vacío y evita depender de que el panel conteste «tamaño 0» sin interrupción).
+
+**Seguridad.** Solo con uACPI (imágenes `--uacpi`); escribe en el PCI y en el MMIO solo tras comprobar fabricante, clase,
+modelo, tipo de función del LPSS y IC_COMP_TYPE; nada de DMA ni de interrupciones; todo con plazo; si algo falla, el
+controlador se queda parado y sigue el ratón PS/2/USB. No toca discos, vídeo ni USB.
+
+**Diagnóstico.** `dmesg | grep I2CHID`: cada PNP0C50 con su dirección, velocidad, controlador, GpioInt e IRQ, el registro
+del `_DSM`, el PCI del controlador y FMCN/SSCN; el LPSS (BAR, CAPS, RESETS), el DesignWare (tipo, versión, parámetros),
+la velocidad y las cuentas; el descriptor HID; el volcado del descriptor de informe y lo que se sacó de él (panel de
+precisión, dedos, rango, tamaño en mm, Feature del modo; ratón); las órdenes que fallan con IC_TX_ABRT_SOURCE; los tres
+primeros informes en hexadecimal; lecturas que fallan seguidas. `configuracion panel` (o el programa `touchpad`) dice
+el nombre (`_HID vid:pid (I2C)`), el rango y los contadores. En el PC, `tools/uacpi_volcado.c --i2c` enseña los
+PNP0C50 de un volcado (con la GNVS a ceros, `_STA` sale 0: sirve para ver la forma, no los valores).
+
+**Pruebas.** `tests/h514_i2c_hid.py`: unidad (DesignWare y panel HID over I2C simulados, colas de 4 y de 64, NACK, plazo,
+bytes exactos de las órdenes, panel de precisión y ratón de un descriptor tipo Windows, gestos; y las unidades de h307 y
+h408) y QEMU con `--uacpi` (no hay PNP0C50: lo dice y sigue). **Sin probar en hardware** hasta la prueba en el portátil.
+
+**Fuentes** (solo hechos; el código es propio): «HID over I2C Protocol Specification» 1.0 (Microsoft), «Windows
+Precision Touchpad Required HID Top-Level Collections», «HID Usage Tables» (Digitizers), el databook del DW_apb_i2c,
+dwiic(4), ihidev(4) e imt(4) de OpenBSD (ISC) y, para contrastar, i2c-designware, i2c-hid e intel-lpss de Linux
+(GPL-2.0). Ver `docs/terceros.md`.
+
+**Añadido (2026-11-28, primera prueba en el portátil).** No salió ninguna línea `[I2CHID]`: `[UACPI] el sistema no esta
+en modo ACPI`. El firmware del LIFEBOOK U7411 arranca con SCI_EN = 0 y su botón de encendido es un dispositivo del AML,
+y `acpi_iniciar` solo pasaba al modo ACPI para el botón fijo. Ahora, con `--uacpi` y ese caso (botón del AML, sin
+PM1_EVT o SCI >= 16), `modo_acpi_para_uacpi()` escribe ACPI_ENABLE en SMI_CMD (el mismo `modo_acpi()`, hasta 3 s, lo
+registra) y, ya en modo ACPI y con las interrupciones cerradas, apaga todos los GPE y los eventos fijos y borra sus
+estados, para que el SCI no llegue antes de que uACPI instale su manejador en `uacpi_initialize` (que los vuelve a
+apagar). Las máquinas que ya arrancan en modo ACPI, las del botón fijo (QEMU) y las imágenes sin `--uacpi` no cambian.
+
+**Añadido (2026-11-28, segunda prueba en el portátil: se congela al llegar al escritorio, sin registro).** Para bisecar
+en la máquina sin que se congele:
+- `/sistema/conf/acpi-depurar.conf` (`kernel/dispositivos/depurar_arranque.c`), leído al empezar `acpi_iniciar` (la raíz,
+  el fstab y SAGUI-CONF ya están montados), antes de tocar nada: `modo_acpi no` (sin el paso al modo ACPI de D514),
+  `uacpi no` (sin uACPI), `uacpi_hasta tablas|nombres|ec|ini|prt|bateria|wmi|portatil` (la carga se para tras ese paso y
+  la tarea duerme), `ec no`, `prt no` (sin `\_PIC(1)`/_PRT), `i2c_hid no`, `registro si|no`. No es kconfig porque un
+  kernel viejo (el bueno, desde el que se cambia) no conoce huecos nuevos y no dejaría guardarlos; el fichero se escribe
+  por SSH desde cualquier kernel y vale para el siguiente arranque (también la ranura de prueba). Sin el fichero, nada
+  cambia.
+- Con el fichero (y sin `registro no`), el registro del kernel se escribe entero (los últimos 64 KB) en
+  `/home/arranque-kernel.txt` cada 2 s durante 60 s y además **en cada paso** de la carga de uACPI y del paso al modo
+  ACPI (`[DEPURAR] paso: ...`), grabado al momento (`disco_sincronizar`) y copiado al RASTRO de D493; el del arranque
+  anterior pasa a `/home/arranque-kernel.anterior.txt`. Se escribe por el sistema de archivos del montaje (/home suele
+  ser un ext2 o la capa de la live; `vfs_criar` solo ve el árbol de la RAM).
+- I2C-HID: ninguna transferencia con las interrupciones apagadas (antes, el descriptor de informe, ~25 ms); si una larga
+  se corta, se repite hasta 3 veces.
+- El SCI: tras el paso al modo ACPI, la IRQ 9 sigue enmascarada (nadie la ha pedido) hasta que uACPI pone su manejador
+  en `uacpi_initialize`, y para entonces los GPE y los eventos fijos están apagados (y uACPI no enciende ningún GPE: no se
+  llama a `uacpi_finalize_gpe_initialization`). La vigilancia de tormentas de IRQ (`tormenta_vigiar`) sigue ahí.
+Prueba: `tests/h514_i2c_hid.py depurar` (QEMU, `--uacpi`, el fichero por `--conf-extra`: lo lee, se para tras
+«nombres», sin I2C-HID, y el registro queda en /home con los pasos).
+
+**Causa del cuelgue del U7411 (2026-11-28, `depurador-drivers`, probado en la máquina).** No era el SCI ni uACPI ni el
+I2C-HID: con `uacpi_hasta tablas` (uACPI aún sin manejador del SCI, IRQ 9 enmascarada) se congelaba igual y el registro
+se cortaba justo tras «modo ACPI hecho», con PM1_STS, PM1_EN y GPE0_STS a 0. El firmware (Insyde), en el SMI de
+ACPI_ENABLE, **apaga el reloj del 8254** (ITSSPRC.8254CGE del PCH): la cuenta del canal 0 sigue bajando, pero **la IRQ 0
+deja de llegar** (medido en la máquina: «cuenta del PIT viva, IRQ 0 NO llega»), y sin el tic de la CPU 0 nada que espere
+al reloj despierta (el escritorio se pinta y todo se para). Es lo que describe Linux v5.5 (commit «x86/timer: Skip PIT
+initialization on modern chipsets», `apic_needs_pit()` en `arch/x86/kernel/apic/apic.c`): Linux y Windows no usan el
+PIT. **Arreglo:** tras pasar al modo ACPI (`modo_acpi()` en `acpi.c`, los dos caminos) se mira la cuenta del canal 0 y
+si llega la IRQ 0 en 100 ms (TSC); si no, o de forma preventiva en el paso para uACPI si la CPU tiene ARAT, el tic de la
+CPU 0 pasa al temporizador de su APIC local (vector 0x85, `irq0_pelo_lapic` en `idt.c`: el mismo manipulador de la IRQ 0,
+contado como IRQ, EOI al APIC local, IRQ 0 del PIC enmascarada; solo xAPIC). Si el PIT está parado y el APIC local no
+sirve, se vuelve al modo legado (SMI_CMD <- ACPI_DISABLE): sin uACPI, pero sin cuelgue. El registro deja además
+PM1_STS/PM1_EN/GPE0_STS tras el paso. Prueba: `h514 pit` (QEMU, `pit_parado si` en `acpi-depurar.conf` simula el PIT
+parado; con y sin `--smp`: el tic por el APIC local, `sleep 3` dura 3 s). En el U7411 (kernel de prueba de la rama
+`v8.5.8-u7411`): con `modo_acpi si` e `i2c_hid no` arranca, uACPI carga entero (EC, _INI, _PRT, batería 98 %, WMI,
+portátil) y no se congela.
+
+**Touchpad en el U7411 (mismo día, probado con el dedo).** Con `modo_acpi si` e I2C-HID encendido, dos fallos más:
+1. La BAR0 del LPSS I2C3 (00:15.3, 8086:a0eb) estaba **sin dirección** ya en D3 (PMCSR 0xb, BAR0 = 4): el firmware no
+   la coloca. `pci_realoc_bar_atribuir` (`pci_realoc.c`) la pone, como `pci_assign_unassigned_resources` de Linux pero
+   sin leer el `_CRS` del puente raíz, en un hueco entre las BAR que sí colocó el firmware (que están en su ventana) sin
+   solapar E820, otras BAR ni ventanas de puentes; solo bus 0. En el U7411: 0x5c434000. Además, si el paso D3 -> D0
+   borrara las BAR (sin No_Soft_Reset), se guardan antes y se restauran.
+2. El descriptor de informe del Synaptics 06cb:ce2b (669 bytes) lleva un Feature del fabricante de 256 bytes
+   (Report Count 256) y el analizador rechazaba más de 255: ahora ocupa su sitio sin crear campos (no llena la tabla
+   ni deja fuera el «Input Mode»). `tests/i2c_hid_unidad.c` lleva el descriptor real (falla sin el arreglo).
+Resultado: «panel de precision si (informe 3, 5 dedos, 94 x 44 mm, modo en el Feature 4, selectivo 6)», en marcha por
+sondeo; con el mantenedor usándolo, miles de informes sin ninguno inválido, toques y desplazamientos con dos dedos.
+
+## D512. Tzar: recoger objetos, el «ojito» con el inventario, listas del reino, misión actual y teclas de objetos (decidido el 2026-11-28; v8.5.8, rama `v8.5.8-tzar-objetos3`)
+
+**Qué.** D471 dejó los objetos como simulación y una ventana propia (Ctrl+I o el retrato), pero el juego no se podía jugar como el original: el clic
+derecho sobre un objeto del suelo no lo recogía, el botón del **ojito** (la flecha central sobre la rejilla, `ORDERS/HOLDER`) estaba dibujado y
+apagado, y el menú del reino (nada elegido) no existía, así que ni la lista de héroes ni la de objetos («Localizar objetos» del manual) se veían.
+Se traducen de ReTzar (`hud.rs` `holder_enabled`, `contents`, `list_entries`; `frontend/mission.rs` `content_click`, `item_click`, `Listed`) y del
+manual del juego (capítulo 6.6 y «Teclas y controles»): clic derecho recoge (`gameplay.rs right_click`, 0x4e449e), el ojito pone en la rejilla de
+8 casillas los **objetos que lleva** el primero elegido (y las unidades de dentro de una guarnición o un barco) con sus iconos de `ICONS.INI`
+(libro: el del hechizo; dibujo propio; pergamino; el `image` de la clase); **clic izquierdo** sobre un objeto lo usa (con objetivo: pulsar la
+unidad que lo bebe o el blanco del hechizo del libro; Ctrl o el pergamino, de una vez; el equipo se usa llevándolo), **clic derecho** lo suelta (o se
+lo da a otra unidad si se pulsa sobre ella), pulsar una unidad de dentro la saca (`TZ_C_SAIR`, `leave_holder`); la línea de ayuda dice qué es cada uno;
+Alt+clic marca el objeto por defecto y Retroceso lo usa; `.` y `,` pasan de página. El menú del reino trae **Héroes** y **Objetos** (listas en la
+misma rejilla: pulsar uno elige a la unidad), **Campesino parado** (y la tecla N con lo que sea elegido), Ctrl+C y Ctrl+B eligen castillo y cuartel,
+Ctrl+clic derecho sobre un objeto lo coge y lo usa, y **Misión** abre la ventana «Misión actual» con los objetivos que añaden los guiones (`AddQuest`).
+
+**Decisiones.** (1) La ventana de objetos de D471 se queda (Ctrl+I, retrato): es la única forma de matar o enfurecer con la piedra del alma, que
+en ReTzar no se elige por la interfaz; en la rejilla, pulsar una piedra del alma abre esa ventana. (2) Un solo comando nuevo, `TZ_C_SAIR`, al final
+del enum (ids[0] = contenedor, valor = la unidad): no cambia ningún valor existente ni el formato de partida (**`TZSV` sigue en la 6**; el estado de la
+interfaz —ojito abierto, objeto por defecto— no se guarda). (3) La ventana de la misión no dibuja los retratos de los objetivos (las historias del
+programa tampoco los dibujan); el programa del juego da los objetivos a la interfaz con una función (`TzUi.missoes_fn`), así `ui.h` no depende del guion.
+(4) Lo que se compra y se produce (fábrica mágica, joyas del mercado) ya estaba de D471: el objeto sale junto al edificio y ahora se recoge con el
+clic derecho, que era lo que faltaba de punta a punta. (5) Sin el panel de trucos.
+
+**Ampliación (2026-11-28).** Clic derecho con Ctrl o Mayús = ir atacando por el camino (`TZ_MODO_CAMINHO`, bit nuevo de `TzOrdem.modo`; reutiliza `procurar_e_atacar`, que
+guarda y retoma la orden) y con Alt = solo atacar si lo atacan; Ctrl+doble clic (mismo trabajo) y Alt+doble clic (militares); lista de espías; retratos de objetivos e
+historias leídos del contenedor del mapa; sonido al recoger y beber (clips elegidos: la instalación no trae de objetos). `h417 negocio`: 100 comprobaciones; `campanhas` y `pc` pasan.
+
+**No toca el núcleo del kernel.** Solo `userland/juegos/tzar/`, `tools/tzar_sintetico.py` (órdenes y menú del reino en los datos sintéticos y
+guarnición del castillo), pruebas y documentación.
+
+**Pruebas.** h417 `negocio` pasa de 53 a 91 comprobaciones (recoger con el clic derecho y el cursor, el ojito, la casilla dibujada, el clic izquierdo
+y derecho, dar a otra unidad, el equipo, la guarnición que sale, las listas de héroes y objetos, la misión actual con dos páginas, Ctrl+clic derecho,
+Alt+clic, Retroceso, Ctrl+C, N); `janelas_saguios` cuenta ya 12 ventanas; `ui`, `simulacao`, `extras`, `ia` y `git` sin cambios de resultado.
+
+## D517. Revisión de la gestión de CPU y de los cerrojos: seis cambios pequeños aplicados; CR3 y FPU al entrar, no (decidido el 2026-11-28; v8.5.8, rama `v8.5.8-revision-kernel`, mejora 144)
+
+**Qué:** de las 8 propuestas de la revisión (`mejoras/144-revision-cpu-cerrojos.md`) se aplican seis, un commit cada una:
+
+- **1 (equidad):** el tic de un secundario, si quiere planificar y el cerrojo general está ocupado, lo deja para el tic siguiente
+  solo dos veces; a la tercera seguida lo espera (`trava_geral_pegar`, con su turno). Cuenta en `cpu_dados_t.tics_sem_trava`
+  (antes `extra[0]`). Ese tic solo interrumpe modo usuario, el `hlt` de la espera o kernel que ya tiene el cerrojo.
+- **3:** una CPU secundaria ociosa mira la tabla de procesos sin el cerrojo (solo lectura: algún programa listo que nadie tenga)
+  antes de tomarlo en su tic. Un fallo por poco lo corrige el tic siguiente o la IPI de quien despierta.
+- **5 y 8:** los datos por CPU del planificador (`trocar`) y de la FPU (dueño, nivel del kernel) van cada uno en su línea de
+  caché; `trocar` solo se escribe si estaba pedido; `fpu.c` lee `cpu_atual()` una vez por función.
+- **6:** la rebanada (`fatia`, sin signo) nunca se resta de cero (`--fatia <= 0` daba la vuelta si llegaba a cero).
+- **7:** `spin_lock` espera leyendo con `pause` e intenta el `cmpxchg` solo al verlo libre; con varias CPU no duerme con `hlt`;
+  `spin_trylock` deja la cuenta de fondo en 1 (una interrupción anidada lo soltaba). Autoprueba nueva en `smp` (h126).
+
+**Medidas (KVM, 4 CPU, `--smp`; antes → después):**
+
+- Equidad (`/testes/planif rr e`, parte nueva: 3 CPU en un bucle de llamadas y, fijados a la cuarta, uno que calcula y uno que
+  duerme 10 ms; `--trava-turnos`): latencia máxima de despertar a correr **184-274 ms → 37-40 ms** (media ~19 ms, la rebanada).
+- CPU ociosas (`-DTRAVA_MEDIR`, `bench 2 s` con 8 CPU): ciclos con el cerrojo de cada CPU ociosa, ~900-1400 mil en 8 s → **0**.
+- `bench 4 s`, `4 h`, `4` y h144: sin regresión (diferencias dentro del ruido de la máquina, con otros trabajos a la vez).
+
+**Lo que no se deja:**
+
+- **4 (cargar la FPU al entrar con SMP):** medida con `-DFPU_MEDIR` (diagnóstico nuevo: `[FPU] nm N cargas N` cada segundo). Quita
+  las #NM (`ymm 3 4`: 189-394 → 6; `benchmark --rapido`: 172 → 11), pero son pocas (decenas por segundo) y a cambio carga el
+  estado en cada entrada (387-913 cargas, con su guardado al salir): la nota del benchmark no cambia. Revertida.
+- **2 (no recargar el CR3 si sigue el mismo proceso):** aplicada y medida una vez con KVM sin diferencia apreciable en bench;
+  revertida y **pendiente** (por coste de la sesión no se pasaron sus pruebas: h133, h140, h141, h146, h129 con KVM).
+
+**Pruebas:** h126, h133, h144, h129, h40, h399, h163, h140 y h05 con KVM, sobre el commit de la propuesta 1; no se repitieron
+tras añadir el diagnóstico `FPU_MEDIR` (la sesión se paró). La medida de la propuesta 4 se hizo con la 2 también aplicada.
+
+## D519. MSI y MSI-X de los dispositivos PCI hacia el APIC local de la CPU 0, con autoprueba; xHCI y HDA los usan; la cámara UVC por el xHCI (decidido el 2026-11-28; v8.5.8, rama `v8.5.8-msi`, `especialista-drivers`)
+
+**Contexto.** En el Fujitsu LIFEBOOK U7411 (Tiger Lake, UEFI) el firmware no da línea INTx ni al xHCI `8086:a0ed` ni al
+HDA `8086:a0c8` (registro 0x3C a 0 o 255): todo el USB y el sonido iban por sondeo («cediendo la CPU (sin IRQ)»,
+«irq 255»). Abrir la webcam (Chicony `04f2:b704`, en el mismo xHCI que el pincho Wi-Fi AIC8800) dejaba el sistema muy
+lento y tumbó el Wi-Fi. Además el driver UVC tomaba el módem Sierra EM7421 (`1199:90b1`, clase 0xEF/2/1) por «una
+segunda cámara». Los portátiles UEFI recientes (y Windows/Linux) usan MSI: es la vía normal.
+
+**Decisión.**
+1. **Pieza común `kernel/arch/msi.c`** (`msi.h`), escrita desde las especificaciones (PCI 3.0 §6.8, Intel SDM vol. 3 §10.11):
+   busca la capacidad 11h (MSI-X, preferida) o 05h (MSI); un vector propio de la IDT entre **0x40 y 0x4F** (16, libres);
+   mensaje `0xFEE00000 | (APIC de la CPU 0 << 12)`, modo fijo, flanco (las IRQ se atienden en la CPU 0, D164). MSI-X:
+   la tabla se mapea sin caché con `janela_mapear_tipo` (con PAE si la BAR está por encima de 4 GB, D510), la función se
+   enmascara mientras se programa la entrada 0 (las demás quedan enmascaradas), se comprueba leyendo de vuelta y después
+   se quitan las máscaras; MSI: 32/64 bits, un vector, máscara por vector si la tiene. Con el MSI encendido se apaga el INTx
+   de la función (bit 10 del comando PCI) y se enciende el maestro del bus; al apagarlo se deja el bit 10 como estaba.
+2. **Despacho** en `idt.c`: vector 0x40-0x4F → `msi_atender_vetor` (cuenta, vigilante de tormentas) con el cerrojo general,
+   como una IRQ de línea (cuenta de IRQ anidadas, cambio de proceso si dormía el ocioso), y **siempre** el EOI del APIC local.
+   Vigilante (como D244): más de 20.000 interrupciones en un segundo en un vector → se enmascara 5 s (luego 10, 20, 40) y el
+   driver sondea; `msi_vigiar()` lo reabre desde el tic.
+3. **Cuándo no se usa:** `kconfig msi=no` (hueco 20) o `mkimagem.py --sin-msi` (cabecera, byte 169 = `CAB_IRQ_OPC`, bit 0),
+   el modo rescate, sin APIC local (CPUID), con IA32_APIC_BASE apagado, en modo x2APIC o con la TPR tapando los vectores. Si la
+   BIOS dejó el APIC apagado por software, se enciende en «cable virtual» (LINT0 en ExtINT, como el SMP), así el 8259 sigue igual.
+4. **Autoprueba** `msi_provar` (como D211): el driver provoca una interrupción con su sonda (xHCI: orden No-Op; HDA: un verbo
+   del códec), 50 ms y dos intentos (si el dispositivo está ocupado, hasta 20 reintentos de 10 ms). Si no llega, el MSI se apaga
+   y el driver sigue como antes (su INTx si la BIOS dio línea, si no, sondeo): **nunca** queda peor que sin esta decisión.
+   `--irq-prueba msi-muda` deja el vector enmascarado durante la prueba para ver la vuelta atrás.
+5. **xHCI:** MSI-X primero; si pasa, no se registra la línea ni la sonda de la D211. El aviso común (`avisado`) borra EINT, reescribe
+   IMAN y marca **EHB pendiente**: `processar()` escribe ERDP con EHB aunque no haya eventos nuevos (si otra pasada ya los consumió,
+   sin eso el controlador no volvía a avisar). Con MSI, la propia interrupción consume los eventos (como hace ya el tic de la cámara).
+   **El anillo de eventos pasa de 256 a 1024 TRB** (4 páginas seguidas; si no hay, una como antes): la cámara deja un evento por
+   microcuadro (8 por ms) y con 256 se llenaba en 32 ms si el tic se retrasaba; «Event Ring Full» se cuenta y se avisa la primera vez
+   y cada 100. `usb` enseña el MSI, las interrupciones por segundo y el anillo (eventos, pico por pasada, veces lleno).
+6. **HDA (y cualquier tarjeta PCI de `audio.c` con sonda):** MSI con la misma sonda del verbo; `INFO_AUDIO.irq` lleva entonces el
+   vector (≥ 0x40) e `infopc` dice «por mensaje (MSI), vector 0x4x». AC'97 de QEMU no tiene MSI: sigue con su línea.
+7. **`INFO_IRQ_VIAS`:** una función con MSI sale con `via` = `IRQ_VIA_MSI` (3) o `IRQ_VIA_MSIX` (4), `gsi` = vector, sus
+   interrupciones y «autoprueba ok» (`infopc -t pci`). Compatible: los programas viejos solo ven un valor nuevo.
+8. **Lista para NVMe, red y GPU** (no hechos aquí): basta `msi_ligar(&pci, "NVMe", atender, ctx, 0)` + `msi_provar` con una sonda.
+   El NVMe necesitaría además vectores por cola (hoy uno solo por función, la entrada 0 de la tabla).
+9. **UVC:** (a) un dispositivo 0xEF/2/1 solo es cámara si su configuración tiene una interfaz de clase 0x0E (`uvc_tem_video`, en el
+   núcleo puro, probado en el anfitrión con un descriptor de módem); si no, el driver lo suelta («compuesto sin interfaz de video»)
+   y no se confunde con una segunda cámara. (b) Al cerrar, primero se para el flujo y se quita el endpoint (Stop Endpoint y Configure
+   Endpoint con la baja), después SET_INTERFACE 0, como Linux; antes se cambiaba la alternativa con el endpoint en marcha. (c) Si el
+   proceso que abrió la cámara muere sin cerrarla, la tarea `usb` la cierra en ≤ 0,5 s (antes seguía transmitiendo). (d) Diagnóstico:
+   al abrir, alternativa, intervalo y anillo; en `usb` y al cerrar, paquetes puestos/completados/huecos/errores del isócrono y lo que
+   cuesta el tic (media, peor, paquetes por tic) para ver en el U7411 dónde se va el tiempo.
+
+**Sin probar en hardware real** (QEMU sí: `qemu-xhci` con MSI-X, `intel-hda` con MSI, pc y q35 con SMP e IOAPIC). La causa exacta de
+la lentitud con la cámara no está demostrada: lo más probable es el sondeo de todo el xHCI sin interrupción más el anillo de eventos de
+256 TRB lleno con la cámara; el diagnóstico nuevo lo dirá. Pruebas: `tests/h519_msi.py` (xhci, hda, muda, apagado, kconfig, q35smp),
+`h277_uvc.py anfitrion` (módem), y h214, h227, h73, h468, h70, h79 (con MSI) y h209/h214-ioapic con `--sin-msi` (las líneas siguen
+probadas).
+
+**Estado al pausar (2026-11-28, PARA del mantenedor).** Compila (`make -j2 all`, rc 0). Con KVM pasan: `h519_msi.py` entera
+(xhci, hda, muda, apagado, kconfig, q35smp), `h277_uvc.py anfitrion`, y de la tanda de regresión `h139_ioapic`, `h209_ioapic_prt`,
+`h227_usb_caliente` y `h214_xhci` (la tanda se cortó ahí por el PARA). **Siguiente paso exacto:**
+`sg kvm -c ". ~/.local/saguitools/env.sh; python3 tests/rodar_paralelo.py --kvm -j 2 --repetir-falhas h73 h468 h70 h79 h243 h355"`
+(las que faltan) y `python3 tests/h519_msi.py xhci` sin KVM (TCG); después `make SEM_GPL=1` y la auditoría h81; después, el kernel
+para el U7411 (privado, con el firmware del AIC8800) y las órdenes del informe (dmesg `[MSI]`/`[XHCI]`/`[UVC]`, `usb`,
+`infopc -t pci`, `infopc -t sistema`, `camara --info`, `camara --foto /tmp/f.png --cuadros 60` y `usb` mientras captura).
+
+## D518. SaguiGL 2.0, fase 4 en Intel Gen9 y Gen12: la RI a la ISA de las EU y gpu3d v4 en `gpu3d_intel9` (decidido el 2026-11-28; v8.5.8, rama `v8.5.8-sgl2-intel`, EXPERIMENTAL)
+
+**Qué.** OpenGL ES 2.0 por la GPU en la UHD 620 del Dell (Gen9.5, `8086:3ea0`) y la Iris Xe del portátil (Gen12, `8086:9a49`),
+como las Radeon (D490, D491): (1) un **traductor propio de la RI** (D475) **a la ISA de las EU** en la libsgl
+(`userland/libsgl/sgl_intel.c`), (2) **gpu3d v4 en `gpu3d_intel9`** (`kernel/dispositivos/gpu3d_intel9_v4.inc`, el comprobador de
+programas y las órdenes del dibujo, lógica pura y probada en el PC), (3) un **simulador de las EU en el PC**
+(`tests/sgl/intel_sim.c`) que ejecuta lo que emite el traductor y lo compara con el intérprete de la RI, y (4) el diagnóstico
+(`sgl2diag` también para Intel). Autorizado por el mantenedor (`especialista-drivers`, Opus alto). Se apoya en lo probado de v1-v3
+(D438, D448, D453, D457) y del Gen12 (D500: SWSB, CSB, tanda).
+
+**Decisiones.**
+1. **Formato `G3D4_FMT_INTEL` (3)** en `gpu3d_v4_caps_t.formato`; `formato_info` = la generación (9 o 12, `I4_CAPS_GEN`). Un
+   programa por etapa, como R600: cabecera `i4_cab_t` (`kernel/inc/intel_v4.h`: etapa, generación, instrucciones, registros de
+   constantes, entradas, ranuras de la VUE, samplers y cuáles son cubos, banderas de `discard`/`gl_FragCoord`/`gl_FrontFacing`) +
+   las instrucciones (4 palabras, sin compactar) + una palabra 0. La libsgl traduce cada etapa una vez (`traduzir`, sin variantes).
+2. **Escalarizado por componente y SIMD8** en las dos etapas: cada componente de un registro de la RI es un GRF de 8 floats (8
+   píxeles = dos cuadrados de 2x2, u 8 vértices); el swizzle elige el GRF, la máscara decide qué componentes se escriben. SIMD16 queda
+   para después (el doble de registros; primero que funcione). Lo que no cabe en la instrucción se baja: `MAD` = `MUL` + `ADD`,
+   `DPn` = `MUL`/`ADD` en el orden de la CPU, `SLT/SGE/SEQ/SNE` = `CMP` + dos `MOV` (0 y 1 predicado), `CMP` de la RI = `CMP` +
+   `SEL` predicado, `MIN/MAX` = `SEL` con `.l`/`.ge`, `FLR/FRC/TRUNC` = `RNDD/FRC/RNDZ`, las escalares por `MATH`
+   (`INV`, `RSQ` de |x|, `EXP`, `LOG`, `SIN`, `COS`, `POW`), las derivadas con regiones dentro del cuadrado (`DDX` <2;2,0>,
+   `DDY` dos `ADD` de 4 canales <0;2,1>, como Mesa en Gen11+; también valen en Gen9). Si el destino es también una fuente que se lee
+   después, se calcula en registros de paso y se copia al final (la RI lee todas las fuentes antes de escribir).
+3. **Registros.** Vértices: g0, g1 (asideros de la URB), las constantes desde g2 y detrás los atributos, 4 GRF cada uno (lo de v3,
+   probado en el Dell). Fragmentos: g0, g1, g2-g3 baricéntricas de perspectiva, [profundidad y w de origen si se lee
+   `gl_FragCoord`], las constantes y detrás los datos de interpolación (2 GRF por varying, como v1-v3; se interpola al empezar con
+   `MUL`/`ADD`, sin `PLN`). Los temporales: un GRF por componente con intervalos de vida (lo que se toca dentro de un bucle vive el
+   bucle entero) y reparto voraz; los arrays con índice dinámico, fijos. Las salidas van directamente en sus registros de mensaje:
+   la VUE en mensajes URB de dos ranuras con cabecera (el último con EOT desde g112 o más), el color en g120-g123 (RT write SIMD8 con
+   EOT). Sin sitio, el programa va por la CPU (no hay «spill»).
+4. **Uniformes por constantes empujadas** (`3DSTATE_CONSTANT_VS/PS`, búfer 3 con la dirección entera, como v3): el uniforme u en el
+   GRF base + u/2, leído como escalar <0;1,0>; hasta 64 vectores por etapa (32 GRF). Los inmediatos van como operandos inmediatos (en
+   `src1`; en `src0` solo con `MOV`). Índices con `a0` (arrays): `a0` es un float (`RNDD`) y la lectura o escritura indexada es una
+   cadena de `CMP` + `MOV` predicado sobre los elementos del array (temporales, uniformes de hasta 16 registros o entradas); más grande,
+   por la CPU. (Las lecturas «pull» por el muestreador quedan para después.)
+5. **Control de flujo estructurado de la EU** (sin aplanar, sin variantes): `IF` = `CMP.nz` + `(+f0.0) IF`, `ELSE`, `ENDIF`,
+   bucles con `WHILE` hacia el principio, `BREAK` y `CONT`, con JIP/UIP en bytes como `brw_set_uip_jip` y `patch_IF_ELSE` de Mesa (en
+   Gen9, el `NOP` antes del `ENDIF` y el `ELSE` con «branch control», Wa_220160235). Cada bucle lleva un contador: más de 16384
+   vueltas en una entrada, `BREAK` (un sombreador no puede colgar la GPU con un bucle sin fin). `discard` como Mesa: la máscara de
+   píxeles vivos en f1.0 (desde g1.7 al empezar), `(+f1.0) CMP.nz.f1.0 g0 g0` en las vías activas, y el RT write predicado con f1.0
+   (con `PixelShaderKillsPixel`).
+6. **Muestreador**: `sample` (2D: u, v; cubo: x, y, z), `sample_b` y `sample_l` con el sesgo o el nivel delante de las coordenadas
+   (`lower_sampler_logical_send_gfx7`); en el sombreador de vértices siempre `sample_l` (nivel 0 salvo `TXL`, como la CPU). La carga del
+   mensaje se escribe con NoMask (las 8 vías: el muestreador calcula el LOD con los cuatro píxeles del cuadrado, también los inactivos,
+   igual que la CPU). Fragmentos: superficie 0 = destino, 1 + i = textura i, muestreador i; vértices: superficie i, muestreador i.
+7. **`gl_FragCoord`**: x, y de g1 (subtramos, `ADD` de UW con el vector inmediato 0x10101010 / 0x11001100, como Mesa) + 0,5; z de la
+   profundidad de origen; w = 1/w de origen (`MATH INV`). Las filas del destino son la y de GL (fila 0 abajo, la vista sin dar la
+   vuelta): `gl_FragCoord.y` sale directo. **`gl_FrontFacing`**: el bit 15 de g0.0 (Gen9) o de g1.1 (Gen12), como
+   `emit_frontfacing_interpolation`. `gl_PointCoord`: los puntos van por la CPU (como en todas las GPU).
+8. **Gen12**: cada instrucción en orden con `@1`; cada `SEND` con su testigo y un `sync.nop $t.dst` justo detrás (sencillo: no se
+   solapan lecturas de textura); `MATH` con el testigo 15 y su espera (lo de D500). Las banderas no necesitan SWSB (las sigue el
+   hardware, `brw_fs_scoreboard.cpp`).
+9. **El kernel comprueba cada programa entero** antes de copiarlo (`i4v4_validar`, en `intel_v4.h` / `intel9_3d_pacotes.c`, probado en el
+   PC): solo las operaciones del traductor, direccionamiento directo, cada región y cada mensaje dentro de g0-g127, destinos GRF o la
+   bandera (nada de `a0`, acumuladores, IP ni registros de control), `SEND` solo al muestreador (tipos 0, 1, 2; superficie y
+   muestreador del programa), a la URB (escritura SIMD8, solo vértices) o al RT write (superficie 0, solo fragmentos), EOT solo en el
+   último y desde g112 o más, saltos dentro del programa y alineados. Nada puede escribir en la memoria salvo el destino y la VUE.
+10. **Lado kernel**: recursos (texturas 2D con niveles, cubos, destinos de color y Z/esténcil) en RAM con caché (índice 4 del PAT,
+   como el destino de v1, D448) mapeados en una región propia de la PPGTT; los vértices, índices y constantes de cada dibujo en un
+   anillo en RAM; cada cambio de destino cierra el lote y abre otro (el prólogo pone el destino, D448); cada dibujo pone su estado
+   entero de ES 2.0 (VS, PS, SBE, atributos con su formato, texturas y muestreadores, mezcla separada con color constante, Z, esténcil
+   de dos caras, tijera, vista, caras, desplazamiento de polígonos).
+11. **Apagado hasta que se pida** (como R600, D491): v4 de Intel no se anuncia salvo `inicio fff0 1000000` en
+   `/sistema/conf/gpu3d-intel9.conf`; aun anunciado, la libsgl hace su autoprueba contra la CPU y, si no cuadra, todo sigue por la CPU;
+   una tanda que no termina apaga el 3D como siempre (D438).
+
+**Validación sin hardware.** QEMU no emula ninguna GPU de Intel: el simulador `tests/sgl/intel_sim.c` decodifica las palabras con
+los campos de `brw_inst.h` (código propio, no usa el traductor), ejecuta SIMD8 con máscaras de ejecución y la pila de control de flujo
+de la EU, regiones, banderas, predicados, `MATH` (libm), el muestreador (la textura de prueba de r600_sim), la URB y el RT write, y
+compara con el intérprete de la RI en las dos generaciones; además cada programa pasa por `i4v4_validar`.
+
+**Referencias** (D073; valores y reglas, código propio): Mesa 23.1.9 (MIT) `src/intel/compiler/brw_inst.h`, `brw_eu_emit.c`
+(`brw_IF`, `brw_ELSE`, `brw_ENDIF`, `patch_IF_ELSE`, `brw_WHILE`, `brw_BREAK`, `brw_CONT`, `brw_set_uip_jip`,
+`brw_find_next_block_end`), `brw_eu.c` (opcodes de Gen9 y Gen12), `brw_eu_defines.h`, `brw_reg_type.c`, `brw_fs_visitor.cpp`
+(`emit_interpolation_setup_gfx6`), `brw_fs.cpp` (`emit_frontfacing_interpolation`, la máscara de `discard`), `brw_fs_nir.cpp`
+(`nir_intrinsic_discard`), `brw_lower_logical_sends.cpp` (orden de los parámetros del muestreador, RT write predicado),
+`brw_fs_scoreboard.cpp`; `src/intel/genxml/gen9.xml` y `gen12.xml`.
+
+**Estado (2026-11-28, tarde): completo en el PC, sin probar en hardware.** Traductor (`sgl_intel.c`), comprobador
+(`i4v4_validar`), dibujo v4 (`i9_lote_desenho4`) y el driver (`kernel/dispositivos/gpu3d_intel9_v4.inc`: región v4 de 128 MB en la
+PPGTT desde 0x20000000 con páginas seguidas de RAM y el índice 4 del PAT, recursos lineales B8G8R8A8 con niveles «2D» y cubos con
+QPitch, Z en mosaico Y y esténcil aparte, programas comprobados sobre una copia, anillo de 4 MB para atributos, índices y constantes,
+un lote por destino, limpiar con un dibujo de v1, leer desde la RAM). `sgl2_gpu.c` traduce con `G3D4_FMT_INTEL` («SaguiGL 2.0 (Intel
+Gen9/Gen12)»). `sgl2diag --intel [--sinc]` pide v4 en `/sistema/conf/gpu3d-intel9.conf` (`inicio fff0 1000000`; `--sinc` añade
+2000000: cada dibujo v4 esperado y anotado como «intel9 v4 sinc») y reenciende el 3D. Simulador, iguales a la CPU en Gen9 y Gen12:
+es20conf 41/41 (+1 gl_PointCoord por la CPU), es20demo 4/4, es20ext 3/3, glmark2 43/44 (uno sin registros). Pruebas: `h518`
+(fuentes, unidad del comprobador y de la tanda v4, simulador, qemu), y h438, h500, h475, h490, h491 bien con KVM; h486 falla solo en
+su parte de glmark2 porque esta copia no tiene las fuentes de glmark2 (no lo toca este cambio).
+**Lo que el PC no puede saber** (lo dirá la máquina): la codificación real de los saltos y del RT write predicado, el orden de los
+parámetros de `sample_b`/`sample_l`, la URB de 192 bytes, los cubos con QPitch, el esténcil de dos caras, el sentido de las caras
+(`FrontWinding`; la autoprueba de la libsgl lo compensa si sale al revés) y la coherencia de la RAM con caché para texturas y Z.
+
+**EN CURSO (2026-11-28, tercera prueba en el portátil; sesión pausada por el mantenedor).** Con 37002d5b fusionado en
+u7411 (kernel 74997d19) y `acpi-depurar.conf` = «modo_acpi si / i2c_hid no», el portátil **se congela igual al llegar al
+escritorio**: el culpable es el paso al modo ACPI (SMI_CMD <- ACPI_ENABLE) o la carga de uACPI, **no el I2C-HID**. El
+registro de ese arranque congelado quedó en `/home/arranque-kernel.txt` del portátil (sin leer todavía). Lo siguiente:
+leer ese fichero (la última línea `[DEPURAR] paso: ...` dice el paso) y seguir con `uacpi_hasta tablas|nombres|ec|ini|prt`,
+`ec no`, `prt no`, y `modo_acpi no` para separar el modo ACPI de uACPI. El I2C-HID sigue **sin probar en hardware**.
+Las últimas pruebas de ACPI (h158, h209, h404, h407, h450) con 37002d5b se pararon a medias por la pausa (pasaron con
+6dd58b38); h514 entera (unidad, qemu, depurar) pasa con 37002d5b.
+
+## D520. Contenedores del C++ propio: unordered_*, deque, queue, array, bitset, forward_list (decidido el 2026-11-28; v8.5.8, rama `v8.5.8-libcxx-contenedores`)
+
+Tanda 1 de la mejora 146 (`mejoras/146-libcxx-completa.md`); amplía D228/D294 (el C++ propio de `userland/libcxx`).
+Todo en cabeceras (plantillas): los programas que no las incluyen no cambian de tamaño.
+
+- **`<unordered_map>`, `<unordered_set>`** (y `unordered_multimap/multiset`): una sola tabla en `<__hash>` (encadenamiento
+  simple, cabezas de cadena de tamaño primo, nodos con su hash guardado, factor de carga 1.0 por defecto, tabla vacía sin
+  reservar nada). Las cuatro clases heredan de una interfaz común (`detalhe_hash::desordenada`). En las «multi», las claves
+  iguales quedan contiguas en su cadena (equal_range es un tramo). Interfaz: `insert`/`emplace`/`emplace_hint`, `erase`
+  (clave, iterador y rango; el iterador devuelto sirve en bucles), `find`/`count`/`contains`/`equal_range`, `operator[]`/`at`/
+  `try_emplace`/`insert_or_assign` en el mapa, `reserve`/`rehash`/`bucket_count`/`bucket`/`bucket_size`/iteradores locales/
+  `load_factor`/`max_load_factor`, copia/movimiento/`swap`/`==`. El rehash invalida los iteradores (como el estándar).
+- **`std::hash`** en `<functional>` (enteros, `char`, `bool`, punteros, `float`/`double` con 0 y -0 iguales; `long long` plegado a
+  32 bits), `hash<string>` en `<string>` y `hash<bitset<N>>`. `pair` gana `first_type`/`second_type`.
+- **`<deque>`**: un vector de punteros a bloques de 512 bytes (2 elementos si el tipo pasa de 256 bytes), solo con los bloques
+  ocupados; el mapa se duplica o se recentra si está medio vacío (una cola que entra por un lado y sale por el otro no crece).
+  Iteradores de acceso aleatorio por índice; `insert`/`erase` desplazan por el lado más corto.
+- **`<queue>`**: `queue` (sobre `deque`) y `priority_queue` (sobre `vector`, con montículo); `<algorithm>` gana
+  `push_heap`/`pop_heap`/`make_heap`/`sort_heap`/`is_heap`.
+- **`<array>`** (agregado, `get<I>`, deducción de C++17, `array<T,0>`), **`<bitset>`** (palabras de 32 bits, `to_string`,
+  desplazamientos, `to_ulong`/`to_ullong` con `overflow_error`), **`<forward_list>`** (`insert_after`/`erase_after`/
+  `splice_after`/`merge`/`sort` estable/`remove_if`/`unique`/`reverse`/`resize`).
+- `reverse_iterator` gana `<`, `>`, `<=`, `>=` (hacían falta para ordenar un `array` o un `deque` al revés).
+- **Pruebas:** `tests/cxx_contenedores.cpp` (cada contenedor contra un modelo con inserciones y borrados aleatorios masivos,
+  casos límite, hash malo, excepciones al construir, tipos con destructor sin fugas) y `tests/h520_libcxx_contenedores.py`:
+  en el PC a -O0/-O2/-Os y con ASan+UBSan, y dentro del SaguiOS (`/apps/testes/cxx_contenedores`, compilado por
+  `userland/libcxx/libcxx.mk`).
+- **Pendiente (fuera de esta tanda):** constructor de `vector` por rango de iteradores y `std::is_sorted`; allocators; nodos
+  extraíbles (`extract`/`merge` de las desordenadas); `bitset` con flujos.
+
+3. Los **botones físicos** (el U7411 tiene dos, aparte del panel) iban cambiados: el informe del panel trae solo
+   Button 2 y Button 3, que en un panel de precisión (especificación de Microsoft; Linux v4.20+, `hid-multitouch.c`,
+   MT_QUIRK_WIN8_PTP_BUTTONS) son los externos **izquierdo y derecho**, no «secundario/medio» como en un ratón. Ahora
+   `ihid_ptp_decodificar`: Button 1 = clickpad (se decide el botón al pulsar, como antes), Button 2 = izquierdo,
+   Button 3 = derecho, tal cual mientras se pulsan (prueba de unidad con el informe real del U7411).
+**Probado en el U7411 por el mantenedor (2026-11-28, kernel de prueba de `v8.5.8-u7411`, sin confirmar):** arranca sin
+congelarse en modo ACPI, batería por uACPI, y el touchpad va bien: movimiento, botones físicos izquierdo y derecho,
+toque corto y desplazamiento con dos dedos. h514 (unidad, qemu, depurar, pit), h158, h407 y h450 pasan con KVM.
+
+
+## D521. FFmpeg con zlib y más decodificadores y demultiplexores nativos LGPL (decidido el 2026-11-28; v8.5.8, rama `v8.5.8-ffmpeg-codecs`)
+
+Se activa `--enable-zlib` en el `configure` de FFmpeg usando la zlib que ya hay en `userland/terceros/zlib` (la de Freeciv y
+git): `ffmpeg.mk` la compila con las banderas del port en `build/ffmpeg/zlib/libz.a` y el `libsistema.a` de FFmpeg se hace sin
+el `zlib.c` de la libc (solo lectura, chocaría con `inflate`). Con ella: PNG/APNG (decodificar y codificar) y MOV/MP4 con
+cabecera comprimida (`cmov`). Se añaden, todo nativo y LGPL (el configure sigue diciendo «LGPL version 2.1 or later»; ni
+`--enable-gpl` ni `--enable-nonfree`): decodificadores hevc, vp9, webp, png, apng, gif, ac3, eac3, alac, wmv1/2/3, wmav1/2,
+msmpeg4v3, flv, prores, dnxhd, vp6/vp6f, h263, amrnb, amrwb y subtítulos subrip/ass/srt; demuxers flv, asf, aiff, au, caf, gif,
+image2pipe, srt, ass, hevc, ac3, eac3, apng, webp, amr; codificadores png, apng, gif, ac3; muxers gif, apng, ac3, eac3, flv,
+srt, ass; parsers y bsf correspondientes. Coste: `ffmpeg` pasa de 6.047.520 a 8.665.920 bytes y `ffprobe` de 5.818.016 a
+8.440.512 (+2,6 MB), sobre todo por `vp9`; se anota en `docs/ffmpeg.md` que `vp9` y luego `hevc` son lo primero que se quita si
+falta sitio. Prueba: `tests/h458_ffmpeg.py` (PNG, GIF y VP9 sintéticos hechos con el ffmpeg del PC, PNG codificado dentro,
+AC3, listas de `-decoders`/`-demuxers`).
+
+## D522. Cipó: la red por hilos (la interfaz no espera a la red), panel Red de desarrollo y TLS reentrante (decidido el 2026-11-28; v8.5.8, rama `v8.5.8-cipo-carga`, `trabajador-opus`)
+
+**Problema.** El Cipó bajaba el documento en el bucle de eventos (la ventana se congelaba hasta que llegaba), las hojas
+de estilo en serie dentro de `motor_ler`, y las imágenes una por vuelta con `motor_imagens(motor, 1)`: aunque D373
+las adelantaba con hilos, `pf_pegar` esperaba con `dormir(1)` a la que el motor pedía, y un recurso lento congelaba la
+ventana igual. Cambiar de página llamaba a `pf_limpar`, que hacía `thread_join` de las descargas en curso. Además el
+`tls_trava` de D373 dejaba las conexiones HTTPS de una en una: en la web actual (toda HTTPS) el paralelo no servía.
+El mantenedor pidió (2026-11-28) una pestaña «Red» al estilo de Firefox/Chrome y que la interfaz no se bloquee nunca
+mientras carga: hilo principal = interfaz; por pestaña, un hilo que la gestiona con hilos hijos que hacen las
+peticiones en paralelo; cancelación limpia; 32 bits y memoria justa.
+
+**Decisión: el modelo de hilos** (`userland/programas/cipo_rede.h`).
+- **Hilo principal**: eventos, pintado, desplazamiento, el motor de páginas y el JavaScript (no son reentrantes). Nunca
+  espera a la red salvo en lo que el motor pide en medio de su trabajo sin haberlo pedido antes (`@import`, el `fetch`
+  de un script): ahí `motor_baixar` sigue bajando en el acto, como antes.
+- **Un gestor por pestaña** (`gestor_t`, uno por navegación; la pestaña guarda el suyo en `aba_t.ges`) con su hilo:
+  lleva la cola de pedidos (hasta 48), lanza hasta `hilos_efectivos()` hijos (y no más de `hilos_efectivos() + 2` en
+  todo el programa, contando los de navegaciones abandonadas), los recoge con `thread_join`, y cuando llega el
+  documento busca sus `<link rel=stylesheet>` (con `<base>` y la misma resolución de direcciones del motor,
+  `motor_juntar_url`) y las pide en seguida, como el analizador especulativo de Firefox. Si lleva 2 s sin nada que
+  hacer, acaba; el siguiente pedido lo vuelve a lanzar.
+- **Los hijos** toman el pedido de menor (prioridad, orden): el documento, luego CSS, luego lo demás en el orden de
+  `motor_urls_pendentes` (fuentes, fondos, fotos). Bajan con `baixar_ctx` (sin tocar la ventana ni las globales: el
+  certificado y la dirección final vuelven en el pedido) y **decodifican las imágenes** (PNG, JPEG, GIF, BMP) con el
+  mismo gancho del motor: la interfaz solo las coloca (historia 8 de la ficha 145). SVG y fuentes van en bytes.
+- **Mensajes**: lo que acaba queda en la cola con `GE_LISTO`; el bucle de eventos, cuando no hay eventos, recoge
+  durante 30 ms como mucho y lo entrega al motor fuera de orden (`motor_entregar`, nuevo; las `data:` con
+  `motor_imagens_locais`), rehace la maquetación como mucho cada 80 ms (D441) y espera eventos con 8 ms de plazo
+  mientras carga (no gira en vacío: en un solo núcleo, los hijos necesitan ese tiempo).
+- **Navegar**: `carregar()` abandona la navegación anterior y pide el documento; la página vieja sigue a la vista y
+  responde. `carregar_confirmar()` la cambia cuando están el documento y sus hojas de estilo (la maquetación no
+  espera a la red). Las páginas `sobre:` siguen en el acto. Sin memoria para el hilo, se baja en el hilo principal
+  como antes (`sem_hilo`).
+- **Cancelar** (otra página, Parar, cerrar la pestaña) = marcar `cancela` y pasar el gestor a la lista de muertos: la
+  interfaz no espera a nadie. Los hijos lo miran entre lectura y lectura y, como un servidor callado no despertaría a
+  nadie, sus conexiones llevan un plazo de lectura de 30 s (`tempo_limite`). Cuando el gestor ha recogido a sus
+  hijos avisa (`terminou`) y la interfaz recoge su hilo y libera la memoria en una vuelta posterior.
+- **Pestañas en segundo plano**: su gestor sigue con el documento y sus estilos; las imágenes esperan a que la
+  pestaña vuelva a verse (el motor no avanza fuera de la vista). Antes, cambiar de pestaña cortaba la carga.
+- **Memoria (32 bits, 128-256 MB)**: hijos con 64 KB de pila del kernel (páginas al tocarlas), `hilos_efectivos()`
+  como hasta ahora, un tope de 12 MB de recursos listos sin entregar por pestaña (por encima, los hijos esperan) y
+  1 MB por documento / 4 MB por recurso como antes. Con «hilos = 1» hay **un** hijo: baja en serie pero la ventana
+  ya no se congela (h373 lo comprueba así).
+
+**Decisión: el panel Red.** F12 (o Ctrl+Mayús+E, o el menú «≡») abre a la derecha una franja de 300-470 px y la página
+se maqueta con el ancho que queda (`LARG_PAG`), sin recargar. Una fila por petición de la navegación visible:
+estado HTTP, tipo (documento, CSS, JS, imagen, fuente, fetch; por el pedido y si no por el Content-Type o la
+extensión), archivo, tamaño (o «caché»), el hilo que la bajó (`ppal` o su número) y una cascada de tiempos coloreada
+por tipo; abajo, la petición elegida (dirección entera, método, estado, inicio y duración). Se repinta sola mientras
+carga (como mucho cada 150 ms). Los datos salen de un registro común (`rlog`, 192 entradas en anillo, con cerrojo) que
+escribe `baixar_ctx` para **todas** las peticiones (también los `fetch`, el favicon y las de la interfaz).
+
+**Decisión: la TLS reentrante** (pedido del mantenedor, 2026-11-28). Sin el `tls_trava`, cada conexión HTTPS va en su
+hilo. En `userland/libtls`: los búferes `static` del apretón de manos de `tls.c` (ClientHello, cookie del HRR,
+key_share, lo firmado del CertificateVerify/ServerKeyExchange) pasan a la estructura de la conexión (en el montón, no en
+la pila de 64 KB de los hilos); en `bignum.c`, el contexto de Montgomery de RSA (1,5 KB) y los dos números van en el
+montón por llamada, y el `em` de PKCS#1 y PSS también; la preparación perezosa de las curvas (`ecc.c`) y de las raíces
+(`conexao.c`, `tls_config_padrao`) se hace una vez con un cerrojo y una barrera antes de la marca; `aes.c: hardware` es
+una carrera benigna (los dos hilos escriben lo mismo, `volatile`). En `libsagui/compressao.c` (el gzip/deflate de las
+respuestas y el PNG, que ahora corren en los hilos) las tablas de Huffman de `inflar_nucleo` dejan de ser `static` (2,3 KB
+en el montón por llamada) y la tabla del CRC pone la marca tras una barrera. `aloca`/`libera` ya tenían cerrojo (D167) y
+el aleatorio es una llamada al sistema. `ws.c` conserva `ws_definir_trava` (opcional) pero el Cipó ya no lo usa. La configuración
+TLS del Cipó se prepara una vez (`cfg_garantir`). Quedan con estado global, y no se usan desde hilos: el `buf` de
+`wireguard.c` (un solo hilo) y el texto del `--cacert` (bajo el cerrojo).
+
+**Decisión: los WebSocket** (pedido del mantenedor, 2026-11-28). `new WebSocket()` ya no congela la interfaz:
+`ws_abrir` reserva el socket en estado «conectando» y lanza un hilo por WebSocket (64 KB de pila) que conecta, hace
+la TLS (sin cerrojo) y el apretón de manos; el hilo principal lo recoge con `thread_join` cuando acaba (al sondear:
+`ws_estado`, `ws_receber`, `ws_ativos`) y el JavaScript emite `open` (o `error` y `close` con 1006) desde
+`__sagui_ws_poll`, el mismo bucle que ya entregaba los mensajes. El hilo es del propio `ws.c` y no del gestor de la
+pestaña porque `ws.c` es de la biblioteca web (no conoce las pestañas) y la conexión vive más que la carga de la
+página; `close()` o liberar mientras conecta marcan `cancela` y el socket se libera al recoger el hilo. Sin hilo
+(memoria), se conecta en el acto como antes. Un observador (`ws_definir_observador`, en el hilo principal) avisa de
+la apertura, el resultado, cada trama de datos y el cierre: el panel Red enseña cada conexión como una fila «ws»
+(101 mientras está abierta, con los bytes que van) y, al pulsarla, una sub-vista con sus últimas tramas (tiempo desde
+la apertura, `>>` enviada o `<<` recibida, tamaño y el texto recortado a 47 caracteres; «[binario]» si lo es).
+
+**Pruebas.** `tests/h522_cipo_red.py` (nueva): el panel lista documento, CSS e imágenes de una página local con su
+estado y el hilo hijo que las bajó; con una imagen que tarda 20 s, Av Pág desplaza en menos de 3 s y la carga sigue;
+la hoja de estilo se pide antes de maquetar; un documento de 4 s no bloquea F12; otra navegación no espera a una de
+25 s; un eco `ws://` con el apretón de manos retenido 3 s (F12 responde mientras tanto) y la sub-vista con sus
+tramas. `tests/h59_tls.py` parte `cipo_paralelo`: 12 imágenes por HTTPS de dos servidores (TLS 1.3 ECDSA y TLS 1.2
+RSA) con 4 hilos; el servidor ve varias conexiones TLS a la vez; y un eco `wss://` retenido 8 s. `h373` cambia su criterio de «1 hilo» (un hijo, en serie).
+
+**Adenda a D522 (2026-11-28): selección con el ratón en la barra de direcciones del Cipó.** Se hizo dentro de `cipo.c` (no en la libsagui: `caixa_t` la usan otros programas y no se toca). La dirección dibuja con `desenhar_endereco` (campo `desenhar` de la caja) y guarda ancla, cursor y primer carácter visible: el primer clic sin foco selecciona toda la URL (si se arrastra, solo el trozo); clic coloca el cursor; arrastrar selecciona con desplazamiento al salirse por los lados; doble clic, la palabra (separadores `/ . : ? & = # -`); triple clic, todo; Mayús+clic, Mayús+flechas/Inicio/Fin amplían; Ctrl+A todo; escribir, pegar o borrar sustituye la selección; Ctrl+C/X/V con el portapapeles del sistema (`copiar_texto`/`colar_texto`); el botón derecho abre Cortar/Copiar/Pegar/Seleccionar todo. El campo de búsqueda (Ctrl+F) sigue siendo la `caixa_t` normal sin selección con ratón (pendiente si se quiere). Prueba: `tests/h531_cipo_url_seleccion.py` (por el registro `cipo: url: seleccion A-B "texto"`).
+
+## D526. speedtest: speedtest-cli reescrito en C con hilos (v8.5.8, rama `v8.5.8-speedtest`)
+
+**Decisión.** `/bin/speedtest` (`userland/programas/speedtest.c`) mide ping, bajada y subida con los servidores de
+speedtest.net. Es una reescritura en C de speedtest-cli (Apache-2.0, Matt Martz): el MicroPython de SaguiOS no tiene
+`socket` ni `ssl`, así que no se podía portar tal cual. Mismo protocolo (`speedtest-config.php`,
+`speedtest-servers-static.php`, `latency.txt`, `random{N}x{N}.jpg`, `upload.php`) y mismas opciones: `--simple`, `--json`,
+`--csv` (`--csv-delimiter`, `--csv-header`), `--list`, `--server`, `--exclude`, `--no-download`, `--no-upload`, `--single`,
+`--bytes`, `--secure`, `--timeout`, `--version`, `--help`.
+
+**Cómo.** Reutiliza el cliente HTTP/TLS de siempre (`conexao_abrir`, `http_montar_pedido`, `http_ler_cabecalho_de`; el mismo que
+`wget` y `curl`). La bajada y la subida reparten los trabajos (40 descargas de 350 a 4000 px, hasta 25 trozos de subida) entre
+hilos (`thread_create`, hasta 16; los del `threadcount` de la configuración, como el original) con un contador atómico, hasta
+acabar o hasta el tiempo de prueba; el hilo principal también trabaja. Velocidad = bytes de todas las conexiones / tiempo total.
+El cuerpo de la subida se genera al vuelo (`content1=` y el alfabeto), sin reservar nada.
+
+**Diferencias a propósito.** Sin coma flotante (la libsagui no la usa): la distancia a cada servidor usa una aproximación
+equirrectangular en coma fija (error de un par de por ciento, de sobra para ordenar y elegir entre los cinco más cercanos).
+La latencia es la media de las tres peticiones (el original divide entre seis). Los mensajes salen en español con `_()`. Se añade
+`--base URL` (sitio de la configuración y la lista) para probar contra un servidor propio.
+
+**Con `--secure` no hay paralelismo.** La libtls aún no es reentrante (lo arregla otra rama), así que cada conexión HTTPS
+se hace entera bajo un mutex propio (`mutex_tls`): con `--secure` las conexiones van una tras otra y la velocidad que mide no es
+la de varias conexiones. Cuando la libtls sea reentrante, basta quitar `mutex_tls`.
+
+**No portado.** `--share` (la imagen de resultados), `--mini`, `--source`, `--no-pre-allocate` (se acepta y no hace nada) y
+`--debug`.
+
+**Prueba.** `tests/h526_speedtest.py`: servidor falso en el anfitrión (config, lista, latencia, jpg, upload.php), sin Internet.
+Comprueba el orden por distancia, la elección por latencia, bytes exactos, conexiones simultáneas (y una con `--single`), y las
+salidas simple/json/csv. Licencia: fila en `docs/terceros.md`; el fichero lleva SPDX GPL-3.0-or-later y cita el origen.
+
+## D530. AoEN: 12 jugadores, tamaño de dibujo «Tamaño real → 768» y muros por arrastre (decidido el 2026-11-28; v8.5.8, rama `v8.5.8-aoen`)
+
+**Pedido del mantenedor** (tres peticiones). Prueba `tests/h530_aoen_muros_12.py` (PC: `tests/aoen_muros.c`; QEMU con DRS sintéticos).
+
+**Decisión.**
+- **«Tamaño real → 768»** en *Resolución de dibujo* (Opciones > Gráficos), junto a 100 %, 75 % y 50 %: toma el escritorio y dibuja con 768 de alto
+  y el ancho proporcional (1920x1080 -> 1365x768; sin redondear a par); no cambia si el escritorio ya tiene 768 de alto o menos. Se guarda como
+  `escala_dibujo` = 768. El cálculo es una función pura (`dibujo_tam`, `escala.c`) que prueba el PC. La fuente de la interfaz es Latin-1: la
+  flecha «→» se dibuja a mano en `texto8x16`. El juego no tiene traducciones (solo español): no hay textos en inglés ni portugués que añadir.
+- **12 jugadores** (`MAX_PLAYERS`, antes 8). Los datos originales solo traen 8 rampas de color de jugador: las 4 nuevas se generan en tiempo
+  de carga y viven en `fb.pal[256..319]` (la paleta pasa a `PAL_N` = 320 entradas, y los sitios que sumaban el desplazamiento de jugador en un
+  `u8` pasan a `int` con `poff_color`). Con más de 8 jugadores el motor sube el lado del mapa a 100 como mínimo para que los inicios no se pisen.
+- **Muros por arrastre**: cada tramo sigue siendo un `E_WALL` de una casilla (la IA, el guardado, la red y los daños no cambian); lo nuevo es
+  la orden `OP_MURO` (casilla de inicio y de fin, aldeanos en la orden: lockstep determinista), el trazado, el avance de los constructores al
+  tramo siguiente y el dibujo propio por vecinos (sin sprites de ningún juego existente). No hay L ni Mayús para elegir otra forma: la línea es
+  recta o diagonal en escalera, y se encadenan arrastres para hacer una L.
+
+**Por qué la paleta ampliada y no un color sobre el sprite:** el color de jugador de los edificios y unidades es un desplazamiento de paleta
+en el sprite (rutas rápidas SSE2, GPU y filtrado bilineal ya lo entienden); extender la paleta no toca ninguna de esas rutas.
+
+**Límites.** El panel de diplomacia con 11 filas pide 768 de alto. El tamaño de mapa no se bloquea en el menú (el motor lo corrige). Sin prueba
+de 12 jugadores por red real (las estructuras usan `MAX_PLAYERS`; `h461` sigue pasando). Medidas de rendimiento del PC; las de SaguiOS, en la prueba QEMU.
+
+**Nota de fusión con D494 y D495 (2026-11-28, rama `v8.5.8-aoen-12`).** Las dos líneas usaban el «formato 8» para cosas distintas (D494/D495: orden de tipos y Pólvora en el bit 29; D530: `Setup` y `Player` de 12 jugadores, que cambian `sizeof_setup`).
+Como las cabeceras de una y otra solo se distinguían por `sizeof_setup`, se deja **un solo formato, el 9** (`SAVE_VERSION`): 12 jugadores, orden único de tipos y tecnologías. Se rechazan todas las anteriores (decisión del mantenedor:
+las de 8 jugadores no tienen que cargar) y se eliminan `tipo_antiguo`, la corrección de los bits del formato 7 y la lectura del `Setup` del formato 5. Cambios de lo demás: el color 11 es lima y no blanco (D495), `NENL` de la red = `MAX_PLAYERS`,
+bancos de perlas por vueltas (D494). Pruebas: `h494`, `h495`, `h389`, `h461` y `h530` (ver `docs/aoen.md`).
+
+## D531. 2D de Intel Gen12 (Iris Xe del U7411) con la pantalla por encima de 4 GB: el blitter por execlists de D434 con BAR de 64 bits y el CSB del 3D (decidido el 2026-11-28; v8.5.8, rama `v8.5.8-acel2d-gen12`, `especialista-drivers`, EXPERIMENTAL)
+
+**Contexto.** En el portátil Fujitsu U7411 (i5-1135G7, Iris Xe `8086:9a49`) el 3D de Gen12 ya funciona por execlists
+(D500) con las BAR y la pantalla en `0x40_0000_0000` (D510), pero el 2D seguía en la CPU: `acel2d.c` no elegía ningún
+driver con la pantalla alta («la pantalla esta por encima de 4 GB (D510)») y el driver de execlists (`acel_intel_exec.c`,
+D434, que ya lista Gen9, Gen11 y Gen12) se rendía con «paso 1: BAR por encima de 4 GB». Además tenía el mismo fallo que
+paró el 3D en el portátil: solo miraba el puntero de escritura del CSB por MMIO, que en Tiger Lake va por detrás.
+
+**Opciones.** (1) Hacer el 2D por el RCS que ya pone en marcha el 3D (mismo contexto, órdenes XY_* o un rectángulo del
+cauce 3D). (2) Seguir con el BCS de D434 y llevarlo a 64 bits, con la parte común del envío compartida con el 3D.
+
+**Decisión: (2).** El BCS por execlists ya existe, revisado contra i915 y probado en Gen9 (Dell UHD 620, D434); en Gen12
+las órdenes del blitter que usa (XY_COLOR_BLT, XY_SRC_COPY_BLT de 10 palabras, MI_FLUSH_DW) siguen valiendo (i915
+`intel_migrate.c` las usa en Gen12; las «fast» solo hacen falta desde Xe-HP y no se usan) y la imagen de contexto de
+Gen12 para el BCS (`intel_lrc_gen12_xcs`), el descriptor, ELSQ y el formato del CSB de Gen12 ya estaban en
+`acel_intel_logica.h` (h434). Por el RCS el 2D dependería del 3D (apagado hasta `gpu3d probar`) y mezclaría las dos
+cargas en un mismo contexto. Lo que faltaba era común con el 3D y se extrae en vez de duplicarlo:
+- `intel_csb_escrita()` (`acel_intel_logica.h`): el puntero de escritura del CSB de la página de estado (palabra 0x2F,
+  `ICL_HWS_CSB_WRITE_INDEX`) cuando ha avanzado y el MMIO no; la usan `gpu3d_intel9.c` (antes lo hacía en línea, D500) y
+  `acel_intel_exec.c`, que además la pone a `tam - 1` al reiniciar, como `reset_csb_pointers`.
+- `intel_bar64()`: la BAR con su mitad alta si es de 64 bits.
+
+**Cómo.**
+- `acel_intel_exec.c`: GTTMMADR y GMADR de 64 bits, la pantalla de `acel_tela_t.fb_fis64`, y MMIO, GGTT y la zona
+  (contexto, página de estado, anillo, PPGTT) mapeados con PAE (`janela_mapear_tipo`, D510); si no caben
+  (`paginacao_limite_endereco()`: sin PAE o fuera de MAXPHYADDR) la CPU con «paso 1: GenN: BAR por encima de 4 GB ... y no
+  se pueden mapear». La GPU ve la pantalla por la GGTT en su desplazamiento dentro de la apertura (`fb - GMADR`), igual que
+  el 3D (D500): las direcciones gráficas siguen siendo de 32 bits. El gobernador `intel_rps.c` (RP0 con trabajo) se usa
+  también en Gen12 (el 3D ya lo usa en el U7411); Gen11 no. El volcado del búfer de atrás sigue solo en Gen9.
+- `acel2d.h`: campo nuevo `tela_alta` en `acel_driver_t` (solo `acel_intel_exec` lo pone). `acel2d.c`: con la pantalla
+  alta, si la tarjeta que la tiene (`dona_da_tela_alta`) es de la tabla y su driver tiene `tela_alta`, se elige como con la
+  pantalla baja (misma autoprueba completa al arrancar, misma medida de velocidad, mismo vigilante); la zona de prueba se
+  mapea con `fb_fis64`. Si no, la CPU con un motivo que empieza igual («la pantalla esta por encima de 4 GB (D510): ...»,
+  h510) y dice por qué: ninguna tarjeta, familia de Intel sin lista, o «Intel GenN: 2D por GPU sin hacer con la pantalla
+  alta (driver de 32 bits, anillo heredado)» para Gen3-8. `acel_intel.c` (Gen3-8) dice lo mismo en vez de «BAR por encima
+  de 4 GB» a secas.
+
+**Seguridad.** Lo de D434 sin cambios: lista exacta de IDs antes de leer la tarjeta, todo lo que se puede leer antes de
+escribir (plano lineal XRGB8888 con el mismo pitch, superficies encendidas, GTT de la pantalla válido y contiguo, toda la
+zona dentro de la memoria robada y fuera de la reservada), motor sin usar, plazos con TSC en todas las esperas (la tanda,
+1 s; el CSB por MMIO a los 2 ms), `STOP_RING` y la CPU si algo no termina; ningún reinicio de la GPU ni de la pantalla.
+Con `--sin-acel2d` o Mayús al arrancar (modo seguro, D323) no se toca nada. Un 2D fallido no impide el 3D (motores
+distintos, D438).
+
+**Diagnóstico.** `dmesg | grep ACEL2D`: «pantalla alta: el driver intel sabe de 64 bits (D531)», `paso 1` con las tres
+direcciones de 64 bits y «mapeadas con PAE», pasos 2-7, «el puntero del CSB avanza en la pagina de estado» si pasa lo de
+D500, y la autoprueba. `acel2d probar --detalle`: además, el puntero del CSB en la página de estado y el leído, la zona y
+el MMIO de 64 bits y la frecuencia. Si una tanda no termina: marca, fin/libre, los dos punteros del CSB y las 12 entradas
+en memoria y por MMIO.
+
+**Pruebas.** `h434` (anfitrión: `intel_csb_escrita` y `intel_bar64`; fuentes), `h532` (fuentes de D531; era h531, renumerada), `h510` (la
+pantalla alta del ramfb sigue en la CPU con su motivo), `h500`, `h438`, `h161`, `h245`. QEMU no tiene GPU de Intel: el
+blitter de Gen12 está **sin probar en hardware**.
+
+## D536. Editor de Capibara: arrastrar y soltar completo, selección múltiple y gestos de ratón (decidido el 2026-11-28; v8.5.8, rama `v8.5.8-capibara-editor`)
+
+**Contexto.** El mantenedor pidió (2026-11-28) mejorar el editor de Capibara (D460), sobre todo arrastrar y soltar: recursos al lienzo, al árbol y al
+inspector, selección múltiple, Ctrl+arrastre para duplicar, flechas, relleno de rectángulos en los mapas y arrastre sobre los números del inspector.
+
+**Decisión.**
+1. **Todo sigue siendo texto de escena**: cada gesto es una orden del escritor (`EscDoc`) y un paso de deshacer; lo no tocado queda byte a byte.
+2. **Recursos**: `nodo_de_recurso` crea Sprite, `ReproductorAudio` o instancia según la extensión; tres destinos de `arrsol` (lienzo con **fantasma** dibujado en
+   la propia vista, árbol con la fila resaltada, inspector con la fila resaltada). En el inspector se asigna por el camino de la edición normal
+   (`ins_mudou`), así se funde y se deshace igual. Componente nuevo: `inspetor_prop_en(ins, x, y)` en la libsagui. En el lienzo el padre es el nodo elegido
+   si es un agrupador y, si no, el padre de ese nodo (la posición se guarda local: mundo menos la posición global del padre).
+3. **Selección múltiple** por rutas (`sel[]`, hasta 64): Mayús alterna y Ctrl añade en el lienzo (Ctrl+clic sobre un elegido lo deja, para poder duplicar arrastrando),
+   Mayús o Ctrl alternan en el árbol, el rectángulo con Mayús o Ctrl añade. Mover, duplicar y borrar actúan sobre todos, omitiendo a los que ya viajan con un
+   ascendiente elegido. Ctrl+arrastre duplica al primer movimiento y arrastra las copias (un solo paso de deshacer, también si no llega a moverse).
+4. **Alt no se usa**: `kernel/gui/janelas.c` entrega a los programas solo Mayús y Ctrl con el ratón (`& 3`) y no pasa Alt; ampliarlo sería tocar
+   la GUI del núcleo para todos los programas. Alternativa: **Mayús pulsado durante el arrastre** (no al empezar) apaga el imán al vuelo.
+5. Flechas: 1 px, Mayús una celda, fundidas con la clave `flechas:<nodo>:<n>`; cada `EV_SOLTOU` corta la fusión (así cada arrastre sobre un número del inspector es un paso).
+6. Mapas: Mayús+arrastre rellena (mosaico con la selección de la paleta) y Mayús+derecho borra un rectángulo; el marco se ve en el lienzo.
+7. **Arrastrar desde el gestor «Archivos» no se hace**: SaguiOS no tiene arrastre entre ventanas (`arrsol` es interno a una ventana); haría falta un protocolo en el
+   gestor de ventanas (núcleo de la GUI), fuera de este encargo. Tampoco se reordenan los recursos (la lista va por nombre).
+
+**Prueba.** `tests/h536_capibara_editor_arrastrar.py` (QEMU, ratón y teclado reales; cada gesto por la serie del editor y por la escena guardada).

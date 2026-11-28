@@ -88,6 +88,8 @@ typedef struct {
     int         vary_ent[RI_MAX_ENT], nvary;   /* entradas GENERICO de fragmentos (las que se interpolan) */
     int         ent_coord, ent_face, ent_pcoord;   /* entradas del sistema en fragmentos (-1) */
     int         gslot, gepoca, gnao;   /* D480: el programa en la GPU (hueco + 1), su época y «no se pudo traducir» */
+    char        gerro[64];             /* por qué no está en la GPU (el motivo de la vuelta a la CPU de sus dibujos) */
+    void       *r5;                    /* D490: las variantes del programa en el código de la R500 (sgl2_gpu.c) */
 } s2_prog_t;
 
 typedef struct { int ativo, tam, norm, passo; GLenum tipo; const void *ptr; GLuint buf; } s2_atrib_t;
@@ -182,6 +184,10 @@ void        sgl2_gpu_prog_ligado(s2_prog_t *p);         /* en el anfitrión, con
 void        sgl2_gpu_modo(int modo);                    /* 0 solo CPU, 1 la GPU si hay gpu3d v4 (por defecto), 2 como 1 sin autoprueba */
 int         sgl2_gpu_estado(void);                      /* 1 la GPU dibuja, 0 no (todavía), -1 no hay o falló */
 void        sgl2_gpu_contadores(unsigned *des, unsigned *lim, unsigned *cpu);
+int         sgl2_gpu_informe(char *s, int max);         /* D490: estado de la GPU, la autoprueba escena a escena y los motivos de la CPU */
+int         sgl2_gpu_motivos(char *s, int max);         /* por qué cada dibujo o limpieza volvió a la CPU, contado por motivo */
+const char *sgl2_gpu_nome(void);                      /* GL_RENDERER: «SaguiGL 2.0 (Radeon R7xx)», «(VirGL)», «(CPU)»... */
+void        sgl2_gpu_anotar(const char *t);             /* D490: una línea en el registro del kernel («[GPU3D] v4 (libsgl): ...») */
 void        sgl2_amostrar(void *ctx, int amost, int alvo, int op, float coord[4][4], int vivo, int quad, float out[4][4]);
 
 /* para EGL (sgl_egl.c) y las pruebas */

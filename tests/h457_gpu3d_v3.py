@@ -119,11 +119,11 @@ def fuentes():
               "la capa fija el tamaño de la ABI v3 con _Static_assert")
     verificar("sizeof(gpu3d_capas_t) == 64" in capa and "unsigned int bits3;" in abi, "gpu3d_capas_t sigue midiendo 64 bytes con bits3")
     verificar(re.search(r"int\s+\(\*apresentar\)\(const g3d_apres_t \*p\);.*?int\s+\(\*vbuf\)\(int vaga, uint32_t bytes, uint32_t desloc, "
-                        r"const void \*dados, uint32_t n\);.*?int\s+\(\*desenhar3\)\(const g3d_desenho3_t \*d, g3d_vala_t \*vala\);\s*(?:/\*[^*]*\*/\s*const gpu3d_v4_driver_t \*v4;\s*)?\} gpu3d_driver_t;", h, re.S),
-              "gpu3d_driver_t: vbuf y desenhar3 al final (pueden ser NULL; v4 de D480 admitido tras ellos)")
+                        r"const void \*dados, uint32_t n\);.*?int\s+\(\*desenhar3\)\(const g3d_desenho3_t \*d, g3d_vala_t \*vala\);(?:\s*/\*[^*]*\*/)?(?:\s*const gpu3d_v4_driver_t \*v4;)?\s*\} gpu3d_driver_t;", h, re.S),
+              "gpu3d_driver_t: vbuf y desenhar3 al final (pueden ser NULL; detrás solo el v4 de D480)")
     verificar("s_apresentar,\n    s_vbuf, s_desenhar3,\n};" in sim and "g3d_v3_cpu(&g, &c)" in sim, "el driver simulado implementa v3 con g3d_v3_cpu")
     r6 = ler("kernel/dispositivos/gpu3d_r600.c")
-    verificar("r3_apresentar,\n    r3_vbuf, r3_desenhar3,\n};" in r6 and "v3_confirmada()" in r6 and "R3_REG_DEPURAR" in r6,
+    verificar(("r3_apresentar,\n    r3_vbuf, r3_desenhar3,\n};" in r6 or "r3_apresentar,\n    r3_vbuf, r3_desenhar3,\n    &r3_v4,\n};" in r6) and "v3_confirmada()" in r6 and "R3_REG_DEPURAR" in r6,
               "R6xx/R7xx: vbuf y desenhar3, v3 solo en las confirmadas o con «inicio 28ffc 2», y la bandera no se escribe como registro")
     # la capa: sin las dos funciones o sin v2 no hay v3; todo se valida antes del driver; la autoprueba decide
     verificar("if (!drv->vbuf || !drv->desenhar3 || !(capas.bits & G3D_CAP_V2)) capas.bits3 = 0;" in capa, "sin vbuf/desenhar3 o sin v2 no hay v3")

@@ -1,0 +1,32 @@
+{
+  "quati": 1,
+  "titulo": "Tarjeta de visita",
+  "autor": "",
+  "hoja": { "ancho": 850, "alto": 550, "mt": 0, "mb": 0, "mi": 0, "md": 0, "doble": 0, "sangrado": 30, "sig_id": 6 },
+  "guias_v": [],
+  "guias_h": [],
+  "estilos": [
+    { "fam": "DejaVu Sans", "est": 0, "sub": 0, "tam": 12, "color": "#000000" },
+    { "fam": "DejaVu Sans", "est": 1, "sub": 0, "tam": 16, "color": "#1f4e79" },
+    { "fam": "DejaVu Sans", "est": 2, "sub": 0, "tam": 10, "color": "#555555" },
+    { "fam": "DejaVu Sans", "est": 0, "sub": 0, "tam": 9, "color": "#000000" }
+  ],
+  "historias": [
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}", "estilos": "1*10" },
+    { "alin": 0, "inter": 100, "texto": "{{cargo}}", "estilos": "2*9" },
+    { "alin": 0, "inter": 100, "texto": "{{telefono}}\n{{correo}}", "estilos": "3*23" }
+  ],
+  "recursos": [
+  ],
+  "maestras": [
+  ],
+  "paginas": [
+    { "nombre": "Tarjeta", "maestra": -1, "cuadros": [
+      { "id": 1, "tipo": "forma", "x": 0, "y": 0, "l": 850, "a": 550, "rot": 0, "relleno": "#ffffff", "linea": "#00000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "forma": "rect" },
+      { "id": 2, "tipo": "forma", "x": 0, "y": 0, "l": 90, "a": 550, "rot": 0, "relleno": "#1f4e79", "linea": "#00000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "forma": "rect" },
+      { "id": 3, "tipo": "texto", "x": 140, "y": 60, "l": 680, "a": 180, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 0, "sig": 0, "cols": 1, "canal": 40, "margen": 0 },
+      { "id": 4, "tipo": "texto", "x": 140, "y": 230, "l": 680, "a": 120, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 1, "sig": 0, "cols": 1, "canal": 40, "margen": 0 },
+      { "id": 5, "tipo": "texto", "x": 140, "y": 360, "l": 680, "a": 160, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 2, "sig": 0, "cols": 1, "canal": 40, "margen": 0 }
+    ] }
+  ]
+}

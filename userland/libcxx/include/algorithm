@@ -309,6 +309,55 @@ template <class I, class P> I partition(I ini, I fim, P pred)
 template <class I, class C> void nth_element(I ini, I nth, I fim, C cmp) { (void)nth; sort(ini, fim, cmp); }
 template <class I> void nth_element(I ini, I nth, I fim) { (void)nth; sort(ini, fim); }
 
+// D520 (priority_queue): montículo máximo sobre un rango de acceso aleatorio.
+namespace detalhe_alg {
+template <class I, class C> void montar_abajo(I ini, ptrdiff_t n, ptrdiff_t i, C &cmp)
+{
+    for (;;) {
+        ptrdiff_t m = i, l = 2 * i + 1, r = l + 1;
+        if (l < n && cmp(*(ini + m), *(ini + l))) m = l;
+        if (r < n && cmp(*(ini + m), *(ini + r))) m = r;
+        if (m == i) return;
+        iter_swap(ini + i, ini + m);
+        i = m;
+    }
+}
+}  // namespace detalhe_alg
+template <class I, class C> void push_heap(I ini, I fim, C cmp)
+{
+    ptrdiff_t i = fim - ini - 1;
+    while (i > 0) {
+        ptrdiff_t p = (i - 1) / 2;
+        if (!cmp(*(ini + p), *(ini + i))) break;
+        iter_swap(ini + p, ini + i);
+        i = p;
+    }
+}
+template <class I> void push_heap(I ini, I fim) { push_heap(ini, fim, detalhe_alg::menor()); }
+template <class I, class C> void pop_heap(I ini, I fim, C cmp)
+{
+    ptrdiff_t n = fim - ini;
+    if (n < 2) return;
+    iter_swap(ini, ini + (n - 1));
+    detalhe_alg::montar_abajo(ini, n - 1, 0, cmp);
+}
+template <class I> void pop_heap(I ini, I fim) { pop_heap(ini, fim, detalhe_alg::menor()); }
+template <class I, class C> void make_heap(I ini, I fim, C cmp)
+{
+    ptrdiff_t n = fim - ini;
+    for (ptrdiff_t i = n / 2 - 1; i >= 0; i--) detalhe_alg::montar_abajo(ini, n, i, cmp);
+}
+template <class I> void make_heap(I ini, I fim) { make_heap(ini, fim, detalhe_alg::menor()); }
+template <class I, class C> void sort_heap(I ini, I fim, C cmp) { for (; fim - ini > 1; --fim) pop_heap(ini, fim, cmp); }
+template <class I> void sort_heap(I ini, I fim) { sort_heap(ini, fim, detalhe_alg::menor()); }
+template <class I, class C> bool is_heap(I ini, I fim, C cmp)
+{
+    ptrdiff_t n = fim - ini;
+    for (ptrdiff_t i = 1; i < n; i++) if (cmp(*(ini + (i - 1) / 2), *(ini + i))) return false;
+    return true;
+}
+template <class I> bool is_heap(I ini, I fim) { return is_heap(ini, fim, detalhe_alg::menor()); }
+
 } // namespace std
 
 #endif

@@ -1,0 +1,133 @@
+// <bitset> - std::bitset<N> (D520).
+// SPDX-License-Identifier: GPL-2.0-or-later
+#ifndef SAGUI_CXX_BITSET
+#define SAGUI_CXX_BITSET
+#pragma GCC system_header
+
+#include <stddef.h>
+#include <string>
+#include <stdexcept>
+#include <functional>
+
+namespace std {
+
+template <size_t N> class bitset {
+    typedef unsigned int palabra;
+    static constexpr size_t W = 32;
+    static constexpr size_t NP = (N + W - 1) / W ? (N + W - 1) / W : 1;
+    palabra p[NP];
+
+    void recortar() { if (N % W) p[NP - 1] &= (palabra(1) << (N % W)) - 1; }
+    void verificar(size_t i) const { if (i >= N) throw out_of_range("bitset"); }
+
+public:
+    class reference {
+        bitset *b;
+        size_t i;
+    public:
+        reference(bitset *bb, size_t ii) : b(bb), i(ii) {}
+        reference &operator=(bool v) { b->pon(i, v); return *this; }
+        reference &operator=(const reference &o) { b->pon(i, static_cast<bool>(o)); return *this; }
+        operator bool() const { return b->test_(i); }
+        bool operator~() const { return !b->test_(i); }
+        reference &flip() { b->pon(i, !b->test_(i)); return *this; }
+    };
+
+    constexpr bitset() noexcept : p() {}
+    bitset(unsigned long long v) noexcept : p()
+    {
+        for (size_t i = 0; i < NP && i < 2; i++) p[i] = static_cast<palabra>(v >> (i * W));
+        recortar();
+    }
+    template <class C> explicit bitset(const basic_string<C> &s, size_t pos = 0, size_t n = basic_string<C>::npos, C zero = C('0'), C um = C('1')) : p()
+    {
+        if (pos > s.size()) throw out_of_range("bitset::bitset");
+        size_t m = s.size() - pos < n ? s.size() - pos : n;
+        if (m > N) m = N;
+        for (size_t i = 0; i < m; i++) {
+            C c = s[pos + m - 1 - i];
+            if (c == um) pon(i, true);
+            else if (c != zero) throw invalid_argument("bitset::bitset");
+        }
+    }
+    explicit bitset(const char *s) : bitset(string(s)) {}
+
+    bool test_(size_t i) const { return (p[i / W] >> (i % W)) & 1; }
+    void pon(size_t i, bool v)
+    {
+        if (v) p[i / W] |= palabra(1) << (i % W);
+        else p[i / W] &= ~(palabra(1) << (i % W));
+    }
+
+    constexpr size_t size() const noexcept { return N; }
+    bool operator[](size_t i) const { return test_(i); }
+    reference operator[](size_t i) { return reference(this, i); }
+    bool test(size_t i) const { verificar(i); return test_(i); }
+    bitset &set() { for (size_t i = 0; i < NP; i++) p[i] = ~palabra(0); recortar(); return *this; }
+    bitset &set(size_t i, bool v = true) { verificar(i); pon(i, v); return *this; }
+    bitset &reset() { for (size_t i = 0; i < NP; i++) p[i] = 0; return *this; }
+    bitset &reset(size_t i) { verificar(i); pon(i, false); return *this; }
+    bitset &flip() { for (size_t i = 0; i < NP; i++) p[i] = ~p[i]; recortar(); return *this; }
+    bitset &flip(size_t i) { verificar(i); pon(i, !test_(i)); return *this; }
+
+    size_t count() const noexcept
+    {
+        size_t c = 0;
+        for (size_t i = 0; i < NP; i++) c += __builtin_popcount(p[i]);
+        return c;
+    }
+    bool any() const noexcept { for (size_t i = 0; i < NP; i++) if (p[i]) return true; return false; }
+    bool none() const noexcept { return !any(); }
+    bool all() const noexcept { return count() == N; }
+
+    unsigned long to_ulong() const
+    {
+        for (size_t i = 1; i < NP; i++) if (p[i]) throw overflow_error("bitset::to_ulong");
+        return p[0];
+    }
+    unsigned long long to_ullong() const
+    {
+        for (size_t i = 2; i < NP; i++) if (p[i]) throw overflow_error("bitset::to_ullong");
+        return (NP > 1 ? static_cast<unsigned long long>(p[1]) << 32 : 0) | p[0];
+    }
+    string to_string(char zero = '0', char um = '1') const
+    {
+        string s(N, zero);
+        for (size_t i = 0; i < N; i++) if (test_(i)) s[N - 1 - i] = um;
+        return s;
+    }
+
+    bitset &operator&=(const bitset &o) { for (size_t i = 0; i < NP; i++) p[i] &= o.p[i]; return *this; }
+    bitset &operator|=(const bitset &o) { for (size_t i = 0; i < NP; i++) p[i] |= o.p[i]; return *this; }
+    bitset &operator^=(const bitset &o) { for (size_t i = 0; i < NP; i++) p[i] ^= o.p[i]; return *this; }
+    bitset operator~() const { bitset r(*this); r.flip(); return r; }
+    bitset &operator<<=(size_t k)
+    {
+        if (k >= N) return reset();
+        for (size_t i = N; i-- > 0;) pon(i, i >= k ? test_(i - k) : false);
+        return *this;
+    }
+    bitset &operator>>=(size_t k)
+    {
+        if (k >= N) return reset();
+        for (size_t i = 0; i < N; i++) pon(i, i + k < N ? test_(i + k) : false);
+        return *this;
+    }
+    bitset operator<<(size_t k) const { bitset r(*this); r <<= k; return r; }
+    bitset operator>>(size_t k) const { bitset r(*this); r >>= k; return r; }
+    bool operator==(const bitset &o) const { for (size_t i = 0; i < NP; i++) if (p[i] != o.p[i]) return false; return true; }
+    bool operator!=(const bitset &o) const { return !(*this == o); }
+    size_t hash_() const { size_t h = 0; for (size_t i = 0; i < NP; i++) h = h * 31 + p[i]; return h; }
+};
+
+template <size_t N> bitset<N> operator&(const bitset<N> &a, const bitset<N> &b) { bitset<N> r(a); r &= b; return r; }
+template <size_t N> bitset<N> operator|(const bitset<N> &a, const bitset<N> &b) { bitset<N> r(a); r |= b; return r; }
+template <size_t N> bitset<N> operator^(const bitset<N> &a, const bitset<N> &b) { bitset<N> r(a); r ^= b; return r; }
+
+template <size_t N> struct hash<bitset<N>> {
+    size_t operator()(const bitset<N> &b) const noexcept { return b.hash_(); }
+};
+
+}  // namespace std
+
+#endif

@@ -1150,6 +1150,13 @@ TzOrdem tz_mundo_ordem_padrao(const TzMundo *m, int k, const TzId *ids, int n, i
 		o.alvo = alvo;
 		int rel = tz_mundo_relacao(m, k, t->dono);
 		if (t->dono && t->dono != k && rel < 0 && atacante) { o.tipo = TZ_O_ATACAR; return o; }
+		/* v8.5.8 (gameplay.rs right_click, 0x4e449e): un objeto del suelo se recoge (programa 6) con el clic derecho; solo si alguna de las
+		 * unidades lleva objetos (si no, la orden se perdería sin aviso) */
+		if (tz_obj_item(t)) {
+			for (int i = 0; i < n; ++i) if (tz_mundo_capacidade_itens(m, ids[i])) { o.tipo = TZ_O_PEGAR_ITEM; return o; }
+			o.alvo = TZ_NENHUM;
+			return o;
+		}
 		if (peao && (t->flags & TZ_F_OBRA) && rel > 0) { o.tipo = TZ_O_CONSTRUIR; return o; }
 		if (peao && tz_obj_edificio(t) && rel > 0 && t->vida < t->vida_max) { o.tipo = TZ_O_REPARAR; return o; }
 		if (peao && (t->classe == TZC_RES_GOLD || t->classe == TZC_RES_STONE || t->classe == TZC_FIELD || t->classe == TZC_COW || t->classe == 80)) { o.tipo = TZ_O_RECOLHER; return o; }

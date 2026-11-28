@@ -12,6 +12,9 @@ uint32_t relogio_tiques(void);
 uint32_t relogio_segundos(void);
 void     relogio_dormir_ms(uint32_t ms);
 quadro_t *relogio_tic_cpu(quadro_t *q);   /* o tic de um processador secundario (D157) */
+bool     relogio_pit_parado(void);       /* D514: la cuenta del canal 0 no baja (el firmware apagó el reloj del 8254) */
+bool     relogio_tic_pelo_lapic(void);
+int      relogio_irq0_chega(uint32_t ms);   /* D514: 1 llega la IRQ 0, 0 no, -1 sin medir (interrupciones cerradas) */   /* D514: el tic de la CPU 0 pasa al temporizador de su APIC local */
 
 typedef struct {
     uint16_t ano;

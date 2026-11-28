@@ -47,37 +47,56 @@ void conexao_fechar(conexao_t *c)
     c->fd = -1;
 }
 
+static bool config_carregar(almacen_t *r, volatile bool *carregado, const char *cacert, char *erro, unsigned max);
 bool tls_config_padrao(tls_config_t *cfg, const char *cacert, char *erro, unsigned max)
 {
     static almacen_t raizes;
-    static bool carregado;
+    static volatile bool carregado;
+    static mutex_t trava = MUTEX_INICIAL;   /* dos hilos pueden pedirlo a la vez: se carga una sola vez (D522) */
     memset(cfg, 0, sizeof *cfg);
-    if (!carregado) {
-        almacen_carregar(&raizes);
-        carregado = true;
-        if (cacert) {   /* --cacert: como no curl, SÓ os certificados deste PEM (pode ter vários) */
-            raizes.n = 0;
-            int fd = abrir(cacert, ABRIR_LER);
-            if (fd < 0) { formatar_texto(erro, max, "%s: %s", cacert, nome_erro(fd)); return false; }
-            static char texto[65536];
+    if (carregado) atomico_barreira();
+    else {
+        mutex_tomar(&trava);
+        bool ok = config_carregar(&raizes, &carregado, cacert, erro, max);
+        mutex_largar(&trava);
+        if (!ok) return false;
+    }
+    cfg->raizes = &raizes;
+    cfg->alpn = "http/1.1";
+    return true;
+}
+
+/* Carga las raíces una vez (con el cerrojo de tls_config_padrao tomado). «carregado» se pone al
+ * final, también si falla, como antes: un --cacert que no vale deja el almacén vacío. */
+static bool config_carregar(almacen_t *r, volatile bool *carregado, const char *cacert, char *erro, unsigned max)
+{
+    if (*carregado) return true;
+    bool ok = true;
+    almacen_carregar(r);
+    if (cacert) {   /* --cacert: como no curl, SÓ os certificados deste PEM (pode ter vários) */
+        r->n = 0;
+        int fd = abrir(cacert, ABRIR_LER);
+        if (fd < 0) { formatar_texto(erro, max, "%s: %s", cacert, nome_erro(fd)); ok = false; }
+        else {
+            static char texto[65536];   /* solo con el cerrojo tomado */
             int n = 0, k;
             while (n < (int)sizeof texto - 1 && (k = ler(fd, texto + n, sizeof texto - 1 - (unsigned)n)) > 0) n += k;
             fechar(fd);
             unsigned pos = 0;
             int achados = 0;
-            while (raizes.n < RAIZES_MAX) {
+            while (r->n < RAIZES_MAX) {
                 uint8_t *der = aloca((unsigned)n + 1);
                 if (!der) break;
                 int t = pem_proximo(texto, (unsigned)n, &pos, der, (unsigned)n);
-                if (t <= 0 || x509_ler(&raizes.c[raizes.n], der, (unsigned)t) != X509_OK) { libera(der); if (t <= 0) break; continue; }
-                copia_texto(raizes.arquivo[raizes.n], cacert, sizeof raizes.arquivo[0]);
-                raizes.n++;
+                if (t <= 0 || x509_ler(&r->c[r->n], der, (unsigned)t) != X509_OK) { libera(der); if (t <= 0) break; continue; }
+                copia_texto(r->arquivo[r->n], cacert, sizeof r->arquivo[0]);
+                r->n++;
                 achados++;
             }
-            if (!achados) { formatar_texto(erro, max, "%s: no contiene ningún certificado PEM", cacert); return false; }
+            if (!achados) { formatar_texto(erro, max, "%s: no contiene ningún certificado PEM", cacert); ok = false; }
         }
     }
-    cfg->raizes = &raizes;
-    cfg->alpn = "http/1.1";
-    return true;
+    atomico_barreira();   /* el almacén entero antes de que otro hilo vea «carregado» */
+    *carregado = true;
+    return ok;
 }

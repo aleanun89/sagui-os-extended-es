@@ -96,6 +96,29 @@ static void tecla(TzUi *u, const TzUiEntrada *e)
 		return;
 	}
 	if ((k == 'i' || k == 'I') && (e->mods & TZ_MOD_CTRL)) { tz_ui_janela_abrir(u, TZ_UJ_OBJETOS, TZ_NENHUM); return; }   /* inventario de la unidad */
+	if (k == TZ_TC_BORRAR) { tz_ui_usar_padrao(u, e->mods); return; }   /* Retroceso: el objeto por defecto */
+	if (u->ncel && (k == '.' || k == ',')) {   /* páginas del inventario */
+		if (k == '.' && (u->pagina + 1) * TZ_UI_BOTOES < u->ntotal_botoes) { u->pagina++; tz_ui_menu_atualizar(u); }
+		else if (k == ',' && u->pagina > 0) { u->pagina--; tz_ui_menu_atualizar(u); }
+		return;
+	}
+	if ((e->mods & TZ_MOD_CTRL) && (k == 'c' || k == 'C' || k == 'b' || k == 'B')) {   /* Ctrl+C el castillo, Ctrl+B el cuartel */
+		static int barrack = -2;
+		if (barrack == -2) barrack = tz_catalogo_classe("barrack");
+		int classe = (k == 'c' || k == 'C') ? TZC_CASTLE : barrack;
+		TzId achado = TZ_NENHUM;
+		for (int q = 0; q < u->m->nobj; ++q) {
+			const TzObj *o = &u->m->obj[q];
+			if (o->classe != classe || o->dono != u->m->jogador || !tz_obj_vivo(o) || (o->flags & TZ_F_OBRA)) continue;
+			if (achado == TZ_NENHUM || (q > u->idle_ult && achado <= u->idle_ult)) achado = q;   /* repetir recorre los que haya */
+		}
+		if (achado != TZ_NENHUM) {
+			u->idle_ult = achado; u->sel.n = 1; u->sel.id[0] = achado; u->npilha = 0; u->pagina = 0;
+			centrar_na_selecao(u);
+			tz_ui_menu_atualizar(u);
+		}
+		return;
+	}
 	if (k == TZ_TC_ENTER) { u->janela = TZ_UJ_CHAT; u->chat[0] = 0; return; }   /* Intro abre el chat, como el original */
 	if (k >= '0' && k <= '9') {
 		int g = k - '0';
@@ -121,11 +144,13 @@ static void tecla(TzUi *u, const TzUiEntrada *e)
 	if (k < 128 && (e->mods & TZ_MOD_CTRL) == 0)
 		for (int i = 0; i < u->nbotoes; ++i)
 			if (u->botoes[i].hotkey && (u->botoes[i].hotkey | 0x20) == (k | 0x20)) { tz_ui_botao_premir(u, i, e->mods); return; }
+	if ((k == 'n' || k == 'N') && !(e->mods & TZ_MOD_CTRL)) tz_ui_proximo_parado(u);   /* N: los campesinos desocupados, con lo que sea elegido */
 }
 
 void tz_ui_entrada(TzUi *u, const TzUiEntrada *e, uint32_t ms)
 {
 	u->agora_ms = ms;
+	u->mods_ev = e->mods;
 	if (u->janela && tz_ui_janela_entrada(u, e)) return;
 	int shift = e->mods & TZ_MOD_SHIFT;
 	switch (e->tipo) {
@@ -165,7 +190,8 @@ void tz_ui_entrada(TzUi *u, const TzUiEntrada *e, uint32_t ms)
 				u->botao_press = b >= 0 ? b + 1 : 0;
 				for (int s = 0; s < 3; ++s)
 					if (tz_rect_dentro(tz_ui_rect(u, TZ_UR_SETA0 + s), e->x, e->y)) {
-						if (s == 0 && u->npilha) { u->npilha--; u->pagina = 0; tz_ui_menu_atualizar(u); }
+						if (s == 1) tz_ui_holder_alternar(u);   /* el ojito: los objetos que lleva */
+						else if (s == 0 && u->npilha) { u->npilha--; u->pagina = 0; tz_ui_menu_atualizar(u); }
 						else if (s == 0 && u->pagina > 0) { u->pagina--; tz_ui_menu_atualizar(u); }
 						else if (s == 2 && (u->pagina + 1) * TZ_UI_BOTOES < u->ntotal_botoes) { u->pagina++; tz_ui_menu_atualizar(u); }
 					}
@@ -180,7 +206,10 @@ void tz_ui_entrada(TzUi *u, const TzUiEntrada *e, uint32_t ms)
 			}
 		} else if (e->botao == 3) {
 			if (u->modo != TZ_UI_NORMAL) { u->modo = TZ_UI_NORMAL; break; }
-			if (tz_rect_dentro(u->minimapa_rect, e->x, e->y)) {
+			if (u->ncel && tz_rect_dentro(tz_ui_rect(u, TZ_UR_PAINEL), e->x, e->y)) {   /* clic derecho en un objeto: soltarlo */
+				int b = tz_ui_botao_em(u, e->x, e->y);
+				if (b >= 0) tz_ui_cel_clique(u, b, 1, e->mods);
+			} else if (tz_rect_dentro(u->minimapa_rect, e->x, e->y)) {
 				int cx, cy;
 				minimapa_para_mundo(u, e->x, e->y, &cx, &cy);
 				tz_ui_ordem_direita(u, cx * TZ_CASILLA + 16, cy * TZ_CASILLA + 16, shift);
@@ -199,6 +228,7 @@ void tz_ui_entrada(TzUi *u, const TzUiEntrada *e, uint32_t ms)
 		}
 		if (u->arrasta) {
 			u->arrasta = 0;
+			u->sel.mods = e->mods;
 			if (abs(e->x - u->ax) < 4 && abs(e->y - u->ay) < 4)
 				tz_ui_sel_clique(u->m, &u->sel, u->m->jogador, mundo_x(u, e->x), mundo_y(u, e->y), shift, u->agora_ms,
 				                 (TzRect){ u->camx, u->camy, u->mapa_rect.w, u->mapa_rect.h });
@@ -254,6 +284,14 @@ void tz_ui_tic(TzUi *u, uint32_t ms)
 			case TZ_EV_ATAQUE_AVISO: tz_ui_aviso(u, "%s", tz_ui_txt(u->skin, "notify", "under_attack", "- la unidad está siendo atacada")); break;
 			case TZ_EV_DERROTADO: tz_ui_aviso(u, "%s", tz_ui_txt(u->skin, "general", "defeated", "Derrota")); break;
 			case TZ_EV_MENSAGEM: tz_ui_aviso(u, "%s", tz_mundo_texto(u->m, e->valor)); break;
+			case TZ_EV_ITEM:   /* v8.5.8: recoger, soltar, usar o vender un objeto */
+				if (e->alvo >= 0 && e->alvo < u->m->nobj && e->valor >= 1 && e->valor <= 4) {
+					static const char *const verbo[5] = { "", "Recogido", "Soltado", "Usado", "Vendido" };
+					char nm[80], dt[160];
+					tz_ui_item_texto(u, &u->m->obj[e->alvo], nm, sizeof nm, dt, sizeof dt);
+					tz_ui_aviso(u, "%s: %s", verbo[e->valor], nm);
+				}
+				break;
 			case TZ_EV_PERGAMINHO: u->pergaminho_pedido = e->alvo; u->pergaminho_ao_chegar = e->valor; break;
 			case TZ_EV_FIM: tz_ui_aviso(u, e->valor ? "Victoria" : "Derrota"); break;
 			default: break;

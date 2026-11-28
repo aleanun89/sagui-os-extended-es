@@ -172,7 +172,7 @@ def parte_ehci_hid():
 
 def parte_ioapic():
     for prueba in ("", "isa-errada"):
-        opcoes = ["--vesa", "--console", "--smp", "--ioapic"] + (["--irq-prueba", prueba] if prueba else [])
+        opcoes = ["--vesa", "--console", "--smp", "--ioapic", "--sin-msi"] + (["--irq-prueba", prueba] if prueba else [])   # D519: la línea INTx
         pen = criar_pendrive("h214-io", rotulo="IOAPIC", arquivos={"io.txt": "irq do xhci\n"})
         extras = ["-machine", "q35", "-device", "qemu-xhci,id=xhci", "-device", "usb-kbd,bus=xhci.0",
                   "-drive", f"if=none,id=pen,format=raw,file={pen}", "-device", "usb-storage,bus=xhci.0,drive=pen"]

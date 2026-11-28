@@ -832,4 +832,5 @@ const acel_driver_t acel_r600 = {
     r6_detalle,
     false,   /* D305: solo 32 bits */
     NULL,    /* D387: sin volcado por la GPU */
+    false,   /* D531: sin pantalla por encima de 4 GB (driver de 32 bits) */
 };

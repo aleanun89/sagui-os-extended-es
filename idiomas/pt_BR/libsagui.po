@@ -627,3 +627,11 @@ msgstr "conectando"
 #: D485
 msgid "sin montar"
 msgstr "não montada"
+
+#: D519
+msgid "Interrupciones por mensaje (MSI)"
+msgstr "Interrupções por mensagem (MSI)"
+
+#: D519
+msgid "El USB 3.0 y el sonido avisan con un mensaje al procesador, sin línea de interrupción (los portátiles UEFI recientes no les dan una). Cada uno solo lo usa si su autoprueba pasa; con «no», todo como antes (línea o sondeo)."
+msgstr "O USB 3.0 e o som avisam o processador com uma mensagem, sem linha de interrupção (os notebooks UEFI recentes não lhes dão uma). Cada um só o usa se o seu autoteste passar; com «no», tudo como antes (linha ou sondagem)."

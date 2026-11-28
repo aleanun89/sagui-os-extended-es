@@ -21,7 +21,10 @@
 #   <ostream> (mínimos, solo char: <__fluxos>); y <typeinfo> con RTTI (D294: typeid y
 #   dynamic_cast con herencia simple, múltiple y virtual en rt/rtti.cpp; el C++ del
 #   sistema se compila con -fno-rtti y solo el port que lo pide, DOSBox, usa -frtti).
-# Lo que no hay (unordered_*, thread, regex...) se añade cuando lo pida un port, general
+#   <unordered_map> <unordered_set> (con multi; tabla hash por encadenamiento, <__hash>), <deque> (por
+#   bloques), <queue> (queue y priority_queue), <array>, <bitset>, <forward_list> y std::hash (D520,
+#   mejora 146, tanda 1; prueba tests/cxx_contenedores.cpp).
+# Lo que no hay (thread, regex...) se añade cuando lo pida un port, general
 # y probado en tests/cxx_biblioteca_unidad.cpp (cabeceras) y tests/cxx_rtti_unidad.cpp (RTTI).
 #
 # El compilador: $(CXX) (g++). El entorno local (tools/entorno-local.sh) trae
@@ -69,3 +72,20 @@ $(B)/$(CXXRT_DIR)/rt/%.o: $(CXXRT_DIR)/rt/%.c $(CXXRT_HDR) $(LIBC_HDR) $(USER_HD
 $(B)/$(CXXRT_DIR)/rt/%.o: $(CXXRT_DIR)/rt/%.cpp $(CXXRT_HDR) $(CXXRT_ENVOLT)/.feito
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS_SAGUI) -Wall -Wextra -I$(CXXRT_DIR)/rt -c -o $@ $<
+
+# D520: la prueba de los contenedores (tests/cxx_contenedores.cpp, h520) como programa del sistema:
+# va a /apps/testes (no al ramdisk) y se enlaza como los demás programas de C++ (sin SDL).
+CXX_TESTES_BIN := $(B)/userland/testes-cxx/cxx_contenedores
+ifeq ($(CXX_OK),1)
+$(B)/userland/testes-cxx/cxx_contenedores.o: tests/cxx_contenedores.cpp $(CXXRT_HDR) $(CXXRT_ENVOLT)/.feito
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS_SAGUI) -Wall -Wextra -c -o $@ $<
+
+$(CXX_TESTES_BIN): $(B)/userland/testes-cxx/cxx_contenedores.o $(CXXRT_OBJ) $(LIBC_OBJ) $(QJS_LIBM) $(LIBSAGUI_OBJ) userland/programa_cxx.ld
+	@mkdir -p $(dir $@)
+	$(LD) $(ULDFLAGS_CXX) -o $@.elf $(filter %.o,$^)
+	objcopy --strip-all $@.elf $@
+	@$(PY) $(CHECK_ELF32) $@.elf
+else
+CXX_TESTES_BIN :=
+endif

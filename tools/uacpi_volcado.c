@@ -43,7 +43,9 @@
  * TOS1900/TOS620x (métodos, _STA, FUNC(0x1000, 0), y la HCI: brillo,
  * ventilador, radio). Llama a _DOS(0) y a ENAB como el kernel; nunca a _BCM.
  *
- * Uso: uacpi_volcado [--io-ff] [--ec-ff] [--limite S] [-v] [--prt 945|hm55] [--portatil] volcado.txt
+ * Con --i2c (D514) mira lo que busca i2c_hid.c: los PNP0C50, su _CRS y su _DSM, y los I2Cx de Intel.
+ *
+ * Uso: uacpi_volcado [--io-ff] [--ec-ff] [--limite S] [-v] [--prt 945|hm55] [--portatil] [--i2c] volcado.txt
  * El volcado es la salida de `acpidump` (texto: "DSDT @ 0x..." y las líneas
  * "    0000: 44 53 44 54 ...").
  * Se compila en el anfitrión (tests/h158_bateria.py, parte 0b):
@@ -67,6 +69,7 @@
 #include <uacpi/notify.h>
 #include <uacpi/context.h>
 #include <uacpi/event.h>
+#include <uacpi/resources.h>
 
 #include "bateria_conv.h"
 #include "brilho_conv.h"
@@ -817,6 +820,99 @@ static uacpi_iteration_decision p_dispositivo(void *u, uacpi_namespace_node *no,
     return UACPI_ITERATION_DECISION_CONTINUE;
 }
 
+/* D514 (--i2c): lo que busca i2c_hid.c: los PNP0C50 (también los que _STA da por ausentes, para ver por
+ * qué), su _CRS (I2cSerialBus, GpioInt, Interrupt), el _DSM de HID over I2C, el _ADR del controlador y
+ * sus cuentas FMCN/SSCN. */
+static uacpi_iteration_decision i_recurso(void *u, uacpi_resource *r)
+{
+    (void)u;
+    if (r->type == UACPI_RESOURCE_TYPE_SERIAL_I2C_CONNECTION)
+        printf("  I2cSerialBus 0x%02x a %u Hz (%s) en %s\n", r->i2c_connection.slave_address, r->i2c_connection.connection_speed,
+               r->i2c_connection.addressing_mode ? "10 bits" : "7 bits",
+               r->i2c_connection.common.source.string ? r->i2c_connection.common.source.string : "?");
+    else if (r->type == UACPI_RESOURCE_TYPE_GPIO_CONNECTION)
+        printf("  Gpio%s pin %u de %s, %s, %s\n", r->gpio_connection.type ? "Io" : "Int",
+               r->gpio_connection.pin_table_length ? r->gpio_connection.pin_table[0] : 0xFFFF,
+               r->gpio_connection.source.string ? r->gpio_connection.source.string : "?",
+               r->gpio_connection.intr.triggering ? "flanco" : "nivel", r->gpio_connection.intr.polarity ? "activo bajo" : "activo alto");
+    else if (r->type == UACPI_RESOURCE_TYPE_EXTENDED_IRQ && r->extended_irq.num_irqs)
+        printf("  Interrupt %u\n", r->extended_irq.irqs[0]);
+    else if (r->type != UACPI_RESOURCE_TYPE_END_TAG)
+        printf("  recurso de tipo %d\n", r->type);
+    return UACPI_ITERATION_DECISION_CONTINUE;
+}
+
+static int n_i2c;
+static uacpi_iteration_decision i_dispositivo(void *u, uacpi_namespace_node *no, uacpi_u32 prof)
+{
+    (void)u; (void)prof;
+    static const char *const ids[] = { "PNP0C50", "ACPI0C50", NULL };
+    if (!uacpi_device_matches_pnp_id(no, ids)) return UACPI_ITERATION_DECISION_CONTINUE;
+    n_i2c++;
+    uacpi_u32 sta = 0;
+    uacpi_status rs = uacpi_eval_sta(no, &sta);
+    uacpi_id_string *id = NULL;
+    uacpi_eval_hid(no, &id);
+    printf("i2c-hid %s: _HID %s, _STA %s %x\n", caminho(no), id ? id->value : "?", estado_txt(rs), sta);
+    if (id) uacpi_free_id_string(id);
+    uacpi_resources *res = NULL;
+    uacpi_status r = uacpi_get_current_resources(no, &res);
+    if (r == UACPI_STATUS_OK && res) { uacpi_for_each_resource(res, i_recurso, NULL); uacpi_free_resources(res); }
+    else printf("  _CRS: %s\n", estado_txt(r));
+    static const uint8_t guid[16] = { 0xF7, 0xF6, 0xDF, 0x3C, 0x67, 0x42, 0x55, 0x45, 0xAD, 0x05, 0xB3, 0x0A, 0x3D, 0x89, 0x38, 0xDE };
+    uacpi_data_view v;
+    v.const_bytes = guid;
+    v.length = 16;
+    uacpi_object_array vazio = { NULL, 0 };
+    uacpi_object *a[4] = { uacpi_object_create_buffer(v), uacpi_object_create_integer(1), uacpi_object_create_integer(1),
+                           uacpi_object_create_package(vazio) };
+    uacpi_object_array args = { a, 4 };
+    uacpi_object *ret = NULL;
+    r = uacpi_eval(no, "_DSM", &args, &ret);
+    uacpi_u64 x = 0;
+    if (ret) uacpi_object_get_integer(ret, &x);
+    printf("  _DSM(HID over I2C, 1, 1): %s, registro del descriptor 0x%llx\n", estado_txt(r), (unsigned long long)x);
+    if (ret) uacpi_object_unref(ret);
+    for (int i = 0; i < 4; i++) uacpi_object_unref(a[i]);
+    printf("  _PS0 %d, _PS3 %d, _PR0 %d, _INI %d\n", tem(no, "_PS0"), tem(no, "_PS3"), tem(no, "_PR0"), tem(no, "_INI"));
+    correr_fila();
+    return UACPI_ITERATION_DECISION_CONTINUE;
+}
+
+static void prova_i2c(void)
+{
+    uacpi_namespace_for_each_child(uacpi_namespace_root(), i_dispositivo, NULL, UACPI_OBJECT_DEVICE_BIT,
+                                   UACPI_MAX_DEPTH_ANY, NULL);
+    /* los controladores I2C de Intel (I2C0-I2C7 bajo PC00 o PCI0) */
+    static const char *const pais[] = { "\\_SB.PC00", "\\_SB.PCI0" };
+    for (int p = 0; p < 2; p++)
+        for (int i = 0; i < 8; i++) {
+            char c[32];
+            snprintf(c, sizeof c, "%s.I2C%d", pais[p], i);
+            uacpi_namespace_node *no = NULL;
+            if (uacpi_namespace_node_find(NULL, c, &no) != UACPI_STATUS_OK || !no) continue;
+            uacpi_u64 adr = 0;
+            uacpi_status r = uacpi_eval_adr(no, &adr);
+            printf("controlador %s: _ADR %s %llx", c, estado_txt(r), (unsigned long long)adr);
+            const char *m[2] = { "FMCN", "SSCN" };
+            for (int k = 0; k < 2; k++) {
+                uacpi_object *o = NULL;
+                uacpi_object_array arr;
+                if (uacpi_eval_simple_package(no, m[k], &o) == UACPI_STATUS_OK && o && uacpi_object_get_package(o, &arr) == UACPI_STATUS_OK) {
+                    printf(", %s", m[k]);
+                    for (uacpi_size j = 0; j < arr.count; j++) {
+                        uacpi_u64 w = 0;
+                        uacpi_object_get_integer(arr.objects[j], &w);
+                        printf(" %llu", (unsigned long long)w);
+                    }
+                } else printf(", sin %s", m[k]);
+                if (o) uacpi_object_unref(o);
+            }
+            printf(", _PS0 %d\n", tem(no, "_PS0"));
+        }
+    printf("i2c: %d dispositivos PNP0C50\n", n_i2c);
+}
+
 static void prova_portatil(void)
 {
     uacpi_namespace_for_each_child(uacpi_namespace_root(), p_dispositivo, NULL, UACPI_OBJECT_DEVICE_BIT,
@@ -828,10 +924,11 @@ static void prova_portatil(void)
 int main(int argc, char **argv)
 {
     const char *nome = NULL, *prt = NULL;
-    int portatil = 0;
+    int portatil = 0, i2c = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-v")) verboso = 1;
         else if (!strcmp(argv[i], "--portatil")) portatil = 1;
+        else if (!strcmp(argv[i], "--i2c")) i2c = 1;   /* D514 */
         else if (!strcmp(argv[i], "--io-ff")) io_ff = 1;
         else if (!strcmp(argv[i], "--ec-ff")) ec_ff = 1;
         else if (!strcmp(argv[i], "--limite") && i + 1 < argc) limite_s = (unsigned)atoi(argv[++i]);
@@ -878,6 +975,13 @@ int main(int argc, char **argv)
     if (r != UACPI_STATUS_OK) return 1;
     uacpi_namespace_for_each_child(uacpi_namespace_root(), achar_bat, NULL, UACPI_OBJECT_DEVICE_BIT,
                                    UACPI_MAX_DEPTH_ANY, NULL);
+    if (i2c) {
+        prova_i2c();
+        alarm(0);
+        printf("fin: %u errores y %u avisos de uACPI\n", erros_log, avisos_log);
+        printf("SIN COLGARSE\n");
+        return 0;
+    }
     if (portatil) {
         prova_portatil();
         alarm(0);

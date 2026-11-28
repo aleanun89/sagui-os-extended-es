@@ -8,6 +8,8 @@ typedef uint32_t cor_t;   /* 0x00RRGGBB */
 #define RGB(r, g, b) ((cor_t)(((r) << 16) | ((g) << 8) | (b)))
 
 bool     video_iniciar(void);     /* false: sin modo gráfico, el sistema queda en texto */
+void     video_fb_alto_preparar(void);   /* D510: el framebuffer del GOP por encima de 4 GB (tras elegir PAE) */
+uint64_t video_fb_alto(void);            /* D510: su dirección física, o 0 si está por debajo de 4 GB */
 bool     video_ativo(void);
 uint32_t video_largura(void);
 uint32_t video_altura(void);

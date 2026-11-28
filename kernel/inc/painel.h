@@ -18,4 +18,12 @@ void painel_tique(void);           /* en cada tic del reloj */
 int32_t painel_info(uint32_t ptr, uint32_t n);     /* INFO_PAINEL */
 int32_t painel_gravar(uint32_t ptr, uint32_t n);   /* INFO_PAINEL_GRAVAR */
 
+/* D514: un panel por I2C-HID (i2c_hid.c). Desde su tarea; cada función desactiva las interrupciones
+ * lo que dura. registrar: m = modelo para los gestos (panel de precisión) o NULL (modo ratón, sin
+ * gestos). quadro: un cuadro ya decodificado. rato: un informe del modo ratón. */
+void painel_i2c_registrar(const char *nome, const void *modelo);
+void painel_i2c_quadro(const void *quadro);
+void painel_i2c_rato(int dx, int dy, int rv, int rh, uint8_t botoes);
+void painel_i2c_invalido(void);
+
 #endif

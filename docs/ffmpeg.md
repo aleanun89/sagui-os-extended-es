@@ -28,13 +28,20 @@
 
 `--disable-everything` y luego:
 
-- **Demuxers:** mov/mp4, matroska/webm, avi, ogg, wav, mp3, flac, aac, mpegts, mpegps, mpegvideo, h264, m4v, image2, lavfi.
+- **Demuxers:** mov/mp4, matroska/webm, avi, ogg, wav, mp3, flac, aac, mpegts, mpegps, mpegvideo, h264, m4v, image2, image2pipe, lavfi, flv, asf, aiff, au,
+  caf, gif, srt, ass, hevc (flujo crudo), ac3, eac3, apng, webp, amr, png/gif/webp en tubería (D521).
 - **Muxers:** mp4, mov, matroska, webm, avi, ogg, wav, mp3 (solo el contenedor, no hay codificador), flac, adts, mpegts,
-  mpeg (sistema MPEG-1), mpeg1video, mpeg2video, rawvideo, image2, null, md5, framemd5, crc, pcm_*.
+  mpeg (sistema MPEG-1), mpeg1video, mpeg2video, rawvideo, image2, null, md5, framemd5, crc, pcm_*, gif, apng, ac3, eac3, flv, srt, ass.
 - **Protocolos:** `file`, `pipe`. Sin red.
 - **Decodificadores:** h264, mpeg1video, mpeg2video, mpeg4, vp8, mjpeg, theora, aac, mp3, mp2, vorbis, opus, flac,
-  rawvideo, ppm, bmp, pcm_*.
-- **Codificadores (los nativos):** mpeg1video, mpeg2video, mpeg4, mjpeg, ppm, bmp, mp2, flac, vorbis, aac, pcm_*.
+  rawvideo, ppm, bmp, pcm_*; y desde D521: hevc, vp9, webp, png, apng, gif, ac3, eac3, alac, wmv1/2/3, wmav1/2, msmpeg4v3,
+  flv, prores, dnxhd, vp6/vp6f, h263, amrnb, amrwb, subrip, ass, srt (zlib activa PNG y MOV con cabecera comprimida).
+- **Codificadores (los nativos):** mpeg1video, mpeg2video, mpeg4, mjpeg, ppm, bmp, mp2, flac, vorbis, aac, pcm_*; D521: png, apng, gif, ac3.
+- **zlib** (D521): la de `userland/terceros/zlib` (la de Freeciv y git), compilada por `ffmpeg.mk` en `libz.a` (`-lz`); el
+  `libsistema.a` de FFmpeg va sin el `zlib.c` de la libc (solo lectura), que chocaría. Licencia del configure: LGPL 2.1 o posterior.
+- **Tamaño (D521)**, binarios sin símbolos: antes `ffmpeg` 6.047.520 y `ffprobe` 5.818.016 bytes; después 8.665.920 y
+  8.440.512 (+2,6 MB, +43 %). Lo más pesado es `vp9` (~1 MB de objetos: tablas y dsp); si la imagen se queda corta, es el primero
+  que se quita (`vp9` en decoder, parser y bsf de `configurar.args`), luego `hevc`.
 - **Filtros:** scale, crop, fps, pad, hflip, vflip, transpose, rotate, trim, setpts, format, null, setsar; aresample, volume,
   atempo, amix, amerge, pan, channelmap, aformat, atrim, anull, asplit, split; fuentes testsrc, testsrc2, color, nullsrc,
   sine, anullsrc (con el dispositivo `lavfi`).
@@ -91,7 +98,7 @@ de grupo); `ffprobe` y el ffmpeg del PC lo leen entero. Es un fallo del decodifi
   todo segura entre hilos (`errno` global, stdio sin cerrojos): los decodificadores van con un solo hilo salvo `-threads N`.
 - **H.264 y MP3 de salida**: x264 y LAME son GPL. Para MP3 está shine (`convertir-audio`); el AAC nativo de FFmpeg sí
   codifica.
-- **zlib** (MOV con cabecera comprimida, PNG).
+- **Mejor PNG/MOV sin zlib**: resuelto en D521 (zlib activa).
 
 **Para incrustar FFmpeg en un programa:** con TCC, las cabeceras (`<libavcodec/avcodec.h>`...) y las bibliotecas estáticas
 (`libavformat.a libavcodec.a libswscale.a libswresample.a libavutil.a libavfilter.a libavdevice.a`) van en `/apps/tcc/include` y

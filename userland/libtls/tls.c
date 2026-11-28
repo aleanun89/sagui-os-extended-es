@@ -108,6 +108,12 @@ struct tls {
     char     erro[200];
     bool     fim, conectado, pediu_cert;
     unsigned ms;
+    /* Búferes de trabajo del apretón de manos: antes eran static y dos conexiones de hilos
+     * distintos se los pisaban (D522). Van en la conexión (en el montón), no en la pila del hilo. */
+    uint8_t  tmp_ch[1024];                    /* el ClientHello */
+    uint8_t  tmp_cookie[512];                 /* la cookie del HelloRetryRequest */
+    uint8_t  tmp_chave[100];                  /* el key_share del servidor */
+    uint8_t  tmp_firmado[64 + 34 + HASH_MAX + 4 + 256];   /* CertificateVerify (1.3) o ServerKeyExchange (1.2) */
 };
 
 /* ------------------------------------------------------------ utilidades */
@@ -703,7 +709,7 @@ static int handshake13(tls_t *t, const uint8_t *chave_srv, unsigned nchave)
     unsigned na = u16(&l);
     const uint8_t *assin = bytes(&l, na);
     if (!assin || !vazio(&l)) return erro_proto(t, 50, "CertificateVerify mal formado");
-    static uint8_t conteudo[64 + 34 + HASH_MAX];
+    uint8_t *conteudo = t->tmp_firmado;   /* 64 + 34 + HASH_MAX */
     memset(conteudo, 0x20, 64);
     memcpy(conteudo + 64, "TLS 1.3, server CertificateVerify", 34);   /* com o zero final */
     memcpy(conteudo + 98, th, hl);
@@ -799,8 +805,9 @@ static int handshake12(tls_t *t)
     if (!pub || !assin || !vazio(&l)) return erro_proto(t, 50, "ServerKeyExchange mal formado");
     int alg = esquema_tls((uint16_t)esq);
     if (!alg) return erro_proto(t, 47, "esquema de firma no soportado");
-    static uint8_t assinado[64 + 4 + 256];
-    if (nparams > sizeof assinado - 64) return erro_proto(t, 50, "ServerKeyExchange demasiado grande");
+    uint8_t *assinado = t->tmp_firmado;
+    const unsigned assinado_max = 64 + 4 + 256;
+    if (nparams > assinado_max - 64) return erro_proto(t, 50, "ServerKeyExchange demasiado grande");
     memcpy(assinado, t->cli_random, 32);
     memcpy(assinado + 32, t->srv_random, 32);
     memcpy(assinado + 64, params, nparams);
@@ -912,8 +919,8 @@ int tls_conectar(tls_t *t)
     x25519_base(t->x_pub, t->x_priv);
     sha256_iniciar(&t->t256);
     sha384_iniciar(&t->t384);
-    static uint8_t ch[1024];
-    unsigned nch = montar_client_hello(t, ch, sizeof ch, NULL, 0);
+    uint8_t *ch = t->tmp_ch;
+    unsigned nch = montar_client_hello(t, ch, sizeof t->tmp_ch, NULL, 0);
     if (!nch) return falhar(t, TLS_ERRO_PROTOCOLO, "ClientHello demasiado grande");
     if (enviar_hs(t, ch, nch) < 0) return TLS_ERRO_REDE;
     bool houve_hrr = false;
@@ -983,10 +990,10 @@ int tls_conectar(tls_t *t)
             transcrito_somar(t, m, nm);
             t->ec_grupo = (int)grupo;
             if (!ecdh_gerar(t->ec_grupo, t->ec_priv, t->ec_pub)) return falhar(t, TLS_ERRO_CRIPTO, "error al generar la clave");
-            static uint8_t cookie_copia[512];
-            if (ncookie > sizeof cookie_copia) return erro_proto(t, 50, "cookie demasiado grande");
+            uint8_t *cookie_copia = t->tmp_cookie;
+            if (ncookie > sizeof t->tmp_cookie) return erro_proto(t, 50, "cookie demasiado grande");
             if (cookie) memcpy(cookie_copia, cookie, ncookie);
-            nch = montar_client_hello(t, ch, sizeof ch, cookie ? cookie_copia : NULL, ncookie);
+            nch = montar_client_hello(t, ch, sizeof t->tmp_ch, cookie ? cookie_copia : NULL, ncookie);
             if (!nch) return falhar(t, TLS_ERRO_PROTOCOLO, "ClientHello demasiado grande");
             if (enviar_hs(t, ch, nch) < 0) return TLS_ERRO_REDE;
             continue;
@@ -999,8 +1006,8 @@ int tls_conectar(tls_t *t)
             if (!chave) return erro_proto(t, 109, "el servidor no mandó su clave (key_share)");
             t->grupo = (int)grupo;
             if (grupo != GRUPO_X25519 && grupo != (unsigned)t->ec_grupo) return erro_proto(t, 47, "grupo no ofrecido");
-            static uint8_t chave_copia[100];
-            if (nchave > sizeof chave_copia) return erro_proto(t, 47, "clave del servidor demasiado grande");
+            uint8_t *chave_copia = t->tmp_chave;
+            if (nchave > sizeof t->tmp_chave) return erro_proto(t, 47, "clave del servidor demasiado grande");
             memcpy(chave_copia, chave, nchave);
             r = handshake13(t, chave_copia, nchave);
         } else {

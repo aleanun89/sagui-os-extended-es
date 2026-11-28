@@ -341,6 +341,30 @@ static Sound *alert_sound(void) {
 	return &s;
 }
 
+/* D495: el cañonazo se genera (no hay muestra libre que valga): un golpe grave que cae, ruido de pólvora y un eco corto */
+static Sound *cannon_sound(void) {
+	static Sound s;
+	if (s.pcm) return &s;
+	int n = (int)(RATE * 0.75);
+	int16_t *p = (int16_t *)malloc(sizeof(int16_t) * (size_t)n);
+	if (!p) return NULL;
+	unsigned r = 12345u;
+	float lp = 0;
+	for (int i = 0; i < n; ++i) {
+		float t = (float)i / RATE;
+		r = r * 1664525u + 1013904223u;
+		float ruido = ((int)(r >> 8) & 0xffff) / 32768.0f - 1.0f;
+		lp += (ruido - lp) * 0.25f;                                  /* ruido filtrado: la explosión */
+		float golpe = sinf(6.2831853f * (95.0f - 55.0f * MIN(t, 0.3f) / 0.3f) * t);   /* el golpe grave, que baja de tono */
+		float env = expf(-t * 7.0f), env2 = expf(-t * 16.0f);
+		float eco = t > 0.22f ? expf(-(t - 0.22f) * 12.0f) * 0.25f * lp : 0.0f;
+		float w = golpe * env * 0.9f + lp * env2 * 0.8f + eco;
+		p[i] = (int16_t)(CLAMP(w, -1.0f, 1.0f) * 17000.0f);
+	}
+	s.pcm = p; s.n = n;
+	return &s;
+}
+
 static int event_sound(SndEvent ev) {
 	static const int vill[] = { 5037, 5053, 5054, 5158, 5171 };
 	static const int die[] = { 5055, 5056, 5057, 5058, 5059, 5060, 5061, 5062, 5063, 5064 };
@@ -376,6 +400,7 @@ static int event_sound(SndEvent ev) {
 void snd_ui(SndEvent ev) {
 	if (!audio_vivo) return;
 	if (ev == SND_ALERT) { play(alert_sound(), vol_sfx, 0, 0); return; }
+	if (ev == SND_CANNON) { play(cannon_sound(), vol_sfx, 0, 0); return; }
 	int id = event_sound(ev);
 	if (id) play(get_sound(id), vol_sfx, 0, 0);
 }
@@ -394,6 +419,7 @@ void snd_event(SndEvent ev, float wx, float wy) {
 	float pan = CLAMP(px / (V.sw * 0.5f), -1.0f, 1.0f) * 0.7f;
 	float vol = vol_sfx * (1.0f - d / range * 0.8f);
 
+	if (ev == SND_CANNON) { play(cannon_sound(), vol, pan, 0); return; }
 	int id = event_sound(ev);
 	if (id) play(get_sound(id), vol, pan, 0);
 }

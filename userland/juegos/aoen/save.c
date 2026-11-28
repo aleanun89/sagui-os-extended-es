@@ -4,9 +4,9 @@
 #include "game.h"
 
 #define SAVE_MAGIC "AOENSAV1"
-#define SAVE_VERSION 6   /* 6 (D447): Setup gana fuego_amigo; las de formato 5 (Setup de SETUP_TAM_V5 bytes) se siguen cargando con la opción apagada.
-                           * 5 (v8.5.4.7): victoria compartida y recursos del mapa en Setup; 4: asedio, diplomacia, victorias, órdenes en cola. Las anteriores se
-                           * rechazan como incompatibles (Setup cambia de tamaño) */
+#define SAVE_VERSION 9   /* 9 (D494+D495+D530, fusión): un solo formato con 12 jugadores (MAX_PLAYERS: Setup y Player más grandes), orden único de tipos (Castillo y Torre de
+                           * bombardeo tras la Maravilla, Galeón tras el carro mercante, banco de perlas tras la reliquia) y de tecnologías (Redes, Cascos, Pólvora en los bits 27 a 29).
+                           * Las partidas guardadas de formatos anteriores (hasta 8, de 8 jugadores) se rechazan: el mantenedor decidió no mantener la compatibilidad (docs/aoen.md). */
 
 typedef struct {
 	char magic[8];
@@ -61,8 +61,8 @@ int world_save(const char *path, long long stamp) {
 
 static int read_header(FILE *f, SaveHeader *h) {
 	if (!rd(f, h, sizeof *h) || memcmp(h->magic, SAVE_MAGIC, 8)) return 0;
-	if (!((h->version == SAVE_VERSION && h->sizeof_setup == (int)sizeof(Setup)) || (h->version == 5 && h->sizeof_setup == SETUP_TAM_V5))) return 0;
-	if ( h->sizeof_player != (int)sizeof(Player) || h->sizeof_entity != (int)sizeof(Entity)) return 0;
+	if (h->version != SAVE_VERSION || h->sizeof_setup != (int)sizeof(Setup)) return 0;
+	if (h->sizeof_player != (int)sizeof(Player) || h->sizeof_entity != (int)sizeof(Entity)) return 0;
 	if (h->w < 48 || h->w > 512 || h->h < 48 || h->h > 512) return 0;
 	if (h->capents != (int)((size_t)h->w * h->h / 4) + 8192 || h->nents < 0 || h->nents > h->capents) return 0;
 	return 1;
@@ -73,7 +73,7 @@ int save_info(const char *path, SaveInfo *si) {
 	if (!f) return 0;
 	SaveHeader h;
 	Setup s;
-	memset(&s, 0, sizeof s);   /* en las de formato 5 los campos nuevos quedan a 0 */
+	memset(&s, 0, sizeof s);
 	int ok = read_header(f, &h) && rd(f, &s, h.sizeof_setup);
 	fclose(f);
 	if (!ok) return 0;
@@ -201,7 +201,7 @@ int world_load(const char *path) {
 
 	W.time = h.time; W.over = h.over; W.human = h.human; W.rng = h.rng; W.relic_team = -1;
 	W.setup.width = h.w; W.setup.height = h.h;
-	fuego_amigo = W.setup.fuego_amigo;   /* D447: antiguas (formato 5) = apagado */
+	fuego_amigo = W.setup.fuego_amigo;
 
 	/* el mundo anterior ya puede liberarse */
 	World loaded = W;

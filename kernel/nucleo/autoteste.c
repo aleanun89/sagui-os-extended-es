@@ -502,6 +502,17 @@ static void teste_smp(void)
     spin_unlock(&s);
     confere(primeiro == 1 && segundo == 0 && terceiro == 1, "o cerrojo de espera ativa se toma y se suelta");
     klog("[TESTE] spinlock: primeiro=%d segundo=%d terceiro=%d\n", primeiro, segundo, terceiro);
+    /* D517: el anidamiento sobre un spin_trylock (lo que hace una interrupción de esta CPU que
+     * toma y suelta el mismo cerrojo): al salir el de dentro, el de fuera sigue tomado. */
+    int fora = spin_trylock(&s) ? 1 : 0;
+    spin_lock(&s);          /* ya es de esta CPU: entra sin esperar (un escalón más) */
+    spin_unlock(&s);
+    int ainda = s.estado != 0 ? 1 : 0;        /* el de fuera no se soltó */
+    int outro = spin_trylock(&s) ? 1 : 0;     /* tomado: no puede */
+    spin_unlock(&s);
+    int livre = s.estado == 0 ? 1 : 0;
+    confere(fora == 1 && ainda == 1 && outro == 0 && livre == 1, "spin_trylock aguanta un spin_lock anidado");
+    klog("[TESTE] spinlock anidado: fora=%d ainda=%d outro=%d livre=%d\n", fora, ainda, outro, livre);
 
     /* ---- los datos por CPU ---- */
     cpu_dados_t *d = cpu_dados(0);

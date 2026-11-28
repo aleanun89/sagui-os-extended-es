@@ -26,6 +26,10 @@ Criterio:
   8. Con un disco persistente en /home: "certificados anadir" sobrevive a
      un reinicio.
   9. (opcional) un sitio real de internet; se omite si no hay red.
+ 10. (D522) TLS reentrante: Cipó con 4 hilos baja 12 imágenes por HTTPS de dos servidores (TLS 1.3
+     ECDSA y TLS 1.2 RSA) a la vez, desde hilos distintos; el servidor ve varias conexiones TLS
+     simultáneas y todas las imágenes llegan enteras. Un WebSocket wss:// con eco (apretón de manos retenido
+     8 s): la ventana responde mientras tanto y el eco llega.
 """
 import datetime
 import functools
@@ -45,6 +49,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from qemu import Maquina, verificar, imagem_console, RAIZ, SAIDA, opcoes_apps  # noqa: E402
+import ws_eco  # noqa: E402
 
 from cryptography import x509  # noqa: E402
 from cryptography.hazmat.primitives import hashes, serialization  # noqa: E402
@@ -141,6 +146,25 @@ class Tratador(http.server.SimpleHTTPRequestHandler):
 
     def do_GET(self):
         self.close_connection = True
+        if self.path == "/ws":   # D522: eco wss
+            return ws_eco.atender(self, 8.0, WSS)
+        if self.path.startswith("/par/"):   # D522: imágenes lentas para ver conexiones TLS simultáneas
+            with Paralelo.lock:
+                Paralelo.activas += 1
+                Paralelo.maximo = max(Paralelo.maximo, Paralelo.activas)
+            try:
+                time.sleep(0.6)
+                n = int(self.path[5:].split(".")[0])
+                corpo = png_cor(n * 20 % 256, 120, 255 - n * 20 % 256)
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(corpo)))
+                self.end_headers()
+                self.wfile.write(corpo)
+            finally:
+                with Paralelo.lock:
+                    Paralelo.activas -= 1
+            return
         if self.path == "/redir":
             self.send_response(302)
             self.send_header("Location", "/hola.txt")
@@ -148,6 +172,27 @@ class Tratador(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             return
         super().do_GET()
+
+
+WSS = {}
+
+
+class Paralelo:
+    lock = threading.Lock()
+    activas = 0
+    maximo = 0
+
+
+def png_cor(r, g, b, n=24):
+    import struct
+    import zlib
+
+    def trozo(t, d):
+        c = struct.pack(">I", len(d)) + t + d
+        return c + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    fila = b"\x00" + bytes([r, g, b]) * n
+    return (b"\x89PNG\r\n\x1a\n" + trozo(b"IHDR", struct.pack(">IIBBBBB", n, n, 8, 2, 0, 0, 0))
+            + trozo(b"IDAT", zlib.compress(fila * n)) + trozo(b"IEND", b""))
 
 
 def servidor(certificado=None, versao=None):
@@ -381,6 +426,53 @@ def parte_cipo(p):
                   "Cipó: certificado caducado = página de error \"Conexión no segura\" con el motivo")
 
 
+def parte_cipo_paralelo(p):
+    """D522: varias conexiones HTTPS a la vez desde hilos distintos del Cipó (sin el cerrojo de la TLS)."""
+    b = os.path.join(RAIZ, "build")
+    raiz = os.path.join(SAIDA, "h59p-rootfs")
+    if os.path.exists(raiz):
+        shutil.rmtree(raiz)
+    shutil.copytree(os.path.join(b, "rootfs"), raiz)
+    shutil.copy(os.path.join(PASTA, "ca.pem"), os.path.join(raiz, "etc", "ssl", "certs", "prueba.pem"))
+    sgfs = os.path.join(SAIDA, "h59p.sgfs")
+    subprocess.run(["python3", os.path.join(RAIZ, "tools", "mksgfs.py"), raiz, sgfs], check=True, stdout=subprocess.DEVNULL)
+    img = os.path.join(SAIDA, "h59-cipo-par.img")
+    subprocess.run(["python3", os.path.join(RAIZ, "tools", "mkimagem.py"),
+                    "--mbr", os.path.join(b, "boot", "mbr.bin"), "--estagio2", os.path.join(b, "boot", "estagio2.bin"),
+                    "--kernel", os.path.join(b, "kernel.bin"), "--kernel-elf", os.path.join(b, "kernel.elf"),
+                    "--ramdisk", sgfs, "--saida", img, "--vesa",
+                    "--teste", f"/apps/bin/cipo --hilos 4 https://10.0.2.2:{p['13ec']}/paralelo.html",
+                    *opcoes_apps()], check=True, stdout=subprocess.DEVNULL)
+    with Paralelo.lock:
+        Paralelo.activas = Paralelo.maximo = 0
+    with Maquina("h59-cipo-par", "ide", imagem=img) as m:
+        m.esperar_serial("cipo: recursos listos", 180)
+        s = m.serial().replace("\r", "")
+        tids = set(re.findall(r"cipo: descarga hilo (\d+) https://", s))
+        imagens = len(re.findall(r"cipo: imagem 24x24", s))
+        verificar('cipo: pronto "Paralelo"' in s and "cipo: erro" not in s, "Cipó abre la página HTTPS de las imágenes")
+        verificar(len(tids) >= 2, f"varios hilos bajan por HTTPS ({len(tids)} hilos distintos)")
+        verificar(Paralelo.maximo >= 2, f"el servidor ve {Paralelo.maximo} conexiones TLS a la vez (sin el cerrojo de D373)")
+        verificar(imagens >= 12, f"las 12 imágenes llegan enteras y se decodifican ({imagens})")
+        r = None
+        t0 = time.time()
+        while time.time() - t0 < 30 and WSS.get("apreton") is None:
+            time.sleep(0.1)
+        if WSS.get("apreton") == "esperando":
+            marca = len(m.serial().replace("\r", ""))
+            m.tecla("f12")
+            fim = time.time() + 4
+            while time.time() < fim and "cipo: panel Red abierto" not in m.serial().replace("\r", "")[marca:]:
+                time.sleep(0.1)
+            r = "cipo: panel Red abierto" in m.serial().replace("\r", "")[marca:] and WSS.get("apreton") == "esperando"
+        verificar(bool(r), "la ventana responde (F12) mientras el servidor wss retiene el apretón de manos")
+        m.esperar_serial("cipo: ws: trama recibida", 30)
+        s = m.serial().replace("\r", "")
+        verificar(re.search(r"cipo: ws: trama recibida \d+ bytes eco:hola wss", s) is not None,
+                  "eco por wss:// (TLS en el hilo del WebSocket, sin cerrojo)")
+        verificar("Desbordamiento de pila" not in s, "sin desbordamientos de pila en los hilos")
+
+
 def main():
     gerar_pki()
     os.makedirs(WWW, exist_ok=True)
@@ -400,13 +492,20 @@ def main():
         "nombre": servidor("nombre.pem"),
         "caducado": servidor("caducado.pem"),
     }
-    partes = sys.argv[1:] or ["principal", "cpu_max", "cipo", "persistente"]
+    imgs = "".join(f'<img src="https://10.0.2.2:{p["13ec"] if i % 2 else p["12rsa"]}/par/{i}.png" width="24" height="24"> ' for i in range(12))
+    with open(os.path.join(WWW, "paralelo.html"), "w", encoding="utf-8") as f:
+        js = ("var w = new WebSocket('wss://10.0.2.2:%d/ws');w.onopen = function () { w.send('hola wss'); };"
+              "w.onmessage = function (e) { console.log('wss-msg ' + e.data); };" % p["13ec"])
+        f.write(f"<html><head><title>Paralelo</title></head><body><h1>TLS en paralelo</h1><p>{imgs}</p><script>{js}</script></body></html>")
+    partes = sys.argv[1:] or ["principal", "cpu_max", "cipo", "cipo_paralelo", "persistente"]
     if "principal" in partes:
         parte_principal(p)
     if "cpu_max" in partes:
         parte_cpu_max(p)
     if "cipo" in partes:
         parte_cipo(p)
+    if "cipo_paralelo" in partes:
+        parte_cipo_paralelo(p)
     if "persistente" in partes:
         parte_persistente(p)
     return 0

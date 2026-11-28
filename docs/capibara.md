@@ -253,6 +253,20 @@ ejemplos se copian a la carpeta del usuario y se editan ahí.
   componentes y opciones, y `prop_texto` el valor por omisión en el formato del fichero; lo que ya está en la escena se lee del texto.
 - **Jugar** usa el propio ejecutable del motor en otro proceso (tubería para la salida y los errores), así el juego es el de verdad.
 
+**Arrastrar y soltar y gestos (D536, v8.5.8).** *Recursos a lienzo*: imagen a `Sprite` (con el tamaño de la imagen como **fantasma** mientras se
+arrastra y con imán a la rejilla), `.wav` a `ReproductorAudio`, `.esc` a instancia; *recursos a árbol*: el recurso pasa a hijo del nodo de
+debajo (fila resaltada); *recursos a inspector*: soltar una imagen, sonido o guion sobre una propiedad de ruta la asigna (por el mismo camino que
+teclearla, con deshacer). Nuevo `inspetor_prop_en` en la libsagui para saber qué fila hay bajo un punto. **Selección múltiple**: Mayús+clic alterna y
+Ctrl+clic añade en el lienzo, los dos alternan en el árbol (con moldura en las filas elegidas) y el rectángulo con Mayús o Ctrl añade; mover,
+duplicar y borrar actúan sobre todo lo elegido (los hijos de un elegido se omiten para no moverlos dos veces) y cada operación es un solo
+paso de deshacer. **Ctrl+arrastre** duplica (se duplica al primer movimiento y se arrastran las copias; un paso de deshacer). **Mayús durante
+el arrastre** apaga el imán: el ratón de SaguiOS solo entrega Mayús y Ctrl (no entrega Alt), así que Alt no es posible. **Flechas**:
+1 px (Mayús: una celda), fundidas en un paso. **Mapas**: Mayús+arrastre es el rectángulo de relleno (mosaico si hay varias casillas elegidas), con
+su marco en el lienzo; Mayús+botón derecho lo borra; el trazo continuo y el borrado con el derecho ya existían. **Números del inspector**: arrastrar
+cambia el valor (ya existía en el componente) y ahora cada arrastre es un paso de deshacer. *No hecho*: arrastrar desde el gestor «Archivos»
+(SaguiOS no tiene arrastre entre ventanas: haría falta un protocolo del gestor de ventanas, núcleo de la GUI) y reordenar recursos (la lista va
+ordenada por nombre). Escritura siempre con el escritor de escenas: lo no tocado queda byte a byte. Prueba: `tests/h536_capibara_editor_arrastrar.py`.
+
 **Límites del editor.** Sin editor de animaciones (`animacion = ...` se edita a mano; el inspector la oculta), sin depurador paso a paso ni
 pausa del juego, una sola escena abierta a la vez, las texturas de un mapa con `separacion` se enseñan sin separar en la paleta, los
 nodos dentro de una instancia se editan en la escena de esa instancia, y los textos largos (más de 90 caracteres) del inspector son de solo lectura.

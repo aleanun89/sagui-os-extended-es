@@ -18,6 +18,7 @@
 #include "cpu.h"
 #include "texto.h"
 #include "paginacao.h"
+#include "rastro.h"
 
 #define TOTAL_PAGINAS (MEMFIS_LIMITE / PAGINA)
 #define PALAVRAS      (TOTAL_PAGINAS / 32)
@@ -174,7 +175,7 @@ static uint64_t rastro_escolher(void)
     for (uint32_t i = 0; melhor && i < info_boot.mapa_qtd; i++) {
         regiao_e820_t *r = &mapa_memoria[i];
         if (r->tipo == E820_LIVRE || !(r->extra & 1)) continue;
-        if (melhor < r->base + r->tamanho && melhor + PAGINA > r->base) melhor = 0;
+        if (melhor < r->base + r->tamanho && melhor + RASTRO_PAGINAS * PAGINA > r->base) melhor = 0;
     }
     return melhor;
 }
@@ -186,10 +187,10 @@ void memfisica_iniciar(void)
     preencher(&baixa);
     baixa.dica = 0;
     rastro_fis = rastro_escolher();
-    if (rastro_fis && rastro_fis < MEMFIS_LIMITE) marcar(&baixa, rastro_fis, rastro_fis + PAGINA, true);
+    if (rastro_fis && rastro_fis < MEMFIS_LIMITE) marcar(&baixa, rastro_fis, rastro_fis + RASTRO_PAGINAS * PAGINA, true);
     /* D348: la alta, hasta el fin de la RAM bajo 4 GB (sin PAE no se ve más allá). */
     iniciar_zona(&alta, MEMFIS_LIMITE, fim_ram(MEMFIS_LIMITE, LIMITE_32), "alta");
-    if (rastro_fis >= MEMFIS_LIMITE && alta.paginas) marcar(&alta, rastro_fis, rastro_fis + PAGINA, true);
+    if (rastro_fis >= MEMFIS_LIMITE && alta.paginas) marcar(&alta, rastro_fis, rastro_fis + RASTRO_PAGINAS * PAGINA, true);
     /* D349: con PAE, la superior: de 4 GB al fin de la RAM, sin pasar del límite físico. */
     if (paginacao_com_pae) {
         uint64_t lim = paginacao_limite_fisico();

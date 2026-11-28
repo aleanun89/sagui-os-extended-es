@@ -243,7 +243,7 @@ def provar(placa, pen):
         out = m.comando("python /tmp/s/tono.py", 90)
         verificar("python: volumen 100" in out, f"[{placa}] sagui.Sonido toca um tom gerado em Python")
         out = m.comando("infopc -t sistema")
-        irq = re.search(r"IRQ \d+ \((\d+) atendidas\)", out)
+        irq = re.search(r"(?:IRQ \d+|vector 0x[0-9a-f]+) \((\d+) atendidas\)", out)   # D519: o por MSI
         verificar(irq and int(irq.group(1)) > 0, f"[{placa}] a placa interrompe ({irq.group(1) if irq else 0} IRQs atendidas)")
         s = m.serial()
         verificar("[AUDIO] tocando" in s, f"[{placa}] o DMA da placa liga com o primeiro fluxo")

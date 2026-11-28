@@ -37,9 +37,10 @@
  * Copyright de los valores, posiciones de campos y secuencias tomados: Intel Corporation y los
  * demás autores de Mesa y de i915, con licencia MIT (docs/terceros.md, D438). El código es propio.
  *
- * Gen11 y Gen12: el codificador ya sabe sus tipos (Gen11) y su formato (Gen12, con SWSB: cada
- * instrucción de ALU espera a la anterior y el SEND del muestreador lleva su testigo), y las
- * órdenes que cambian están marcadas; el driver todavía solo arranca en Gen9 (ver D438). */
+ * Gen12 (D500, Tiger Lake / Xe-LP): el codificador sabe su formato (SWSB: cada instrucción de ALU espera a la
+ * anterior, los SEND y MATH llevan testigo y i9eu_esperar los recoge) y la tanda lleva lo que cambia (PIPE_CONTROL,
+ * L3ALLOC, Z y esténcil, 3DSTATE_VS, workarounds de i915 para Tiger Lake). Comprobado contra el emisor, el
+ * desensamblador y el validador de Mesa 23.1.9 en el PC; EXPERIMENTAL, sin probar en hardware. Gen11 no arranca. */
 #ifndef SAGUI_INTEL9_3D_H
 #define SAGUI_INTEL9_3D_H
 
@@ -68,7 +69,7 @@ typedef struct {
     uint8_t  nr, sub;           /* sub: desplazamiento en bytes dentro del registro */
     uint8_t  vs, w, hs;         /* región en elementos: <8;8,1> vector, <0;1,0> escalar */
     uint32_t imm;
-    uint8_t  neg;               /* D453: fuente negada (-x); solo registros, solo Gen8-11 */
+    uint8_t  neg;               /* D453: fuente negada (-x); solo registros (D500: también en Gen12) */
 } i9_op_t;
 
 static inline i9_op_t i9_vec(uint8_t nr, uint8_t tipo) { i9_op_t o = { I9_GRF, tipo, nr, 0, 8, 8, 1, 0, 0 }; return o; }
@@ -118,10 +119,13 @@ void i9eu_send(i9eu_t *e, int op, int sfid, i9_op_t dst, uint8_t src0_nr, uint32
 /* El valor de opcode de la ISA para la generación (para la prueba de unidad). */
 uint32_t i9eu_opcode(int op, int gen);
 /* D457: MATH de una fuente (I9_MATH_*: SQRT, RSQ, INV), de 8 canales y tipo F (gfx6_math de Mesa con src1 nulo).
- * Solo Gen8-11 (en Gen12 no se ha comprobado el formato: no hace nada y marca transbordou). */
+ * D500: en Gen12 pone el testigo I9_TESTIGO_MATH y emite detrás la espera (una instrucción más). */
 void i9eu_math(i9eu_t *e, uint32_t funcao, i9_op_t dst, i9_op_t src);
+#define I9_TESTIGO_MATH 15
+/* D500: Gen12, espera a que el SEND o MATH del testigo «t» escriba («sync nop» con $t.dst). Nada en Gen9-11. */
+void i9eu_esperar(i9eu_t *e, uint8_t t);
 /* D457: la última instrucción con «Mask Control» = NoMask (WE_all: todos los canales, como las cabeceras de los
- * mensajes en Mesa: LOAD_PAYLOAD con exec_all). Bit 34 en Gen8-11. */
+ * mensajes en Mesa: LOAD_PAYLOAD con exec_all). Bit 34 en Gen8-11, 31 en Gen12. */
 void i9eu_nomask(i9eu_t *e);
 
 /* Descriptores de los mensajes (brw_message_desc, brw_fb_write_desc, brw_sampler_desc). */
@@ -254,6 +258,7 @@ void i9_vs_consts(uint32_t *c, const i9_vs_t *k, const i9_vs_dados_t *d);
 #define I9_3DSTATE_WM_DEPTH_STENCIL    0x784e0002u
 #define I9_3DSTATE_DEPTH_BUFFER        0x78050006u
 #define I9_3DSTATE_STENCIL_BUFFER_9    0x78060003u   /* 5 palabras (8 en Gen12) */
+#define I9_3DSTATE_STENCIL_BUFFER_12   0x78060006u
 #define I9_3DSTATE_HIER_DEPTH_BUFFER   0x78070003u
 #define I9_3DSTATE_CLEAR_PARAMS        0x78040001u
 #define I9_3DSTATE_VERTEX_BUFFERS      0x78080000u   /* + 4 por búfer - 1 */
@@ -304,12 +309,17 @@ void i9_vs_consts(uint32_t *c, const i9_vs_t *k, const i9_vs_dados_t *d);
 #define I9_PC_TLB_INVAL        (1u << 18)    /* con CS stall y una escritura (gen8_emit_flush_rcs) */
 #define I9_PC_CS_STALL         (1u << 20)
 #define I9_PC_GGTT             (1u << 24)    /* Destination Address Type */
+/* D500, solo Gen12 (en Gen9-11 se quitan solos): */
+#define I9_PC_FLUSH_EN         (1u << 7)     /* Pipe Control Flush Enable */
+#define I9_PC_L3_12            (1u << 27)    /* PIPE_CONTROL_FLUSH_L3 de i915 */
+#define I9_PC_TILE12           (1u << 28)    /* Tile Cache Flush Enable */
+#define I9_PC_HDC12            (1u << 31)    /* no es un bit de la palabra 1: pide HDC Pipeline Flush (palabra 0, bit 9) */
 
 /* Workarounds de Gen9 (i915: gen9_ctx_workarounds_init + kbl/cfl, rcs_engine_wa_init y
  * gen9_gt_workarounds_init). «mascarado»: registro con máscara en la mitad alta. */
 typedef struct i9_wa {
     uint32_t reg, set, clr;
-    uint8_t  mascarado;
+    uint8_t  mascarado;          /* 0 leer y cambiar, 1 con máscara, 2 de varias copias (D438), 3 escribir «set» entero (D500) */
     uint8_t  tipo;               /* I9_WA_* */
     const char *nome;
 } i9_wa_t;
@@ -435,6 +445,8 @@ typedef struct {
     uint32_t v3_kvs, v3_vp[6], v3_cst[128], v3_ve[2 * I9_VS_ATR_MAX];
     uint8_t v3_nc, v3_natr, v3_nve, v3_cull, v3_frente, topo;
     int v3_desenhos, v3_estados;
+    uint32_t urb_tam;            /* D518: el campo de tamaño de entrada de 3DSTATE_URB_VS puesto (1 = 128 bytes, el de v1-v3) */
+    int v4_desenhos;
 } i9_lote_t;
 
 /* D457: la geometría de un dibujo v3. Los búferes ya están en la PPGTT; la capa ya comprobó que cada atributo cabe en
@@ -461,9 +473,9 @@ typedef struct {
     uint32_t primeiro, n;        /* primer vértice (o índice) y cuántos */
 } i9_geo3_t;
 
-#define I9_DESENHO_PAL   200     /* palabras como mucho por dibujo (cambio de estado y de vértices + 3DPRIMITIVE; D457: v3) */
+#define I9_DESENHO_PAL   216     /* palabras como mucho por dibujo (cambio de estado y de vértices + 3DPRIMITIVE; D457: v3) */
 #define I9_DESENHO_EST   1408    /* bytes de estado como mucho por dibujo (con su alineación; D457: constantes y vista de v3) */
-#define I9_FIM_PAL       20      /* el cierre: vaciado, marca, las dos marcas de tiempo y el relleno a par */
+#define I9_FIM_PAL       28      /* el cierre: vaciado, marca, las dos marcas de tiempo y el relleno a par */
 #define I9_PROLOGO_PAL   (560 + 3 * 32 + 3 * 16)   /* el prólogo con 32 workarounds y 16 ajustes, de sobra */
 #define I9_PROLOGO_EST   512
 #define I9_VERT_BYTES    32
@@ -508,5 +520,78 @@ static inline uint32_t i9_alt_z(int alt) { return ((uint32_t)alt + 31u) & ~31u; 
  * cita isl.c de Mesa 23.1.9 en ISL_TILING_W). Alto alineado a 64; bytes = i9_passo_est x i9_alt_est / 2. */
 static inline uint32_t i9_passo_est(int larg) { return (((uint32_t)larg + 63u) & ~63u) * 2u; }
 static inline uint32_t i9_alt_est(int alt) { return ((uint32_t)alt + 63u) & ~63u; }
+/* D500: en Gen12 el esténcil va en mosaico Y (128 bytes x 32 filas, un byte por píxel): bytes = paso x alto. */
+static inline uint32_t i9_passo_est12(int larg) { return ((uint32_t)larg + 127u) & ~127u; }
+static inline uint32_t i9_alt_est12(int alt) { return ((uint32_t)alt + 31u) & ~31u; }
+#define I9_PLAT_TGL  3           /* D500: todo Gen12 (Tiger, Rocket, Alder Lake) */
+
+/* ------------------------------------------------------------------ D518: gpu3d v4 (programas de la libsgl) */
+#include "intel_v4.h"
+/* Comprueba un programa entero de gpu3d v4 (cabecera i4v4_cab_t + instrucciones + 0 final, «n» bytes) para la etapa «tipo»
+ * (0 vértices, 1 fragmentos) y la generación «gen» (9 o 12): solo las operaciones del traductor (MOV, SEL, AND, CMP, ADD,
+ * MUL, FRC, RNDD, RNDZ, MATH, IF, ELSE, ENDIF, WHILE, BREAK, CONT, NOP, SYNC.nop, SEND/SENDC), sin compactar ni align16,
+ * direccionamiento directo, cada región dentro de g0-g127, destinos GRF, nulo o la bandera (MOV de 16 bits), SEND solo al
+ * muestreador (tipos 0, 1, 2 de 8 canales, superficie y muestreador del programa), a la URB (escritura SIMD8 de
+ * vértices) o al RT write (superficie 0 de fragmentos), sin descriptor extendido ni segunda parte, un solo EOT y al final
+ * desde g112 o más, saltos alineados dentro del programa. true si se puede dar a la GPU; si no, el motivo en «m». */
+bool i4v4_validar(const void *blob, unsigned int n, unsigned int tipo, int gen, char *m, int nm);
+
+/* D518: un dibujo de gpu3d v4 (los programas de la libsgl, comprobados con i4v4_validar). Todo ya en los códigos de la
+ * GPU (i4_cmp, i4_fator, i4_op_est...) y las direcciones ya en la PPGTT. Cada dibujo pone su estado entero (sin caché):
+ * VS, PS, sus constantes, texturas y muestreadores de las dos etapas, SBE, atributos, índices y el estado de fragmentos.
+ * El destino (color y Z/esténcil) es el del lote (i9_lote_abrir); cambiarlo es otro lote. */
+typedef struct {
+    uint32_t dir, passo;             /* dirección gráfica y bytes por fila (lineal, B8G8R8A8) */
+    uint16_t larg, alt;
+    uint8_t  niveis, cubo;           /* cubo: 6 caras separadas por qpitch filas */
+    uint32_t qpitch;                 /* filas entre caras (múltiplo de 4) */
+    uint8_t  min_img, min_mip, mag_img, wrap_s, wrap_t;   /* los códigos de gpu3d_v4_amostra_t */
+} i9_tex4_t;
+typedef struct {
+    uint32_t dir, bytes, passo;      /* passo 0: el mismo valor para todos los vértices (atributo constante) */
+    uint8_t  comps;                  /* 1 a 4 floats (el resto, 0 0 0 1) */
+} i9_atr4_t;
+typedef struct {
+    uint8_t  on, func, ref, masc_v, masc_e, falha, zfalha, zpassa;
+} i9_est4_t;
+typedef struct {
+    uint32_t k_vs, k_ps;             /* desplazamientos desde la base de instrucciones (alineados a 64) */
+    const i4v4_cab_t *vs, *ps;
+    uint32_t cst_vs, cst_ps;         /* direcciones gráficas de las constantes (alineadas a 32; 0 si no hay) */
+    uint8_t  n_atr;
+    i9_atr4_t at[I4V4_MAX_ATRIB];
+    i9_tex4_t tv[I4V4_MAX_AMOST], tf[I4V4_MAX_AMOST];
+    uint32_t ib, ib_bytes;           /* índices (ib 0: sin índices) */
+    uint8_t  ib_tam;                 /* 2 o 4 bytes */
+    uint8_t  topologia;              /* 4 lista, 5 tira, 6 abanico */
+    uint32_t n;
+    uint8_t  mocs;                   /* MOCS de los búferes y texturas (1: la caché la dice la PTE) */
+    /* fragmentos, en los códigos de la GPU */
+    uint8_t  mez, f_orig, f_dest, f_orig_a, f_dest_a, eq, eq_a, mascara;   /* mascara: 1 R 2 G 4 B 8 A */
+    uint32_t cor_mez[4];             /* bits de float */
+    uint8_t  z_on, z_func, z_escrita;
+    i9_est4_t est[2];                /* [0] frente, [1] espaldas */
+    uint8_t  cull, frente;           /* 3DSTATE_RASTER: CullMode (0 ambas, 1 ninguna, 2 frente, 3 espaldas) y FrontWinding */
+    uint8_t  off_on;
+    uint32_t off_fator, off_unid;    /* bits de float */
+    uint8_t  tij_on;
+    uint16_t tx0, ty0, tx1, ty1;     /* inclusive, ya dentro del destino */
+    uint32_t vp[6];                  /* m00 m11 m22 m30 m31 m32 (bits de float) */
+} i9_des4_t;
+#define I9_DESENHO4_PAL  520         /* palabras como mucho de un dibujo v4 */
+#define I9_DESENHO4_EST  2560        /* bytes de estado como mucho de un dibujo v4 */
+bool i9_lote_cabe4(const i9_lote_t *l);
+/* 0 bien; -1 si no cabe o no cuadra (el lote queda con error). */
+int  i9_lote_desenho4(i9_lote_t *l, const i9_des4_t *d);
+/* Códigos de gpu3d v4 (abi.h) a los de la GPU (-1: no hay). */
+int  i4_cmp(int v4);                 /* 0 NEVER .. 7 ALWAYS (orden de GL) */
+int  i4_fator(int v4);               /* 0 ZERO .. 14 SRC_ALPHA_SATURATE */
+int  i4_op_est(int v4);              /* 0 KEEP .. 7 INVERT */
+/* El float más próximo a un double (bits), sin coma flotante (el Z de glClearDepthf). */
+uint32_t i4_f_de_double(uint32_t lo, uint32_t hi);
+/* El tamaño de una textura v4: filas por cara (qpitch) y bytes por fila, con sus niveles (disposición «2D» de i9_mip_pos). */
+void i4_tex_disposicao(int larg, int alt, int niveis, uint32_t *passo, uint32_t *qpitch);
+void i4_vista(int x, int y, int w, int h, uint32_t z_escala, uint32_t z_trasl, uint32_t vp[6]);
+uint32_t i4_unorm8(uint32_t f);
 
 #endif

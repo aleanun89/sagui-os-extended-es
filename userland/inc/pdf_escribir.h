@@ -86,6 +86,46 @@ void    pdfw_linha(pdfw_t *w, int x0, int y0, int x1, int y1, int espessura, uin
  * false = sin memoria, sin página abierta o demasiadas imágenes. */
 bool    pdfw_imagem_rgb(pdfw_t *w, int x, int y, int l, int a, const uint32_t *px, int pw, int ph);
 bool    pdfw_imagem_jpeg(pdfw_t *w, int x, int y, int l, int a, const uint8_t *jpg, int n, int pw, int ph, int ncomp);
+/* Imagen RGB con canal alfa (0..255, un byte por píxel): se guarda con máscara suave (/SMask). alfa NULL = como pdfw_imagem_rgb.
+ * Una imagen que se repite (mismos bytes y tamaño) se guarda una sola vez en el archivo (D496). */
+bool    pdfw_imagem_rgba(pdfw_t *w, int x, int y, int l, int a, const uint32_t *px, const uint8_t *alfa, int pw, int ph);
+
+/* ---- gráficos vectoriales y metadatos (D496, Quati) ----
+ * Colores 0xAARRGGBB (alfa 0 = no se pinta). Las coordenadas siguen siendo twips con el origen arriba a la izquierda. */
+void    pdfw_autor(pdfw_t *w, const char *autor);           /* /Info /Author (Latin-1) */
+void    pdfw_productor(pdfw_t *w, const char *productor);   /* /Info /Producer */
+/* TrimBox = tx,ty,tl,ta (el corte final de la hoja) y BleedBox = ese rectángulo más el sangrado, en todas las páginas. */
+void    pdfw_cajas(pdfw_t *w, int tx, int ty, int tl, int ta, int sangrado);
+void    pdfw_guardar(pdfw_t *w);                            /* q: guarda el estado gráfico (giros, recortes, transparencia) */
+void    pdfw_restaurar(pdfw_t *w);                          /* Q */
+/* Giro en grados enteros, en el sentido de las agujas del reloj, alrededor de (cx, cy); vale hasta el siguiente pdfw_restaurar.
+ * Texto, imágenes y trazos que se dibujen después salen girados. */
+void    pdfw_girar(pdfw_t *w, int cx, int cy, int grados);
+void    pdfw_recorte(pdfw_t *w, int x, int y, int l, int a);    /* recorta a un rectángulo (dentro de guardar/restaurar) */
+void    pdfw_opacidad(pdfw_t *w, int relleno, int linea);       /* 0..255, para lo que se pinte después (dentro de guardar/restaurar) */
+void    pdfw_ruta_mover(pdfw_t *w, int x, int y);
+void    pdfw_ruta_linea(pdfw_t *w, int x, int y);
+void    pdfw_ruta_curva(pdfw_t *w, int x1, int y1, int x2, int y2, int x3, int y3);   /* Bézier cúbica */
+void    pdfw_ruta_cerrar(pdfw_t *w);
+/* Pinta la ruta: relleno y/o línea (grosor en twips; guiones 0 continua, 1 rayas, 2 puntos). Cada color lleva su alfa. */
+void    pdfw_ruta_pintar(pdfw_t *w, uint32_t relleno, uint32_t linea, int grosor, int guiones);
+
+/* ---- PDF/X para imprenta (D498) ----
+ * PDFW_X4: PDF 1.6 con RGB y transparencia; el RGB se declara como sRGB con un perfil ICC incrustado (pdfw_perfil_rgb, obligatorio). PDFW_X1A (X-1a:2003, PDF 1.4):
+ * todo el color sale en DeviceCMYK (el RGB se convierte con pdfw_rgb_a_cmyk, también en las imágenes; un JPEG en RGB se decodifica y se recomprime), sin
+ * transparencia (el color con alfa se mezcla con blanco: quien llama debe aplanar antes lo que tenga algo debajo). En los dos: OutputIntent con el perfil de
+ * salida CMYK (pdfw_intencion, obligatorio), XMP con pdfxid:GTS_PDFXVersion, Info con GTS_PDFXVersion, Trapped /False, fechas, /ID, y TrimBox y BleedBox en todas las
+ * páginas (pdfw_cajas; si no se pusieron, la hoja entera). pdfw_finalizar devuelve false si falta un perfil. */
+#define PDFW_X_NINGUNO 0
+#define PDFW_X4        1
+#define PDFW_X1A       2
+void    pdfw_pdfx(pdfw_t *w, int perfil);
+void    pdfw_intencion(pdfw_t *w, const uint8_t *icc, int n, const char *id, const char *condicion, const char *registro);   /* perfil CMYK de salida */
+void    pdfw_perfil_rgb(pdfw_t *w, const uint8_t *icc, int n);                       /* X-4: el espacio del RGB sin perfil (DefaultRGB) */
+void    pdfw_negro_sobreimpreso(pdfw_t *w, bool si);                                  /* X-1a: el texto en negro puro (K 100 %) se sobreimprime */
+void    pdfw_fecha(pdfw_t *w, uint32_t utc);                                          /* creación y modificación (0 = ahora, solo en PDF/X) */
+void    pdfw_rgb_a_cmyk(int r, int g, int b, int *c, int *m, int *y, int *k);         /* 0..255 -> 0..1000, la conversión del X-1a */
+
 /* Cierra el documento; *dados se reserva con aloca (libera(*dados)). false = sin memoria
  * o sin páginas. */
 bool    pdfw_finalizar(pdfw_t *w, uint8_t **dados, int *n);

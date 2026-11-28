@@ -24,7 +24,7 @@ const char *comp_nome_erro(int e)
 /* ------------------------------------------------------------ somas */
 
 static uint32_t tab_crc[256];
-static bool tab_crc_pronta;
+static volatile bool tab_crc_pronta;
 
 uint32_t crc32_somar(uint32_t crc, const void *dados, size_t n)
 {
@@ -34,6 +34,7 @@ uint32_t crc32_somar(uint32_t crc, const void *dados, size_t n)
             for (int k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
             tab_crc[i] = c;
         }
+        atomico_barreira();   /* la tabla entera antes de la marca: otro hilo puede estar leyéndola (D522) */
         tab_crc_pronta = true;
     }
     const uint8_t *p = dados;
@@ -200,10 +201,25 @@ static int bloco(bits_t *b, const huff_t *hc, const huff_t *hd, uint8_t *s, int 
 
 /* El nucleo: *produzidos (opcional) recibe los bytes ya escritos aunque haya
  * error, para quien prefiera un flujo cortado a nada (el visor de PDF). */
+static int inflar_nucleo_com(huff_t *tabs, const uint8_t *ent, int n_ent, uint8_t *saida, int max_saida, int *usados,
+                             int *produzidos);
+/* Las dos tablas (~2,3 KB) van en el montón, una pareja por llamada: la pila es pequeña (64 KB) y,
+ * si fueran static, dos hilos que descomprimen a la vez (el Cipó, D522) se las pisarían. */
 static int inflar_nucleo(const uint8_t *ent, int n_ent, uint8_t *saida, int max_saida, int *usados,
                          int *produzidos)
 {
-    static huff_t hc, hd;   /* estáticas: a pilha do programa é pequena (64 KB) */
+    huff_t *tabs = aloca(2 * sizeof(huff_t));
+    if (!tabs) { if (produzidos) *produzidos = 0; return COMP_ERRO_MEMORIA; }
+    int r = inflar_nucleo_com(tabs, ent, n_ent, saida, max_saida, usados, produzidos);
+    libera(tabs);
+    return r;
+}
+
+static int inflar_nucleo_com(huff_t *tabs, const uint8_t *ent, int n_ent, uint8_t *saida, int max_saida, int *usados,
+                             int *produzidos)
+{
+#define hc (tabs[0])
+#define hd (tabs[1])
     bits_t b = { ent, n_ent, 0, 0, 0, false };
     uint8_t comp[320];
     int k = 0, ultimo, r;
@@ -266,6 +282,8 @@ static int inflar_nucleo(const uint8_t *ent, int n_ent, uint8_t *saida, int max_
     if (produzidos) *produzidos = k;
     return k;
 #undef FALHA
+#undef hc
+#undef hd
 }
 
 int inflar_usados(const uint8_t *ent, int n_ent, uint8_t *saida, int max_saida, int *usados)

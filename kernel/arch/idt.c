@@ -21,6 +21,8 @@
 #include "info_hardware.h"
 #include "irq_rotas.h"
 #include "bootinfo.h"
+#include "msr.h"
+#include "msi.h"
 
 typedef struct EMPACOTADO {
     uint16_t desloc_baixo;
@@ -245,6 +247,41 @@ void irq_registrar(uint8_t irq, manipulador_t m)
     irq_habilitar(irq);
 }
 
+/* D514: con el 8254 parado por el firmware (modo ACPI en Tiger Lake), el tic de la CPU 0 lo da el
+ * temporizador de su APIC local en el vector «vetor»: se atiende como si fuera la IRQ 0 (el mismo
+ * manipulador, contado como IRQ para contexto_irq()), con el EOI al APIC local, y la IRQ 0 del PIC
+ * se enmascara (si el PIT volviera, no habría dos tics). Solo en la CPU 0, con el APIC en modo xAPIC. */
+static quadro_t *tic_principal_lapic(quadro_t *q)
+{
+    lapic_fim();   /* antes: el manipulador puede cambiar de proceso */
+    manipulador_t m = manipuladores[VETOR_IRQ0];
+    if (!m) return q;
+    uint32_t *n = em_irq();
+    (*n)++;
+    contagem[0]++;
+    quadro_t *r = m(q);
+    (*n)--;
+    return r;
+}
+
+bool irq0_pelo_lapic(uint8_t vetor)
+{
+    if (cpu_atual() != 0 || !manipuladores[VETOR_IRQ0] || manipuladores[vetor]) return false;
+    uint64_t base = 0;
+    if (!msr_ler_seguro(0x1B, &base) || !(base & (1u << 11)) || (base & (1u << 10))) return false;   /* IA32_APIC_BASE: ligado, sin x2APIC */
+    bool i0 = int_salva_desliga();
+    lapic_ativar_principal();   /* si la BIOS lo dejó apagado: cable virtual (LINT0 ExtINT), el PIC sigue llegando */
+    idt_registrar(vetor, tic_principal_lapic);
+    if (!lapic_temporizador_iniciar(vetor)) {
+        manipuladores[vetor] = NULL;
+        int_restaura(i0);
+        return false;
+    }
+    irq_desabilitar(0);
+    int_restaura(i0);
+    return true;
+}
+
 /* Líneas PCI compartidas (D089): en QEMU y en muchos PCs la tarjeta de sonido
  * cae en la misma IRQ de la red o del USB. Un "atendedor" extra solo mira su
  * tarjeta y limpia la causa; se ejecuta antes del manipulador principal de la línea (que
@@ -331,6 +368,7 @@ quadro_t *tratar_interrupcao(quadro_t *q)
         contagem[irq]++;
         if (!(contagem[irq] & 255)) tormenta_medir(irq);
         tormenta_vigiar();
+        msi_vigiar();   /* D519: los vectores de MSI enmascarados por una tormenta */
         bool atendeu = false;
         for (int k = 0; k < ATENDENTES && atendentes[irq][k]; k++)
             atendeu |= atendentes[irq][k]();
@@ -360,6 +398,20 @@ quadro_t *tratar_interrupcao(quadro_t *q)
                 klog("[IOAPIC] CPU %u atiende la IRQ %u\n", cpu, irq);
             }
         }
+    } else if (msi_e_vetor(v)) {
+        /* D519: un MSI/MSI-X (vectores 0x40-0x4F). Como una IRQ de línea, pero el fin va solo al APIC
+         * local (el mensaje no pasa por el 8259 ni por el IOAPIC), siempre, aunque nadie la reconozca. */
+        aleatorio_evento(v ^ q->eip);
+        uint32_t *n = em_irq();
+        (*n)++;
+        bool atendeu = msi_atender_vetor((uint8_t)v);
+        if (atendeu && r == q) {
+            processo_t *p = processo_atual();
+            if (p && p->pid == 0) r = escalonar(r);
+        }
+        (*n)--;
+        lapic_fim();
+        if (cpu_atual() != 0) cpu_dados(cpu_atual())->acordar |= 1u;
     } else if (manipuladores[v]) {
         r = manipuladores[v](q);
     } else if (v < 32) {

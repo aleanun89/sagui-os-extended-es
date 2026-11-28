@@ -139,7 +139,10 @@ int r7_inicio_motor(int f, const r7_leituras_t *l, r6_par_t *p, int max, uint32_
 
     W(0x8760, 0x16u | (0x2Bu << 8));                            /* CP_QUEUE_THRESHOLDS */
     W(0x8764, 0x30);                                            /* CP_MEQ_THRESHOLDS */
-    W(0x9508, l->ta_cntl_aux | (1u << 1));                      /* TA_CNTL_AUX: sin anisotropía en cubos */
+    /* TA_CNTL_AUX: sin anisotropía en cubos y DISABLE_CUBE_WRAP (bit 0): los cubos de ES 2.0 no son «seamless»; sin él la
+     * RV710 del dv7 mezclaba en el filtro lineal los téxeles de las caras vecinas (es20conf «las seis caras», D491). Como
+     * r600_emit_seamless_cube_map de Mesa (src/gallium/drivers/r600/r600_state.c) sin seamless_cube_map. */
+    W(0x9508, l->ta_cntl_aux | (1u << 1) | 1u);
     W(0x9058, l->sx_debug_1 | (1u << 16));                      /* SX_DEBUG_1: dirección SMX nueva */
     W(0xA020, (l->smx_dc_ctl0 & ~(0x1FFu << 1)) | ((uint32_t)(c->sx_sets * 64 - 1) << 1));   /* SMX_DC_CTL0 */
     if (f != R63D_RV740) W(0xA02C, 4u | (4u << 3) | (3u << 6) | (1u << 8));   /* SMX_EVENT_CTL */
@@ -232,7 +235,7 @@ int r6_inicio_motor(int f, const r7_leituras_t *l, r6_par_t *p, int max, uint32_
 
     W(0x8760, 0x16u | (0x2Bu << 8));                            /* CP_QUEUE_THRESHOLDS */
     W(0x8764, (0x40u << 16) | (0x40u << 24));                   /* CP_MEQ_THRESHOLDS: MEQ_END, ROQ_END */
-    W(0x9508, (1u << 1) | (1u << 24) | (1u << 25) | (1u << 26)); /* TA_CNTL_AUX: sin anisotropía en cubos, SYNC_* */
+    W(0x9508, 1u | (1u << 1) | (1u << 24) | (1u << 25) | (1u << 26)); /* TA_CNTL_AUX: DISABLE_CUBE_WRAP (ver r7), sin anisotropía en cubos, SYNC_* */
     W(R6_SX_DEBUG_1, l->sx_debug_1 | 1u | (f != R63D_R600 ? 1u << 16 : 0u));   /* SMX_EVENT_RELEASE, dirección SMX nueva */
     W(0x9830, f == R63D_RV670 || f == R63D_RV635 ? 0u : 1u << 31);   /* DB_DEBUG: PREZ_MUST_WAIT_FOR_POSTZ_DONE */
     W(0x9838, 4u | (16u << 5) | (4u << 15) | (16u << 20));      /* DB_WATERMARKS */

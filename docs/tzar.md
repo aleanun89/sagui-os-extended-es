@@ -384,6 +384,37 @@ La diplomacia gana «Tributos» (enviar recursos) y «Rendirse». Los botones de
 copian el arte de cada diálogo original (`D_TRADE`, `D_build`...), solo el de los dados; los sonidos de la naturaleza; la intro con el
 fichero real y en QEMU (falta `intro.MPG` en la instalación de pruebas); voces de las órdenes de las ventanas.
 
+## El ojito, recoger objetos y la misión actual (v8.5.8, rama `v8.5.8-tzar-objetos3`, D512)
+
+Traducido de ReTzar (`hud.rs`, `frontend/mission.rs`, `gameplay.rs`) y del manual del juego. Código en `ui_hud.c` (rejilla, listas, icono del objeto),
+`ui_jogo.c` (teclas), `ui_selecao.c` (órdenes con objetivo), `ui_negocio.c` (ventana «Misión actual»), `mundo.c` (orden de clic derecho) y `acoes.c`
+(`TZ_C_SAIR`).
+
+| Qué | Cómo se juega |
+|---|---|
+| Recoger | clic derecho de una unidad sobre el objeto del suelo (el cursor cambia a la mano); si nadie tiene sitio avisa. Los objetos de la fábrica mágica y los comprados en el mercado salen junto al edificio: se recogen igual. También sirve el botón «Recoger objetos» de las órdenes |
+| El ojito | la flecha central sobre la rejilla de órdenes (arte `ORDERS/HOLDER`): se enciende cuando el primero elegido lleva objetos (o es un edificio o barco con unidades dentro) y pone sus contenidos en la rejilla en lugar de las órdenes, con el icono de cada objeto; volver a pulsar lo cierra, y se cierra solo al cambiar la selección o al quedar vacío |
+| Clic izquierdo en un objeto | lo usa: poción o libro piden el objetivo en el mapa (pulsar la unidad; Ctrl+clic = quien lo lleva o, con un libro, aprenderlo); el pergamino abre su historia; el equipo no se «usa» (suma al llevarlo); la piedra del alma abre la ventana de objetos |
+| Clic derecho en un objeto | soltarlo: se pide el punto (o una unidad para dárselo); con Ctrl, de una vez a sus pies |
+| Unidad de dentro | pulsarla la saca del edificio o barco (`TZ_C_SAIR`) |
+| Alt+clic, Retroceso, `.` y `,` | marcar el objeto por defecto (marco azul), usarlo, y pasar de página del inventario |
+| Ayuda | pasar el ratón por un objeto da su nombre y su efecto (ataque, defensa, vida, maná, libro y cargas...) |
+| Menú del reino (nada elegido) | Héroes, Espías (apagado), Objetos («Localizar objetos»: pulsar uno elige a quien lo lleva), Misión y Campesino parado; con letras H, S, I, Q y N |
+| Misión actual | ventana con los objetivos de los guiones (`AddQuest`/`RemoveQuest`), dos por página, sin retratos |
+| Otras teclas del manual | N campesino parado (con cualquier cosa elegida), Ctrl+C castillo, Ctrl+B cuartel (repetir recorre los que haya), Ctrl+clic derecho sobre un objeto lo coge y lo usa |
+
+**Pruebas:** h417 `negocio` (91 comprobaciones con simulación real) y `janelas_saguios` (12 ventanas).
+
+**Añadido después (misma rama):** clic derecho con Ctrl o Mayús = ir atacando por el camino (`TZ_MODO_CAMINHO` en `TzOrdem.modo`: la unidad busca enemigos cada 8 tics y
+retoma el movimiento), con Alt = solo ataca si la atacan (modo quieto); Ctrl+doble clic elige las unidades con el mismo trabajo y Alt+doble clic todos los militares de la
+vista; lista de **espías** (los míos y las unidades ajenas que ocultan uno mío); **retratos** de los objetivos de la misión y de las historias y conversaciones (los
+`USER\G<nombre>.bmp` del contenedor del mapa, caché de cuatro); sonido: recoger suena con `NOTIFY/UPGRDONE` y beber o leer con `EFFECTS/WATER BLOP` (la instalación no trae
+clips de objetos y ReTzar no nombra ninguno, así que es una elección propia).
+
+**Queda (por lo que más se nota al jugar):** el retrato 48x48 del héroe en la vista de selección (`.objext`); el panel de trucos y el botón de pausa/ayuda del original;
+Mayús+clic derecho con cola de trayectoria completa (hoy solo marca el último punto); el objeto por defecto no avisa en el mapa; las voces propias de las órdenes de las
+ventanas; la intro con el fichero real y en QEMU.
+
 ## Pantalla del mapa aleatorio (v8.5.5.2, rama `v8.5.5.2-tzar-aleat`, D435)
 
 Inicio > Un solo jugador > Mapa aleatorio abre `TZ_MN_ALEAT` (`ui_menu.c`), la `S_SINGLERND` del original, con el mismo arte y rectángulos que

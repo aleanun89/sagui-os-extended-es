@@ -567,4 +567,5 @@ const acel_driver_t acel_gcn = {
     g_detalle,
     false,   /* solo 32 bits */
     NULL,    /* D387: sin volcado por la GPU */
+    false,   /* D531: sin pantalla por encima de 4 GB (driver de 32 bits) */
 };

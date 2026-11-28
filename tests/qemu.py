@@ -535,8 +535,10 @@ class FalhaTeste(Exception):
 
 class Maquina:
     def __init__(self, nome, modo="ide", imagem=IMAGEM, memoria=None, extras=None, formato="raw", vmmouse=False,
-                 snapshot=True, som=None, nucleos=1, firmware=None):
+                 snapshot=True, som=None, nucleos=1, firmware=None, reiniciar=False):
         self.nome = f"{nome}-{modo}"
+        # D493: reiniciar=True quita -no-reboot (el reinicio en caliente de la pantalla roja, h05)
+        self.reiniciar = reiniciar
         # D264: firmware=None arranca por BIOS (SeaBIOS, lo de siempre); "x64" o "ia32" con
         # OVMF (UEFI de 64 o 32 bits), que solo arranca la imagen híbrida (--uefi).
         self.firmware = firmware
@@ -581,8 +583,7 @@ class Maquina:
                 os.remove(f)
         cmd = [qemu_binario(self.firmware), "-m", self.memoria, "-display", "none",
                "-serial", "file:" + self.arq_serial,
-               "-monitor", f"unix:{self.sock_monitor},server,nowait",
-               "-no-reboot"]
+               "-monitor", f"unix:{self.sock_monitor},server,nowait"] + ([] if self.reiniciar else ["-no-reboot"])
         # nucleos puede ser un número o la topología del QEMU (D174), p. ej.
         # "4,cores=2,threads=2": dos núcleos con dos hilos cada uno.
         if str(self.nucleos) != "1":

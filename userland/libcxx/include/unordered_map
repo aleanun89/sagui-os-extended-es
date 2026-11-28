@@ -1,0 +1,83 @@
+// <unordered_map> - unordered_map y unordered_multimap sobre la tabla de <__hash> (D520).
+// SPDX-License-Identifier: GPL-2.0-or-later
+#ifndef SAGUI_CXX_UNORDERED_MAP
+#define SAGUI_CXX_UNORDERED_MAP
+#pragma GCC system_header
+
+#include <__hash>
+
+namespace std {
+
+template <class K, class T, class H = hash<K>, class E = equal_to<K>> class unordered_map
+    : public detalhe_hash::desordenada<pair<const K, T>, K, detalhe_hash::primeiro, H, E, false, false> {
+    typedef detalhe_hash::desordenada<pair<const K, T>, K, detalhe_hash::primeiro, H, E, false, false> base;
+public:
+    typedef T mapped_type;
+    using base::base;
+    unordered_map() {}
+
+    T &operator[](const K &k)
+    {
+        typename base::iterator i = this->find(k);
+        if (i != this->end()) return i->second;
+        return this->emplace(k, T()).first->second;
+    }
+    T &operator[](K &&k)
+    {
+        typename base::iterator i = this->find(k);
+        if (i != this->end()) return i->second;
+        return this->emplace(std::move(k), T()).first->second;
+    }
+    T &at(const K &k)
+    {
+        typename base::iterator i = this->find(k);
+        if (i == this->end()) throw out_of_range("unordered_map::at");
+        return i->second;
+    }
+    const T &at(const K &k) const
+    {
+        typename base::const_iterator i = this->find(k);
+        if (i == this->end()) throw out_of_range("unordered_map::at");
+        return i->second;
+    }
+    template <class... A> pair<typename base::iterator, bool> try_emplace(const K &k, A &&...a)
+    {
+        typename base::iterator i = this->find(k);
+        if (i != this->end()) return pair<typename base::iterator, bool>(i, false);
+        return this->emplace(k, T(std::forward<A>(a)...));
+    }
+    template <class... A> pair<typename base::iterator, bool> try_emplace(K &&k, A &&...a)
+    {
+        typename base::iterator i = this->find(k);
+        if (i != this->end()) return pair<typename base::iterator, bool>(i, false);
+        return this->emplace(std::move(k), T(std::forward<A>(a)...));
+    }
+    template <class M> pair<typename base::iterator, bool> insert_or_assign(const K &k, M &&m)
+    {
+        typename base::iterator i = this->find(k);
+        if (i != this->end()) { i->second = std::forward<M>(m); return pair<typename base::iterator, bool>(i, false); }
+        return this->emplace(k, std::forward<M>(m));
+    }
+    template <class M> pair<typename base::iterator, bool> insert_or_assign(K &&k, M &&m)
+    {
+        typename base::iterator i = this->find(k);
+        if (i != this->end()) { i->second = std::forward<M>(m); return pair<typename base::iterator, bool>(i, false); }
+        return this->emplace(std::move(k), std::forward<M>(m));
+    }
+};
+
+template <class K, class T, class H = hash<K>, class E = equal_to<K>> class unordered_multimap
+    : public detalhe_hash::desordenada<pair<const K, T>, K, detalhe_hash::primeiro, H, E, true, false> {
+    typedef detalhe_hash::desordenada<pair<const K, T>, K, detalhe_hash::primeiro, H, E, true, false> base;
+public:
+    typedef T mapped_type;
+    using base::base;
+    unordered_multimap() {}
+};
+
+template <class K, class T, class H, class E> void swap(unordered_map<K, T, H, E> &a, unordered_map<K, T, H, E> &b) { a.swap(b); }
+template <class K, class T, class H, class E> void swap(unordered_multimap<K, T, H, E> &a, unordered_multimap<K, T, H, E> &b) { a.swap(b); }
+
+}  // namespace std
+
+#endif

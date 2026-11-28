@@ -52,17 +52,34 @@ typedef struct {
     uint8_t  matriz;       /* 1 = array (cada valor es un uso pulsado) */
     uint8_t  relativo;
     uint8_t  sinal;        /* el valor lleva signo (mínimo lógico negativo) */
+    /* D514 (I2C-HID, panel de precisión): solo los rellena hid_analisar_tudo. */
+    uint8_t  caract;       /* 1 = campo de un informe Feature (con su propio desplazamiento) */
+    uint16_t colecao;      /* número de la colección más interna (1, 2... en orden de aparición; 0 = fuera) */
+    uint32_t uso_colecao;  /* uso de esa colección (p. ej. 0x000D0022, «Finger») */
+    int32_t  pmin, pmax;   /* mínimo y máximo físicos (0 y 0 si el descriptor no los da) */
+    int8_t   expoente;     /* exponente de la unidad (-2 = centésimas) */
+    uint32_t unidade;      /* unidad (0x11 = centímetros, 0x13 = pulgadas) */
 } hid_campo_t;
 
+#define HID_IDS_TAM 16     /* informes cuyo tamaño se guarda (los primeros identificadores vistos) */
 typedef struct {
     int         n;
     bool        usa_ids;   /* el dispositivo antepone el identificador a cada informe */
     hid_campo_t c[HID_CAMPOS_MAX];
+    /* D514 (hid_analisar_tudo): bits de cada informe de entrada y Feature, por identificador. */
+    uint8_t     n_tam;
+    uint8_t     tam_id[HID_IDS_TAM];
+    uint16_t    tam_bits_ent[HID_IDS_TAM], tam_bits_car[HID_IDS_TAM];
 } hid_desc_t;
 
 /* Analiza un descriptor de informe. Devuelve los campos de entrada que encontró (>= 0) o
  * -1 si el descriptor está mal formado (item cortado, colecciones descuadradas). */
 int hid_analisar(const uint8_t *d, int n, hid_desc_t *out);
+/* D514: igual, pero también guarda los campos Feature (caract = 1) y la colección de cada campo. */
+int hid_analisar_tudo(const uint8_t *d, int n, hid_desc_t *out);
+/* Bytes que ocupa el informe «id» (con el byte del identificador si usa_ids), de entrada o Feature;
+ * lo calcula hid_analisar_tudo. 0 = no hay ese informe. */
+int hid_tamanho_informe(const hid_desc_t *d, uint8_t id, bool caract);
 
 /* Lee un valor de tam bits desde el bit dado; con signo si sinal (complemento a dos). */
 int32_t hid_ler_bits(const uint8_t *r, int n, uint32_t bit, uint8_t tam, bool sinal);

@@ -28,6 +28,8 @@
 #include "relogio.h"
 #include "sistema.h"
 #include "texto.h"
+#include "info_hardware.h"
+#include "prazo.h"
 
 #define UVC_CONFIG_MAX 4096
 #define UVC_CASILLAS_ALTA 384u       /* múltiplo de 8 (el iTD reparte 8 microcuadros) */
@@ -58,6 +60,10 @@ typedef struct {
     uint8_t *sim_q;
     uint32_t sim_tam, sim_pos, sim_n, sim_cargo;   /* cuadro actual, posición, cuadros generados, bytes por tic */
     uint8_t  sim_fid;
+    /* D519: diagnóstico del tic (lo que cuesta recoger y montar con la cámara abierta) */
+    uint64_t tic_ciclos, tic_max;     /* TSC sumado y el tic más caro */
+    uint32_t tic_n, tic_pac, tic_pac_max;
+    uint32_t abierta_en;              /* relogio_tiques() al abrir */
 } cam_t;
 
 static cam_t cam;
@@ -68,16 +74,26 @@ bool uvc_conectar(usb_disp_t *d)
 {
     bool pinta = d->classe == 0x0E || (d->classe == 0xEF && d->subclasse == 2 && d->protocolo == 1);
     if (!pinta) return false;
-    if (cam.presente) { klog("[UVC] ya hay una camara: se ignora la segunda\n"); return true; }
     uint8_t cab[9];
-    if (usb_controle(d, 0x80, 6, 0x0200, 0, cab, 9) < 9) return true;
+    if (usb_controle(d, 0x80, 6, 0x0200, 0, cab, 9) < 9) return false;
     uint16_t total = (uint16_t)(cab[2] | cab[3] << 8);
-    if (total < 9 || total > UVC_CONFIG_MAX) { klog("[UVC] descriptor de configuracion de %u bytes: no se usa\n", total); return true; }
+    if (total < 9 || total > UVC_CONFIG_MAX) { klog("[UVC] descriptor de configuracion de %u bytes: no se usa\n", total); return false; }
     uint8_t *b = kmalloc(total);
-    if (!b) return true;
+    if (!b) return false;
     int n = usb_controle(d, 0x80, 6, 0x0200, 0, b, total);
+    if (n < 9 || !uvc_tem_video(b, n)) {   /* D519: un módem compuesto (0xEF/2/1) no es una cámara */
+        kfree(b);
+        if (n >= 9) klog("[UVC] %s %s (%04x:%04x): compuesto sin interfaz de video: no es una camara\n", d->fabricante, d->produto,
+                         d->id_fabricante, d->id_produto);
+        return false;                    /* que lo mire otro driver */
+    }
+    if (cam.presente) {
+        kfree(b);
+        klog("[UVC] %s %s: ya hay una camara (%s): se ignora la segunda\n", d->fabricante, d->produto, cam.nome);
+        return true;
+    }
     uvc_info_t *info = kmalloc(sizeof *info);
-    int formatos = info && n >= 9 ? uvc_analizar(b, n, info) : 0;
+    int formatos = info ? uvc_analizar(b, n, info) : 0;
     kfree(b);
     if (!formatos) {
         if (info) kfree(info);
@@ -174,9 +190,22 @@ static void cerrar_captura(void)
         return;
     }
     if (cam.h >= 0 && cam.d) {
+        usb_iso_info_t ii;
+        memset(&ii, 0, sizeof ii);
+        usb_iso_info(cam.d, cam.h, &ii);
+        uint32_t khz = hw_tsc_khz();
+        klog("[UVC] cerrada tras %u s: %u cuadros, %u descartados, %u paquetes (%u con error); isocrono: %u puestos, %u completados, "
+             "%u huecos, %u errores; tic: %u us de media, %u us el peor, hasta %u paquetes\n",
+             (relogio_tiques() - cam.abierta_en) / TIQUES_POR_SEGUNDO, cam.m.seq, cam.m.descartados, cam.m.paquetes, cam.m.errores,
+             ii.paquetes, ii.completados, ii.subdesbordes, ii.errores,
+             khz && cam.tic_n ? (uint32_t)(cam.tic_ciclos / cam.tic_n * 1000 / khz) : 0,
+             khz ? (uint32_t)(cam.tic_max * 1000 / khz) : 0, cam.tic_pac_max);
+        /* D519: primero se para el flujo y se quita el endpoint (Stop Endpoint y Configure Endpoint con
+         * la baja, como hace Linux antes del SET_INTERFACE), después la alternativa 0: así la cámara no
+         * sigue mandando a un endpoint que el controlador aún tiene en marcha. */
         usb_iso_parar(cam.d, cam.h);
-        usb_controle(cam.d, 0x01, 11, 0, cam.info.iface_vs, NULL, 0);    /* alternativa 0: la cámara deja de transmitir */
         usb_iso_fechar(cam.d, cam.h);
+        usb_controle(cam.d, 0x01, 11, 0, cam.info.iface_vs, NULL, 0);    /* alternativa 0: la cámara deja de transmitir */
     }
     cam.h = -1;
     liberar_buffers();
@@ -238,13 +267,17 @@ static int abrir_real(uint32_t modo)
     cam.cap = cap;
     cam.modo = (uint8_t)modo;
     uvc_montador_iniciar(&cam.m, cam.b0, cam.b1, cap, f->tipo, q->larg, q->alt);
+    cam.tic_ciclos = cam.tic_max = 0;
+    cam.tic_n = cam.tic_pac = cam.tic_pac_max = 0;
+    cam.abierta_en = relogio_tiques();
     usb_iso_ligar(d, h);
     bool i0 = int_salva_desliga();
     cam.simulada = false;
     cam.aberta = true;
     int_restaura(i0);
-    klog("[UVC] abierta: %ux%u %s, alternativa %u (%u x %u bytes), PROBE: %u bytes por cuadro, %u por intervalo\n", q->larg, q->alt,
-         cam.formato == CAM_FMT_MJPEG ? "MJPEG" : "YUY2", a->alt, a->mps, a->mult, res.tam_quadro, res.tam_payload);
+    klog("[UVC] abierta: %ux%u %s, alternativa %u (%u x %u bytes, intervalo %u), PROBE: %u bytes por cuadro, %u por intervalo; "
+         "anillo de %u casillas (%u KB)\n", q->larg, q->alt, cam.formato == CAM_FMT_MJPEG ? "MJPEG" : "YUY2", a->alt, a->mps, a->mult,
+         a->intervalo, res.tam_quadro, res.tam_payload, casillas, casillas * slot / 1024);
     return 0;
 }
 
@@ -312,15 +345,35 @@ void uvc_tique(void)
 {
     if (!cam.aberta) return;
     if (cam.simulada) { tique_prueba(); return; }
+    uint64_t t0 = prazo_tsc();
     usb_iso_posicao(cam.d, cam.h);                   /* completa lo recibido y reabastece la cola */
     const uint8_t *ring = (const uint8_t *)cam.ring_fis;
-    uint32_t off, len;
+    uint32_t off, len, n = 0;
     bool erro;
     uint32_t tope = 1024;                            /* no más de esto por tic */
     while (tope-- && usb_iso_ler(cam.d, cam.h, &off, &len, &erro)) {
+        n++;
         if (erro) { cam.m.errores++; cam.m.malo = cam.m.len != 0 ? true : cam.m.malo; continue; }
         uvc_montador_paquete(&cam.m, ring + off, len);
     }
+    /* D519: lo que cuesta el tic (sale en «usb» y al cerrar) */
+    uint64_t dt = prazo_tsc() - t0;
+    cam.tic_ciclos += dt;
+    cam.tic_n++;
+    if (dt > cam.tic_max) cam.tic_max = dt;
+    cam.tic_pac += n;
+    if (n > cam.tic_pac_max) cam.tic_pac_max = n;
+}
+
+/* D519: desde la tarea «usb» (cada medio segundo, con las interrupciones encendidas): una captura cuyo
+ * dueño murió sin CAM_CERRAR se cierra aquí (antes seguía transmitiendo hasta que otro la abría). */
+void uvc_tarefa(void)
+{
+    if (!cam.aberta || cam.simulada) return;
+    processo_t *p = processo_por_pid(cam.dono);
+    if (p && p->estado != P_LIVRE && p->estado != P_ZUMBI) return;
+    klog("[UVC] el proceso %d que tenia la camara ya no existe: se cierra\n", cam.dono);
+    cerrar_captura();
 }
 
 /* ------------------------------------------------------------ controles (brillo y contraste) */
@@ -428,7 +481,19 @@ int32_t camara_info(uint32_t ptr, uint32_t n)
 int uvc_relatorio(char *s, int max)
 {
     if (!cam.presente) return 0;
-    return snformatar(s, (size_t)max, "Camara UVC: %s, %s; %u cuadros, %u descartados, %u paquetes, %u errores\n", cam.nome,
-                      cam.aberta ? (cam.simulada ? "capturando (prueba)" : "capturando") : "en reposo", cam.m.seq, cam.m.descartados,
-                      cam.m.paquetes, cam.m.errores);
+    int k = snformatar(s, (size_t)max, "Camara UVC: %s, %s; %u cuadros, %u descartados, %u paquetes, %u errores\n", cam.nome,
+                       cam.aberta ? (cam.simulada ? "capturando (prueba)" : "capturando") : "en reposo", cam.m.seq, cam.m.descartados,
+                       cam.m.paquetes, cam.m.errores);
+    if (cam.aberta && !cam.simulada && cam.h >= 0 && k < max) {
+        usb_iso_info_t ii;
+        memset(&ii, 0, sizeof ii);
+        usb_iso_info(cam.d, cam.h, &ii);
+        uint32_t khz = hw_tsc_khz();
+        k += snformatar(s + k, (size_t)(max - k),
+                        "  isocrono: %u puestos, %u completados, %u huecos, %u errores, %u bytes por intervalo; tic: %u us de media, "
+                        "%u us el peor, %u paquetes de media, hasta %u\n", ii.paquetes, ii.completados, ii.subdesbordes, ii.errores, ii.ancho,
+                        khz && cam.tic_n ? (uint32_t)(cam.tic_ciclos / cam.tic_n * 1000 / khz) : 0, khz ? (uint32_t)(cam.tic_max * 1000 / khz) : 0,
+                        cam.tic_n ? cam.tic_pac / cam.tic_n : 0, cam.tic_pac_max);
+    }
+    return k;
 }

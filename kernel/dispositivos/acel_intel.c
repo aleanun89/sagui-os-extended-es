@@ -420,7 +420,10 @@ static bool iniciar_moderna(const pci_disp_t *d, const acel_tela_t *t, char *m, 
     }
     uint32_t bar0 = pci_le32(d, 0x10), gmadr = pci_le32(d, 0x18);
     if ((((bar0 >> 1) & 3) == 2 && pci_le32(d, 0x14)) || (((gmadr >> 1) & 3) == 2 && pci_le32(d, 0x1C))) {
-        snformatar(m, (size_t)nm, "BAR por encima de 4 GB (MMIO %x, apertura %x)", bar0, gmadr);
+        /* D531: el motivo de verdad: este driver (anillo heredado, Gen3-8) es de 32 bits; solo el de execlists
+         * (acel_intel_exec.c, Gen9-12) sabe de BAR altas. */
+        snformatar(m, (size_t)nm, "Gen%d: 2D por GPU sin hacer con BAR por encima de 4 GB (driver de 32 bits; MMIO %x, apertura %x)",
+                   gen, bar0, gmadr);
         return false;
     }
     bar0 &= ~0xFu; gmadr &= ~0xFu;
@@ -566,7 +569,10 @@ static bool in_iniciar(const pci_disp_t *d, int geracao, const acel_tela_t *t, c
     uint32_t bar0 = pci_le32(d, 0x10), gmadr = pci_le32(d, 0x18);
     /* Gen4 en adelante: los dos BAR son de 64 bits; por encima de 4 GB no se llega. */
     if ((((bar0 >> 1) & 3) == 2 && pci_le32(d, 0x14)) || (((gmadr >> 1) & 3) == 2 && pci_le32(d, 0x1C))) {
-        snformatar(m, (size_t)nm, "BAR por encima de 4 GB (MMIO %x, apertura %x)", bar0, gmadr);
+        /* D531: el motivo de verdad: este driver (anillo heredado, Gen3-8) es de 32 bits; solo el de execlists
+         * (acel_intel_exec.c, Gen9-12) sabe de BAR altas. */
+        snformatar(m, (size_t)nm, "Gen%d: 2D por GPU sin hacer con BAR por encima de 4 GB (driver de 32 bits; MMIO %x, apertura %x)",
+                   gen, bar0, gmadr);
         return false;
     }
     bar0 &= ~0xFu; gmadr &= ~0xFu;
@@ -643,6 +649,7 @@ const acel_driver_t acel_intel = {
     in_detalle,   /* D359 */
     false,   /* D305: solo 32 bits */
     NULL,    /* D387: sin volcado por la GPU */
+    false,   /* D531: sin pantalla por encima de 4 GB (driver de 32 bits) */
 };
 
 /* ------------------------------------------------------------ D285: el ring para el 3D de Gen3 */

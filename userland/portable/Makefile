@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Makefile - las aplicaciones de SaguiOS en Linux con SDL 2 (D459, docs/apps-portables.md).
 #
-#   make            compila mico, pluma, macaco, tucan, paint, planomini, gebramini y arara en build/portable/
+#   make            compila mico, pluma, macaco, tucan, paint, planomini, gebramini, arara y quati en build/portable/
 #   make mico       solo una
 #   make probar     ejecuta las pruebas de humo (SDL_VIDEODRIVER=dummy)
 #
@@ -24,9 +24,9 @@ LDLIBS := $(SDL_LIBS) -lm
 # La libsagui: solo lo que usan estas aplicaciones (el archivo .a deja fuera lo que nadie pide).
 LIB_NOMES ?= presentacion presentacion_io presentacion_pptx compressao deflado_continuo difer edicao_rica edicao_rica_dialogos edicao_rica_obj formatacao formatar gui \
   gui_arquivos gui_arvore gui_barras gui_cinta gui_componentes gui_desfazer gui_explorador gui_inspetor gui_moderno gui_pestanas gui_revisar gui_selcor gui_vista \
-  hora icones iconos98 idioma imagem imagem_gif imagem_idct imagem_jpeg imagem_png_escribir inflado_continuo \
+  hora icones iconos98 idioma json_mini imagem imagem_gif imagem_idct imagem_jpeg imagem_png_escribir inflado_continuo \
   pdf_escribir regex rtf texto texto_rico utilitarios wordart entrada zonas sincronia http sonidos conf_maquina contas empacotar dialogos_cf dialogos_objeto \
-  gui_grafico grafico_calc
+  gui_grafico grafico_calc gui_progreso unidades_red
 KLIB_NOMES := fuso catalogo sha256
 PORT_NOMES := janelas_sdl sistema_sdl sistema_nulo rapido_c
 LIB_OBJ  := $(addprefix $(B)/libsagui/,$(addsuffix .o,$(LIB_NOMES))) \
@@ -40,7 +40,7 @@ MICO_OBJ   := $(patsubst $(RAIZ)/userland/programas/mico/%.c,$(B)/programas/mico
 GBM_OBJ    := $(patsubst $(RAIZ)/userland/gebramini/%.c,$(B)/obj/gebramini/%.o,$(wildcard $(RAIZ)/userland/gebramini/*.c))
 PM_OBJ     := $(patsubst $(RAIZ)/userland/planomini/%.c,$(B)/obj/planomini/%.o,$(wildcard $(RAIZ)/userland/planomini/*.c))
 
-APPS ?= mico pluma macaco tucan paint planomini gebramini arara
+APPS ?= mico pluma macaco tucan paint planomini gebramini arara quati
 all: $(addprefix $(B)/,$(APPS)) $(B)/datos
 # Un repositorio portable lleva las fuentes del sistema en datos/ (las siete DejaVu); el ejecutable las busca en ./datos.
 $(B)/datos:
@@ -87,7 +87,7 @@ $(B)/fonte8x16.c: $(RAIZ)/tools/fonte/sagui8x16.txt $(RAIZ)/tools/mkfonte.py
 $(B)/fonte8x16.o: $(B)/fonte8x16.c
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(B)/programas/macaco.o $(B)/programas/pluma.o $(B)/programas/tucan.o $(B)/programas/arara.o: $(wildcard $(RAIZ)/userland/programas/*.h)
+$(B)/programas/macaco.o $(B)/programas/pluma.o $(B)/programas/tucan.o $(B)/programas/arara.o $(B)/programas/quati.o: $(wildcard $(RAIZ)/userland/programas/*.h)
 
 $(B)/mico:   $(MICO_OBJ) $(IA_OBJ) $(B)/libsagui.a
 	$(CC) -o $@ $^ $(LDLIBS)
@@ -104,6 +104,8 @@ $(B)/planomini: $(B)/programas/planomini.o $(PM_OBJ) $(GBM_OBJ) $(B)/libsagui.a
 $(B)/gebramini: $(B)/programas/gebramini.o $(GBM_OBJ) $(B)/libsagui.a
 	$(CC) -o $@ $^ $(LDLIBS)
 $(B)/arara: $(B)/programas/arara.o $(B)/libsagui.a
+	$(CC) -o $@ $^ $(LDLIBS)
+$(B)/quati: $(B)/programas/quati.o $(FONTES_OBJ) $(B)/libsagui.a
 	$(CC) -o $@ $^ $(LDLIBS)
 
 clean:

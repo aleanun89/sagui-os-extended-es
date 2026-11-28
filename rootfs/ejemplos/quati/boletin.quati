@@ -1,0 +1,43 @@
+{
+  "quati": 1,
+  "titulo": "Boletín de la asociación",
+  "autor": "",
+  "hoja": { "ancho": 2100, "alto": 2970, "mt": 150, "mb": 150, "mi": 150, "md": 150, "doble": 1, "sangrado": 0, "sig_id": 9 },
+  "guias_v": [],
+  "guias_h": [],
+  "estilos": [
+    { "fam": "DejaVu Sans", "est": 0, "sub": 0, "tam": 12, "color": "#000000" },
+    { "fam": "DejaVu Sans", "est": 2, "sub": 0, "tam": 10, "color": "#555555" },
+    { "fam": "DejaVu Sans", "est": 0, "sub": 0, "tam": 10, "color": "#555555" },
+    { "fam": "DejaVu Sans", "est": 0, "sub": 0, "tam": 11, "color": "#000000" }
+  ],
+  "historias": [
+    { "alin": 0, "inter": 100, "texto": "Boletín de la huerta · número 12", "estilos": "1*32" },
+    { "alin": 1, "inter": 100, "texto": "Página \u0001", "estilos": "2*8" },
+    { "alin": 3, "inter": 100, "texto": "La huerta comunitaria abre sus puertas cada sábado por la mañana. Quien quiera puede acercarse a plantar, regar o simplemente conocer a los vecinos. Hay herramientas para todos, semillas de temporada y un rincón con sombra para descansar.\nEste mes empezamos con las lechugas, las acelgas y los rabanitos. Si tienes semillas en casa, tráelas: el intercambio es parte de la fiesta. Los niños pueden sembrar su propia maceta y llevársela a casa al terminar la jornada.\nLa asociación se sostiene con el trabajo de sus socios y las aportaciones voluntarias. Cada euro se destina a tierra, agua y material. Las cuentas están a disposición de quien las quiera ver en el local de la asociación.\nLa huerta comunitaria abre sus puertas cada sábado por la mañana. Quien quiera puede acercarse a plantar, regar o simplemente conocer a los vecinos. Hay herramientas para todos, semillas de temporada y un rincón con sombra para descansar.\nEste mes empezamos con las lechugas, las acelgas y los rabanitos. Si tienes semillas en casa, tráelas: el intercambio es parte de la fiesta. Los niños pueden sembrar su propia maceta y llevársela a casa al terminar la jornada.\nLa asociación se sostiene con el trabajo de sus socios y las aportaciones voluntarias. Cada euro se destina a tierra, agua y material. Las cuentas están a disposición de quien las quiera ver en el local de la asociación.\nLa huerta comunitaria abre sus puertas cada sábado por la mañana. Quien quiera puede acercarse a plantar, regar o simplemente conocer a los vecinos. Hay herramientas para todos, semillas de temporada y un rincón con sombra para descansar.\nEste mes empezamos con las lechugas, las acelgas y los rabanitos. Si tienes semillas en casa, tráelas: el intercambio es parte de la fiesta. Los niños pueden sembrar su propia maceta y llevársela a casa al terminar la jornada.\nLa asociación se sostiene con el trabajo de sus socios y las aportaciones voluntarias. Cada euro se destina a tierra, agua y material. Las cuentas están a disposición de quien las quiera ver en el local de la asociación.\nLa huerta comunitaria abre sus puertas cada sábado por la mañana. Quien quiera puede acercarse a plantar, regar o simplemente conocer a los vecinos. Hay herramientas para todos, semillas de temporada y un rincón con sombra para descansar.\nEste mes empezamos con las lechugas, las acelgas y los rabanitos. Si tienes semillas en casa, tráelas: el intercambio es parte de la fiesta. Los niños pueden sembrar su propia maceta y llevársela a casa al terminar la jornada.\nLa asociación se sostiene con el trabajo de sus socios y las aportaciones voluntarias. Cada euro se destina a tierra, agua y material. Las cuentas están a disposición de quien las quiera ver en el local de la asociación.\nLa huerta comunitaria abre sus puertas cada sábado por la mañana. Quien quiera puede acercarse a plantar, regar o simplemente conocer a los vecinos. Hay herramientas para todos, semillas de temporada y un rincón con sombra para descansar.\nEste mes empezamos con las lechugas, las acelgas y los rabanitos. Si tienes semillas en casa, tráelas: el intercambio es parte de la fiesta. Los niños pueden sembrar su propia maceta y llevársela a casa al terminar la jornada.\nLa asociación se sostiene con el trabajo de sus socios y las aportaciones voluntarias. Cada euro se destina a tierra, agua y material. Las cuentas están a disposición de quien las quiera ver en el local de la asociación.\nLa huerta comunitaria abre sus puertas cada sábado por la mañana. Quien quiera puede acercarse a plantar, regar o simplemente conocer a los vecinos. Hay herramientas para todos, semillas de temporada y un rincón con sombra para descansar.\nEste mes empezamos con las lechugas, las acelgas y los rabanitos. Si tienes semillas en casa, tráelas: el intercambio es parte de la fiesta. Los niños pueden sembrar su propia maceta y llevársela a casa al terminar la jornada.\nLa asociación se sostiene con el trabajo de sus socios y las aportaciones voluntarias. Cada euro s", "estilos": "3*3999" },
+    { "alin": 3, "inter": 100, "texto": "", "estilos": "" },
+    { "alin": 3, "inter": 100, "texto": "", "estilos": "" }
+  ],
+  "recursos": [
+  ],
+  "maestras": [
+    { "nombre": "Maestra", "cuadros": [
+      { "id": 1, "tipo": "forma", "x": 0, "y": 0, "l": 2100, "a": 120, "rot": 0, "relleno": "#1f4e79", "linea": "#00000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "forma": "rect" },
+      { "id": 2, "tipo": "texto", "x": 150, "y": 160, "l": 1800, "a": 140, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 0, "sig": 0, "cols": 1, "canal": 40, "margen": 20 },
+      { "id": 3, "tipo": "linea", "x": 150, "y": 2800, "l": 1800, "a": 0, "rot": 0, "relleno": "#00000000", "linea": "#aaaaaa", "grosor": 3, "guiones": 0, "grupo": 0, "bloqueado": 0, "sube": 0, "flecha_ini": 0, "flecha_fin": 0 },
+      { "id": 4, "tipo": "texto", "x": 150, "y": 2830, "l": 1800, "a": 120, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 1, "sig": 0, "cols": 1, "canal": 40, "margen": 20 }
+    ] }
+  ],
+  "paginas": [
+    { "nombre": "1", "maestra": 0, "cuadros": [
+      { "id": 5, "tipo": "wordart", "x": 150, "y": 383, "l": 1800, "a": 273, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "texto": "El boletín", "estilo": 1, "fam": 0, "est": 1 },
+      { "id": 6, "tipo": "texto", "x": 150, "y": 780, "l": 1800, "a": 1950, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 2, "sig": 7, "cols": 2, "canal": 80, "margen": 20 }
+    ] },
+    { "nombre": "2", "maestra": 0, "cuadros": [
+      { "id": 7, "tipo": "texto", "x": 150, "y": 330, "l": 1800, "a": 2400, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 2, "sig": 8, "cols": 2, "canal": 80, "margen": 20 }
+    ] },
+    { "nombre": "3", "maestra": 0, "cuadros": [
+      { "id": 8, "tipo": "texto", "x": 150, "y": 330, "l": 1800, "a": 2400, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 2, "sig": 0, "cols": 2, "canal": 80, "margen": 20 }
+    ] }
+  ]
+}

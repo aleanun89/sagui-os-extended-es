@@ -691,7 +691,8 @@ static uint32_t qtd_cabe(uint32_t endereco)
     return (20480u - (endereco & 0xFFFu)) & ~0xFFFu;
 }
 
-int ehci_bulk_cadeia(usb_disp_t *d, uint8_t ep, uint16_t mps, bool entrada, uint8_t *alterna, usb_parte_t *p, int n)
+static int bulk_cadeia(usb_disp_t *d, uint8_t ep, uint16_t mps, bool entrada, uint8_t *alterna, usb_parte_t *p, int n,
+                       uint32_t plazo_ms)
 {
     ehci_t *c = d->ctl;
     if (n < 1 || n > USB_CADEIA_MAX) return USB_ERRO;
@@ -748,7 +749,7 @@ int ehci_bulk_cadeia(usb_disp_t *d, uint8_t ep, uint16_t mps, bool entrada, uint
     int r = USB_ERRO;
     if (cabe) {
         q[nq - 1].ficha |= 1u << 15;                    /* IOC en el último */
-        r = executar(c, d, ep, mps, q, nq, 5000u + total / 256u, entrada);
+        r = executar(c, d, ep, mps, q, nq, plazo_ms ? plazo_ms : 5000u + total / 256u, entrada);
         /* Resultado de cada parte, en orden, hasta la primera que no terminó entera. */
         uint32_t pacotes = 0;
         bool parar = false;
@@ -781,6 +782,20 @@ int ehci_bulk_cadeia(usb_disp_t *d, uint8_t ep, uint16_t mps, bool entrada, uint
     int_restaura(i0);
     trava_soltar(&trava_ehci);
     return r;
+}
+
+int ehci_bulk_cadeia(usb_disp_t *d, uint8_t ep, uint16_t mps, bool entrada, uint8_t *alterna, usb_parte_t *p, int n)
+{
+    return bulk_cadeia(d, ep, mps, entrada, alterna, p, n, 0);
+}
+
+/* D499: una transferencia con plazo propio (las lecturas de sondeo del AIC8800). */
+int ehci_bulk_plazo(usb_disp_t *d, uint8_t ep, uint16_t mps, bool entrada, uint8_t *alterna, void *dados, uint32_t tam,
+                    uint32_t plazo_ms)
+{
+    usb_parte_t p = { dados, tam, USB_NAO_FEITA };
+    int r = bulk_cadeia(d, ep, mps, entrada, alterna, &p, 1, plazo_ms);
+    return r < 0 ? r : p.r;
 }
 
 int ehci_bulk(usb_disp_t *d, uint8_t ep, uint16_t mps, bool entrada, uint8_t *alterna, void *dados, uint32_t tam)

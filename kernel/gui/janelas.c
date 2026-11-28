@@ -659,7 +659,8 @@ static void tratar_mouse(evento_mouse_t *m)
     if (captura >= 0 && janelas[captura].usada) {
         janela_t *j = &janelas[captura];
         evento_t e = { .tipo = soltou ? EV_SOLTOU : EV_MOVER, .x = m->x - j->x - bd(j),
-                       .y = m->y - j->y - td(j), .botoes = soltou ? m->mudaram : m->botoes };
+                       .y = m->y - j->y - td(j), .botoes = soltou ? m->mudaram : m->botoes,
+                       .modificadores = teclado_modificadores() & 3 };   /* también al mover y soltar: Mayús/Ctrl mientras se arrastra */
         entregar(j, &e);
         if (soltou) captura = -1;
         return;
@@ -669,7 +670,7 @@ static void tratar_mouse(evento_mouse_t *m)
     if (j) {
         int cx = m->x - j->x - BORDA, cy = m->y - j->y - BARRA_TITULO;
         if (cx >= 0 && cy >= 0 && cx < j->larg && cy < j->alt) {
-            evento_t e = { .tipo = EV_MOVER, .x = cx, .y = cy, .botoes = 0 };
+            evento_t e = { .tipo = EV_MOVER, .x = cx, .y = cy, .botoes = 0, .modificadores = teclado_modificadores() & 3 };
             entregar(j, &e);
         }
     }

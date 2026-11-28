@@ -72,7 +72,7 @@ static bool bar_tamanho(const pci_disp_t *d, uint8_t reg, bool par64, uint64_t *
 }
 
 /* Dirección física y tamaño del BAR número `indice` del dispositivo. */
-static bool bar_infos(const pci_disp_t *d, int indice, uint32_t *base, uint64_t *tamanho)
+static bool bar_infos(const pci_disp_t *d, int indice, fis_t *base, uint64_t *tamanho)
 {
     if (indice < 0 || indice > 5) return false;
     uint8_t reg = (uint8_t)(BAR_REG_INICIO + 4 * indice);
@@ -86,8 +86,9 @@ static bool bar_infos(const pci_disp_t *d, int indice, uint32_t *base, uint64_t 
         b |= (uint64_t)alto << 32;
     }
     if (!bar_tamanho(d, reg, par64, tamanho)) return false;
-    if (b > 0xFFFFFFFFull) return false;    /* por encima de los 4 GB: no hay cómo llegar */
-    *base = (uint32_t)b;
+    /* Por encima de 4 GB solo con PAE (D510): hasta la anchura física de la CPU. Sin PAE, no hay cómo llegar. */
+    if (b + *tamanho > paginacao_limite_endereco() || b + *tamanho < b) return false;
+    *base = b;
     return true;
 }
 
@@ -121,15 +122,15 @@ int32_t sis_mapear_bar(uint32_t ptr, uint32_t saida, uint32_t c, uint32_t d, uin
     if (pci_le32(&disp, 0x00) == 0xFFFFFFFFu) return ERRO_NAO_EXISTE;   /* no hay nadie ahí */
     if (((pci_le32(&disp, 0x08) >> 16) & 0x7F) != 0) return ERRO_INVALIDO;   /* solo dispositivos normales */
 
-    uint32_t base;
+    fis_t base;
     uint64_t tam;
     if (!bar_infos(&disp, (int)p.indice, &base, &tam)) return ERRO_NAO_EXISTE;
     if ((uint64_t)p.desloc + p.tamanho > tam) return ERRO_ACESSO;   /* la ventana se sale del BAR */
-    if ((uint64_t)base + p.desloc + p.tamanho > 0x100000000ull) return ERRO_ACESSO;
+    if (base + p.desloc + p.tamanho > paginacao_limite_endereco()) return ERRO_ACESSO;   /* D510: con PAE, hasta MAXPHYADDR */
 
-    uint32_t fis = base + p.desloc;
-    uint32_t ini = fis & ~(PAGINA - 1);
-    uint32_t fim = (fis + p.tamanho + PAGINA - 1) & ~(PAGINA - 1);
+    fis_t fis = base + p.desloc;
+    fis_t ini = fis & ~(fis_t)(PAGINA - 1);
+    fis_t fim = (fis + p.tamanho + PAGINA - 1) & ~(fis_t)(PAGINA - 1);
     if (fim <= ini) return ERRO_INVALIDO;
     /* Un BAR sobre la RAM del sistema le daría al programa la memoria del
      * kernel: no se mapea. */
@@ -137,7 +138,7 @@ int32_t sis_mapear_bar(uint32_t ptr, uint32_t saida, uint32_t c, uint32_t d, uin
     /* D348: ni la RAM alta, que es de otros programas. */
     if (memfisica_sobre_ram(ini, fim)) return ERRO_ACESSO;
 
-    uint32_t bytes = fim - ini;
+    uint32_t bytes = (uint32_t)(fim - ini);   /* como mucho BAR_TAMANHO_MAX + una página */
     uint32_t virt = mmio_proximo(bytes);
     if (!virt) return ERRO_SEM_MEMORIA;
     processo_t *atual = processo_recursos();   /* D167: los mapas son del proceso */
@@ -149,7 +150,7 @@ int32_t sis_mapear_bar(uint32_t ptr, uint32_t saida, uint32_t c, uint32_t d, uin
     uint32_t flags = PG_USUARIO | PG_PCD | PG_EMPRESTADA | PG_NX;   /* sin caché: son registros; no ejecutables (D349) */
     if (p.permissao == BAR_ESCRITA) flags |= PG_ESCRITA;
     uint32_t v = virt;
-    for (uint32_t f = ini; v < virt + bytes; v += PAGINA, f = f + PAGINA) {
+    for (fis_t f = ini; v < virt + bytes; v += PAGINA, f = f + PAGINA) {
         if (!espaco_mapear(atual->espaco, v, f, flags)) {
             while (v > virt) { v -= PAGINA; espaco_desmapear(atual->espaco, v); }
             return ERRO_SEM_MEMORIA;

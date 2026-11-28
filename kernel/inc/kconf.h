@@ -37,6 +37,7 @@ enum {
     KC_VUELTA_GPU,                   /* v8.5.4.10r2 (D391): 17 */
     KC_AVX,                          /* v8.5.5 (D381): 18 */
     KC_GPU_ENERGIA,                  /* v8.5.5 (D399): 19 */
+    KC_MSI,                          /* v8.5.8 (D519): 20 */
 };
 
 /* Al principio del arranque, con cabecalho_boot ya copiada y antes de la paginación: calcula los

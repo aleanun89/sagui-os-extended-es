@@ -8,7 +8,11 @@
  * intentos, si las interrupciones están puestas, el núcleo se apaga con hlt
  * y espera a la próxima interrupción (el reloj del PIT). Así, en un solo
  * procesador, quien espera no monopoliza la máquina: el dueño (otro
- * proceso) tiene su turno.
+ * proceso) tiene su turno. Con varias CPU arrancadas (D517) no se duerme: el
+ * dueño suele estar en otra y lo suelta en microsegundos, y dormir serían
+ * hasta 10 ms (y soltar el cerrojo general); se espera leyendo, con "pause",
+ * y solo se intenta el cmpxchg cuando se ve libre (así la línea de caché no
+ * viaja en cada intento).
  *
  * Con las interrupciones apagadas no se puede usar hlt (se quedaría
  * colgado sin reloj que lo despertara), así que en ese caso se sigue
@@ -19,6 +23,7 @@
 #include "atomicas.h"
 #include "cpu.h"
 #include "cpu_dados.h"
+#include "smp.h"
 
 /* Cuántos intentos se hacen antes de ceder el turno con hlt. */
 #define SPIN_ANTES_DE_DORMIR 1024
@@ -52,16 +57,24 @@ void spin_lock(spinlock_t *s)
          * barrera de memoria completa, y no hace falta tocar ninguna otra
          * línea de caché (con varios núcleos, eso sólo daría trabajo). */
         __asm__ volatile("" ::: "memory");
-        if (++intentos >= SPIN_ANTES_DE_DORMIR) {
-            intentos = 0;
-            if (interrupcoes_ativas()) cpu_espera();   /* hlt: hasta la IRQ */
+        /* Mientras esté tomado por otro se espera solo leyendo (D517). */
+        while (s->estado != 0 && s->estado != cpu) {
+            __asm__ volatile("pause" ::: "memory");
+            if (++intentos >= SPIN_ANTES_DE_DORMIR) {
+                intentos = 0;
+                if (!smp_arrancadas() && interrupcoes_ativas()) cpu_espera();   /* hlt: hasta la IRQ */
+            }
         }
     }
 }
 
+/* Como spin_lock, deja la cuenta de fondo en 1 (D517): si no, una interrupción de esta misma CPU
+ * que lo tomara y lo soltara dentro (0 -> 1 -> 0) lo dejaba libre con el dueño todavía dentro. */
 bool spin_trylock(spinlock_t *s)
 {
-    return atomic_cas32(&s->estado, 0, cpu_atual() + 1) != 0;
+    if (!atomic_cas32(&s->estado, 0, cpu_atual() + 1)) return false;
+    s->fundo = 1;
+    return true;
 }
 
 void spin_unlock(spinlock_t *s)

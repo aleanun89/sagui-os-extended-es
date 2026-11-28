@@ -9,8 +9,8 @@ que funciona en todas las máquinas (las mismas que la SaguiGL de siempre: SSE2)
 | --- | --- | --- |
 | 1 | API ES 2.0, compilador GLSL ES 1.00, RI, ejecución y rasterizado por la CPU | **hecha (D475)** |
 | 2 | VirGL (QEMU y Proxmox): RI -> TGSI, gpu3d v4 | **hecha (D480)** |
-| 3 | X1400 (R5xx) y HD 4500 (R7xx) | |
-| 4 | UHD 620 (Gen9), HD 7600M (Evergreen), HD 4000 (Gen7) y Xe | |
+| 3 | X1400 (R5xx) y HD 4500 (R7xx) | **3a R5xx escrita (D490)** y **3b HD 4500 y las R6xx/R7xx escrita (D491)**, validadas en sus simuladores; la 3b **probada en el dv7** (es20conf 156/0 por la GPU, glmark2 482; 2026-11-26) |
+| 4 | UHD 620 (Gen9), HD 7600M (Evergreen), HD 4000 (Gen7) y Xe | **Xe: preparado el terreno (D500)**: gpu3d v1-v3 de Gen12 escritos (EXPERIMENTAL, sin probar en hardware) y el ensamblador de las EU de Gen12 comprobado contra Mesa; **el traductor de la RI y gpu3d v4 no están** (después de probar v1-v3 en el portátil) |
 | 5 | WebGL 1 del Cipó sobre SaguiGL 2.0 | |
 
 ## Cómo se usa
@@ -161,7 +161,9 @@ se traduce su RI (una vez, al enlazar) y se manda el dibujo a `gpu3d`.
 - **R7xx (HD 4500) y Evergreen (HD 7600M).** ALU VLIW de 5 o 4 ranuras: empaquetar las operaciones
   independientes; cláusulas ALU/TEX y control de flujo por bloques CF; la RI estructurada se traduce sin
   reordenar saltos.
-- **Gen9 (UHD 620), Gen7 (HD 4000) y Xe.** La RI se escalariza por componente (SIMD8/SIMD16 por píxeles);
+- **Gen9 (UHD 620), Gen7 (HD 4000) y Xe.** (Lo que falta, en la D500 «Fase siguiente»: ensamblador con comparación, selección, saltos
+  y `MATH` de dos fuentes; en Gen12 cada `SEND`/`MATH` con su testigo de SWSB; traductor con reparto de registros; gpu3d v4 en
+  `gpu3d_intel9` y un simulador de las EU para las pruebas del PC.) La RI se escalariza por componente (SIMD8/SIMD16 por píxeles);
   `IF/ELSE/ENDIF/WHILE/BREAK/CONT` existen en la EU; las derivadas, por las parejas del subspan.
 
 ## Fase 2: VirGL (D480)
@@ -171,6 +173,99 @@ enlazar) y manda los dibujos de triángulos a la GPU del anfitrión; puntos, lí
 objeto y lee el destino antes de cualquier uso por la CPU; la primera vez hace una autoprueba contra la CPU. Detalles de la interfaz en `abi.h` (`GPU3D_OP_V4_*`) y en la D480.
 `es20demo --cpu` y `es20conf --cpu` fuerzan la CPU; `es20demo -d N` compara la escena N por las dos.
 Medidas con QEMU TCG: por VirGL 3/1/3/0 ms por cuadro contra 12/48/139/269 ms por la CPU (triángulo, cubo, FBO, plasma).
+
+## El formato de los programas de cada driver (D490, D491)
+
+El driver dice en `gpu3d_v4_caps_t.formato` (abi.h) qué espera `V4_PROGRAMA`, y en `formato_info` lo que su traductor necesite:
+`G3D4_FMT_TGSI` (0, VirGL: no lo toca), `G3D4_FMT_R600` (1, D491: la familia en `formato_info`) o `G3D4_FMT_R500` (2, D490). En
+`sgl2_gpu.c`, `prog_preparar` hace el despacho de cada dibujo (TGSI y R600: una traducción por etapa con `traduzir`; R500: las dos
+etapas juntas con variantes por uniformes, `r5_variante`) y `limpar_programa` el del programa de las limpiezas parciales (TGSI: un
+texto fijo; los demás: el mismo GLSL compilado a la RI y traducido). Con un formato desconocido la libsgl no abre la GPU. Un driver
+nuevo con su ISA añade un `G3D4_FMT_*`, su traductor y un caso en esas tres funciones (`formato_conhecido`, `traduzir` o su propia
+ruta en `prog_preparar`, y `limpar_programa`).
+
+## Fase 3a: Radeon R5xx, la X1400 del Amilo (D490)
+
+Con un driver que anuncia gpu3d v4 con `formato = G3D4_FMT_R500` (hoy `gpu3d_r500`), `sgl2_gpu.c` no traduce a TGSI: cada programa
+enlazado pasa, en su primer dibujo, por `ri_aplanar` (`sgl_ri_plano.c`: sin saltos) y por `sgl_r500.c` (bajadas de la R500, reparto de
+registros, emisión del PVS y del US), y el binario va al kernel, que lo comprueba entero antes de aceptarlo (`r500_v4.h`). Detalle y
+reglas de la máquina en la D490.
+
+```
+RI ──ri_aplanar──> RI sin saltos ──bajadas (PVS / US)──> código muerto ──registros──> PVS (4 palabras) + US (6 palabras)
+     bucles desenrollados con los valores conocidos (también los uniformes de ese dibujo: variantes)
+     IF por píxel -> CMP con una máscara de ±1; discard -> KIL con su máscara
+```
+
+- **Qué va por la GPU**: triángulos, tiras y abanicos (con índices o sin ellos), texturas 2D (con mipmaps si son potencia de 2) y cubo,
+  filtros, repetición y espejo (potencia de 2), mezcla separada, Z, esténcil de las dos caras, tijera, máscaras, caras, FBO (texturas y
+  renderbuffers), bucles con final conocido, IF por píxel, discard, derivadas, gl_FragCoord, funciones (seno, potencias, `normalize`...).
+- **Qué va por la CPU** (dibujo a dibujo, sin colgar): puntos y líneas (como VirGL), `gl_FrontFacing`, `gl_PointCoord`, texturas en el
+  sombreador de vértices, polygon offset, el color constante de la mezcla, NPOT con repetición o mipmaps, un programa de más de 512
+  instrucciones de fragmentos (de glmark2, `terrain-noise`), un bucle sin final conocido, un índice que varía por píxel; y lo que la
+  autoprueba de esa máquina vea mal.
+- **Autoprueba** (la primera vez que se abre la GPU en el proceso): la de D480 y nueve escenas (vértices, mipmaps, cubo, esténcil, FBO,
+  control de flujo, seno, derivadas, gl_FragCoord) por la CPU y por la GPU; lo que no cuadra va por la CPU en ese proceso y cada escena
+  deja su línea en el registro del kernel.
+- **Sin probar en la tarjeta**: la validación es un simulador de la R500 en el PC (`tests/sgl/r500_sim.h`, h490) con todos los
+  sombreadores de es20conf, es20demo, es20ext y glmark2 (90 de 95 programas traducidos y los mismos píxeles que la CPU) y una R500 de
+  mentira (`tests/sgl/r500_falso.c`, `SGL2_R500_FALSO=1` en el PC) con la que es20conf da 156/0 por todo el camino de la libsgl.
+
+### Qué ejecutar en el Amilo (una pasada)
+
+```
+gpu3d encender            # si el 3D no está ya encendido (D287)
+es20demo --informe        # gpu3d v4, autoprueba escena a escena, las 4 escenas contra la CPU y ms por cuadro GPU/CPU
+es20conf                  # las 156 comprobaciones de la conformidad, ahora por la GPU: «conformidad: N bien, M mal»
+glmark2-es2 -s 320x240 -b :duration=2.0 -b build -b texture -b shading:shading=phong -b bump:bump-render=normals -b effect2d -b loop -b conditionals
+dmesg > /home/x1400-es2.txt
+```
+
+Qué mirar en el registro (`[GPU3D]`): `r500 v4 (D490): sombreadores de ES 2.0 ...` (se anunció); `autoprueba v4 (libsgl, contra la CPU):
+BIEN`; las líneas `v4 (libsgl): autoprueba R500, <escena>: BIEN/MAL (N pixeles distintos)` y `opciones X, apagado Y`;
+`es20demo informe: <escena>: por la GPU, N pixeles distintos, GPU x ms, CPU y ms`; `r500 v4: un dibujo va por la CPU: ...` (las ocho
+primeras) y, al cerrar, `r500 v4: N dibujos ..., M por la CPU (ultimo: ...)`. Si algo cuelga: `la valla ... no llega`, el detalle del
+CP (`r500 ... v4 (D490): ...`) y el 3D se apaga (la pantalla y el 2D siguen). Para probar sin v4: `inicio 4ff0 8000` en
+`/sistema/conf/gpu3d-r500.conf`; con `inicio 4ff0 10000`, vaciado y espera delante de cada dibujo v4; con `inicio 4ff0 2`, cada dibujo se
+espera y se dice. `SAGUI_GL_V4=0` o `--cpu` fuerzan la CPU.
+
+## Fase 3b: Radeon R6xx/R7xx, la HD 4500 del HP dv7 (D491)
+
+Con el 3D de las R6xx/R7xx encendido y v4 pedido (`inicio 28ffc 40` en `/sistema/conf/gpu3d-r600.conf`; sin confirmar en ninguna
+tarjeta, no se anuncia solo), los dibujos de ES 2.0 los hace la GPU. Tres piezas:
+
+- **`userland/libsgl/sgl_r600.c`**: la RI al código de la R600/R700 (formato `kernel/inc/r600_v4.h`). Cada instrucción, a un grupo VLIW
+  de cinco ranuras (x, y, z, w y la t de RCP, RSQ, EX2, LG2, SIN, COS); grupos seguidos e independientes se juntan si las reglas de
+  lectura (las de Mesa) lo permiten; uniformes en el «constant file», inmediatos como literales; control de flujo y pila como el camino
+  TGSI de Mesa; texturas 2D y cubo, `discard`, derivadas, índices por `a0`. `sgl2_gpu.c` lo usa cuando el driver anuncia
+  `G3D4_FMT_R600` (`gpu3d_v4_caps_t.formato`; la familia en `formato_info`).
+- **`kernel/dispositivos/gpu3d_r600_v4.inc`** (en `gpu3d_r600.c`): comprueba cada programa (`r6v4_validar`: nada que escriba en la
+  memoria ni se salga), lo copia a la VRAM (variantes del de vértices por formato de atributos), y dibuja con todo el estado de ES 2.0;
+  texturas con niveles y cubos, destinos de color y Z/esténcil, lectura del destino por la GART.
+- **`tests/sgl/r600_sim.c`**: un simulador del código emitido que lo compara con la CPU (QEMU no emula ninguna Radeon).
+  `SGL2_R600=fichero` en el PC traduce y compara cada programa al enlazar; `tests/h491_r600_es2.py simulador` lo hace con es20conf,
+  es20demo, es20ext y los 44 sombreadores de glmark2: **92 programas iguales a la CPU** en la RV710 y en la RV610.
+
+**En el dv7:** `sgl2diag --ligar --glmark2` y después `dmesg > /home/sgl2diag.txt`. `sgl2diag` pide v4 en el fichero del driver
+(`--ligar`), reenciende el 3D, ejecuta `es20conf` por la GPU (con la autoprueba v4), `es20demo -d 1..4` (píxeles distintos de la CPU),
+`es20demo -m 20` por la GPU y por la CPU, `es20ext`, un glmark2 corto y `gpu3d probar --detalle`, y deja cada línea en el registro con
+un resumen al final. Qué mirar: «autoprueba v4 ... BIEN», `conformidad: 156 bien, 0 mal` por la GPU, los píxeles distintos de cada
+escena (los de VirGL: 0 a 30) y la línea `r600 detalle ...: v4 (D491): N dibujos, ... programas (M rechazados)`. Si algo cuelga:
+`inicio 28ffc 140` (v4 + cada dibujo esperado y anotado, `r600 v4 sinc`) dice qué dibujo.
+
+**Probado en el dv7 (RV710 `1002:9553`, 2026-11-26):** autoprueba v4 BIEN, `es20conf` 156/0 con 80 dibujos por la GPU y 2 por la CPU
+(puntos), `es20ext` 106/0 (lo de las texturas de profundidad, por la CPU como dice D486), `es20demo` 0-1 ms por cuadro con 0-29 píxeles
+distintos, glmark2 corto 482 con `GL_RENDERER: SaguiGL 2.0 (Radeon R7xx)`. Lo que hizo falta en la máquina: el Z de 16 con esténcil del
+EGL de es20conf no existe en las R6xx/R7xx (solo `DEPTH_8_24`; la libsgl pide el de 24 y escala el desplazamiento de polígonos) y los
+cubos necesitan `DISABLE_CUBE_WRAP` (sin él la tarjeta mezcla las caras vecinas, como el «seamless» de GL 3.2).
+
+**Por qué vuelve a la CPU:** cada dibujo o limpieza que la GPU no hace suma a su motivo; `es20conf` y `es20ext` lo imprimen
+(«por la CPU: N x motivo»), `es20demo --informe` también, y al cerrar la sesión queda una línea por motivo en el registro del kernel
+(`[GPU3D] v4 (libsgl): por la CPU: ...`). `glGetString(GL_RENDERER)` dice el camino real: «SaguiGL 2.0 (Radeon R7xx)», «(Radeon R6xx)»,
+«(Radeon R5xx)», «(VirGL)» o «(CPU)» (abre la sesión de la GPU si aún no estaba abierta).
+
+**Límites:** puntos, líneas y `gl_PointCoord` por la CPU (como VirGL); los vértices se copian en cada dibujo (sin VBO residentes);
+sin presentación directa (D432); Evergreen/NI (HD 7600M) es la fase 4: otro ISA (constantes por kcache, interpolación en el programa).
 
 ## Qué falta (fase 1)
 

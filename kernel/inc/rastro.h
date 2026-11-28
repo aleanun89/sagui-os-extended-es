@@ -17,6 +17,11 @@ void rastro_marca(uint32_t v);           /* apunta un valor (código de marca) *
 void rastro_excecao(uint32_t vetor, uint32_t erro, uint32_t eip);   /* excecao_fatal */
 void rastro_mce_secundaria(void);        /* CR4.MCE en un procesador secundario (ver rastro.c) */
 void rastro_pci_erros_log(const char *quando);   /* los bits de error del PCI de todo el bus, al log */
+/* D493: tras la página de las marcas, RASTRO_PAGINAS - 1 páginas con el fin del registro del kernel, que excecao_fatal
+ * copia antes de la pantalla roja; el arranque siguiente (en caliente) lo vuelve a escribir en el registro con
+ * «[RASTRO] |». */
+#define RASTRO_PAGINAS 4
+void rastro_guardar_log(void);
 
 /* Códigos: 0x0100 | k para las marcas de gart_encender (vmarca k); 0x10000 | fila << 12 | col << 4 | estado
  * para las finas; 0x200000 | paso << 12 | franja << 4 | fase para los experimentos («acel2d volcado paso 7-16»:

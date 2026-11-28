@@ -120,6 +120,9 @@ C&C95 instalado (con `GENERAL.MIX` en la raíz o en `gdi/` y `nod/`).
   juego los usa solos. **No son de AoEN ni se pueden redistribuir:** solo van a las imágenes privadas; con `INPUT_SHARE=`
   (la variante pública) no se copian. El resto de `input_share/aoen/` (fuentes, binarios, `dist/`, `*:Zone.Identifier`) no se
   usa: las fuentes de AoEN van en git en `userland/juegos/aoen/` (GPL-3.0-or-later).
+- **Age of Empires II (+ The Conquerors), D495:** `input_share/Age of Empires II/Data/` (o `games/AOE2/Data/`) con `graphics.drs` e `interfac.drs`. `tools/copiar_jogos.sh`
+  copia **solo esos dos** (unos 140 MB) a `/jogos/AOE2/Data` en las imágenes privadas; AoEN los lee al arrancar y dibuja con sus sprites el Castillo, la Torre de
+  bombardeo y el Galeón cañonero (si no están, usa el arte libre CC0 de siempre). Son tuyos: nunca van a git, a las imágenes públicas ni a capturas. `docs/aoen.md`.
 
 ## Compilar
 

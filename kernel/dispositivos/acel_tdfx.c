@@ -261,4 +261,5 @@ const acel_driver_t acel_tdfx = {
     tf_detalle,
     true,    /* D305: 16, 24 y 32 bits */
     NULL,    /* D387: sin volcado por la GPU */
+    false,   /* D531: sin pantalla por encima de 4 GB (driver de 32 bits) */
 };

@@ -121,6 +121,10 @@ public:
 };
 template <class I, class J> bool operator==(const reverse_iterator<I> &a, const reverse_iterator<J> &b) { return a.base() == b.base(); }
 template <class I, class J> bool operator!=(const reverse_iterator<I> &a, const reverse_iterator<J> &b) { return a.base() != b.base(); }
+template <class I, class J> bool operator<(const reverse_iterator<I> &a, const reverse_iterator<J> &b) { return b.base() < a.base(); }   // D520
+template <class I, class J> bool operator>(const reverse_iterator<I> &a, const reverse_iterator<J> &b) { return b.base() > a.base(); }
+template <class I, class J> bool operator<=(const reverse_iterator<I> &a, const reverse_iterator<J> &b) { return b.base() <= a.base(); }
+template <class I, class J> bool operator>=(const reverse_iterator<I> &a, const reverse_iterator<J> &b) { return b.base() >= a.base(); }
 template <class I, class J> typename reverse_iterator<I>::difference_type operator-(const reverse_iterator<I> &a, const reverse_iterator<J> &b) { return b.base() - a.base(); }
 
 } // namespace std

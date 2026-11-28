@@ -1,0 +1,89 @@
+// <queue> - std::queue (sobre deque) y std::priority_queue (sobre vector) (D520).
+// SPDX-License-Identifier: GPL-2.0-or-later
+#ifndef SAGUI_CXX_QUEUE
+#define SAGUI_CXX_QUEUE
+#pragma GCC system_header
+
+#include <deque>
+#include <vector>
+#include <algorithm>
+#include <functional>
+#include <utility>
+
+namespace std {
+
+template <class T, class Container = deque<T>> class queue {
+public:
+    typedef Container container_type;
+    typedef T value_type;
+    typedef typename Container::size_type size_type;
+    typedef T &reference;
+    typedef const T &const_reference;
+
+protected:
+    Container c;
+
+public:
+    queue() {}
+    explicit queue(const Container &cont) : c(cont) {}
+    explicit queue(Container &&cont) : c(std::move(cont)) {}
+
+    bool empty() const { return c.empty(); }
+    size_type size() const { return c.size(); }
+    reference front() { return c.front(); }
+    const_reference front() const { return c.front(); }
+    reference back() { return c.back(); }
+    const_reference back() const { return c.back(); }
+    void push(const T &v) { c.push_back(v); }
+    void push(T &&v) { c.push_back(std::move(v)); }
+    template <class... A> void emplace(A &&...a) { c.emplace_back(std::forward<A>(a)...); }
+    void pop() { c.pop_front(); }
+    void swap(queue &o) { c.swap(o.c); }
+    bool operator==(const queue &o) const { return c == o.c; }
+    bool operator!=(const queue &o) const { return !(c == o.c); }
+    bool operator<(const queue &o) const { return c < o.c; }
+    bool operator>(const queue &o) const { return o.c < c; }
+    bool operator<=(const queue &o) const { return !(o.c < c); }
+    bool operator>=(const queue &o) const { return !(c < o.c); }
+};
+
+template <class T, class Container = vector<T>, class Compare = less<typename Container::value_type>> class priority_queue {
+public:
+    typedef Container container_type;
+    typedef Compare value_compare;
+    typedef typename Container::value_type value_type;
+    typedef typename Container::size_type size_type;
+    typedef typename Container::reference reference;
+    typedef typename Container::const_reference const_reference;
+
+protected:
+    Container c;
+    Compare comp;
+
+public:
+    priority_queue() : c(), comp() {}
+    explicit priority_queue(const Compare &cmp) : c(), comp(cmp) {}
+    priority_queue(const Compare &cmp, const Container &cont) : c(cont), comp(cmp) { std::make_heap(c.begin(), c.end(), comp); }
+    priority_queue(const Compare &cmp, Container &&cont) : c(std::move(cont)), comp(cmp) { std::make_heap(c.begin(), c.end(), comp); }
+    template <class I> priority_queue(I a, I z, const Compare &cmp = Compare()) : c(), comp(cmp)
+    {
+        for (; a != z; ++a) c.push_back(*a);
+        std::make_heap(c.begin(), c.end(), comp);
+    }
+
+    bool empty() const { return c.empty(); }
+    size_type size() const { return c.size(); }
+    const_reference top() const { return c.front(); }
+    void push(const value_type &v) { c.push_back(v); std::push_heap(c.begin(), c.end(), comp); }
+    void push(value_type &&v) { c.push_back(std::move(v)); std::push_heap(c.begin(), c.end(), comp); }
+    template <class... A> void emplace(A &&...a) { c.emplace_back(std::forward<A>(a)...); std::push_heap(c.begin(), c.end(), comp); }
+    void pop() { std::pop_heap(c.begin(), c.end(), comp); c.pop_back(); }
+    void swap(priority_queue &o) { std::swap(c, o.c); std::swap(comp, o.comp); }
+};
+
+template <class T, class C> void swap(queue<T, C> &a, queue<T, C> &b) { a.swap(b); }
+template <class T, class C, class P> void swap(priority_queue<T, C, P> &a, priority_queue<T, C, P> &b) { a.swap(b); }
+
+}  // namespace std
+
+#endif

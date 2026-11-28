@@ -14,24 +14,25 @@
 --disable-autodetect
 --disable-iconv
 --enable-pthreads
+--enable-zlib
 # --- licencia: LGPL-2.1-or-later (nada de --enable-gpl ni --enable-nonfree) ---
 --disable-everything
 --disable-ffplay
 --enable-avdevice
 # --- formatos de entrada ---
---enable-demuxer=mov,matroska,avi,ogg,wav,mp3,flac,aac,mpegts,mpegps,mpegvideo,h264,m4v,image2,lavfi
+--enable-demuxer=mov,matroska,avi,ogg,wav,mp3,flac,aac,mpegts,mpegps,mpegvideo,h264,m4v,image2,image2pipe,lavfi,flv,asf,aiff,au,caf,gif,srt,ass,hevc,ac3,eac3,apng,webp,amr,png_pipe,gif_pipe,webp_pipe
 --enable-indev=lavfi
 # --- formatos de salida ---
---enable-muxer=mp4,mov,matroska,webm,avi,ogg,wav,mp3,flac,adts,mpegts,mpeg1system,mpeg2video,mpeg1video,rawvideo,image2,null,md5,framemd5,crc,pcm_s16le,pcm_s16be,pcm_u8,pcm_f32le
+--enable-muxer=mp4,mov,matroska,webm,avi,ogg,wav,mp3,flac,adts,mpegts,mpeg1system,mpeg2video,mpeg1video,rawvideo,image2,null,md5,framemd5,crc,pcm_s16le,pcm_s16be,pcm_u8,pcm_f32le,gif,apng,ac3,eac3,flv,srt,ass
 # --- protocolos ---
 --enable-protocol=file,pipe
 # --- decodificadores ---
---enable-decoder=wrapped_avframe,h264,mpeg1video,mpeg2video,mpeg4,vp8,mjpeg,theora,aac,mp3,mp3float,mp2,mp2float,vorbis,opus,flac,rawvideo,ppm,bmp,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s32le,pcm_u8,pcm_f32le,pcm_f64le,pcm_alaw,pcm_mulaw
+--enable-decoder=wrapped_avframe,h264,mpeg1video,mpeg2video,mpeg4,vp8,mjpeg,theora,aac,mp3,mp3float,mp2,mp2float,vorbis,opus,flac,rawvideo,ppm,bmp,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s32le,pcm_u8,pcm_f32le,pcm_f64le,pcm_alaw,pcm_mulaw,hevc,vp9,webp,png,apng,gif,ac3,eac3,alac,wmv1,wmv2,wmv3,wmav1,wmav2,msmpeg4v3,flv,prores,dnxhd,vp6,vp6f,h263,amrnb,amrwb,subrip,ass,srt
 # --- codificadores nativos ---
---enable-encoder=wrapped_avframe,mpeg1video,mpeg2video,mpeg4,mjpeg,flac,mp2,vorbis,aac,rawvideo,ppm,bmp,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s32le,pcm_u8,pcm_f32le,pcm_alaw,pcm_mulaw
+--enable-encoder=wrapped_avframe,mpeg1video,mpeg2video,mpeg4,mjpeg,flac,mp2,vorbis,aac,rawvideo,ppm,bmp,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s32le,pcm_u8,pcm_f32le,pcm_alaw,pcm_mulaw,png,apng,gif,ac3
 # --- analizadores y filtros de flujo ---
---enable-parser=h264,mpeg4video,mpegvideo,mpegaudio,aac,aac_latm,flac,vorbis,opus,vp8,mjpeg
---enable-bsf=aac_adtstoasc,h264_mp4toannexb,extract_extradata,null,mpeg4_unpack_bframes
+--enable-parser=h264,mpeg4video,mpegvideo,mpegaudio,aac,aac_latm,flac,vorbis,opus,vp8,mjpeg,hevc,vp9,ac3,png,gif,webp,h263,dnxhd,amr
+--enable-bsf=aac_adtstoasc,h264_mp4toannexb,extract_extradata,null,mpeg4_unpack_bframes,hevc_mp4toannexb,vp9_superframe,vp9_superframe_split,vp9_raw_reorder
 # --- filtros ---
 --enable-swscale
 --enable-swresample

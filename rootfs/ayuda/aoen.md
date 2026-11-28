@@ -82,11 +82,32 @@ numerados. Con el teclado: flechas o `Tab` para moverse, izquierda y derecha par
 - **Cuartel:** clubman, hachero, espadachín, hondero. **Campo de tiro:** arqueros, carro arquero, arquero a caballo y de
   elefante; mejoras de flechas y arcos. **Establo:** explorador, caballería, catafracta, elefante de guerra.
 - **Academia:** hoplita, falange, centurión. **Taller de asedio:** balista y catapultas.
-- **Muelle:** barcos de pesca, mercantes, de transporte y trirremes; recoge el pescado. Los barcos solo navegan por el agua y
-  las tropas solo andan por tierra: para cruzar el mar, súbelas a un transporte.
+- **Muelle:** barcos de pesca, mercantes, de transporte y trirremes; recoge el pescado y el oro de las perlas. Los barcos solo navegan por el agua y
+  las tropas solo andan por tierra: para cruzar el mar, súbelas a un transporte. Investiga **Redes de lino trenzado** (Bronce) y **Cascos de cedro y
+  buzos de apnea** (Hierro) para que tus barcos de pesca recojan y naveguen más deprisa.
 - **Mercado:** compra y venta, tributo, carro mercante, Rueda y Astronomía. **Templo:** sacerdotes, mejoras religiosas,
   reliquias. **Centro de gobierno:** Arquitectura, Ingeniería, Balística y Logística.
 - **Torre**, **Muralla** y **Maravilla** (si resiste 10 minutos terminada, ganas).
+- **Castillo** (Edad del Hierro, 650 de piedra, tarda 120 s): dispara flechas a tres enemigos a la vez y es donde se investiga la **Pólvora**
+  (400 de comida y 300 de oro). **Torre de bombardeo** (Hierro, necesita Pólvora; 50 de madera, 100 de oro y 150 de piedra): cañón de alcance 11 cada 4 s,
+  con mucho daño a barcos y edificios y explosión pequeña; **no dispara a lo que tiene pegado** (alcance mínimo 3). **Galeón cañonero** (Muelle, necesita
+  Pólvora): el barco más fuerte. La máquina también los usa.
+
+## Perlas y barcos de pesca (8.5.7)
+
+- Los **bancos de perlas** están en mar abierto, más lejos de la costa que los peces. Cada uno tiene **10 000 de oro** y **solo lo recogen los barcos de pesca**
+  (clic derecho en el banco), a un 80 % de la velocidad con que pescan; llevan el oro al Muelle como llevan la comida. **Cuatro barcos a la vez** como mucho en
+  cada banco: el siguiente busca otro banco cerca o espera. Si un barco cambia de peces a perlas (o al revés), pierde lo que llevaba. Al vaciarse, el banco
+  desaparece. Elígelo con un clic para ver cuánto oro le queda.
+- En el Muelle, dos mejoras que se suman y valen para peces y perlas: **Redes de lino trenzado** (Bronce, 150 de comida y 100 de madera): recogida +20 % y
+  velocidad +10 %; **Cascos de cedro y buzos de apnea** (Hierro, 250 de comida, 150 de madera y 100 de oro; hace falta la anterior): recogida +25 % y velocidad +15 %.
+- La máquina usa las perlas cuando le falta oro y también investiga estas mejoras.
+- Las partidas guardadas anteriores siguen cargando (sin bancos de perlas).
+
+- **Muralla por arrastre:** elige *Muralla*, pulsa en el mapa y **arrastra**: se traza una línea de tramos (recta a lo largo de un
+  eje, o en diagonal en escalera, sin huecos) con su vista previa y el coste total en piedra junto al ratón; al soltar, los aldeanos
+  elegidos la levantan (cada uno empieza por un punto y pasa al tramo siguiente). Los tramos se ven como un muro continuo: pilar
+  solo en los extremos, esquinas y cruces; los que no caben salen en rojo y no se cobran. Un clic solo pone un tramo.
 
 ## La máquina
 
@@ -101,7 +122,8 @@ En **Opciones > Gráficos** eliges el perfil de efectos: **Equipos lentos** (tod
 defecto en equipos con SSE2) o **Completo**, y cada efecto por separado: transiciones del terreno, agua animada, niebla
 suave, sombras, humo, fuego y polvo, obras y ruinas, día y noche y zoom suave, y la pantalla completa (F11). Con una pantalla
 grande y un equipo lento, la **Resolución de dibujo** al 75 % o al 50 % dibuja menos píxeles en pantalla completa y el
-sistema los amplía. En un equipo antiguo (Pentium III o Athlon) a 800x600, usa **Equipos lentos**.
+sistema los amplía. **Tamaño real → 768** toma la resolución de tu pantalla y dibuja con 768 de alto y el ancho que corresponde
+(1920x1080: 1365x768): proporción correcta y sin ir lento en pantallas grandes. En un equipo antiguo (Pentium III o Athlon) a 800x600, usa **Equipos lentos**.
 
 **Dibujo por GPU** (8.5.5.2r2, en Opciones > Gráficos): con una tarjeta con 3D encendido (Radeon X1300-X1950, HD 2000-4000,
 HD 5000-7000) y en pantalla completa, la partida la dibuja la tarjeta gráfica y el procesador queda para el juego: en un

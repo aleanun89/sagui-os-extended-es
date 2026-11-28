@@ -40,6 +40,8 @@
 #include "gpu_energia.h"
 #include "gui.h"
 #include "portatil.h"
+#include "i2c_hid.h"
+#include "depurar_arranque.h"
 #include "bootinfo.h"
 #include "console.h"
 #include "cpu.h"
@@ -743,6 +745,20 @@ static void falhou(const char *etapa, uacpi_status r)
     acpi_botao_rearmar();   /* uacpi_initialize() apaga los eventos fijos */
 }
 
+/* D514: «uacpi_hasta X» en /sistema/conf/acpi-depurar.conf: la carga se para tras el paso X (para bisecar un
+ * cuelgue). La tarea se queda dormida para siempre: uACPI no está «activo» (nadie lo espera). */
+static bool parar_em(const char *passo)
+{
+    const char *h = depurar_arranque_valor("uacpi_hasta");
+    if (!h || txt_compara(h, passo)) return false;
+    klog("[UACPI] parado tras \"%s\" (uacpi_hasta en acpi-depurar.conf)\n", passo);
+    depurar_arranque_passo("uacpi: parado por uacpi_hasta");
+    bateria_uacpi_estado(UACPI_FALHOU, "parado (uacpi_hasta)");
+    acpi_botao_rearmar();
+    for (;;) { int_desliga(); dormir_em(&canal_tarefa, 0x7FFFFFFF); int_liga(); }
+    return true;
+}
+
 /* Corre en la pila grande. Si vuelve, la tarea termina. */
 static void executar(void)
 {
@@ -750,8 +766,10 @@ static void executar(void)
     bateria_uacpi_estado(UACPI_INICIANDO, "");
     uint64_t t0 = uacpi_kernel_get_nanoseconds_since_boot();
 
+    depurar_arranque_passo("uacpi: tablas (uacpi_initialize)");
     uacpi_status r = uacpi_initialize(UACPI_FLAG_NO_ACPI_MODE);
     if (r != UACPI_STATUS_OK) { falhou("tablas", r); return; }
+    if (parar_em("tablas")) return;
     if (acpi_botao_ativo()) {
         r = uacpi_install_fixed_event_handler(UACPI_FIXED_EVENT_POWER_BUTTON, botao_fixo, NULL);
         if (r != UACPI_STATUS_OK) {
@@ -760,21 +778,45 @@ static void executar(void)
         }
     }
     trocar_manejador_memoria();   /* D405: regiones grandes (el MMCONFIG del dv7) por páginas */
+    depurar_arranque_passo("uacpi: espacio de nombres (uacpi_namespace_load)");
     r = uacpi_namespace_load();
     if (r != UACPI_STATUS_OK) { falhou("espacio de nombres", r); return; }
+    if (parar_em("nombres")) return;
     /* El EC antes de los _INI: muchos leen el EC (o miran si ya se puede). */
-    ec_iniciar();
+    if (depurar_arranque_sim("ec", true)) {
+        depurar_arranque_passo("uacpi: controlador embebido (ec_iniciar)");
+        ec_iniciar();
+    } else klog("[UACPI] EC apagado por acpi-depurar.conf (ec no)\n");
+    if (parar_em("ec")) return;
+    depurar_arranque_passo("uacpi: _STA/_INI (uacpi_namespace_initialize)");
     r = uacpi_namespace_initialize();
     if (r != UACPI_STATUS_OK) { falhou("_INI", r); return; }
+    depurar_arranque_passo("uacpi: trabajo pendiente tras los _INI");
     uacpi_sagui_trabalho_pendente();
+    if (parar_em("ini")) return;
     /* D211: con el IOAPIC, el enrutado PCI de verdad (\_PIC(1) y _PRT). */
-    irq_rotas_prt();
+    if (depurar_arranque_sim("prt", true)) {
+        depurar_arranque_passo("uacpi: enrutado PCI (_PIC, _PRT)");
+        irq_rotas_prt();
+    } else klog("[UACPI] enrutado por _PRT apagado por acpi-depurar.conf (prt no)\n");
+    if (parar_em("prt")) return;
+    depurar_arranque_passo("uacpi: bateria y zonas termicas");
     bateria_iniciar();
     zonas_termicas_iniciar();   /* D399 */
+    if (parar_em("bateria")) return;
+    depurar_arranque_passo("uacpi: WMI");
     wmi_iniciar();       /* D405: el puente WMI (PNP0C14) y, encima, el de HP */
     hp_wmi_iniciar();
+    if (parar_em("wmi")) return;
+    depurar_arranque_passo("uacpi: portatil (video ACPI, Fujitsu, Toshiba)");
     portatil_iniciar();   /* D403: brillo y teclas de los portátiles (ACPI Video, Fujitsu, Toshiba) */
+    if (parar_em("portatil")) return;
+    if (depurar_arranque_sim("i2c_hid", true)) {
+        depurar_arranque_passo("uacpi: I2C-HID (PNP0C50)");
+        i2c_hid_acpi();       /* D514: paneles táctiles por I2C-HID (PNP0C50) */
+    } else klog("[I2CHID] apagado por acpi-depurar.conf (i2c_hid no)\n");
     uacpi_sagui_trabalho_pendente();
+    depurar_arranque_passo("uacpi: listo");
     uint64_t ms = (uacpi_kernel_get_nanoseconds_since_boot() - t0) / 1000000ull;
     klog("[UACPI] listo en %u ms (ventanas: %u paginas en uso, maximo %u)\n", (uint32_t)ms, janela_em_uso,
          janela_maximo);
@@ -843,6 +885,11 @@ void uacpi_sagui_iniciar(void)
     }
     if (info_boot.opcoes & OPC_BOOT_SEM_ACPI) {
         bateria_uacpi_estado(UACPI_DESLIGADO, "ACPI desactivado al arrancar (--sem-acpi)");
+        return;
+    }
+    if (!depurar_arranque_sim("uacpi", true)) {   /* D514 */
+        klog("[UACPI] apagado por /sistema/conf/acpi-depurar.conf (uacpi no)\n");
+        bateria_uacpi_estado(UACPI_DESLIGADO, "apagado (acpi-depurar.conf)");
         return;
     }
     if (!acpi_modo_ativo()) {

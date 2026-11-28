@@ -96,6 +96,7 @@ typedef struct {
 	TzId grupo[10][TZ_SEL_MAX]; int ngrupo[10];
 	uint32_t clique_ms; TzId clique_obj; int clique_classe;
 	uint32_t grupo_ms; int grupo_ult;
+	int mods;                    /* TZ_MOD_* del clic (Ctrl y Alt cambian lo que elige el doble clic) */
 } TzUiSel;
 
 /* ------------------------------------------------------------------ partida (ui_jogo.c, ui_hud.c, ui_selecao.c) */
@@ -172,6 +173,20 @@ typedef struct {
 	TzId pergaminho_pedido;              /* v8.5.6: pergamino cuya historia hay que abrir (el programa del juego lo atiende y pone -1) */
 	int pergaminho_ao_chegar;
 	int direita;                         /* el panel a la derecha (LAYOUT800R); se cambia con tz_ui_lado */
+	/* v8.5.8: el «ojito» (hud.rs holder, contents_owner) y las listas de la rejilla. conteudo_dono = quien lleva los objetos que se ven
+	 * en la rejilla en lugar de las órdenes (TZ_NENHUM = cerrado); cel[] = lo que muestra la página actual (objetos, héroes) y
+	 * cel_lista cuál de las listas es (TZ_CEL_*). item_alvo = el objeto de una orden «usar» o «soltar» que espera un clic. */
+	TzId conteudo_dono;
+	TzId cel[TZ_UI_BOTOES]; int ncel, cel_lista;
+	TzId item_alvo, item_dono;
+	TzId item_padrao;                    /* el objeto por defecto (Alt+clic en la rejilla; Retroceso lo usa) */
+	int mods_ev;                         /* las teclas modificadoras del último evento de entrada (TZ_MOD_*) */
+	TzId idle_ult;                       /* «campesino parado»: el último elegido */
+	/* v8.5.8: los objetivos de la misión (view_quests). El programa del juego los da desde el guion: i = -1 devuelve cuántos; si no,
+	 * el texto y el retrato (o NULL) del objetivo i. Sin función, el botón del menú del reino queda apagado. */
+	int (*missoes_fn)(void *dados, int i, const char **texto, const char **retrato);
+	void *missoes_dados;
+	const TzImg *(*retrato_fn)(void *dados, const char *caminho);   /* el retrato (USER\G...bmp del mapa) de un objetivo, o NULL */
 	/* estadística para la prueba */
 	uint32_t n_comandos;
 } TzUi;
@@ -203,6 +218,16 @@ TzId tz_ui_pick(const TzMundo *m, int px, int py);                   /* objeto b
 int tz_ui_ordem_direita(TzUi *u, int px, int py, int enfileirar);
 int tz_ui_ordem_alvo(TzUi *u, int px, int py, int enfileirar);       /* orden pendiente con objetivo */
 
+/* rejilla de objetos y listas (ui_hud.c, v8.5.8) */
+enum { TZ_CEL_NADA = 0, TZ_CEL_CONTEUDO, TZ_CEL_HEROIS, TZ_CEL_ITENS, TZ_CEL_ESPIOES };
+int tz_ui_holder_ativo(const TzUi *u);                               /* el botón del ojito: el primero elegido lleva objetos */
+void tz_ui_proximo_parado(TzUi *u);                                  /* elige el siguiente campesino parado (tecla N) y centra la vista */
+void tz_ui_usar_padrao(TzUi *u, int mods);                           /* Retroceso: usa el objeto por defecto */
+void tz_ui_holder_alternar(TzUi *u);                                 /* abre o cierra los objetos que lleva en la rejilla */
+void tz_ui_cel_clique(TzUi *u, int i, int direito, int mods);        /* clic en la casilla i de la rejilla de objetos o de una lista */
+int tz_ui_icone_objeto(TzUi *u, const TzObj *o, const TzImg **img, TzRect *src);   /* icono de un objeto recogible o de una unidad */
+void tz_ui_item_texto(const TzUi *u, const TzObj *o, char *name, size_t nn, char *det, size_t nd);   /* ui_negocio.c */
+
 /* menú de órdenes del objeto seleccionado (ui_hud.c) */
 void tz_ui_menu_atualizar(TzUi *u);
 void tz_ui_botao_premir(TzUi *u, int i, int mods);
@@ -221,11 +246,13 @@ void tz_ui_mapa_desenhar(TzUi *u, TzTela *t, const TzUiMapa *mp);
 enum { TZ_UJ_DIPLOMACIA = 1, TZ_UJ_CHAT = 2,
        /* v8.5.6 (ui_negocio.c) */
        TZ_UJ_TABERNA, TZ_UJ_DADOS, TZ_UJ_PRESTAMOS, TZ_UJ_INTERCAMBIO, TZ_UJ_COMERCIO, TZ_UJ_OBJETOS, TZ_UJ_CRUZADA, TZ_UJ_TRIBUTO,
-       TZ_UJ_RENDICION, TZ_UJ_FABRICA, TZ_UJ_MERCADO };
+       TZ_UJ_RENDICION, TZ_UJ_FABRICA, TZ_UJ_MERCADO,
+       /* v8.5.8 */
+       TZ_UJ_MISSOES /* «Misión actual»: los objetivos del guion (view_quests) */ };
 /* identificadores de botón de las ventanas de negocio (u->jw[].id) */
 enum {
 	TZ_W_FECHAR = 1, TZ_W_ABA0 = 10 /* 10..16: pestañas de la taberna */, TZ_W_REC_A = 20, TZ_W_REC_B, TZ_W_Q_MENOS, TZ_W_Q_MAIS, TZ_W_PROP, TZ_W_ACEITAR,
-	TZ_W_ESCOLHER_A, TZ_W_ESCOLHER_B, TZ_W_CAT0 = 30 /* 30..32 */, TZ_W_ITEM, TZ_W_REI, TZ_W_SEGUINTE, TZ_W_SEL_CRUZ, TZ_W_PARA, TZ_W_SIM,
+	TZ_W_ESCOLHER_A, TZ_W_ESCOLHER_B, TZ_W_CAT0 = 30 /* 30..32 */, TZ_W_ITEM, TZ_W_REI, TZ_W_SEGUINTE, TZ_W_SEL_CRUZ, TZ_W_PARA, TZ_W_SIM, TZ_W_ANTES,
 	TZ_W_LINHA = 100 /* 100..: botón principal de la fila i */, TZ_W_LINHA2 = 200 /* segundo botón de la fila i */, TZ_W_LINHA3 = 300, TZ_W_MUNDO = 1000 /* + índice de un objeto del mundo (recoger, vender) */,
 };
 /* ventanas de negocio: abrir (obj = la taberna, catedral, fábrica, mercado o unidad; TZ_NENHUM busca la del reino o la seleccionada) */

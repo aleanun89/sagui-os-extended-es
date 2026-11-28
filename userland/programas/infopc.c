@@ -660,6 +660,12 @@ static void secao_irq(texto_t *t)
         char quem[24], via[64];
         if (e->bus == 0xFF) formatar_texto(quem, sizeof quem, "ISA");
         else formatar_texto(quem, sizeof quem, "%02x:%02x.%u INT%c", e->bus, e->disp, e->fun, 'A' + (e->pino ? e->pino - 1 : 0));
+        if (e->via == IRQ_VIA_MSI || e->via == IRQ_VIA_MSIX) {   /* D519 */
+            formatar_texto(via, sizeof via, "%s vector 0x%x -> APIC %u", e->via == IRQ_VIA_MSIX ? "MSI-X" : "MSI", e->gsi, e->apic);
+            ad(t, "  %-7s %-14s %-6s %-34s %u atendidas, %u/s; autoprueba ok\n", e->via == IRQ_VIA_MSIX ? "MSI-X" : "MSI", quem,
+               e->nome, via, e->atendidas, e->por_segundo);
+            continue;
+        }
         if (e->irq > 15) {
             ad(t, "  ---     %-14s %-6s sin línea de interrupción\n", quem, e->nome);
             continue;
@@ -808,7 +814,8 @@ static void secao_som(texto_t *t)
     }
     ad(t, "Sonido:            %s (driver %s), %u Hz\n", au.placa, au.driver, au.taxa);
     ad(t, "  Códec:           %s\n", au.codec);
-    if (au.irq != 0xFF) ad(t, "  Interrupción:    IRQ %u (%u atendidas)\n", au.irq, au.interrupcoes);
+    if (au.irq >= 0x40 && au.irq != 0xFF) ad(t, "  Interrupción:    por mensaje (MSI), vector 0x%x (%u atendidas)\n", au.irq, au.interrupcoes);   /* D519 */
+    else if (au.irq != 0xFF) ad(t, "  Interrupción:    IRQ %u (%u atendidas)\n", au.irq, au.interrupcoes);
     else ad(t, "  Interrupción:    no (sondeo a cada tic del reloj)\n");
     ad(t, "  Volumen:         %u %%%s; %u flujo(s) abiertos; %u ms de margen; %u cortes\n", au.volume,
        au.silencio ? " (silencio)" : "", au.nfluxos, au.latencia_ms, au.falhas);
@@ -1450,6 +1457,7 @@ static void g3_texto(texto_t *t)
         ad(t, "  3D por GPU:      no disponible: %s\n", g.estado == GPU3D_SEM_GPU ? "ninguna tarjeta con driver 3D" :
            g.estado == GPU3D_DESATIVADO ? "desactivado por la opción de arranque" :
            g.estado == GPU3D_APAGADO ? "apagado a mano (gpu3d encender)" : "apagado por un fallo (gpu3d encender lo repite)");
+    if (g.variante & GPU3D_VAR_DEPURAR) ad(t, "  3D por GPU:      depuración encendida (D493: vigía de la pila v4; gpu3d depurar no)\n");
     ad(t, "  Motivo:          %s\n", g.motivo);
     if (g.estado == GPU3D_ATIVO)
         ad(t, "  SaguiGL:         por la GPU en las ventanas mientras el motor esté libre%s; si falla, SaguiGL por software\n",

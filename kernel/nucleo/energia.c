@@ -27,6 +27,7 @@
 #include "console.h"
 #include "gui.h"
 #include "ioapic.h"
+#include "msi.h"
 #include "montagem.h"
 #include "nvme.h"
 #include "pci.h"
@@ -139,6 +140,7 @@ static void parar_drivers(void)
     marca(5, "  NVMe: aviso de apagado (hasta 5 s cada uno)");
     int nv = nvme_desligar_todos();
     n = silenciar_tanda(2);
+    msi_desligar_todos();   /* D519: ningún mensaje de interrupción después de esto */
     if (ioapic_ativo())
         for (uint8_t irq = 0; irq < 16; irq++) ioapic_mascarar(irq, true);
     porta_escreve8(0x21, 0xFF);   /* 8259: todo enmascarado (con o sin IOAPIC) */

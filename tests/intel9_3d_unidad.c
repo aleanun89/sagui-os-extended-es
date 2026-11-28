@@ -420,7 +420,7 @@ static void sombreadores_v2(void)
     i9_ps2_t c;
     memset(&c, 0, sizeof c);
     VERIFICA(i9_ps2_gerar(ps, I9_PS2_MAX_INST, 9, &c) > 0, "v2 sin unidades: color + especular");
-    VERIFICA(i9_ps2_gerar(ps, I9_PS2_MAX_INST, 12, &c) == 0 && i9_ps2_gerar(ps, 4, 9, &c) == 0, "v2: Gen12 todavía no; sin sitio, 0");
+    VERIFICA(i9_ps2_gerar(ps, I9_PS2_MAX_INST, 8, &c) == 0 && i9_ps2_gerar(ps, 4, 9, &c) == 0, "v2: Gen8 no (Gen12: tests/intel12_3d_unidad.c, D500); sin sitio, 0");
 }
 
 /* ------------------------------------------------------------------ 2c. sombreador de vértices de v3 (D457) */
@@ -522,8 +522,8 @@ static void sombreador_v3(void)
     printf("    v3: %d sombreadores de vértices, el más largo %d instrucciones\n", casos, max_inst);
     i9_vs_t k;
     memset(&k, 0, sizeof k);
-    VERIFICA(i9_vs_gerar(vs, I9_VS_MAX_INST, 12, &k) == 0 && i9_vs_gerar(vs, I9_VS_MAX_INST, 8, &k) == 0 && i9_vs_gerar(vs, 10, 9, &k) == 0,
-             "v3: ni Gen8 ni Gen12 todavía; sin sitio, 0");
+    VERIFICA(i9_vs_gerar(vs, I9_VS_MAX_INST, 8, &k) == 0 && i9_vs_gerar(vs, 10, 9, &k) == 0,
+             "v3: Gen8 no (Gen12: tests/intel12_3d_unidad.c, D500); sin sitio, 0");
 }
 
 /* ------------------------------------------------------------------ 3. recorrido de la tanda */
@@ -991,7 +991,7 @@ static void workarounds(void)
     kill = 0;
     for (int i = 0; i < n; i++) kill += w[i].reg == 0x4090 && w[i].set == 1u << 8;
     VERIFICA(kill == 1, "SKL: WaDisableKillLogic");
-    VERIFICA(i9_workarounds(11, I9_PLAT_CFL, &w) == 0 && i9_workarounds(12, I9_PLAT_CFL, &w) == 0, "Gen11/12: todavía ninguno (D438)");
+    VERIFICA(i9_workarounds(11, I9_PLAT_CFL, &w) == 0 && i9_workarounds(12, I9_PLAT_CFL, &w) == 10, "Gen11: ninguno; Gen12: los de Tiger Lake (D500)");
     VERIFICA(i9_plataforma(0x3EA0) == I9_PLAT_CFL && i9_plataforma(0x1916) == I9_PLAT_SKL && i9_plataforma(0x5916) == I9_PLAT_KBL,
              "plataformas: UHD 620 de Whiskey Lake = CFL, 1916 SKL, 5916 KBL");
     VERIFICA(i9_fator(0) == 17 && i9_fator(1) == 1 && i9_fator(2) == 3 && i9_fator(3) == 19 && i9_func_z(0) == 2 &&

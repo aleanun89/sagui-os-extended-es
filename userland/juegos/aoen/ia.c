@@ -28,7 +28,7 @@ static int res_kind_of(EntType t) {
 	switch (t) {
 	case E_RELIC: return RES_COUNT;
 	case E_BERRIES: case E_FARM: case E_CARCASS: case E_FISH: return RES_FOOD;
-	case E_GOLD: return RES_GOLD;
+	case E_GOLD: case E_PEARL: return RES_GOLD;   /* D494: el oro de las perlas lo recogen los barcos */
 	case E_STONE: return RES_STONE;
 	default: return RES_WOOD;
 	}
@@ -43,6 +43,8 @@ static float d2(float ax, float ay, float bx, float by) { return (ax - bx) * (ax
 static int vivo(const Entity *e) { return e->alive && e->state != ST_DYING; }
 static int militar(int t) { return is_unit(t) && t != E_VILLAGER && t != E_PRIEST && t != E_HORSE && t != E_ELEPHANT && !is_naval((EntType)t) && !is_trader((EntType)t); }
 static const UnitDef *ud(int t) { return &unit_def[t - E_VILLAGER]; }
+/* D495: los barcos de guerra: el trirreme y el galeón cañonero (que se usa en cuanto hay Pólvora) */
+static int naval_guerra(int t) { return t == E_WARSHIP || t == E_GALLEON; }
 
 /* ---------- niveles de dificultad ---------- */
 
@@ -479,7 +481,7 @@ static int sitio_orilla(const Ia *a, int p, int isla, int mar, float ox, float o
 				if (nx < 0 || ny < 0 || nx >= W.w || ny >= W.h || marc[ny * W.w + nx] != mar || !tile_sail(nx, ny)) continue;
 				float v = d2(x + 0.5f, y + 0.5f, ox, oy);
 				for (int k = 0; k < a->ncon; ++k)
-					if (a->con[k].t == E_TOWER && hostile(p, a->con[k].owner) && d2(a->con[k].x, a->con[k].y, x + 0.5f, y + 0.5f) < 8 * 8) { v += 900; break; }
+					if ((a->con[k].t == E_TOWER || a->con[k].t == E_CASTLE || a->con[k].t == E_BOMBARD) && hostile(p, a->con[k].owner) && d2(a->con[k].x, a->con[k].y, x + 0.5f, y + 0.5f) < 8 * 8) { v += 900; break; }
 				if (v < mejor) { mejor = v; hay = 1; *wx = nx + 0.5f; *wy = ny + 0.5f; *lx = x + 0.5f; *ly = y + 0.5f; }
 			}
 		}
@@ -523,7 +525,7 @@ static int recurso_cercano(int p, int kind, float x, float y, float maxd) {
 		int lim = farm ? 2 : r->type == E_TREE ? 2 : 4;
 		if (ocupa[p] && j < ocupa_cap[p] && ocupa[p][j] >= lim) continue;
 		if (!farm && !ia[p].explorada[celda(r->x, r->y, &ia[p])]) continue; /* solo lo que conoce */
-		if (r->type == E_FISH) continue;   /* los peces, para los barcos de pesca */
+		if (r->type == E_FISH || r->type == E_PEARL) continue;   /* los peces y las perlas, para los barcos de pesca */
 		if (isla && isla_de(r->x, r->y) != isla) continue;
 		float d = d2(r->x, r->y, x, y);
 		if (farm) d *= 0.4f;
@@ -730,6 +732,12 @@ static void edificios(int p, Censo *c) {
 	int casas_obra = c->n[E_HOUSE] - c->hechos[E_HOUSE];
 	if (cap < maxcap && pop + margen >= cap && casas_obra < (pl->diff >= 2 ? 2 : 1)) INTENTA(1, E_HOUSE, c->bx, c->by, 4, 14);
 
+	/* D495: Castillo en la Edad del Hierro (normal y difícil) cuando hay aldeanos y piedra: hacia el centro del mapa, a unas 8 casillas
+	 * del centro urbano. Allí investiga la Pólvora (investigar() lo hace con las demás mejoras) */
+	if (pl->diff >= 1 && age >= bld_def[E_CASTLE].age && !c->n[E_CASTLE] && c->aldeanos >= 18 && pl->res[RES_STONE] >= bld_def[E_CASTLE].stone) {
+		float dx = W.w * 0.5f - c->bx, dy = W.h * 0.5f - c->by, l = sqrtf(dx * dx + dy * dy) + 0.01f;
+		INTENTA(1, E_CASTLE, c->bx + dx / l * 9, c->by + dy / l * 9, 0, 14);
+	}
 	/* almacén para los aldeanos que están en otra isla (colonia) */
 	{
 		int isla_base = isla_de(c->bx, c->by);
@@ -776,7 +784,7 @@ static void edificios(int p, Censo *c) {
 	/* edificios sin producción que cuentan para la edad (centro de gobierno) */
 	if (age + 1 < AGE_COUNT && !age_requirements_met(p, age + 1) && c->aldeanos >= nv->edad_aldeanos[age + 1] - 4) {
 		for (int t = 0; t < E_TYPE_COUNT; ++t) {
-			if (!is_building(t) || c->n[t] || age < bld_def[t].age || t == E_WONDER || t == E_TOWER || t == E_MARKET || t == E_TOWN_CENTER || t == E_WALL || t == E_DOCK) continue;
+			if (!is_building(t) || c->n[t] || age < bld_def[t].age || t == E_WONDER || t == E_CASTLE || t == E_BOMBARD || t == E_TOWER || t == E_MARKET || t == E_TOWN_CENTER || t == E_WALL || t == E_DOCK) continue;
 			INTENTA(1, t, c->bx, c->by, 6, 16);
 		}
 	}
@@ -791,6 +799,20 @@ static void edificios(int p, Censo *c) {
 		float an = c->n[E_TOWER] * 1.2f;
 		float ex = dx / l * dcosf(an) - dy / l * dsinf(an), ey = dx / l * dsinf(an) + dy / l * dcosf(an);
 		INTENTA(1, E_TOWER, c->bx + ex * 6, c->by + ey * 6, 0, 5);
+	}
+	/* D495: torres de bombardeo con Pólvora, en puntos defensivos: la primera junto al muelle si hay (barcos rivales), las demás
+	 * repartidas hacia el centro del mapa; tantas como torres admite el nivel (normal 1, difícil 3) */
+	if (nv->torres && has_tech(p, T_GUNPOWDER) && age >= bld_def[E_BOMBARD].age && c->n[E_BOMBARD] < nv->torres && c->aldeanos >= 18 &&
+	    pl->res[RES_STONE] >= bld_def[E_BOMBARD].stone && pl->res[RES_GOLD] >= bld_def[E_BOMBARD].gold + 100) {
+		Entity *dk = NULL;
+		for (int i = 0; i < W.nents && !dk; ++i) if (vivo(&W.ents[i]) && W.ents[i].owner == p && W.ents[i].type == E_DOCK && W.ents[i].progress >= 1) dk = &W.ents[i];
+		if (dk && !c->n[E_BOMBARD]) INTENTA(1, E_BOMBARD, dk->x, dk->y, 3, 7);
+		else {
+			float dx = W.w * 0.5f - c->bx, dy = W.h * 0.5f - c->by, l = sqrtf(dx * dx + dy * dy) + 0.01f;
+			float an = c->n[E_BOMBARD] * 1.1f - 0.5f;
+			float ex = dx / l * dcosf(an) - dy / l * dsinf(an), ey = dx / l * dsinf(an) + dy / l * dcosf(an);
+			INTENTA(1, E_BOMBARD, c->bx + ex * 8, c->by + ey * 8, 0, 5);
+		}
 	}
 	/* muelle en los mapas de agua (y si hay peces cerca, también en los demás para la difícil) */
 	if (age >= bld_def[E_DOCK].age && c->aldeanos >= 10 && !c->n[E_DOCK] && (islas() || (pl->diff >= 2 && peces_cerca(p, c) >= 4)))
@@ -818,11 +840,11 @@ static void edificios(int p, Censo *c) {
 		/* sin contar con las obras en curso: la Maravilla no espera */
 		if (construir(p, E_WONDER, c->bx, c->by, 8, 22)) { ++hechas; ++c->n[E_WONDER]; }
 	}
-	/* muchos aldeanos a la obra de la Maravilla */
+	/* muchos aldeanos a la obra de la Maravilla (y del Castillo, D495: tarda 120 s con un solo constructor) */
 	for (int i = 0; i < W.nents; ++i) {
 		Entity *w = &W.ents[i];
-		if (!vivo(w) || w->owner != p || w->type != E_WONDER || w->progress >= 1) continue;
-		int quiero = pl->diff >= 2 ? 10 : 6, ya = 0;
+		if (!vivo(w) || w->owner != p || (w->type != E_WONDER && w->type != E_CASTLE) || w->progress >= 1) continue;
+		int quiero = w->type == E_CASTLE ? (pl->diff >= 2 ? 8 : 5) : pl->diff >= 2 ? 10 : 6, ya = 0;
 		for (int j = 0; j < W.nents; ++j) if (vivo(&W.ents[j]) && W.ents[j].owner == p && W.ents[j].type == E_VILLAGER && W.ents[j].target.idx == i && W.ents[j].state == ST_BUILD) ++ya;
 		for (; ya < quiero; ++ya) { int b = constructor(p, w->x, w->y); if (b < 0) break; cmd_target(ent_ref(b), ent_ref(i)); }
 		break;
@@ -855,8 +877,10 @@ static void investigar(int p, const Censo *c, int reserva_comida, int reserva_or
 			if (td->bld != b->type || has_tech(p, t) || td->age > pl->age) continue;
 			if (td->prereq >= 0 && !has_tech(p, td->prereq)) continue;
 			if (!tech_allowed(p, t)) continue;
+			/* D494: las del Muelle (barcos de pesca) solo con flota pesquera, y cuentan como economía */
+			if ((t == T_FISH_NETS || t == T_FISH_HULLS) && c->n[E_FISHBOAT] < 1) continue;
 			/* las de recolección (no todo lo del Almacén y el Granero: allí están también armas, armaduras y torres) */
-			int economia = t == T_TOOLWORKING || t == T_BRONZE_AXE || t == T_MINING || t == T_DOMESTICATION || t == T_PLOW;
+			int economia = t == T_TOOLWORKING || t == T_BRONZE_AXE || t == T_MINING || t == T_DOMESTICATION || t == T_PLOW || t == T_FISH_NETS || t == T_FISH_HULLS;
 			if (nv->tecnologias < 2 && !economia && pl->age < AGE_BRONZE) continue;
 			/* lo económico va primero y con menos colchón */
 			int colchon = economia ? 50 : 150;
@@ -1118,7 +1142,7 @@ static int elegir_objetivo(int p, float x, float y) {
 			if (ik && isla_ref && ik != isla_ref) d *= 3.0f;
 		}
 		if (a->con[k].t == E_TOWN_CENTER) d *= 0.7f;
-		if (a->con[k].t == E_TOWER) d *= 1.6f;   /* rodea las torres si puede */
+		if (a->con[k].t == E_TOWER || a->con[k].t == E_CASTLE || a->con[k].t == E_BOMBARD) d *= 1.6f;   /* rodea las torres (y el castillo y los cañones) si puede */
 		if (a->con[k].t == E_WONDER) d *= 0.02f; /* una Maravilla rival es lo primero */
 		if (a->con[k].t == E_TEMPLE && vic_reliquias()) d *= 0.1f;   /* y los templos que guardan reliquias */
 		if (d < bd) { bd = d; best = k; }
@@ -1256,7 +1280,7 @@ static void ejercito(int p, Censo *c) {
 		if (a->modo == M_RETIRADA && (nb == 0 || d2(bcx, bcy, a->reunion_x, a->reunion_y) < 8 * 8)) a->modo = M_PAZ;
 		/* normal y difícil solo atacan si su ejército supera lo que han visto del rival (o si ya no caben más soldados) */
 		int torres = 0;
-		for (int k = 0; k < a->ncon; ++k) torres += a->con[k].t == E_TOWER;
+		for (int k = 0; k < a->ncon; ++k) torres += a->con[k].t == E_TOWER || a->con[k].t == E_CASTLE || a->con[k].t == E_BOMBARD;
 		int lleno = pl->pop >= world_pop_cap(p) && world_pop_cap(p) >= (W.setup.popcap > 0 ? W.setup.popcap : 200);
 		/* tras 6 minutos sin atacar con el ejército listo, se ataca igualmente: si no, dos rivales parejos (sobre todo en
 		 * islas) se quedan mirándose hasta el final */
@@ -1380,6 +1404,19 @@ static int en_barco(const Entity *u) { return u->state == ST_BOARD || u->state =
 /* D415: recoger varados. Una unidad militar ociosa en otra isla que la de la base (desembarcada que no sigue el ataque, o
  * dejada en un islote) la recoge un transporte libre: va a la orilla más cercana, la unidad embarca y vuelve al muelle.
  * Si en el viaje no se llega o pasan 4 minutos, se aparta a esa unidad 10 minutos. Un rescate a la vez. */
+/* D494: el banco (de peces o de perlas) conocido más cercano al muelle; las perlas, solo si tienen sitio (menos de 4 barcos) */
+static int banco_de_mar(const Ia *a, const Entity *dock, EntType tipo) {
+	int best = -1; float bd = 1e18f;
+	for (int j = 0; j < W.nents; ++j) {
+		Entity *r = &W.ents[j];
+		if (!r->alive || r->type != tipo || r->amount <= 0 || !a->explorada[celda(r->x, r->y, a)]) continue;
+		if (tipo == E_PEARL && (perla_ocupacion(j, -1) >= PERLA_MAX_BARCOS || (a->base_mar && mar_de(r->x, r->y) != a->base_mar))) continue;   /* solo en el mar del muelle */
+		float d = d2(r->x, r->y, dock->x, dock->y);
+		if (d < bd) { bd = d; best = j; }
+	}
+	return best;
+}
+
 static void rescatar(int p, Entity *dock, int isla_obj, int por_mar) {
 	Ia *a = &ia[p];
 	if (!a->base_isla || !a->base_mar) return;
@@ -1450,7 +1487,11 @@ static void barcos(int p, Censo *c) {
 	rescatar(p, dock, isla_obj, por_mar);
 	int t_rescate = a->resc_fase ? (int)(ent_get(a->resc_tr) - W.ents) : -1;
 	/* producción: pesqueros según los peces, trirremes y un transporte en las islas */
-	int peces = peces_cerca(p, c);
+	int peces = peces_cerca(p, c), perlas = 0;
+	for (int j = 0; j < W.nents; ++j) {   /* D494: bancos de perlas conocidos y con oro, a 45 casillas como mucho del centro: piden hasta 2 barcos más */
+		const Entity *r = &W.ents[j];
+		if (r->alive && r->type == E_PEARL && r->amount > 0 && d2(r->x, r->y, c->bx, c->by) < 45 * 45 && ia[p].explorada[celda(r->x, r->y, &ia[p])]) ++perlas;
+	}
 	int barcos_rivales = 0;
 	for (int i = 0; i < W.nents; ++i) {
 		Entity *e = &W.ents[i];
@@ -1459,14 +1500,14 @@ static void barcos(int p, Censo *c) {
 	/* D415: transportes y flota de guerra solo si hay rivales a los que no se llega andando (el generador de «islas» a veces
 	 * deja a todos en la misma masa de tierra); mientras no se conozca ninguno, se supone que sí */
 	int hay_mar = hay_rivales_por_mar(p);
-	int quiero[3] = { MIN(6, (peces + 3) / 4), islas() && hay_mar ? 3 + 3 * pl->age : pl->diff >= 2 ? 2 : 0, islas() && hay_mar ? 2 + pl->age : 0 };
-	static const int tipos[3] = { E_FISHBOAT, E_WARSHIP, E_TRANSPORT };
+	int quiero[3] = { MIN(6, (peces + 3) / 4 + MIN(2, perlas)), islas() && hay_mar ? 3 + 3 * pl->age : pl->diff >= 2 ? 2 : 0, islas() && hay_mar ? 2 + pl->age : 0 };
+	const int tipos[3] = { E_FISHBOAT, has_tech(p, T_GUNPOWDER) && ud(E_GALLEON)->age <= pl->age ? E_GALLEON : E_WARSHIP, E_TRANSPORT };   /* D495: con Pólvora, galeones */
 	if (barcos_rivales) quiero[1] = MAX(quiero[1], MIN(barcos_rivales + 1, 6));
 	/* sin el primer transporte no hay ataque: va antes que los trirremes */
-	if (islas() && hay_mar && c->n[E_TRANSPORT] == 0 && quiero[2] > 0) { quiero[1] = MIN(quiero[1], c->n[E_WARSHIP]); }
+	if (islas() && hay_mar && c->n[E_TRANSPORT] == 0 && quiero[2] > 0) { quiero[1] = MIN(quiero[1], c->n[E_WARSHIP] + c->n[E_GALLEON]); }
 	if (dock->ntrain == 0 && pl->pop < world_pop_cap(p))
 		for (int k = 0; k < 3; ++k)
-			if (c->n[tipos[k]] < quiero[k] && ud(tipos[k])->age <= pl->age && puede_pagar(p, tipos[k], 0, 0) && cmd_train(p, ent_ref(dk), (EntType)tipos[k])) break;
+			if ((k == 1 ? c->n[E_WARSHIP] + c->n[E_GALLEON] : c->n[tipos[k]]) < quiero[k] && ud(tipos[k])->age <= pl->age && puede_pagar(p, tipos[k], 0, 0) && cmd_train(p, ent_ref(dk), (EntType)tipos[k])) break;
 	/* desembarco en oleada: los transportes salen todos a la vez cuando están todos en casa y llenos (o no queda nadie que
 	 * subir, o tras 60 s cargando), para que lleguen 10-20 soldados juntos y no de 5 en 5 */
 	int total_t = 0, en_casa = 0, llenos = 0, esperando = 0;
@@ -1493,7 +1534,7 @@ static void barcos(int p, Censo *c) {
 		int guerra = 0, rivales_g = 0;
 		for (int i = 0; i < W.nents; ++i) {
 			Entity *e = &W.ents[i];
-			if (!vivo(e) || e->type != E_WARSHIP) continue;
+			if (!vivo(e) || !naval_guerra(e->type)) continue;
 			if (e->owner == p) ++guerra; else if (hostile(p, e->owner) && ve(p, e->x, e->y)) ++rivales_g;
 		}
 		int minima = pl->diff == 0 ? 0 : MIN(4, 1 + rivales_g);
@@ -1515,7 +1556,7 @@ static void barcos(int p, Censo *c) {
 			float bd = 1e18f;
 			for (int j = 0; j < W.nents; ++j) {
 				Entity *r = &W.ents[j];
-				if (!r->alive || !is_resource(r->type) || res_kind_of(r->type) != kinds[k] || r->amount <= 0) continue;
+				if (!r->alive || !is_resource(r->type) || r->type == E_PEARL || res_kind_of(r->type) != kinds[k] || r->amount <= 0) continue;
 				if (!a->explorada[celda(r->x, r->y, a)] || isla_de(r->x, r->y) == isla_base || !isla_de(r->x, r->y)) continue;
 				float d = d2(r->x, r->y, dock->x, dock->y);
 				if (d < bd) { bd = d; a->colonia_x = r->x; a->colonia_y = r->y; a->colonia = 1; }
@@ -1542,19 +1583,23 @@ static void barcos(int p, Censo *c) {
 			break;   /* un transporte basta */
 		}
 	}
+	int redistribuido = 0;
 	for (int i = 0; i < W.nents; ++i) {
 		Entity *b = &W.ents[i];
 		if (!vivo(b) || b->owner != p || !is_naval(b->type)) continue;
-		if (b->type == E_FISHBOAT && b->state == ST_IDLE) {
-			int best = -1; float bd = 1e18f;
-			for (int j = 0; j < W.nents; ++j) {
-				Entity *r = &W.ents[j];
-				if (!r->alive || r->type != E_FISH || r->amount <= 0 || !a->explorada[celda(r->x, r->y, a)]) continue;
-				float d = d2(r->x, r->y, dock->x, dock->y);
-				if (d < bd) { bd = d; best = j; }
-			}
-			if (best >= 0) cmd_target(ent_ref(i), ent_ref(best));
-		} else if (b->type == E_WARSHIP && (b->state == ST_IDLE || b->state == ST_MOVE)) {
+		if (b->type == E_FISHBOAT && (b->state == ST_IDLE || (b->state == ST_GATHER && b->carry <= 2 && !redistribuido))) {
+			/* D494: con poco oro los pesqueros van a los bancos de perlas (con sitio: 4 barcos como mucho por banco); con oro de sobra
+			 * y poca comida, vuelven a los peces. Un barco ya ocupado solo se cambia (uno por tic) si lleva casi nada */
+			int falta_oro = pl->res[RES_GOLD] < 250, sobra_oro = pl->res[RES_GOLD] >= 1000 && pl->res[RES_FOOD] < 200;
+			int en_perlas = b->carry_kind == RES_GOLD, best = -1;
+			if (b->state == ST_IDLE) {
+				if (falta_oro) best = banco_de_mar(a, dock, E_PEARL);
+				if (best < 0) best = banco_de_mar(a, dock, E_FISH);
+				if (best < 0) best = banco_de_mar(a, dock, E_PEARL);
+			} else if (falta_oro && !en_perlas) best = banco_de_mar(a, dock, E_PEARL);
+			else if (sobra_oro && en_perlas) best = banco_de_mar(a, dock, E_FISH);
+			if (best >= 0) { cmd_target(ent_ref(i), ent_ref(best)); if (b->state == ST_GATHER) redistribuido = 1; }
+		} else if (naval_guerra(b->type) && (b->state == ST_IDLE || b->state == ST_MOVE)) {
 			/* trirremes: atacan lo que ven; si no, exploran el agua sin explorar */
 			int en = enemigo_cerca(p, b, 9);
 			if (en >= 0) { cmd_target(ent_ref(i), ent_ref(en)); continue; }
@@ -1844,7 +1889,7 @@ static void ia_pensar(int p) {
 		/* sin centro urbano, los barcos de guerra que queden también van a por el rival */
 		for (int i = 0; i < W.nents; ++i) {
 			Entity *b = &W.ents[i];
-			if (!vivo(b) || b->owner != p || b->type != E_WARSHIP || b->state != ST_IDLE) continue;
+			if (!vivo(b) || b->owner != p || !naval_guerra(b->type) || b->state != ST_IDLE) continue;
 			int en = enemigo_cerca(p, b, 9);
 			if (en >= 0) cmd_target(ent_ref(i), ent_ref(en));
 			else if (elegir_objetivo(p, b->x, b->y)) cmd_move(ent_ref(i), ia[p].obj_x, ia[p].obj_y);
@@ -1861,6 +1906,8 @@ static void ia_pensar(int p) {
 	if (avanza && pl->res[RES_GOLD] < reserva[RES_GOLD] && c.tarea[RES_GOLD] == 0 && recurso_cercano(p, RES_GOLD, c.bx, c.by, 200) < 0) { reserva[RES_GOLD] = 0; reserva[RES_FOOD] /= 3; }
 	if (pl->res[RES_WOOD] < 150) reserva[RES_WOOD] = 150;
 	if (nv->torres && age >= AGE_TOOL) reserva[RES_STONE] = 100;
+	/* D495: ahorro de piedra para el Castillo en la Edad del Hierro */
+	if (pl->diff >= 1 && age >= bld_def[E_CASTLE].age && !c.n[E_CASTLE] && c.aldeanos >= 14) reserva[RES_STONE] = MAX(reserva[RES_STONE], bld_def[E_CASTLE].stone);
 	/* ahorro para la Maravilla (victoria por Maravilla) */
 	if (W.setup.victory == VIC_WONDER && pl->diff >= 1 && age + 1 >= AGE_COUNT && !c.n[E_WONDER]) {
 		reserva[RES_WOOD] = MAX(reserva[RES_WOOD], bld_def[E_WONDER].wood);

@@ -330,4 +330,5 @@ const acel_driver_t acel_mach64 = {
     m64_detalle,
     true,          /* D308: también 24 bits (x3) y RGB565 */
     NULL,    /* D387: sin volcado por la GPU */
+    false,   /* D531: sin pantalla por encima de 4 GB (driver de 32 bits) */
 };

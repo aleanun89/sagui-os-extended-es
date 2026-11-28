@@ -754,6 +754,32 @@ static inline uint32_t intel_csb_reiniciar(int gen)
     return 0xFFFFu << 16 | r << 8 | r;
 }
 
+/* D500/D531: el puntero de escritura del CSB. En Gen11+ i915 lo lee de la página de estado (palabra 0x2F,
+ * ICL_HWS_CSB_WRITE_INDEX), no del MMIO: en Tiger Lake el MMIO va por detrás (medido en el U7411 con el 3D,
+ * D500). Se toma el de la página de estado si ha avanzado y el del MMIO no (o no es válido); «da_hws» dice si
+ * se tomó de ahí (para avisar una vez en el log). Común al 2D (BCS, acel_intel_exec.c) y al 3D (RCS,
+ * gpu3d_intel9.c). Al reiniciar, la palabra se pone a tam - 1, como reset_csb_pointers. */
+#define INTEL_HWS_CSB_ESCRITA 0x2Fu
+static inline uint32_t intel_csb_escrita(uint32_t reg_mmio, uint32_t hws_w, uint32_t lido, int gen, bool *da_hws)
+{
+    uint32_t w, rl, tam = intel_csb_tam(gen);
+    intel_csb_ptrs(reg_mmio, gen, &w, &rl);
+    if (da_hws) *da_hws = false;
+    if (gen >= 11 && hws_w < tam && hws_w != lido && (w >= tam || w == lido)) {
+        if (da_hws) *da_hws = true;
+        return hws_w;
+    }
+    return w;
+}
+
+/* D510/D531: la dirección de una BAR de memoria del PCI con su mitad alta si es de 64 bits (tipo 2 en los bits
+ * 2:1); «lo» y «hi» son las dos palabras del espacio de configuración. Las de E/S (bit 0) dan 0. */
+static inline uint64_t intel_bar64(uint32_t lo, uint32_t hi)
+{
+    if (lo & 1u) return 0;
+    return (uint64_t)(lo & ~0xFu) | (((lo >> 1) & 3u) == 2u ? (uint64_t)hi << 32 : 0);
+}
+
 /* ¿Esta entrada del CSB dice que el motor dejó el contexto y quedó libre? Gen9-11 (gen8_csb_parse):
  * ACTIVE_IDLE (bit 3) en la palabra baja. Gen12 (gen12_csb_parse, otro formato): el contexto al que
  * se cambia (bits 25:15 de la palabra baja) es el 0x7FF («ninguno») y el que se deja (25:15 de la

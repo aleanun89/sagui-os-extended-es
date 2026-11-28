@@ -67,6 +67,7 @@ Las tablas de esta sección salen de esa tabla: cada fila es una entrada del men
 | Traductor | `/apps/bin/traductor` | editor de traducciones (al estilo de Poedit) | `userland/programas/traductor.c` | D335 |
 | Macaco (hoja de cálculo) | `/apps/bin/macaco` | hoja de cálculo | `userland/programas/macaco.c` | D142 |
 | Tucán (presentaciones) | `/apps/bin/tucan` | editor de presentaciones | `userland/programas/tucan.c` | D369 |
+| Quati (maquetación) | `/apps/bin/quati` | maquetación al estilo de Publisher, con PDF de calidad | `userland/programas/quati.c` | D496 |
 | Visor de PDF | `/apps/bin/visorpdf` | visor de PDF (motor en userland/pdf/) | `userland/programas/visorpdf.c` | D139 |
 | IA (chat) | `/apps/bin/ia` | chat con IA en la línea de órdenes (biblioteca en userland/ia/) | `userland/programas/ia.c` | D139 |
 | Chat IA | `/apps/bin/chatia` | chat con IA en ventana (biblioteca en userland/ia/) | `userland/programas/chatia.c` | D143 |
@@ -355,6 +356,7 @@ defecto (`/apps/bin` para las de la lista `APPS_MOVER_FIJO` del `Makefile`, `/bi
 | `/bin/sonidos` | los sonidos del sistema (D421, D484): un sonido por acción, presets (`--presets`, `--preset-*`), toca el de un evento y vigila USB, batería y ventanas | `userland/programas/sonidos.c` |
 | `/bin/sort` | ordena las líneas de archivos o de la entrada (D097) | `userland/programas/sort.c` |
 | `/apps/bin/spider` | Solitario Spider de SaguiOS (D173) | `userland/programas/spider.c` |
+| `/bin/speedtest` | mide el ping, la bajada y la subida con speedtest.net, con varias conexiones a la vez (D526; reescritura en C de speedtest-cli) | `userland/programas/speedtest.c` |
 | `/bin/split` | parte un archivo en trozos (D232) | `userland/programas/split.c` |
 | `/apps/bin/sqlite3` | intérprete de órdenes SQL sobre el SQLite de userland/terceros/sqlite (D116) | `userland/programas/sqlite3.c` |
 | `/bin/ssh` | cliente SSH (D317): entrar desde SaguiOS en otra máquina | `userland/programas/ssh.c` |
@@ -382,6 +384,7 @@ defecto (`/apps/bin` para las de la lista `APPS_MOVER_FIJO` del `Makefile`, `/bi
 | `/bin/tree` | muestra carpetas y archivos como un árbol (D097) | `userland/programas/tree.c` |
 | `/bin/truncate` | cambia el tamaño de un archivo (D232) | `userland/programas/truncate.c` |
 | `/apps/bin/tucan` | el editor de presentaciones de SaguiOS (D369), con la cinta de la suite (Pluma, Macaco) | `userland/programas/tucan.c` |
+| `/apps/bin/quati` | maquetación al estilo de Publisher (D496): cuadros de texto enlazados, imágenes, formas, WordArt, maestras, plantillas, combinar correspondencia y PDF con fuentes incrustadas | `userland/programas/quati.c` |
 | `/bin/umount` | umount <carpeta/dispositivo> - graba lo que falta y desmonta (D040) | `userland/programas/umount.c` |
 | `/bin/uname` | nombre y versión del sistema (D097) | `userland/programas/uname.c` |
 | `/bin/uniq` | quita (o cuenta) líneas repetidas consecutivas (D097) | `userland/programas/uniq.c` |

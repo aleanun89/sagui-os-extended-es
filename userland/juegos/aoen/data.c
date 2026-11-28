@@ -120,6 +120,13 @@ Slp *slp_load(Drs *d, u32 id) {
 	return s;
 }
 
+/* D495: un SLP del Age of Empires II (datos del usuario; nunca se guardan ni se distribuyen) */
+Slp *slp_load2(Drs *d, u32 id) {
+	Slp *s = slp_load(d, id);
+	if (s) s->aoe2 = 1;
+	return s;
+}
+
 static unsigned cmd_or_next(const u8 *c, int size, int *pos, unsigned n) {
 	unsigned v = c[*pos] >> n;
 	if (v)
@@ -205,6 +212,14 @@ static Sprite *slp_decode(Slp *s, int index) {
 				for (; count && x < w && pos + 1 < csize; --count) row[x++] = cmd[++pos];
 				break;
 			case 0x0e:
+				if (s->aoe2) {
+					/* Age of Empires II: 0x4E y 0x6E, un píxel de contorno; 0x5E y 0x7E, un tramo de contorno (cuenta en el byte
+					 * siguiente); los demás no hacen nada. El contorno solo se dibuja cuando algo tapa la unidad: aquí se salta */
+					unsigned hi = bc & 0xf0;
+					if (hi == 0x40 || hi == 0x60) ++x;
+					else if (hi == 0x50 || hi == 0x70) x += (int)cmd[++pos];
+					break;
+				}
 				if ((bc & 0xf0) == 0x40 || (bc & 0xf0) == 0x60) {
 					if (x < w && pos + 1 < csize)
 						row[x++] = cmd[++pos];

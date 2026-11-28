@@ -152,7 +152,7 @@ static void gravar_mtrr(int i, uint64_t base, uint64_t mascara)
     int_restaura(ints);
 }
 
-static bool mtrr_wc(uint32_t fis, uint32_t bytes)
+static bool mtrr_wc(fis_t fis, uint32_t bytes)
 {
     uint64_t cap = ler_msr(MSR_MTRRCAP);
     int qtd = (int)(cap & 0xFF);
@@ -163,11 +163,13 @@ static bool mtrr_wc(uint32_t fis, uint32_t bytes)
     uint64_t tam = 4096;
     while (tam < bytes) tam <<= 1;
     if ((uint64_t)fis & (tam - 1)) {
-        snformatar(motivo, sizeof motivo, "sin PAT; el framebuffer en %x no está alineado a %u KB", fis, (uint32_t)(tam >> 10));
+        snformatar(motivo, sizeof motivo, "sin PAT; el framebuffer en %x:%08x no está alineado a %u KB",
+                   (uint32_t)(fis >> 32), (uint32_t)fis, (uint32_t)(tam >> 10));
         return false;
     }
     uint64_t limite = (1ull << bits_fisicos()) - 1;
     uint64_t ini = fis, fim = ini + tam;
+    if (fim - 1 > limite) { txt_copia_n(motivo, "sin PAT; el framebuffer pasa de la anchura fisica de la CPU", sizeof motivo); return false; }
     int livre = -1;
     for (int i = 0; i < qtd; i++) {
         uint64_t m = ler_msr(MSR_MTRR_MASCARA(i));
@@ -190,7 +192,7 @@ static bool mtrr_wc(uint32_t fis, uint32_t bytes)
     mtrr_base = ini | TIPO_WC;
     mtrr_mascara = (~(tam - 1) & limite & ~0xFFFull) | MTRR_VALIDO;
     gravar_mtrr(livre, mtrr_base, mtrr_mascara);
-    klog("[VIDEO] MTRR %d: %x, %u KB, WC\n", livre, fis, (uint32_t)(tam >> 10));
+    klog("[VIDEO] MTRR %d: %x:%08x, %u KB, WC\n", livre, (uint32_t)(fis >> 32), (uint32_t)fis, (uint32_t)(tam >> 10));
     return true;
 }
 
@@ -217,7 +219,7 @@ static uint32_t medir_escrita(uint32_t v, uint32_t bytes)
 
 #define WC_LENTO_MBS 200u   /* por debajo, el framebuffer va casi sin combinar (UC): se prueba un MTRR */
 
-uint32_t wc_mapear(uint32_t fis, uint32_t bytes)
+uint32_t wc_mapear(fis_t fis, uint32_t bytes)
 {
     uint32_t v;
     if (!desligado && com_pat) {
@@ -242,7 +244,7 @@ uint32_t wc_mapear(uint32_t fis, uint32_t bytes)
             else { gravar_mtrr(mtrr_indice, 0, 0); mtrr_indice = -1; }   /* peor: se deshace */
         }
     }
-    if (ativo) klog("[VIDEO] WC ativo via %s: framebuffer %x, %u KB\n", via, fis, bytes >> 10);
+    if (ativo) klog("[VIDEO] WC ativo via %s: framebuffer %x:%08x, %u KB\n", via, (uint32_t)(fis >> 32), (uint32_t)fis, bytes >> 10);
     else klog("[VIDEO] WC inativo: %s\n", motivo);
     klog("[VIDEO] framebuffer: WC por %s, %u MB/s\n", ativo ? via : "ninguno", wc_mbs);
     return v;

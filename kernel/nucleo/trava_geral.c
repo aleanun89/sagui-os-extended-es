@@ -270,7 +270,7 @@ void cpu_espera(void)
     if (minha) trava_geral_soltar();
     espera_sem_trava();          /* sti; hlt; cli: la salida de la IRQ soltó el cerrojo */
     if (minha) {
-        trava_geral_pegar();     /* puede ser otra CPU: el proceso pudo cambiar de CPU */
+        trava_geral_pegar();     /* D493: la misma CPU (un proceso parado en el kernel no cambia de CPU) */
         /* Otra CPU terminó este proceso mientras dormía: su código del kernel
          * no sigue nunca (como con un procesador, un zombi no vuelve a correr). */
         processo_t *p = processo_atual();

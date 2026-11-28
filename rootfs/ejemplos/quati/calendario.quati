@@ -1,0 +1,28 @@
+{
+  "quati": 1,
+  "titulo": "Calendario",
+  "autor": "",
+  "hoja": { "ancho": 2970, "alto": 2100, "mt": 150, "mb": 150, "mi": 150, "md": 150, "doble": 0, "sangrado": 0, "sig_id": 4 },
+  "guias_v": [],
+  "guias_h": [],
+  "estilos": [
+    { "fam": "DejaVu Sans", "est": 0, "sub": 0, "tam": 12, "color": "#000000" },
+    { "fam": "DejaVu Sans", "est": 1, "sub": 0, "tam": 36, "color": "#1f4e79" },
+    { "fam": "DejaVu Sans", "est": 2, "sub": 0, "tam": 10, "color": "#555555" }
+  ],
+  "historias": [
+    { "alin": 1, "inter": 100, "texto": "Enero 2027", "estilos": "1*10" },
+    { "alin": 1, "inter": 100, "texto": "Reunión general el segundo sábado del mes", "estilos": "2*41" }
+  ],
+  "recursos": [
+  ],
+  "maestras": [
+  ],
+  "paginas": [
+    { "nombre": "Enero", "maestra": -1, "cuadros": [
+      { "id": 1, "tipo": "texto", "x": 150, "y": 100, "l": 2670, "a": 280, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 0, "sig": 0, "cols": 1, "canal": 40, "margen": 20 },
+      { "id": 2, "tipo": "tabla", "x": 150, "y": 450, "l": 2670, "a": 1500, "rot": 0, "relleno": "#ffffff", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "filas": 6, "columnas": 7, "cuerpo": 14, "cabecera": 1, "celdas": "L\tM\tX\tJ\tV\tS\tD\n\t\t\t\t1\t2\t3\n4\t5\t6\t7\t8\t9\t10\n11\t12\t13\t14\t15\t16\t17\n18\t19\t20\t21\t22\t23\t24\n25\t26\t27\t28\t29\t30\t31\n" },
+      { "id": 3, "tipo": "texto", "x": 150, "y": 1990, "l": 2670, "a": 100, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 1, "sig": 0, "cols": 1, "canal": 40, "margen": 20 }
+    ] }
+  ]
+}

@@ -112,11 +112,13 @@ static void alu_gen12(i9eu_t *e, uint32_t *w, int op, bool sat, i9_op_t d, i9_op
     bits(w, 43, 40, tipo_hw(a.tipo, g));
     if (a.arq == I9_IMM) { bits(w, 46, 46, 1); w[3] = a.imm; return; }
     bits(w, 66, 66, a.arq == I9_GRF); bits(w, 71, 67, a.sub); bits(w, 79, 72, a.nr);
+    if (a.neg) bits(w, 45, 45, 1);              /* src0_negate en Gen12 (D500) */
     bits(w, 65, 64, cod_hs(a.hs)); bits(w, 83, 81, cod_w(a.w)); bits(w, 87, 84, cod_vs(a.vs));
     if (op == I9_OP_MOV) return;
     bits(w, 91, 88, tipo_hw(b.tipo, g));
     if (b.arq == I9_IMM) { bits(w, 47, 47, 1); w[3] = b.imm; return; }
     bits(w, 98, 98, b.arq == I9_GRF); bits(w, 103, 99, b.sub); bits(w, 111, 104, b.nr);
+    if (b.neg) bits(w, 121, 121, 1);            /* src1_negate en Gen12 */
     bits(w, 97, 96, cod_hs(b.hs)); bits(w, 115, 113, cod_w(b.w)); bits(w, 119, 116, cod_vs(b.vs));
 }
 
@@ -128,22 +130,42 @@ void i9eu_alu(i9eu_t *e, int op, bool sat, i9_op_t dst, i9_op_t s0, i9_op_t s1, 
     else alu_gen8(e, w, op, sat, dst, s0, s1);
 }
 
-/* D457: MATH de una fuente en Gen8-11 (brw_inst.h: la función en los bits 27:24, donde va cond_modifier; src1 nulo,
- * como gfx6_math en brw_fs_generator con brw_null_reg()). */
-void i9eu_math(i9eu_t *e, uint32_t funcao, i9_op_t dst, i9_op_t src)
+/* D500: «sync nop» de Gen12 que espera a que el SEND o el MATH del testigo «t» escriba su destino ($t.dst), como
+ * hace Mesa cuando una instrucción depende de más de un testigo (brw_SYNC con TGL_SYNC_NOP: una sola ejecución,
+ * NoMask). En Gen9-11 no hace falta nada (las dependencias las resuelve la GPU). */
+void i9eu_esperar(i9eu_t *e, uint8_t t)
 {
-    if (e->gen >= 12) { e->transbordou = true; return; }
+    if (e->gen < 12) return;
     uint32_t *w = nova(e);
     if (!w) return;
+    w[0] = 0x80000001u | (uint32_t)I9_SWSB_DST(t & 15u) << 8;
+}
+
+/* D457: MATH de una fuente en Gen8-11 (brw_inst.h: la función en los bits 27:24, donde va cond_modifier; src1 nulo,
+ * como gfx6_math en brw_fs_generator con brw_null_reg()). D500: en Gen12 la función va en los bits 95:92 y la
+ * instrucción espera a la anterior (@1), como todas las de ALU de aquí. */
+void i9eu_math(i9eu_t *e, uint32_t funcao, i9_op_t dst, i9_op_t src)
+{
+    uint32_t *w = nova(e);
+    if (!w) return;
+    if (e->gen >= 12) {
+        /* En Tiger Lake MATH no va por el cauce en orden (is_unordered de brw_fs_scoreboard.cpp): pone un testigo
+         * (el 15, reservado aquí para MATH) y la instrucción siguiente espera a que escriba. */
+        alu_gen12(e, w, I9_OP_MATH, false, dst, src, i9_nulo(I9_F), I9_SWSB_REG_SET(1, I9_TESTIGO_MATH));
+        bits(w, 95, 92, funcao);
+        i9eu_esperar(e, I9_TESTIGO_MATH);
+        return;
+    }
     alu_gen8(e, w, I9_OP_MATH, false, dst, src, i9_nulo(I9_F));
     bits(w, 27, 24, funcao);
 }
 
-/* D457: Mask Control = NoMask en la última instrucción (bit 34 en Gen6-11; FF(mask_control) de brw_inst.h). */
+/* D457: Mask Control = NoMask en la última instrucción (bit 34 en Gen6-11, 31 en Gen12; mask_control de brw_inst.h). */
 void i9eu_nomask(i9eu_t *e)
 {
-    if (e->n < 1 || e->gen >= 12) { if (e->gen >= 12) e->transbordou = true; return; }
-    bits(e->p + 4 * (e->n - 1), 34, 34, 1);
+    if (e->n < 1) return;
+    if (e->gen >= 12) bits(e->p + 4 * (e->n - 1), 31, 31, 1);
+    else bits(e->p + 4 * (e->n - 1), 34, 34, 1);
 }
 
 /* SEND/SENDC: Gen9-11 con el descriptor inmediato en src1 (brw_set_desc_ex: src1 IMM:UD y el
@@ -330,7 +352,7 @@ static void dot3(i9eu_t *e, const i9_unid_t *un, int u, uint8_t pv, uint8_t d, b
 
 int i9_ps2_gerar(uint32_t *p, int max_inst, int gen, const i9_ps2_t *c)
 {
-    if ((gen != 9 && gen != 11) || c->n > 4 || max_inst > I9_PS2_MAX_INST) return 0;
+    if ((gen != 9 && gen != 11 && gen != 12) || c->n > 4 || max_inst > I9_PS2_MAX_INST) return 0;
     i9eu_t e;
     i9eu_iniciar(&e, p, max_inst, gen);
     /* Primero las coordenadas y los mensajes al muestreador; lo demás se interpola mientras llegan. */
@@ -339,11 +361,13 @@ int i9_ps2_gerar(uint32_t *p, int max_inst, int gen, const i9_ps2_t *c)
         interp_t(&e, 2 + u, 0, (uint8_t)(P2_TC + 2 * u), P2_TI);
         interp_t(&e, 2 + u, 1, (uint8_t)(P2_TC + 2 * u + 1), P2_TI);
         i9eu_send(&e, I9_OP_SEND, I9_SFID_SAMPLER, i9_vec((uint8_t)(P2_T + 4 * u), I9_UW), (uint8_t)(P2_TC + 2 * u),
-                  i9_desc_sample_simd8((uint32_t)(1 + u), (uint32_t)u), false, 0);
+                  i9_desc_sample_simd8((uint32_t)(1 + u), (uint32_t)u), false, I9_SWSB_REG_SET(1, u));
     }
     for (int k = 0; k < 4; k++) interp_t(&e, 0, k, (uint8_t)(P2_P + k), P2_TI);
     for (int k = 0; k < 3; k++) interp_t(&e, 1, k, (uint8_t)(P2_S + k), P2_TI);
     if (c->neblina) interp_t(&e, 1, 3, P2_F, P2_TI);
+    /* Gen12 (D500): antes de combinar, esperar a los muestreadores (cada uno con su testigo, el de su unidad). */
+    for (int u = 0; u < c->n; u++) if (c->u[u].ativa) i9eu_esperar(&e, (uint8_t)u);
     uint8_t pv = P2_P, d = P2_R0;
     for (int u = 0; u < c->n; u++) {
         const i9_unid_t *un = &c->u[u];
@@ -364,7 +388,7 @@ int i9_ps2_gerar(uint32_t *p, int max_inst, int gen, const i9_ps2_t *c)
             op2(&e, I9_OP_ADD, true, (uint8_t)(G_SAIDA + k), v(P2_TMP), i9_imf(fc));
         }
     op2(&e, I9_OP_MOV, true, G_SAIDA + 3, v((uint8_t)(pv + 3)), i9_nulo(I9_F));
-    i9eu_send(&e, I9_OP_SENDC, I9_SFID_RENDER, i9_nulo(I9_UW), G_SAIDA, i9_desc_rt_simd8(0), true, 0);
+    i9eu_send(&e, I9_OP_SENDC, I9_SFID_RENDER, i9_nulo(I9_UW), G_SAIDA, i9_desc_rt_simd8(0), true, I9_SWSB_REG(1));
     return e.transbordou ? 0 : e.n;
 }
 
@@ -413,7 +437,7 @@ static uint8_t saida(int r, int c, int n_msg)
 
 int i9_vs_gerar(uint32_t *p, int max_inst, int gen, const i9_vs_t *k)
 {
-    if ((gen != 9 && gen != 11) || k->n_unid > 4 || k->cor > 2 || k->neblina > 2 || max_inst > I9_VS_MAX_INST) return 0;
+    if ((gen != 9 && gen != 11 && gen != 12) || k->n_unid > 4 || k->cor > 2 || k->neblina > 2 || max_inst > I9_VS_MAX_INST) return 0;
     i9eu_t e;
     i9eu_iniciar(&e, p, max_inst, gen);
     int nc = i9_vs_nc(k), a = V3_C0 + nc, atr = 0;
@@ -482,9 +506,12 @@ int i9_vs_gerar(uint32_t *p, int max_inst, int gen, const i9_vs_t *k)
     /* Las cabeceras (los asideros de g1, en todos los canales) y los mensajes; el último termina el hilo. */
     for (int j = 0; j < n_msg; j++) {
         uint8_t m = (uint8_t)(j == n_msg - 1 ? V3_MFIM : V3_M0 + 10 * j);
-        i9eu_alu(&e, I9_OP_MOV, false, i9_vec(m, I9_UD), i9_vec(1, I9_UD), i9_nulo(I9_UD), 0);
+        i9eu_alu(&e, I9_OP_MOV, false, i9_vec(m, I9_UD), i9_vec(1, I9_UD), i9_nulo(I9_UD), I9_SWSB_REG(1));
         i9eu_nomask(&e);
-        i9eu_send(&e, I9_OP_SEND, I9_SFID_URB, i9_nulo(I9_UD), m, i9_desc_urb_simd8(9, (uint32_t)(2 * j)), j == n_msg - 1, 0);
+        /* Gen12 (D500): cada mensaje espera a lo anterior (@1); los que no terminan el hilo llevan su testigo
+         * (4 + j: nadie espera por ellos, no devuelven nada) y el del EOT solo @1 (Wa_14013745556 de Mesa). */
+        i9eu_send(&e, I9_OP_SEND, I9_SFID_URB, i9_nulo(I9_UD), m, i9_desc_urb_simd8(9, (uint32_t)(2 * j)), j == n_msg - 1,
+                  j == n_msg - 1 ? I9_SWSB_REG(1) : I9_SWSB_REG_SET(1, 4 + j));
     }
     return e.transbordou ? 0 : e.n;
 }
@@ -544,6 +571,23 @@ static const i9_wa_t wa9_cfl[] = {
     { 0x7014u, 1u << 8, 0, 1, I9_WA_CTX, "WaToEnableHwFixForPushConstHWBug" },
 };
 
+/* D500: Gen12 (Tiger, Rocket y Alder Lake). i915 v6.6: gen12_ctx_workarounds_init (contexto), rcs_engine_wa_init y
+ * general_render_compute_wa_init (motor). No se ponen: MISCCPCTL (reloj, el firmware lo bloquea), DFR (0x9550, de varias
+ * copias y solo ahorro), FF_THREAD_MODE (teselación, que no se usa) ni las de media. FF_MODE2 se escribe entero (su
+ * lectura no es de fiar, Wa_1608008084): GS 224, TDS 4 (i915), HS 224 (iris). */
+static const i9_wa_t wa12[] = {
+    { 0x7304u, 1u << 9, 0, 1, I9_WA_CTX, "Wa_1409142259 y otras (COMMON_SLICE_CHICKEN3: sin CPS en el cauce de color)" },
+    { 0x2580u, 1u << 1, 1u << 2, 1, I9_WA_CTX, "WaDisableGPGPUMidThreadPreemption" },
+    { 0x6604u, 224u << 24 | 4u << 16 | 224u << 8, 0, 3, I9_WA_CTX, "Wa_16011163337, Wa_1604555607 (FF_MODE2)" },
+    { 0x7018u, 1u << 13, 0, 1, I9_WA_CTX, "Wa_1806527549 (HIZ_CHICKEN)" },
+    { 0x7300u, 1u << 6, 0, 1, I9_WA_CTX, "Wa_1606376872 (COMMON_SLICE_CHICKEN4)" },
+    { 0xE4F4u, 1u << 14 | 1u << 8, 0, 1, I9_WA_MOTOR, "Wa_1606931601, Wa_1409804808 (ROW_CHICKEN2)" },
+    { 0x20ECu, 1u << 1, 0, 1, I9_WA_MOTOR, "Wa_1606700617 y otras (CS_DEBUG_MODE1: FF DOP sin apagar reloj)" },
+    { 0xE48Cu, 1u << 9, 0, 1, I9_WA_MOTOR, "Wa_14010229206 (ROW_CHICKEN4)" },
+    { 0x2050u, 1u << 7 | 1u << 12, 0, 1, I9_WA_MOTOR, "Wa_1607297627 (RING_PSMI_CTL)" },
+    { 0xE18Cu, 1u << 15 | 1u << 0, 0, 1, I9_WA_MOTOR, "Wa_1406941453 y color de borde desde el estado dinamico (SAMPLER_MODE)" },
+};
+
 #define N_WA_MAX 32
 static i9_wa_t wa_tab[N_WA_MAX];
 
@@ -558,6 +602,10 @@ int i9_workarounds(int gen, int plat, const i9_wa_t **t)
 {
     int n = 0;
     *t = wa_tab;
+    if (gen == 12) {
+        for (unsigned i = 0; i < sizeof wa12 / sizeof wa12[0] && n < N_WA_MAX; i++) wa_tab[n++] = wa12[i];
+        return n;
+    }
     if (gen != 9) return 0;
     for (unsigned i = 0; i < sizeof wa9_comuns / sizeof wa9_comuns[0] && n < N_WA_MAX; i++) wa_tab[n++] = wa9_comuns[i];
     if (plat != I9_PLAT_CFL) wa_tab[n++] = wa9_skl_kbl[0];
@@ -635,7 +683,15 @@ static void zeros(i9_lote_t *l, int n) { while (n-- > 0) put(l, 0); }
  * el valor (64 bits). */
 static void pc(i9_lote_t *l, uint32_t fl, uint32_t dir, uint32_t lo, uint32_t hi)
 {
-    put(l, I9_PIPE_CONTROL); put(l, fl);
+    uint32_t cab = I9_PIPE_CONTROL;
+    if (l->c.gen >= 12) {
+        /* D500, Gen12: el vaciado del cauce de datos (HDC) va en la cabecera (bit 9) y todo vaciado del Z lleva su
+         * parada (Wa_1409600907: iris_emit_raw_pipe_control de Mesa y gen12_emit_flush_rcs de i915). */
+        if (fl & I9_PC_HDC12) cab |= 1u << 9;
+        if (fl & I9_PC_DEPTH_FLUSH) fl |= I9_PC_DEPTH_STALL;
+        fl &= ~I9_PC_HDC12;
+    } else fl &= ~(I9_PC_HDC12 | I9_PC_TILE12 | I9_PC_L3_12 | I9_PC_FLUSH_EN);
+    put(l, cab); put(l, fl);
     put(l, (fl & I9_PC_WRITE_IMM) ? dir & ~7u : 0); put(l, 0);
     put(l, lo); put(l, hi);
 }
@@ -753,17 +809,22 @@ int i9_lote_abrir(i9_lote_t *l, const i9_lote_cfg_t *c, uint32_t *cmd, int max, 
     pc_fim(l, I9_PC_DC_FLUSH);
     if (c->tlb) pc_fim(l, I9_PC_TLB_INVAL);
     for (int i = 0; i < c->n_wa; i++)
-        if (c->wa[i].tipo == I9_WA_CTX) lri(l, c->wa[i].reg, c->wa[i].mascarado ? masc(c->wa[i].set, c->wa[i].clr) : c->wa[i].set);
+        if (c->wa[i].tipo == I9_WA_CTX) lri(l, c->wa[i].reg, c->wa[i].mascarado == 1 ? masc(c->wa[i].set, c->wa[i].clr) : c->wa[i].set);
     if (c->gen < 12 && !c->sem_l3) lri(l, 0x7034u, 48u << 1 | 48u << 25);   /* L3CNTLREG: URB 48, ALL 48 (chv/Gen9 de Mesa) */
+    if (c->gen >= 12 && !c->sem_l3) lri(l, 0xB134u, 1u << 9);               /* L3ALLOC: L3 Full Way Allocation (iris_emit_l3_config sin cfg) */
+    if (c->gen >= 12) lri(l, 0x7010u, masc(1u << 14 | (c->zbits == 16 ? 1u << 9 : 0u), c->zbits == 16 ? 0u : 1u << 9));
+                                                                            /* COMMON_SLICE_CHICKEN1: sin RHWO (Wa_1508744258) y, con Z de 16
+                                                                             * bits, sin la optimización de planos del HiZ (Wa_14010455700) */
     lri(l, 0x20D8u, masc(1u << 4, 0));                          /* CS_DEBUG_MODE2: CONSTANT_BUFFER sin desplazamiento */
     if (c->gen == 9) lri(l, 0x7004u, masc((1u << 4) | (1u << 9) | (1u << 1), 0));
     for (int i = 0; i < c->n_aj; i++) lri(l, c->aj_reg[i], c->aj_val[i]);
     tempo(l, 1);
 
     /* ---- PIPELINE_SELECT 3D (flujos de antes, iris emit_pipeline_select) */
-    pc(l, I9_PC_RT_FLUSH | I9_PC_DEPTH_FLUSH | I9_PC_DC_FLUSH | I9_PC_CS_STALL, 0, 0, 0);
+    pc(l, I9_PC_RT_FLUSH | I9_PC_DEPTH_FLUSH | I9_PC_DC_FLUSH | I9_PC_CS_STALL | I9_PC_HDC12, 0, 0, 0);
     pc(l, I9_PC_TEX_INVAL | I9_PC_CONST_INVAL | I9_PC_STATE_INVAL | I9_PC_INST_INVAL, 0, 0, 0);
-    put(l, I9_PIPELINE_SELECT | (c->gen >= 12 ? 0x13u : 3u) << 8 | 0u);
+    /* Gen12: la máscara lleva también el bit 4 (Media Sampler DOP Clock Gate Enable), que iris pone a 1. */
+    put(l, I9_PIPELINE_SELECT | (c->gen >= 12 ? 0x13u << 8 | 1u << 4 : 3u << 8) | 0u);
 
     /* ---- STATE_BASE_ADDRESS: todo desde la zona, tamaños al máximo */
     pc_fim(l, I9_PC_RT_FLUSH | I9_PC_DEPTH_FLUSH | I9_PC_DC_FLUSH);
@@ -827,22 +888,47 @@ int i9_lote_abrir(i9_lote_t *l, const i9_lote_cfg_t *c, uint32_t *cmd, int max, 
     /* Z (mosaico Y, implícito en Gen9), sin esténcil ni HiZ. Antes, el cauce del Z parado. */
     pc_fim(l, I9_PC_DEPTH_STALL | I9_PC_DEPTH_FLUSH);
     put(l, I9_3DSTATE_DEPTH_BUFFER);
+    if (!c->z) {
+        /* D518: un destino v4 sin Z ni esténcil: SURFTYPE_NULL con D32_FLOAT, como iris sin búfer de profundidad */
+        put(l, 7u << 29 | (c->gen >= 12 ? 1u << 24 : 1u << 18)); zeros(l, 6);
+        put(l, c->gen >= 12 ? I9_3DSTATE_STENCIL_BUFFER_12 : I9_3DSTATE_STENCIL_BUFFER_9);
+        if (c->gen >= 12) { put(l, 7u << 29); zeros(l, 6); } else zeros(l, 4);
+    } else if (c->gen >= 12) {
+        /* D500, Gen12 (gen12.xml): el formato pasa a 26:24, el ancho a 14:1 y el alto a 30:17; el permiso de escritura
+         * del esténcil va en su propia orden. Sin HiZ, sin compresión y sin superficie de control (nada de CCS). */
+        put(l, 1u << 29 | 1u << 28 | (c->zbits == 16 ? 5u : 3u) << 24 | (c->z_passo - 1u));
+        put(l, c->z); put(l, 0);
+        put(l, (uint32_t)(c->alt - 1) << 17 | (uint32_t)(c->larg - 1) << 1);
+        zeros(l, 3);
+        /* Esténcil de Gen12: 8 palabras, 2D, en mosaico Y (isl_gfx6_filter_tiling: «Stencil requires Y»), con su ancho
+         * y alto; sin esténcil, SURFTYPE_NULL (7). */
+        put(l, I9_3DSTATE_STENCIL_BUFFER_12);
+        if (c->est) {
+            put(l, 1u << 29 | 1u << 28 | (c->est_passo - 1u)); put(l, c->est); put(l, 0);
+            put(l, (uint32_t)(c->alt - 1) << 17 | (uint32_t)(c->larg - 1) << 1);
+            zeros(l, 3);
+        } else { put(l, 7u << 29); zeros(l, 6); }
+    } else {
     put(l, 1u << 29 | 1u << 28 | (c->est ? 1u << 27 : 0u) | (c->zbits == 16 ? 5u : 3u) << 18 | (c->z_passo - 1u));
     put(l, c->z); put(l, 0);
     put(l, (uint32_t)(c->alt - 1) << 18 | (uint32_t)(c->larg - 1) << 4);
     zeros(l, 3);
-    if (c->gen >= 12) { put(l, 0x78060006u); zeros(l, 7); }
+    }
+    if (c->gen >= 12 || !c->z) { }
     else if (c->est) {                       /* D453: esténcil de 8 bits en mosaico W, aparte del Z */
         put(l, I9_3DSTATE_STENCIL_BUFFER_9); put(l, 1u << 31 | (c->est_passo - 1u)); put(l, c->est); put(l, 0); put(l, 0);
     } else { put(l, I9_3DSTATE_STENCIL_BUFFER_9); zeros(l, 4); }
     put(l, I9_3DSTATE_HIER_DEPTH_BUFFER); zeros(l, 4);
     put(l, I9_3DSTATE_CLEAR_PARAMS); zeros(l, 2);
+    /* Gen11+ (Wa_1408224581 de iris): un PIPE_CONTROL con escritura detrás del estado del Z y del esténcil. */
+    if (c->gen >= 11) pc(l, I9_PC_WRITE_IMM, c->scratch, 0, 0);
 
     /* Los vértices (búfer, elementos y SBE) los pone el primer dibujo de cada formato. */
     for (uint32_t i = 0; i < 8; i++) { put(l, I9_3DSTATE_VF_INSTANCING); put(l, i); put(l, 0); }
     put(l, I9_3DSTATE_VF_SGVS); put(l, 0);
     put(l, I9_3DSTATE_VF_TOPOLOGY); put(l, 4);                     /* TRILIST */
     l->topo = 4;
+    l->urb_tam = 1;
     put(l, I9_3DSTATE_VF); put(l, 0);
     put(l, I9_3DSTATE_VF_STATISTICS);
     tempo(l, 2);
@@ -867,7 +953,7 @@ static void vertices(i9_lote_t *l, uint8_t fmt, uint32_t base)
 {
     uint32_t passo = fmt == I9_FMT_V2 ? I9_VERT2_BYTES : I9_VERT_BYTES, nt = fmt == I9_FMT_V2 ? 4u : 1u;
     put(l, I9_3DSTATE_VERTEX_BUFFERS | 3u);
-    put(l, 1u << 14 | passo); put(l, l->c.vb + base); put(l, 0); put(l, l->c.vb_bytes - base);
+    put(l, (l->c.gen >= 12 ? 1u << 25 : 0u) | 1u << 14 | passo); put(l, l->c.vb + base); put(l, 0); put(l, l->c.vb_bytes - base);
     put(l, I9_3DSTATE_VERTEX_ELEMENTS | (2u * (4u + nt) - 1u));
     elem(l, FMT_RGBA32F, 0, VFC_0, VFC_0, VFC_0, VFC_0);            /* cabecera de la VUE */
     elem(l, FMT_RGBA32F, 0, VFC_SRC, VFC_SRC, VFC_SRC, VFC_SRC);    /* x, y, z, rhw */
@@ -961,6 +1047,8 @@ static bool estado_pixel(i9_lote_t *l, const i9_desenho_t *d)
         p[0] = l->o_rt;
         for (int u = 0; u < nt; u++) p[1 + u] = o_tx[u];
         if (l->erro) return false;
+        /* Gen11+ (Wa_1604061319 de iris): 3DSTATE_CONSTANT_PS antes de la tabla de enlaces (sin constantes). */
+        if (l->c.gen >= 11) { put(l, I9_3DSTATE_CONSTANT_PS); zeros(l, 10); }
         put(l, I9_3DSTATE_BINDING_TABLE_POINTERS_VS + (4u << 16)); put(l, o_bt);
         put(l, I9_3DSTATE_SAMPLER_STATE_POINTERS_PS); put(l, o_sm);
         put(l, I9_3DSTATE_BLEND_STATE_POINTERS); put(l, o_bl | 1u);
@@ -1082,7 +1170,7 @@ int i9_lote_desenho3(i9_lote_t *l, const i9_desenho_t *d, const i9_geo3_t *g)
         put(l, g->k_vs); put(l, 0);
         put(l, 0); put(l, 0); put(l, 0);
         put(l, 2u << 20 | (uint32_t)((g->n_atr + 1u) / 2u) << 11);
-        put(l, 63u << 23 | 1u << 2 | 1u << 0);
+        put(l, 63u << (l->c.gen >= 12 ? 22 : 23) | 1u << 2 | 1u << 0);   /* Gen12: el máximo de hilos en 31:22 */
         put(l, 1u << 21 | 3u << 16);
         l->v3_kvs = g->k_vs; l->v3_natr = g->n_atr;
         l->v3_estados++;
@@ -1102,7 +1190,7 @@ int i9_lote_desenho3(i9_lote_t *l, const i9_desenho_t *d, const i9_geo3_t *g)
     /* Los búferes (uno por atributo) y, si cambian, sus elementos y el SBE de siempre (6 atributos desde la ranura 2). */
     put(l, I9_3DSTATE_VERTEX_BUFFERS | (4u * g->n_atr - 1u));
     for (uint32_t k = 0; k < g->n_atr; k++) {
-        put(l, k << 26 | (uint32_t)(g->mocs & 0x3Fu) << 17 | 1u << 14 | g->vb[k].passo);
+        put(l, k << 26 | (l->c.gen >= 12 ? 1u << 25 : 0u) | (uint32_t)(g->mocs & 0x3Fu) << 17 | 1u << 14 | g->vb[k].passo);
         put(l, g->vb[k].dir); put(l, 0); put(l, g->vb[k].bytes);
     }
     uint32_t ve[2 * I9_VS_ATR_MAX];
@@ -1122,7 +1210,7 @@ int i9_lote_desenho3(i9_lote_t *l, const i9_desenho_t *d, const i9_geo3_t *g)
         }
         l->fmt = I9_FMT_V3;
     }
-    if (g->ib) { put(l, I9_3DSTATE_INDEX_BUFFER); put(l, 1u << 8 | (uint32_t)(g->mocs & 0x3Fu) << 1); put(l, g->ib); put(l, 0); put(l, g->ib_bytes); }
+    if (g->ib) { put(l, I9_3DSTATE_INDEX_BUFFER); put(l, 1u << 8 | (l->c.gen >= 12 ? 1u << 11 : 0u) | (uint32_t)(g->mocs & 0x3Fu) << 1); put(l, g->ib); put(l, 0); put(l, g->ib_bytes); }
     if (g->topologia != l->topo) { put(l, I9_3DSTATE_VF_TOPOLOGY); put(l, g->topologia); l->topo = g->topologia; }
     l->v3_tem = true;
     if (!estado_pixel(l, d)) return -1;
@@ -1136,9 +1224,456 @@ int i9_lote_fechar(i9_lote_t *l)
 {
     /* Fin: vaciar color, Z y datos con CS stall y, después, la marca (gen8_emit_fini_breadcrumb_rcs). */
     tempo(l, 3);
+    if (l->c.gen >= 12) {
+        /* D500, Gen12 (gen12_emit_fini_breadcrumb_rcs de i915): el vaciado completo (también la caché de mosaicos, que
+         * en Gen12 retiene lo dibujado, el L3 y el HDC) y, aparte, la escritura de la marca. */
+        pc(l, I9_PC_RT_FLUSH | I9_PC_DEPTH_FLUSH | I9_PC_DC_FLUSH | I9_PC_CS_STALL | I9_PC_TILE12 | I9_PC_L3_12 | I9_PC_FLUSH_EN |
+           I9_PC_HDC12, 0, 0, 0);
+        pc(l, I9_PC_CS_STALL | I9_PC_FLUSH_EN | I9_PC_WRITE_IMM | I9_PC_GGTT, l->c.marca_ggtt, l->c.marca, 0);
+    } else
     pc(l, I9_PC_RT_FLUSH | I9_PC_DEPTH_FLUSH | I9_PC_DC_FLUSH | I9_PC_CS_STALL | I9_PC_WRITE_IMM | I9_PC_GGTT,
        l->c.marca_ggtt, l->c.marca, 0);
     tempo(l, 4);
     if (l->n & 1) put(l, I9_MI_NOOP);
     return l->erro ? -1 : l->n;
+}
+
+/* ------------------------------------------------------------------ D518: comprobar los programas de gpu3d v4 */
+
+static void motivo_por(char *m, int nm, const char *s)
+{
+    if (!m || nm <= 0) return;
+    int i = 0;
+    for (; i + 1 < nm && s[i]; i++) m[i] = s[i];
+    m[i] = 0;
+}
+
+static uint32_t op_nop(int gen) { return gen >= 12 ? 96u : 126u; }
+
+static uint32_t campo(const uint32_t *w, unsigned hi, unsigned lo)
+{
+    uint64_t v = 0;
+    for (unsigned b = hi + 1; b-- > lo;) v = (v << 1) | ((w[b >> 5] >> (b & 31u)) & 1u);
+    return (uint32_t)v;
+}
+
+/* Bytes de un tipo de registro (0 si no se acepta): Gen9 gfx8_hw_type, Gen12 gfx12_hw_type; solo UD, D, UW, W y F. */
+static int tam_tipo4(uint32_t c, int gen)
+{
+    if (gen >= 12) return c == 2u || c == 6u || c == 0xAu ? 4 : c == 1u || c == 5u ? 2 : 0;
+    return c == 0u || c == 1u || c == 7u ? 4 : c == 2u || c == 3u ? 2 : 0;
+}
+static int reg_vs(uint32_t c) { return c == 0 ? 0 : c <= 5u ? 1 << (c - 1u) : -1; }
+static int reg_hs(uint32_t c) { return c == 0 ? 0 : 1 << (c - 1u); }
+
+/* Que la región (nr, sub, <vs;w,hs>, tipo) para «exec» canales no salga de g0-g127. */
+static bool regiao_ok(uint32_t nr, uint32_t sub, int vs, int w, int hs, int t, int exec)
+{
+    if (t <= 0 || vs < 0 || w <= 0 || w > 16) return false;
+    long max = 0;
+    for (int i = 0; i < exec; i++) {
+        long o = (long)((i / w) * vs + (i % w) * hs) * t;
+        if (o > max) max = o;
+    }
+    return (long)nr * 32 + (long)sub + max + t <= 128L * 32;
+}
+
+bool i4v4_validar(const void *blob, unsigned int n, unsigned int tipo, int gen, char *m, int nm)
+{
+    #define NAO4(s) do { motivo_por(m, nm, (s)); return false; } while (0)
+    if (!blob || n < sizeof(i4v4_cab_t) + 20u || (gen != 9 && gen != 12) || tipo > 1) NAO4("programa demasiado corto o etapa desconocida");
+    const i4v4_cab_t *c = (const i4v4_cab_t *)blob;
+    if (c->magia != I4V4_MAGIA || c->versao != I4V4_VERSAO || c->tipo != tipo || c->gen != (unsigned)gen) NAO4("cabecera: magia, version, etapa o generacion");
+    if (!c->ninst || c->ninst > I4V4_MAX_INST || n != sizeof *c + 16u * c->ninst + 4u) NAO4("cabecera: instrucciones");
+    const uint32_t *p = (const uint32_t *)(const void *)((const uint8_t *)blob + sizeof *c);
+    if (p[4u * c->ninst] != 0) NAO4("falta el 0 final");
+    if (c->npush > I4V4_MAX_PUSH || c->nuni > 2u * c->npush + 1u || c->namost > I4V4_MAX_AMOST || (c->cubo >> c->namost) ||
+        c->nvary > I4V4_MAX_VARY || c->grf_max > 128u)
+        NAO4("cabecera: constantes, samplers o varyings");
+    bool fs = tipo == 1;
+    uint32_t fim_ent;
+    if (!fs) {
+        if (c->grf_ent != 2u || c->natrib > I4V4_MAX_ATRIB || c->nranuras != ((2u + c->nvary + 1u) & ~1u) || c->flags) NAO4("cabecera de vertices");
+        fim_ent = 2u + c->npush + 4u * c->natrib;
+    } else {
+        if (c->natrib || c->nranuras || (c->flags & ~0xFu) || c->grf_ent != ((c->flags & I4V4_F_ZW) ? 6u : 4u)) NAO4("cabecera de fragmentos");
+        fim_ent = c->grf_ent + c->npush + 2u * c->nvary;
+    }
+    if (fim_ent > I4V4_GRF_EOT) NAO4("las entradas no caben en los registros");
+    unsigned eots = 0;
+    for (uint32_t i = 0; i < c->ninst; i++) {
+        const uint32_t *w = p + 4u * i;
+        uint32_t op = campo(w, 6, 0);
+        if (gen >= 12) {
+            /* los opcodes de Gen12 que cambian (opcode_descs de brw_eu.c) al número de Gen9 */
+            op = op == 97u ? 1u : op == 98u ? 2u : op == 101u ? 5u : op == 112u ? 16u : op == 96u ? 126u : op == 1u ? 1000u : op;
+        }
+        if (campo(w, 29, 29)) NAO4("instruccion compactada");
+        if (gen < 12 && campo(w, 8, 8)) NAO4("modo align16");
+        if (op == 1000u) {   /* sync.nop de Gen12, tal cual lo pone el traductor */
+            if ((w[0] & ~0xFF00u) != 0x80000001u || w[1] || w[2] || w[3]) NAO4("SYNC que no es sync.nop");
+            continue;
+        }
+        if (op == 126u) { if ((w[0] & ~0xFF00u) != op_nop(gen) || w[1] || w[2] || w[3]) NAO4("NOP con campos"); continue; }
+        uint32_t ex = gen >= 12 ? campo(w, 18, 16) : campo(w, 23, 21);
+        if (ex > 4u) NAO4("tamano de ejecucion");
+        int exec = 1 << ex;
+        uint32_t grupo = gen >= 12 ? campo(w, 21, 20) * 8u + campo(w, 19, 19) * 4u : campo(w, 13, 12) * 8u + campo(w, 11, 11) * 4u;
+        if (grupo + (uint32_t)exec > 16u) NAO4("grupo de canales");
+        switch (op) {
+        case 34u: case 36u: case 37u: case 39u: case 40u: case 41u: {
+            /* IF, ELSE, ENDIF, WHILE, BREAK, CONT: a una instrucción del programa */
+            if (exec != 8) NAO4("salto que no es de 8 canales");
+            int32_t jip = (int32_t)w[3], uip = (int32_t)w[2];
+            bool tem_uip = op == 34u || op == 36u || op == 40u || op == 41u;
+            if ((jip & 15) || (int64_t)i + jip / 16 < 0 || (int64_t)i + jip / 16 >= (int64_t)c->ninst) NAO4("salto fuera del programa (JIP)");
+            if (tem_uip && ((uip & 15) || (int64_t)i + uip / 16 < 0 || (int64_t)i + uip / 16 >= (int64_t)c->ninst)) NAO4("salto fuera del programa (UIP)");
+            if (op == 39u && jip >= 0) NAO4("WHILE hacia delante");
+            uint32_t dnr = gen >= 12 ? campo(w, 63, 56) : campo(w, 60, 53), df = gen >= 12 ? campo(w, 50, 50) : campo(w, 36, 35);
+            if (df != 0 || (dnr != 0 && !(op == 41u && dnr == 0x40u))) NAO4("destino de un salto");
+            continue;
+        }
+        case 49u: case 50u: {
+            /* SEND/SENDC: el muestreador (las dos etapas), la URB (vértices) o el RT write (fragmentos) */
+            uint32_t sfid, desc, dnr, snr, df, sf, eot;
+            if (gen >= 12) {
+                sfid = campo(w, 95, 92); eot = campo(w, 34, 34);
+                desc = campo(w, 123, 122) << 30 | campo(w, 71, 67) << 25 | campo(w, 55, 51) << 20 | campo(w, 121, 113) << 11 | campo(w, 91, 81);
+                dnr = campo(w, 63, 56); df = campo(w, 50, 50); snr = campo(w, 79, 72); sf = campo(w, 66, 66);
+                if (campo(w, 127, 124) || campo(w, 97, 96) || campo(w, 65, 64) || campo(w, 47, 35) || campo(w, 103, 99) ||
+                    campo(w, 98, 98) || campo(w, 111, 104) || campo(w, 49, 48))
+                    NAO4("SEND con descriptor extendido o segunda parte");
+            } else {
+                sfid = campo(w, 27, 24); eot = w[3] >> 31; desc = w[3] & 0x7FFFFFFFu;
+                dnr = campo(w, 60, 53); df = campo(w, 36, 35); snr = campo(w, 76, 69); sf = campo(w, 42, 41);
+                if (campo(w, 90, 89) != 3u || campo(w, 94, 91) || campo(w, 88, 85) || campo(w, 83, 80) || campo(w, 67, 64) ||
+                    campo(w, 79, 79) || campo(w, 63, 63) || campo(w, 77, 77))
+                    NAO4("SEND con descriptor extendido o indirecto");
+            }
+            if (sf != 1u || exec != 8) NAO4("SEND sin carga en los GRF");
+            uint32_t mlen = (desc >> 25) & 0xFu, rlen = (desc >> 20) & 0x1Fu, cab = (desc >> 19) & 1u;
+            if (desc >> 29) NAO4("descriptor con bits altos");
+            if (!mlen || snr + mlen > 128u) NAO4("carga del mensaje fuera de los GRF");
+            if (eot) {
+                if (i != c->ninst - 1u || snr < I4V4_GRF_EOT) NAO4("EOT que no es la ultima o desde menos de g112");
+                eots++;
+            }
+            if (sfid == 2u) {
+                uint32_t bti = desc & 0xFFu, am = (desc >> 8) & 0xFu, mt = (desc >> 12) & 0x1Fu, simd = (desc >> 17) & 3u;
+                if (eot || cab || simd != 1u || rlen != 4u || mlen > 4u || am >= c->namost || bti != (fs ? 1u + am : am) ||
+                    mt > 2u || (!fs && mt != 2u))
+                    NAO4("mensaje del muestreador no permitido");
+                if (df != 1u || dnr + 4u > 128u) NAO4("destino del muestreador");
+            } else if (sfid == 6u) {
+                uint32_t sl = (desc >> 4) & 0x7FFu;
+                if (fs || !cab || (desc & 0xFu) != 7u || rlen || ((mlen - 1u) & 3u) || sl + (mlen - 1u) / 4u > c->nranuras ||
+                    (desc & 0x78000u))
+                    NAO4("escritura de la URB no permitida");
+                if (df != 0u || dnr) NAO4("destino de la URB");
+            } else if (sfid == 5u) {
+                if (!fs || !eot || cab || mlen != 4u || rlen || (desc & 0xFFu) || ((desc >> 8) & 7u) != 4u || !((desc >> 12) & 1u) ||
+                    ((desc >> 13) & 1u) || ((desc >> 14) & 0xFu) != 12u || ((desc >> 18) & 1u))
+                    NAO4("RT write no permitido");
+                if (df != 0u || dnr) NAO4("destino del RT write");
+            } else NAO4("SEND a una funcion no permitida");
+            continue;
+        }
+        case 1u: case 2u: case 5u: case 16u: case 64u: case 65u: case 67u: case 69u: case 71u: case 56u: break;
+        default: NAO4("operacion no permitida");
+        }
+        /* ALU: direccionamiento directo, cada región dentro de g0-g127, el destino en un GRF, la bandera o nulo */
+        int nf = op == 1u || op == 67u || op == 69u || op == 71u ? 1 : 2;
+        if (op == 56u) {
+            uint32_t f = gen >= 12 ? campo(w, 95, 92) : campo(w, 27, 24);
+            if (f != 1u && f != 2u && f != 3u && f != 4u && f != 5u && f != 6u && f != 7u && f != 10u) NAO4("funcion de MATH no permitida");
+        }
+        uint32_t dmode, dfile, dtipo, dsub, dnr, dhs;
+        if (gen >= 12) { dmode = campo(w, 35, 35); dfile = campo(w, 50, 50); dtipo = campo(w, 39, 36); dsub = campo(w, 55, 51); dnr = campo(w, 63, 56); dhs = campo(w, 49, 48); }
+        else { dmode = campo(w, 63, 63); dfile = campo(w, 36, 35) == 1u ? 1u : campo(w, 36, 35) == 0u ? 0u : 9u; dtipo = campo(w, 40, 37); dsub = campo(w, 52, 48); dnr = campo(w, 60, 53); dhs = campo(w, 62, 61); }
+        if (dmode) NAO4("destino indirecto");
+        int dt = tam_tipo4(dtipo, gen);
+        if (dfile == 1u) {
+            if (!dhs || !regiao_ok(dnr, dsub, 0, exec, reg_hs(dhs), dt, exec)) NAO4("destino fuera de los GRF");
+        } else if (dfile == 0u) {
+            bool bandeira = (dnr == 0x30u || dnr == 0x31u) && op == 1u && exec == 1 && dt == 2 && !dsub;
+            if (dnr != 0u && !bandeira) NAO4("destino de arquitectura no permitido");
+        } else NAO4("fichero de destino");
+        for (int k = 0; k < nf; k++) {
+            uint32_t imm, mode, file, t, sub, nr, vs, wd, hs;
+            if (gen >= 12) {
+                imm = campo(w, 46u + (unsigned)k, 46u + (unsigned)k);
+                if (k == 0) { mode = campo(w, 80, 80); file = campo(w, 66, 66); t = campo(w, 43, 40); sub = campo(w, 71, 67); nr = campo(w, 79, 72); vs = campo(w, 87, 84); wd = campo(w, 83, 81); hs = campo(w, 65, 64); }
+                else { mode = campo(w, 112, 112); file = campo(w, 98, 98); t = campo(w, 91, 88); sub = campo(w, 103, 99); nr = campo(w, 111, 104); vs = campo(w, 119, 116); wd = campo(w, 115, 113); hs = campo(w, 97, 96); }
+            } else {
+                uint32_t f = k == 0 ? campo(w, 42, 41) : campo(w, 90, 89);
+                imm = f == 3u; file = f == 1u ? 1u : 0u;
+                if (f == 2u) NAO4("fichero de fuente");
+                if (k == 0) { mode = campo(w, 79, 79); t = campo(w, 46, 43); sub = campo(w, 68, 64); nr = campo(w, 76, 69); vs = campo(w, 88, 85); wd = campo(w, 84, 82); hs = campo(w, 81, 80); }
+                else { mode = campo(w, 111, 111); t = campo(w, 94, 91); sub = campo(w, 100, 96); nr = campo(w, 108, 101); vs = campo(w, 120, 117); wd = campo(w, 116, 114); hs = campo(w, 113, 112); }
+            }
+            if (imm) {
+                if (k == 0 && nf == 2) NAO4("inmediato en src0");
+                break;   /* el inmediato ocupa la palabra 3: no hay más fuentes detrás */
+            }
+            if (mode) NAO4("fuente indirecta");
+            if (file == 1u) {
+                if (!regiao_ok(nr, sub, reg_vs(vs), 1 << wd, reg_hs(hs), tam_tipo4(t, gen), exec)) NAO4("fuente fuera de los GRF");
+            } else if (nr != 0u) NAO4("fuente de arquitectura no permitida");
+        }
+    }
+    if (eots != 1u) NAO4("sin un EOT al final");
+    return true;
+    #undef NAO4
+}
+
+/* ------------------------------------------------------------------ D518: un dibujo de gpu3d v4 */
+
+int i4_cmp(int v) { return i9_cmp(v); }   /* el mismo orden de GL que G3D_CMP_* */
+int i4_fator(int f)
+{
+    /* ZERO ONE SRC_COLOR INV_SRC_COLOR DST_COLOR INV_DST_COLOR SRC_ALPHA INV_SRC_ALPHA DST_ALPHA INV_DST_ALPHA CONST_COLOR
+     * INV_CONST_COLOR CONST_ALPHA INV_CONST_ALPHA SRC_ALPHA_SATURATE (BLENDFACTOR_* de gen9.xml; los de v1-v2 de i9_fator2) */
+    static const int8_t t[15] = { 0x11, 0x01, 0x02, 0x12, 0x05, 0x15, 0x03, 0x13, 0x04, 0x14, 0x07, 0x17, 0x08, 0x18, 0x06 };
+    return f >= 0 && f < 15 ? t[f] : -1;
+}
+int i4_op_est(int e) { return e >= 0 && e < 8 ? e : -1; }   /* KEEP ZERO REPLACE INCRSAT DECRSAT INCR DECR INVERT: el mismo orden */
+
+uint32_t i4_f_de_double(uint32_t lo, uint32_t hi)
+{
+    uint32_t s = hi & 0x80000000u, ex = (hi >> 20) & 0x7FFu;
+    if (ex == 0x7FFu) return s | 0x7F800000u | (((hi & 0xFFFFFu) | lo) ? 0x400000u : 0u);
+    int e = (int)ex - 1023 + 127;
+    if (ex == 0 || e <= 0) return s;                 /* subnormales a 0 */
+    if (e >= 255) return s | 0x7F800000u;
+    uint32_t m = (hi & 0xFFFFFu) << 3 | lo >> 29, resto = lo & 0x1FFFFFFFu;
+    if (resto > 0x10000000u || (resto == 0x10000000u && (m & 1u))) m++;   /* al más próximo, empates al par */
+    uint32_t r = s | (uint32_t)e << 23;
+    return r + m;                                    /* un acarreo de la mantisa sube el exponente: sigue bien */
+}
+
+void i4_tex_disposicao(int larg, int alt, int niveis, uint32_t *passo, uint32_t *qpitch)
+{
+    int w, h;
+    i9_mip_tamanho(larg, alt, niveis < 1 ? 1 : niveis, &w, &h);
+    *passo = ((uint32_t)w * 4u + 63u) & ~63u;
+    *qpitch = ((uint32_t)h + 3u) & ~3u;
+}
+
+bool i9_lote_cabe4(const i9_lote_t *l)
+{
+    return !l->erro && l->n + I9_DESENHO4_PAL + I9_FIM_PAL <= l->max && l->est_n + I9_DESENHO4_EST <= l->est_max;
+}
+
+/* La superficie y el muestreador de una textura v4. */
+static void tex4(i9_lote_t *l, const i9_tex4_t *t, uint8_t mocs, uint32_t *s, uint32_t *q)
+{
+    surf_2d(s, t->dir, t->larg, t->alt, t->passo, mocs);
+    if (t->niveis > 1) s[5] |= (uint32_t)(t->niveis - 1u) & 15u;
+    if (t->cubo) {
+        /* SURFTYPE_CUBE, «Surface Array» y las seis caras, una cada QPitch filas (isl_surface_state.c: Depth = caras / 6 - 1) */
+        s[0] = (s[0] & ~(7u << 29)) | 3u << 29 | 1u << 28 | 0x3Fu;
+        s[1] |= (t->qpitch >> 2) & 0x7FFFu;
+    }
+    static const uint8_t modo[3] = { 0, 2, 1 };       /* REPEAT, CLAMP_TO_EDGE, MIRRORED_REPEAT -> TCM_WRAP, TCM_CLAMP, TCM_MIRROR */
+    uint32_t ms = t->cubo ? 2u : modo[t->wrap_s < 3 ? t->wrap_s : 1], mt = t->cubo ? 2u : modo[t->wrap_t < 3 ? t->wrap_t : 1];
+    bool mag = t->mag_img != 0, min = t->min_img != 0, mip = t->niveis > 1 && t->min_mip;
+    q[0] = 2u << 27 | (mip ? (t->min_mip == 2 ? 3u : 1u) << 20 : 0u) | (mag ? 1u << 17 : 0u) | (min ? 1u << 14 : 0u);
+    q[1] = mip ? (uint32_t)(t->niveis - 1u) << 16 : 0u;   /* Max LOD (U4.8); Min LOD 0; cubos sin «seamless» (PROGRAMMED) */
+    q[2] = l->o_borda;
+    q[3] = ms << 6 | mt << 3 | 2u << 0 | (mag ? 0x54000u : 0u) | (min ? 0x2A000u : 0u);
+}
+
+static uint32_t fmt_vf(int comps)
+{
+    return comps == 1 ? 0x0D8u : comps == 2 ? I9_VF_RG32F : comps == 3 ? I9_VF_RGB32F : I9_VF_RGBA32F;   /* R32_FLOAT ... */
+}
+
+int i9_lote_desenho4(i9_lote_t *l, const i9_des4_t *d)
+{
+    if (l->erro) return -1;
+    const i4v4_cab_t *vs = d->vs, *ps = d->ps;
+    if (!vs || !ps || vs->tipo != 0 || ps->tipo != 1 || (d->k_vs & 63u) || (d->k_ps & 63u) || !i9_lote_cabe4(l) ||
+        d->n_atr != vs->natrib || d->n_atr > I4V4_MAX_ATRIB || vs->namost > I4V4_MAX_AMOST || ps->namost > I4V4_MAX_AMOST ||
+        (vs->npush && (!d->cst_vs || (d->cst_vs & 31u))) || (ps->npush && (!d->cst_ps || (d->cst_ps & 31u))) ||
+        (d->topologia != 4 && d->topologia != 5 && d->topologia != 6) || !d->n || d->n > 0xFFFFFFu || d->cull > 3 || d->frente > 1 ||
+        (d->ib && d->ib_tam != 2 && d->ib_tam != 4) || (d->ib && (d->ib & 3u)) || ((d->z_on || d->est[0].on) && !l->c.z) ||
+        (d->est[0].on && !l->c.est)) {
+        l->erro = true;
+        return -1;
+    }
+    for (uint32_t k = 0; k < d->n_atr; k++)
+        if (!d->at[k].dir || (d->at[k].dir & 3u) || !d->at[k].bytes || d->at[k].passo > 2048u || (d->at[k].passo & 3u) ||
+            d->at[k].comps < 1 || d->at[k].comps > 4) { l->erro = true; return -1; }
+    for (int et = 0; et < 2; et++) {
+        const i4v4_cab_t *h = et ? ps : vs;
+        const i9_tex4_t *tt = et ? d->tf : d->tv;
+        for (uint32_t i = 0; i < h->namost; i++)
+            if (!tt[i].dir || tt[i].larg < 1 || tt[i].alt < 1 || (tt[i].passo & 63u) || (((h->cubo >> i) & 1u) != tt[i].cubo) ||
+                (tt[i].cubo && (tt[i].larg != tt[i].alt || (tt[i].qpitch & 3u)))) { l->erro = true; return -1; }
+    }
+    uint32_t *p;
+    /* ---- la geometría con el VS encendido (lo de v3): recorte, división por w y la vista */
+    if (!l->v3) {
+        pc_fim(l, 0);
+        put(l, I9_3DSTATE_CLIP); put(l, 1u << 18); put(l, 1u << 31 | 1u << 28); put(l, 0);
+        put(l, I9_3DSTATE_SF); put(l, 1u << 1); put(l, 0); put(l, 0);
+        l->v3 = true;
+    }
+    /* ---- la URB: las ranuras que escribe el VS o que lee el SBE (de 128 bytes como v1-v3 si caben en 8) */
+    uint32_t nsl = vs->nranuras, nf = 2u + ps->nvary;
+    if (nf > nsl) nsl = nf;
+    nsl = (nsl + 1u) & ~1u;
+    if (nsl < 4u) nsl = 4u;                          /* una salida al menos (Output Length >= 1) */
+    uint32_t tam = nsl <= 8u ? 1u : (nsl * 16u + 63u) / 64u - 1u;
+    if (tam != l->urb_tam) {
+        uint32_t ent = tam == 1u ? 512u : (65536u / ((tam + 1u) * 64u)) & ~7u;
+        pc_fim(l, 0);
+        put(l, I9_3DSTATE_URB_VS); put(l, 4u << 25 | tam << 16 | ent);
+        l->urb_tam = tam;
+    }
+    /* ---- el sombreador de vértices, sus constantes, texturas y muestreadores */
+    uint32_t o_btv = 0, o_smv = 0;
+    if (vs->namost) {
+        uint32_t o_s[I4V4_MAX_AMOST];
+        uint32_t *q;
+        o_smv = est_aloca(l, 16u * vs->namost, 32, &q);
+        for (uint32_t i = 0; i < vs->namost; i++) { o_s[i] = est_aloca(l, 64, 64, &p); tex4(l, &d->tv[i], d->mocs, p, q + 4 * i); }
+        o_btv = est_aloca(l, 4u * vs->namost, 32, &p);
+        for (uint32_t i = 0; i < vs->namost; i++) p[i] = o_s[i];
+    }
+    uint32_t nla = d->n_atr ? ((uint32_t)d->n_atr + 1u) / 2u : 1u;
+    put(l, I9_3DSTATE_VS);
+    put(l, d->k_vs); put(l, 0);
+    put(l, ((vs->namost + 3u) / 4u) << 27 | vs->namost << 18);
+    put(l, 0); put(l, 0);
+    put(l, 2u << 20 | nla << 11);
+    put(l, 63u << (l->c.gen >= 12 ? 22 : 23) | 1u << 2 | 1u << 0);
+    put(l, 1u << 21 | ((nsl - 2u + 1u) / 2u) << 16);
+    put(l, I9_3DSTATE_CONSTANT_VS); put(l, 0); put(l, vs->npush << 16);
+    zeros(l, 6);
+    put(l, vs->npush ? d->cst_vs : 0); put(l, 0);
+    put(l, I9_3DSTATE_BINDING_TABLE_POINTERS_VS); put(l, o_btv);
+    put(l, 0x782b0000u); put(l, o_smv);                                       /* 3DSTATE_SAMPLER_STATE_POINTERS_VS */
+    /* ---- atributos: un búfer cada uno (paso 0 = constante) y sus elementos; sin atributos, uno de relleno (0 0 0 1) */
+    if (d->n_atr) {
+        put(l, I9_3DSTATE_VERTEX_BUFFERS | (4u * d->n_atr - 1u));
+        for (uint32_t k = 0; k < d->n_atr; k++) {
+            put(l, k << 26 | (l->c.gen >= 12 ? 1u << 25 : 0u) | (uint32_t)(d->mocs & 0x3Fu) << 17 | 1u << 14 | d->at[k].passo);
+            put(l, d->at[k].dir); put(l, 0); put(l, d->at[k].bytes);
+        }
+        put(l, I9_3DSTATE_VERTEX_ELEMENTS | (2u * d->n_atr - 1u));
+        for (uint32_t k = 0; k < d->n_atr; k++) {
+            uint32_t c = d->at[k].comps;
+            put(l, k << 26 | 1u << 25 | fmt_vf((int)c) << 16);
+            put(l, VFC_SRC << 28 | (c >= 2 ? VFC_SRC : VFC_0) << 24 | (c >= 3 ? VFC_SRC : VFC_0) << 20 | (c >= 4 ? VFC_SRC : VFC_1F) << 16);
+        }
+    } else {
+        put(l, I9_3DSTATE_VERTEX_ELEMENTS | 1u);
+        put(l, 1u << 25 | FMT_RGBA32F << 16);
+        put(l, VFC_0 << 28 | VFC_0 << 24 | VFC_0 << 20 | VFC_1F << 16);
+    }
+    if (d->ib) {
+        put(l, I9_3DSTATE_INDEX_BUFFER);
+        put(l, (d->ib_tam == 4 ? 2u : 1u) << 8 | (l->c.gen >= 12 ? 1u << 11 : 0u) | (uint32_t)(d->mocs & 0x3Fu) << 1);
+        put(l, d->ib); put(l, 0); put(l, d->ib_bytes);
+    }
+    if (d->topologia != l->topo) { put(l, I9_3DSTATE_VF_TOPOLOGY); put(l, d->topologia); l->topo = d->topologia; }
+    /* ---- SBE: los varyings que interpola el PS (de la ranura 2 de la VUE) */
+    put(l, I9_3DSTATE_SBE);
+    put(l, 1u << 29 | 1u << 28 | ps->nvary << 22 | (ps->nvary ? (ps->nvary + 1u) / 2u : 1u) << 11 | 1u << 5);
+    put(l, 0); put(l, 0); put(l, 0xFFFFFFFFu); put(l, 0xFFFFFFFFu);
+    /* ---- recorte, caras y desplazamiento de polígonos */
+    put(l, I9_3DSTATE_RASTER);
+    put(l, 1u << 26 | (uint32_t)d->frente << 21 | (uint32_t)d->cull << 16 | (d->off_on ? 1u << 9 : 0u) | 1u << 1 | 1u << 0);
+    put(l, d->off_on ? d->off_unid : 0); put(l, d->off_on ? d->off_fator : 0); put(l, 0);
+    uint32_t o = est_aloca(l, 64, 64, &p);
+    for (int i = 0; i < 6; i++) p[i] = d->vp[i];
+    p[8] = 0xBF800000u; p[9] = 0x3F800000u; p[10] = 0xBF800000u; p[11] = 0x3F800000u;
+    p[12] = 0; p[13] = fbits(l->c.larg - 1); p[14] = 0; p[15] = fbits(l->c.alt - 1);
+    put(l, I9_3DSTATE_VIEWPORT_STATE_POINTERS_SF_CLIP); put(l, o);
+    uint32_t o_sc = est_aloca(l, 32, 32, &p);
+    if (d->tij_on) { p[0] = (uint32_t)d->ty0 << 16 | d->tx0; p[1] = (uint32_t)d->ty1 << 16 | d->tx1; }
+    else { p[0] = 0; p[1] = (uint32_t)(l->c.alt - 1) << 16 | (uint32_t)(l->c.larg - 1); }
+    put(l, I9_3DSTATE_SCISSOR_STATE_POINTERS); put(l, o_sc);
+    /* ---- mezcla, color constante, Z y esténcil de dos caras */
+    bool sep = d->mez && (d->f_orig != d->f_orig_a || d->f_dest != d->f_dest_a || d->eq != d->eq_a);
+    uint32_t fo = d->mez ? d->f_orig : 1u, fd = d->mez ? d->f_dest : 0x11u, fao = d->mez ? d->f_orig_a : 1u, fad = d->mez ? d->f_dest_a : 0x11u;
+    uint32_t eq = d->mez ? d->eq : 0u, eqa = d->mez ? d->eq_a : 0u;
+    uint32_t o_bl = est_aloca(l, 64, 64, &p);
+    p[0] = sep ? 1u << 30 : 0u;
+    p[1] = (d->mez ? 1u << 31 : 0u) | fo << 26 | fd << 21 | (eq & 7u) << 18 | fao << 13 | fad << 8 | (eqa & 7u) << 5 |
+           (d->mascara & 8u ? 0u : 1u << 3) | (d->mascara & 1u ? 0u : 1u << 2) | (d->mascara & 2u ? 0u : 1u << 1) | (d->mascara & 4u ? 0u : 1u << 0);
+    p[2] = 1u << 1 | 1u << 0 | 2u << 2;
+    uint32_t o_cc = est_aloca(l, 64, 64, &p);
+    for (int i = 0; i < 4; i++) p[2 + i] = d->cor_mez[i];
+    put(l, I9_3DSTATE_BLEND_STATE_POINTERS); put(l, o_bl | 1u);
+    put(l, I9_3DSTATE_CC_STATE_POINTERS); put(l, o_cc | 1u);
+    put(l, I9_3DSTATE_PS_BLEND);
+    put(l, 1u << 30 | (d->mez ? 1u << 29 : 0u) | fao << 24 | fad << 19 | fo << 14 | fd << 9 | (sep ? 1u << 7 : 0u));
+    put(l, I9_3DSTATE_WM_DEPTH_STENCIL);
+    uint32_t w1 = 0, w2 = 0, w3 = 0;
+    if (d->z_on) w1 |= 1u << 1 | (d->z_escrita ? 1u : 0u) | (uint32_t)(d->z_func & 7u) << 5;
+    if (d->est[0].on) {
+        const i9_est4_t *f = &d->est[0], *b = &d->est[1];
+        w1 |= 1u << 3 | 1u << 4 | ((f->masc_e || b->masc_e) ? 1u << 2 : 0u) | (uint32_t)(f->func & 7u) << 8 | (uint32_t)(b->func & 7u) << 20 |
+              (uint32_t)(f->falha & 7u) << 29 | (uint32_t)(f->zfalha & 7u) << 26 | (uint32_t)(f->zpassa & 7u) << 23 |
+              (uint32_t)(b->falha & 7u) << 17 | (uint32_t)(b->zfalha & 7u) << 14 | (uint32_t)(b->zpassa & 7u) << 11;
+        w2 = (uint32_t)f->masc_v << 24 | (uint32_t)f->masc_e << 16 | (uint32_t)b->masc_v << 8 | b->masc_e;
+        w3 = (uint32_t)f->ref << 8 | b->ref;
+    }
+    put(l, w1); put(l, w2); put(l, w3);
+    /* ---- el sombreador de píxeles: destino 0, texturas 1.., muestreadores, constantes */
+    uint32_t o_tf[I4V4_MAX_AMOST], o_smf = 0;
+    if (ps->namost) {
+        uint32_t *q;
+        o_smf = est_aloca(l, 16u * ps->namost, 32, &q);
+        for (uint32_t i = 0; i < ps->namost; i++) { o_tf[i] = est_aloca(l, 64, 64, &p); tex4(l, &d->tf[i], d->mocs, p, q + 4 * i); }
+    }
+    uint32_t o_btf = est_aloca(l, 4u * (1u + ps->namost), 32, &p);
+    p[0] = l->o_rt;
+    for (uint32_t i = 0; i < ps->namost; i++) p[1 + i] = o_tf[i];
+    if (l->erro) return -1;
+    put(l, I9_3DSTATE_CONSTANT_PS); put(l, 0); put(l, ps->npush << 16);
+    zeros(l, 6);
+    put(l, ps->npush ? d->cst_ps : 0); put(l, 0);
+    put(l, I9_3DSTATE_BINDING_TABLE_POINTERS_VS + (4u << 16)); put(l, o_btf);
+    put(l, I9_3DSTATE_SAMPLER_STATE_POINTERS_PS); put(l, o_smf);
+    put(l, I9_3DSTATE_PS);
+    put(l, d->k_ps); put(l, 0);
+    put(l, 1u << 30 | (1u + ps->namost) << 18 | ((ps->namost + 3u) / 4u) << 27);   /* Vector Mask Enable (lo de v1-v3) */
+    put(l, 0); put(l, 0);
+    put(l, 63u << 23 | (ps->npush ? 1u << 11 : 0u) | 1u << 0);
+    put(l, ps->grf_ent << 16);
+    zeros(l, 4);
+    put(l, I9_3DSTATE_PS_EXTRA);
+    put(l, 1u << 31 | ((ps->flags & I4V4_F_KILL) ? 1u << 28 : 0u) | ((ps->flags & I4V4_F_ZW) ? 1u << 24 | 1u << 23 : 0u) |
+           (ps->nvary ? 1u << 8 : 0u));
+    /* ---- el dibujo */
+    put(l, I9_3DPRIMITIVE); put(l, (d->ib ? 1u << 8 : 0u) | d->topologia); put(l, d->n); put(l, 0); put(l, 1); put(l, 0); put(l, 0);
+    /* lo que v1-v3 daban por puesto deja de valer (vértices, SBE, estado de píxeles, VS y constantes de v3) */
+    l->fmt = 0; l->tem_ult = false; l->v3_tem = false;
+    l->desenhos++;
+    l->v4_desenhos++;
+    return l->erro ? -1 : 0;
+}
+
+/* D518: la vista de GL (x, y, ancho, alto en píxeles; las filas del destino son la y de GL) y el Z ya calculado por la
+ * libsgl ((far - near) / 2 y (far + near) / 2) en la matriz de SF_CLIP_VIEWPORT: m00 m11 m22 m30 m31 m32. */
+void i4_vista(int x, int y, int w, int h, uint32_t z_escala, uint32_t z_trasl, uint32_t vp[6])
+{
+    vp[0] = fbits_q(w, 2); vp[1] = fbits_q(h, 2); vp[2] = z_escala;
+    vp[3] = fbits_q(2 * x + w, 2); vp[4] = fbits_q(2 * y + h, 2); vp[5] = z_trasl;
+}
+
+/* D518: un float (bits) de 0 a 1 a 8 bits, redondeado (el color de una limpieza por el camino de v1). */
+uint32_t i4_unorm8(uint32_t f)
+{
+    if (f & 0x80000000u) return 0;
+    if (f >= 0x3F800000u) return 255;
+    uint32_t e = f >> 23, m = (f & 0x7FFFFFu) | 0x800000u;
+    if (e < 100) return 0;
+    /* v = m * 2^(e - 150); v * 255 + 0,5 */
+    uint64_t v = (uint64_t)m * 255u;
+    uint32_t s = 150u - e;
+    return (uint32_t)((v + (1ull << (s - 1))) >> s);
 }

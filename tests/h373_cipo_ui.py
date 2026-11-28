@@ -7,7 +7,7 @@ Criterio:
   - marcadores: añadir, meter en una carpeta, barra de marcadores, exportar a HTML (Netscape) y volver a importar;
   - página de inicio propia con accesos rápidos y el buscador; historial con búsqueda (Ctrl+H);
   - gestor de descargas: un archivo que no es página se baja en segundo plano, con pausa y cancelar;
-  - descargas simultáneas 1, 4 y 12: con 1 se baja en serie, con N varios hilos bajan a la vez
+  - descargas simultáneas 1, 4 y 12: con 1 se baja en serie (un solo hilo hijo, D522), con N varios hilos bajan a la vez
     (lo mide el servidor y lo cuentan las líneas «cipo: descarga hilo TID» del log) y la página carga igual.
 """
 import http.server
@@ -310,7 +310,8 @@ def hilos(n):
             verificar(imagenes >= N_IMG, f"la página carga igual: {imagenes} imágenes decodificadas de {N_IMG}")
             verificar("cipo: erro" not in s, "sin errores de carga")
             if n == 1 or ef == 1:
-                verificar(not tids and Estado.maximo == 1, f"con 1 se baja en serie (hilos {len(tids)}, simultáneas en el servidor {Estado.maximo})")
+                # D522: con 1, un único hilo hijo de la pestaña baja en serie (la interfaz no espera a la red)
+                verificar(len(tids) <= 1 and Estado.maximo == 1, f"con 1 se baja en serie (hilos {len(tids)}, simultáneas en el servidor {Estado.maximo})")
             else:
                 verificar(len(tids) >= 2, f"varios hilos bajan (ids de hilo distintos en el log: {len(tids)}; cada lote lanza los suyos)")
                 verificar(2 <= Estado.maximo <= ef + 1, f"el servidor vio hasta {Estado.maximo} peticiones simultáneas")

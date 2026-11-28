@@ -564,3 +564,27 @@ msgstr "Export"
 msgid "Hay cambios sin guardar. ¿Salir sin guardar?"
 msgstr "There are unsaved changes. Quit without saving?"
 
+
+#: userland/capibara/editor/editor.c
+msgid "Duplicar nodos"
+msgstr "Duplicate nodes"
+
+#: userland/capibara/editor/editor.c
+msgid "Mover con flechas"
+msgstr "Move with arrow keys"
+
+#: userland/capibara/editor/editor.c
+msgid "Duplicar arrastrando"
+msgstr "Duplicate by dragging"
+
+#: userland/capibara/editor/editor.c
+msgid "Borrar rectángulo de casillas"
+msgstr "Erase tile rectangle"
+
+#: userland/capibara/editor/editor.c
+msgid "Rellenar casillas"
+msgstr "Fill tiles"
+
+#: userland/capibara/editor/editor.c
+msgid "Añadir sonido"
+msgstr "Add sound"

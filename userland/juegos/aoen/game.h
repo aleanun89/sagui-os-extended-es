@@ -12,6 +12,8 @@ typedef enum { MAP_ISLANDS, MAP_CONTINENTS, MAP_COASTAL, MAP_INLAND, MAP_HIGHLAN
 typedef enum {
 	/* edificios */
 	E_TOWN_CENTER, E_BARRACKS, E_HOUSE, E_GRANARY, E_STORAGE, E_FARM, E_ARCHERY, E_STABLE, E_TEMPLE, E_ACADEMY, E_GOVERNMENT, E_TOWER, E_MARKET, E_SIEGE, E_WALL, E_DOCK, E_WONDER,
+	/* D495: Castillo (investiga Pólvora) y Torre de bombardeo (cañón); van tras la Maravilla para no mover el resto de los edificios */
+	E_CASTLE, E_BOMBARD,
 	/* unidades */
 	E_VILLAGER, E_CLUBMAN, E_AXEMAN, E_SHORTSWORD, E_BOWMAN, E_IMPBOW, E_CHARIOT, E_SCOUT, E_CAVALRY, E_HEAVYCAV, E_HOPLITE, E_PRIEST,
 	/* máquinas de asedio (Taller de asedio, v8.5.4.7) */
@@ -21,15 +23,20 @@ typedef enum {
 	E_PHALANX, E_CENTURION, E_CATAPHRACT, E_HORSEARCHER,
 	/* comercio (v8.5.4.7): barco mercante (Muelle) y carro mercante (Mercado) */
 	E_TRADESHIP, E_TRADECART,
+	/* D495: Galeón cañonero (Muelle, Pólvora) */
+	E_GALLEON,
 	/* animales salvajes (unidades sin dueño) */
 	E_HORSE, E_ELEPHANT,
 	/* recursos */
 	E_BERRIES, E_GOLD, E_STONE, E_TREE, E_CARCASS, E_FISH, E_RELIC,
+	/* banco de perlas (D494, v8.5.7): da oro, solo lo recogen los barcos de pesca; va al final para que las partidas viejas sigan cargando */
+	E_PEARL,
 	E_TYPE_COUNT
 } EntType;
 
 #define NUM_UNIT_TYPES (E_ELEPHANT - E_VILLAGER + 1)
-#define NUM_BLD_TYPES (E_WONDER - E_TOWN_CENTER + 1)
+#define E_ULTIMO_EDIFICIO E_BOMBARD
+#define NUM_BLD_TYPES (E_ULTIMO_EDIFICIO - E_TOWN_CENTER + 1)
 
 typedef enum { AGE_STONE, AGE_TOOL, AGE_BRONZE, AGE_IRON, AGE_COUNT } Age;
 
@@ -44,7 +51,7 @@ typedef struct { int idx, gen; } Ref;
 typedef struct {
 	int alive, gen;
 	EntType type;
-	int owner;            /* jugador 0..7, -1 neutral */
+	int owner;            /* jugador 0..11, -1 neutral */
 	float x, y;           /* posición en el mundo (unidades de casilla, la casilla i cubre [i,i+1)) */
 	float hp, maxhp;
 	EntState state;
@@ -137,8 +144,6 @@ typedef struct {
 	int comercio_mejorado;      /* 1: barcos y carros mercantes con el modo intercambio además del oro */
 	int fuego_amigo;            /* D447, formato de partida 6: 1: el daño en área alcanza también a lo propio y lo aliado (0 por defecto) */
 } Setup;
-/* tamaño de Setup en las partidas guardadas con formato 5 (sin fuego_amigo): se cargan con fuego_amigo apagado */
-#define SETUP_TAM_V5 ((int)offsetof(Setup, fuego_amigo))
 
 typedef struct {
 	Setup setup;
@@ -154,7 +159,7 @@ typedef struct {
 	unsigned ganadores;     /* al acabar: jugadores del bando ganador (bit p), 0 si no se sabe (no se guarda) */
 	char msg[96];
 	float msg_t;
-	struct { float x0, y0, x1, y1, t; int kind; } shots[64]; /* flechas, virotes y piedras (kind: 0 flecha, 1 virote, 2 piedra, 3 piedra de fuego) */
+	struct { float x0, y0, x1, y1, t; int kind; } shots[64]; /* flechas, virotes y piedras (kind: 0 flecha, 1 virote, 2 piedra, 3 piedra de fuego, 4 bala de cañón) */
 	int nshots;
 	struct { float x, y, t; } impactos[24]; /* polvo y explosión donde cae una piedra de catapulta (solo se dibuja) */
 	int nimpactos;
@@ -215,7 +220,10 @@ typedef enum {
 	T_TOOLWORKING, T_BRONZE_AXE, T_MINING, T_DOMESTICATION, T_PLOW, T_LEATHER, T_SCALE,
 	T_BRONZE_WEAPONS, T_IRON_WEAPONS, T_BOW, T_COMPOSITE, T_CAVARMOR, T_MEDICINE,
 	T_ENGINEERING, T_BALLISTICS, T_ARCHITECTURE,
-	T_SENTRY, T_GUARD, T_BALLISTA_T, T_WALL_MED, T_FORTIFICATION, T_WHEEL, T_MONOTHEISM, T_FAITH, T_ASTRONOMY, T_MYSTICISM, T_LOGISTICS, T_COUNT
+	T_SENTRY, T_GUARD, T_BALLISTA_T, T_WALL_MED, T_FORTIFICATION, T_WHEEL, T_MONOTHEISM, T_FAITH, T_ASTRONOMY, T_MYSTICISM, T_LOGISTICS,
+	T_FISH_NETS, T_FISH_HULLS,   /* D494: mejoras del muelle para los barcos de pesca (recogida y velocidad); las partidas de formato 6 con perlas ya las traen en estos bits */
+	T_GUNPOWDER,   /* D495: Pólvora (Castillo): Torre de bombardeo y Galeón cañonero; tras las del Muelle para no mover los bits de las partidas con perlas */
+	T_COUNT
 } TechId;
 
 typedef struct {
@@ -228,6 +236,14 @@ typedef struct {
 
 extern const TechDef tech_def[T_COUNT];
 int has_tech(int player, int tech);
+/* Banco de perlas (D494): 10 000 de oro, solo los barcos de pesca (a 0,8 de la velocidad con que pescan), como mucho 4 a la vez */
+#define PERLA_ORO 10000
+#define PERLA_MAX_BARCOS 4
+#define PERLA_FACTOR 0.8f
+float pesca_mult_recogida(int player);    /* 1 + 0,20 (Redes de lino trenzado) + 0,25 (Cascos de cedro y buzos de apnea) */
+float pesca_mult_velocidad(int player);   /* 1 + 0,10 + 0,15 */
+float tasa_recoleccion(const Entity *e, EntType recurso);   /* unidades por segundo con que e recoge ese recurso (sin contar el límite de la carga) */
+int perla_ocupacion(int banco, int excepto);                /* barcos de pesca que tienen ese banco por objetivo (sin contar excepto) */
 int cmd_research(int player, Ref bld, int tech);
 float eff_attack(int player, EntType t, int vs_building);
 int eff_armor(int player, EntType t, int ranged);
@@ -249,6 +265,10 @@ float priest_fe(const Entity *e);       /* segundos que le faltan para volver a 
 extern int fuego_amigo;   /* 1: el daño en área de las catapultas alcanza también a lo propio y lo aliado, como en el AoE original (0 por defecto, regla propia de AoEN) */
 float unit_min_range(EntType t);         /* alcance mínimo (catapultas): más cerca no pueden disparar */            /* radio del daño de área (casillas), 0 si no tiene */
 int unit_tech_req(EntType t);            /* tecnología necesaria para entrenarla, -1 ninguna */
+int bld_tech_req(EntType t);             /* D495: tecnología necesaria para construirlo, -1 ninguna */
+int es_cannon(EntType t);                /* D495: dispara balas de cañón (galeón y torre de bombardeo) */
+float bombard_min_range(void);           /* D495: alcance mínimo de la torre de bombardeo */
+float cannon_splash(EntType t);          /* D495: radio de la explosión de la bala (casillas) */
 int pcolor(int player);                  /* color (0..7) del jugador */
 const char *dipl_name(int level);
 int cmd_diplomacy(int from, int to, int level);   /* devuelve 1 si el otro jugador acepta */
@@ -308,6 +328,7 @@ int world_volcar(const char *ruta);    /* D461: volcado de texto del estado, par
 extern int ord_red;                    /* D461: 1 con una partida multijugador en marcha (ordenes.c) */
 void cmd_target(Ref e, Ref target);   /* recolectar / atacar / construir / guarnecer según el objetivo */
 int cmd_build(int player, Ref worker, EntType t, int tx, int ty);
+int cmd_muro(int player, const Ref *workers, int n, int x0, int y0, int x1, int y1);   /* D530: muro arrastrado */
 int cmd_train(int player, Ref bld, EntType t);
 int cmd_cancel_train(int player, Ref bld, int index);
 int cmd_trade(int player, int sell_kind, int buy_kind); /* vende 100 de un recurso y compra otro, a través del mercado */

@@ -119,7 +119,11 @@ void  rede_alm_recarregar(void);                                      /* descart
 int   rede_alm_em_disco(void);                                        /* archivos de localStorage guardados */
 
 /* ---- WebSocket (ws.c) ---- */
-void ws_definir_trava(mutex_t *m);                   /* el cerrojo de la TLS del navegador */
+void ws_definir_trava(mutex_t *m);                   /* un cerrojo para la TLS (D522: ya no hace falta) */
+/* D522: quien quiera ver los WebSocket (el panel Red del Cipó). Se llama desde el hilo principal. */
+enum { WSO_ABRIR = 1, WSO_ABIERTO, WSO_ERROR, WSO_ENVIADA, WSO_RECIBIDA, WSO_CERRADO };
+typedef void (*ws_observador_t)(int id, int evento, const uint8_t *dados, int n, int tipo);   /* tipo: opcode o código de cierre */
+void ws_definir_observador(ws_observador_t f);
 int  ws_ativos(void);                                /* cuántos WebSocket hay abiertos */
 void ws_liberar_todos(void);
 int  ws_abrir(const char *url, const char *origem, const char *protocolos, char *erro, int emax);   /* id >= 0 */

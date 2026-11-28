@@ -28,6 +28,7 @@
  * enseñe en una ventana. Los ajustes de registros de /sistema/conf/gpu3d-<driver>.conf se
  * leen aquí, antes de encender, y se filtran con los rangos que declara el driver. */
 #include "gpu3d.h"
+#include "vigia.h"
 #include "bootinfo.h"
 #include "gui.h"
 #include "video.h"
@@ -45,6 +46,16 @@
 #include "virgl.h"
 
 static const gpu3d_driver_t *drv;
+/* D493: las funciones v4 del driver, solo si todas caen dentro del código del kernel (v4_validado); NULL: sin v4 */
+static const gpu3d_v4_driver_t *v4d;
+volatile bool gpu3d_depurar;
+static bool depurar_a_mao;   /* «gpu3d depurar» manda sobre el fichero */
+static void depurar_por(bool sim, const char *por)
+{
+    if (sim != gpu3d_depurar) klog("[GPU3D] depuracion del 3D (D493): %s (%s)\n", sim ? "encendida" : "apagada", por);
+    gpu3d_depurar = sim;
+    vigia_pedir(sim);
+}
 static pci_disp_t disp;
 static int geracao;
 static acel_tela_t tela;
@@ -314,6 +325,20 @@ static void diag_destino(const char *fase)
  * D390 para todos), solo dentro de los rangos que declara el driver. */
 static void ajustes_carregar(void)
 {
+    if (!depurar_a_mao) {
+        uint8_t *t = NULL;
+        uint32_t n = 0;
+        bool sim = false;
+        if (vfs_ler_inteiro("/sistema/conf/gpu3d.conf", &t, &n) >= 0 && t) {
+            /* una línea «depurar=si» (o «depurar si»), sin espacios delante; # comenta */
+            for (uint32_t i = 0; i + 10 <= n; i++)
+                if ((i == 0 || t[i - 1] == '\n') && !memcmp(t + i, "depurar", 7) && (t[i + 7] == '=' || t[i + 7] == ' ') &&
+                    t[i + 8] == 's' && t[i + 9] == 'i')
+                    sim = true;
+        }
+        if (t) kfree(t);
+        depurar_por(sim, "/sistema/conf/gpu3d.conf");
+    }
     memset(&gpu3d_ajustes, 0, sizeof gpu3d_ajustes);
     if (!drv || !drv->conf) return;
     char cam[64];
@@ -523,6 +548,27 @@ fim:
     return ok;
 }
 
+/* D493 (Amilo, 2026-11-26: EIP=0x20 al volver de una función v4): una tabla v4 con una función fuera del código del
+ * kernel (un campo por posición mal puesto, un puntero pisado) sería un salto a cualquier sitio en el anillo 0. Se
+ * comprueba una vez al elegir el driver: si algo no cae dentro, el driver sigue sin v4 (ES 2.0 por la CPU) y se dice. */
+extern const char _kernel_inicio[], _texto_fim[];
+static bool no_texto(const void *f) { return (const char *)f >= _kernel_inicio && (const char *)f < _texto_fim; }
+static const gpu3d_v4_driver_t *v4_validado(const gpu3d_driver_t *d)
+{
+    if (!d || !d->v4) return NULL;
+    const gpu3d_v4_driver_t *t = d->v4;
+    const void *const f[8] = { (const void *)t->caps, (const void *)t->programa, (const void *)t->recurso, (const void *)t->subir,
+                               (const void *)t->desenhar, (const void *)t->limpar, (const void *)t->ler, (const void *)t->soltar_tudo };
+    static const char *const nome[8] = { "caps", "programa", "recurso", "subir", "desenhar", "limpar", "ler", "soltar_tudo" };
+    for (int i = 0; i < 8; i++)
+        if (f[i] && !no_texto(f[i])) {
+            klog("[GPU3D] %s: la funcion v4 «%s» (%x) no esta en el codigo del kernel (%x-%x): sin gpu3d v4\n", d->nome, nome[i],
+                 (uint32_t)f[i], (uint32_t)_kernel_inicio, (uint32_t)_texto_fim);
+            return NULL;
+        }
+    return t;
+}
+
 /* ------------------------------------------------------------ encender */
 
 void gpu3d_iniciar(void)
@@ -563,7 +609,7 @@ void gpu3d_iniciar(void)
         } else if (d2 == &acel_intel_exec && geracao == 9) {
             /* D438: Intel Gen9 (Skylake ... Comet Lake; la UHD 620 8086:3ea0) por el RCS con execlists.
              * Sin probar en hardware: como las Radeon, NO se enciende con el primer uso salvo con
-             * --gpu3d=intel; «gpu3d probar» / «gpu3d encender» lo prueban. Gen11 y Gen12 aún no. */
+             * --gpu3d=intel; «gpu3d probar» / «gpu3d encender» lo prueban. Gen12: abajo (D500); Gen11 aún no. */
             drv = &gpu3d_intel9;
             snformatar(placa_nome, sizeof placa_nome, "Intel Gen9 %04x:%04x", disp.fabricante, disp.modelo);
             if (pedido == GPU3D_CAB_INTEL) {
@@ -572,6 +618,18 @@ void gpu3d_iniciar(void)
             } else {
                 estado = GPU3D_APAGADO;
                 snformatar(motivo, sizeof motivo, "%s: 3D apagado; no se enciende solo («gpu3d probar» lo comprueba y lo activa; --gpu3d=intel al grabar)", placa_nome);
+            }
+        } else if (d2 == &acel_intel_exec && geracao == 12) {
+            /* D500: Intel Gen12 (Tiger, Rocket y Alder Lake; la Iris Xe 8086:9a49) con el mismo driver que Gen9.
+             * EXPERIMENTAL y sin probar en hardware: apagado; solo «gpu3d probar» / «gpu3d encender» o --gpu3d=intel. */
+            drv = &gpu3d_intel9;
+            snformatar(placa_nome, sizeof placa_nome, "Intel Gen12 %04x:%04x", disp.fabricante, disp.modelo);
+            if (pedido == GPU3D_CAB_INTEL) {
+                estado = GPU3D_SIN_PROBAR;
+                snformatar(motivo, sizeof motivo, "%s: 3D EXPERIMENTAL sin probar todavia (--gpu3d=intel: se prueba con el primer uso)", placa_nome);
+            } else {
+                estado = GPU3D_APAGADO;
+                snformatar(motivo, sizeof motivo, "%s: 3D EXPERIMENTAL (D500) apagado; no se enciende solo («gpu3d probar --detalle» lo comprueba y lo activa)", placa_nome);
             }
         } else if (d2 == &acel_r600 && (geracao == 7 || geracao == 6)) {
             /* D284: Radeon R7xx; D357: también R6xx. Sin probar en hardware y el inicio carga microcódigo y
@@ -620,6 +678,7 @@ void gpu3d_iniciar(void)
         else
             snformatar(motivo, sizeof motivo, "ninguna tarjeta con driver 3D: SaguiGL por software");
     }
+    v4d = v4_validado(drv);
     klog("[GPU3D] %s: %s\n", drv ? drv->nome : "software", motivo);
 }
 
@@ -1392,7 +1451,7 @@ static int32_t op_dentro(uint32_t ptr, uint32_t n)
         if (p.a < 8 || p.b < 8 || p.a > GPU3D_MAX_LADO || p.b > GPU3D_MAX_LADO) return GPU3D_SEM_SUPORTE;
         if (estado == GPU3D_SIN_PROBAR && !ligar(NULL)) return GPU3D_SEM_SUPORTE;
         for (int i = 0; i < GPU3D_TEXTURAS; i++) drv->textura(i, 0, 0, NULL);
-        if (drv->v4 && drv->v4->soltar_tudo) drv->v4->soltar_tudo();   /* D480 */
+        if (v4d && v4d->soltar_tudo) v4d->soltar_tudo();   /* D480 */
         vb_soltar_todos();   /* D457 */
         n_vb_expulsos = n_vb_subidas = vb_kb_subidos = n_des3 = n_vert3 = 0;
         /* D425: c = bits de Z | bits de esténcil << 8. El esténcil va con un Z de 24 (Z24S8): un driver
@@ -1441,10 +1500,10 @@ static int32_t op_dentro(uint32_t ptr, uint32_t n)
         if (dest_vaga >= 0 && drv->destino) drv->destino(-1, alvo_z, 0);
         dest_vaga = -1;
         for (int i = 0; i < GPU3D_TEXTURAS; i++) drv->textura(i, 0, 0, NULL);
-        if (drv->v4 && drv->v4->soltar_tudo) {
+        if (v4d && v4d->soltar_tudo) {
             if (n_v4_des) klog("[GPU3D] v4 (D480): %u dibujos, %u limpiezas, %u subidas, %u lecturas, %u programas y %u recursos al soltar\n",
                                n_v4_des, n_v4_limpar, n_v4_subir, n_v4_ler, n_v4_prog, n_v4_rec);
-            drv->v4->soltar_tudo();
+            v4d->soltar_tudo();
             n_v4_des = n_v4_limpar = n_v4_subir = n_v4_ler = n_v4_prog = n_v4_rec = 0;
         }
         if (n_des3 || n_vb_subidas)
@@ -1718,33 +1777,43 @@ static int32_t op_dentro(uint32_t ptr, uint32_t n)
     }
     /* ---- D480: gpu3d v4 (sombreadores programables) ---- */
     case GPU3D_OP_V4_CAPS: {
-        if (!drv->v4 || !drv->v4->caps) return GPU3D_SEM_SUPORTE;
+        if (!v4d || !v4d->caps) return GPU3D_SEM_SUPORTE;
         if (!usuario_ok((void *)p.ptr, sizeof(gpu3d_v4_caps_t), true)) return ERRO_ENDERECO;
         gpu3d_v4_caps_t c;
         memset(&c, 0, sizeof c);
         c.versao = 4; c.max_lado = GPU3D_MAX_LADO; c.max_recursos = G3D4_RECURSOS; c.max_programas = G3D4_PROGRAMAS; c.max_bytes = G3D4_BYTES_MAX;
-        r = drv->v4->caps(&c); que = "preguntar las capacidades v4";
+        r = v4d->caps(&c); que = "preguntar las capacidades v4";
         if (r == G3D_OK) { c.bits |= G3D4_C_V4; *(gpu3d_v4_caps_t *)p.ptr = c; }
         break;
     }
     case GPU3D_OP_V4_INFORME:
+        if (p.a == 3) {
+            /* D490: una línea de texto de la libsgl (autoprueba escena a escena, es20demo --informe): ptr, b = longitud */
+            char t[160];
+            uint32_t n = p.b < sizeof t ? p.b : sizeof t - 1;
+            if (!p.ptr || !usuario_ok((void *)p.ptr, n, false)) return ERRO_ENDERECO;
+            for (uint32_t i = 0; i < n; i++) { char ch = ((const char *)p.ptr)[i]; t[i] = ch >= ' ' || ch < 0 ? ch : ' '; }
+            t[n] = 0;
+            klog("[GPU3D] v4 (libsgl): %s\n", t);
+            return 0;
+        }
         klog("[GPU3D] autoprueba v4 (libsgl, contra la CPU): %s, %u pixeles distintos, caras de frente %s\n", p.a == 1 ? "BIEN" : "MAL", p.b, p.c ? "invertidas por la GPU (se compensa)" : "como en ES 2.0");
         return 0;
     case GPU3D_OP_V4_PROGRAMA: {
-        if (!drv->v4 || !drv->v4->programa) return GPU3D_SEM_SUPORTE;
+        if (!v4d || !v4d->programa) return GPU3D_SEM_SUPORTE;
         if (p.a >= G3D4_PROGRAMAS) return ERRO_INVALIDO;
-        if (!p.ptr) { r = drv->v4->programa(p.a, NULL, 0, NULL, 0); que = "soltar un programa v4"; break; }
+        if (!p.ptr) { r = v4d->programa(p.a, NULL, 0, NULL, 0); que = "soltar un programa v4"; break; }
         if (!usuario_ok((void *)p.ptr, sizeof(gpu3d_v4_prog_t), false)) return ERRO_ENDERECO;
         gpu3d_v4_prog_t g = *(const gpu3d_v4_prog_t *)p.ptr;
         if (g.nvs < 8 || g.nfs < 8 || g.nvs > G3D4_TGSI_MAX || g.nfs > G3D4_TGSI_MAX) return GPU3D_SEM_SUPORTE;
         if (!usuario_ok((void *)g.vs, g.nvs, false) || !usuario_ok((void *)g.fs, g.nfs, false)) return ERRO_ENDERECO;
         if (((const char *)g.vs)[g.nvs - 1] || ((const char *)g.fs)[g.nfs - 1]) return ERRO_INVALIDO;
-        r = drv->v4->programa(p.a, (const char *)g.vs, g.nvs, (const char *)g.fs, g.nfs); que = "crear un programa v4";
+        r = v4d->programa(p.a, (const char *)g.vs, g.nvs, (const char *)g.fs, g.nfs); que = "crear un programa v4";
         if (r == G3D_OK) n_v4_prog++;
         break;
     }
     case GPU3D_OP_V4_RECURSO: {
-        if (!drv->v4 || !drv->v4->recurso) return GPU3D_SEM_SUPORTE;
+        if (!v4d || !v4d->recurso) return GPU3D_SEM_SUPORTE;
         if (!usuario_ok((void *)p.ptr, sizeof(gpu3d_v4_rec_t), false)) return ERRO_ENDERECO;
         gpu3d_v4_rec_t g = *(const gpu3d_v4_rec_t *)p.ptr;
         if (g.id == 0 || g.id >= G3D4_RECURSOS || g.tipo < G3D4_R_TEX2D || g.tipo > G3D4_R_ZE) return ERRO_INVALIDO;
@@ -1753,32 +1822,32 @@ static int32_t op_dentro(uint32_t ptr, uint32_t n)
             if (g.tipo == G3D4_R_ZE && ((g.zbits != 16 && g.zbits != 24) || g.estencil > 1)) return ERRO_INVALIDO;
             if (g.tipo == G3D4_R_CUBO && g.larg != g.alt) return GPU3D_SEM_SUPORTE;
         }
-        r = drv->v4->recurso(&g); que = "crear un recurso v4";
+        r = v4d->recurso(&g); que = "crear un recurso v4";
         if (r == G3D_OK) n_v4_rec++;
         break;
     }
     case GPU3D_OP_V4_SUBIR: {
-        if (!drv->v4 || !drv->v4->subir) return GPU3D_SEM_SUPORTE;
+        if (!v4d || !v4d->subir) return GPU3D_SEM_SUPORTE;
         if (!usuario_ok((void *)p.ptr, sizeof(gpu3d_v4_subir_t), false)) return ERRO_ENDERECO;
         gpu3d_v4_subir_t g = *(const gpu3d_v4_subir_t *)p.ptr;
         if (g.id == 0 || g.id >= G3D4_RECURSOS || g.nivel >= G3D4_NIVEIS || g.face > 5 || !g.larg || !g.alt || g.larg > GPU3D_MAX_LADO ||
             g.alt > GPU3D_MAX_LADO || g.x > GPU3D_MAX_LADO || g.y > GPU3D_MAX_LADO || g.passo < g.larg * 4) return ERRO_INVALIDO;
         if (!usuario_ok((void *)g.dados, (g.alt - 1) * g.passo + g.larg * 4, false)) return ERRO_ENDERECO;
-        r = drv->v4->subir(&g); que = "subir pixeles v4";
+        r = v4d->subir(&g); que = "subir pixeles v4";
         if (r == G3D_OK) n_v4_subir++;
         break;
     }
     case GPU3D_OP_V4_LIMPAR: {
-        if (!drv->v4 || !drv->v4->limpar) return GPU3D_SEM_SUPORTE;
+        if (!v4d || !v4d->limpar) return GPU3D_SEM_SUPORTE;
         if (!usuario_ok((void *)p.ptr, sizeof(gpu3d_v4_limpar_t), false)) return ERRO_ENDERECO;
         gpu3d_v4_limpar_t g = *(const gpu3d_v4_limpar_t *)p.ptr;
         if (g.alvo_cor >= G3D4_RECURSOS || g.alvo_ze >= G3D4_RECURSOS || (g.mascara & ~7u)) return ERRO_INVALIDO;
-        r = drv->v4->limpar(&g); que = "limpiar v4";
+        r = v4d->limpar(&g); que = "limpiar v4";
         if (r == G3D_OK) n_v4_limpar++;
         break;
     }
     case GPU3D_OP_V4_LER: {
-        if (!drv->v4 || !drv->v4->ler) return GPU3D_SEM_SUPORTE;
+        if (!v4d || !v4d->ler) return GPU3D_SEM_SUPORTE;
         if (!usuario_ok((void *)p.ptr, sizeof(gpu3d_v4_ler_t), false)) return ERRO_ENDERECO;
         gpu3d_v4_ler_t g = *(const gpu3d_v4_ler_t *)p.ptr;
         if (g.rec == 0 || g.rec >= G3D4_RECURSOS || !g.larg || !g.alt || g.larg > GPU3D_MAX_LADO || g.alt > GPU3D_MAX_LADO ||
@@ -1786,12 +1855,12 @@ static int32_t op_dentro(uint32_t ptr, uint32_t n)
         /* cada fila dentro de la memoria del programa (el paso puede ser negativo) */
         for (uint32_t j = 0; j < g.alt; j += (j + 1 < g.alt ? g.alt - 1 : 1))
             if (!usuario_ok((void *)(g.dest + (uint32_t)((int32_t)j * g.passo)), g.larg * 4, true)) return ERRO_ENDERECO;
-        r = drv->v4->ler(&g); que = "leer un recurso v4";
+        r = v4d->ler(&g); que = "leer un recurso v4";
         if (r == G3D_OK) n_v4_ler++;
         break;
     }
     case GPU3D_OP_V4_DESENHAR: {
-        if (!drv->v4 || !drv->v4->desenhar) return GPU3D_SEM_SUPORTE;
+        if (!v4d || !v4d->desenhar) return GPU3D_SEM_SUPORTE;
         if (!usuario_ok((void *)p.ptr, sizeof(gpu3d_v4_des_t), false)) return ERRO_ENDERECO;
         const gpu3d_v4_des_t *g = (const gpu3d_v4_des_t *)p.ptr;
         if (g->programa >= G3D4_PROGRAMAS || g->modo > G3D4_PRIM_LEQUE || g->natrib > G3D4_ATRIBS || g->alvo_cor == 0 ||
@@ -1814,12 +1883,19 @@ static int32_t op_dentro(uint32_t ptr, uint32_t n)
         if (g->tipo_ind && (!usuario_ok((void *)g->indices, g->n * g->tipo_ind, false) || (g->indices & 3))) return ERRO_ENDERECO;
         for (int e = 0; e < 2; e++)
             if (g->nunif[e] && !usuario_ok((void *)g->unif[e], g->nunif[e] * 16, false)) return ERRO_ENDERECO;
-        r = drv->v4->desenhar(g); que = "dibujar v4";
+        r = v4d->desenhar(g); que = "dibujar v4";
         if (r == G3D_OK) { n_v4_des++; n_tri += g->n / 3; n_lotes++; }
         break;
     }
     default:
         return ERRO_INVALIDO;
+    }
+    if (vigia_pisada()) {
+        /* D493: la pila del driver cambió sin que la CPU lo viera (otra CPU o la GPU): ya se devolvió a su sitio */
+        char m[96];
+        snformatar(m, sizeof m, "la pila del driver se piso al %s (otra CPU o la GPU; [VIGIA] en dmesg)", que ? que : "?");
+        falha(m);
+        return ERRO_TEMPO;
     }
     if (r == G3D_FALHA) {
         char m[80];
@@ -1847,7 +1923,7 @@ int32_t gpu3d_info(uint32_t ptr, uint32_t n)
     v->triangulos = n_tri; v->lotes = n_lotes; v->quadros = n_quadros; v->falhas = n_falhas; v->recusas = n_recusas;
     v->us_autoprova = us_autoprova;
     if (drv && drv->memoria && estado == GPU3D_ATIVO) drv->memoria(&v->memoria_kb, &v->livre_kb);
-    v->variante = variante_real(&v->reservado[0]);   /* D358: bits GPU3D_VAR_*; reservado[0] = KB de RAM en el GTT */
+    v->variante = variante_real(&v->reservado[0]) | (gpu3d_depurar ? GPU3D_VAR_DEPURAR : 0u);   /* D358: bits GPU3D_VAR_*; reservado[0] = KB de RAM en el GTT */
     v->prazo_ms = GPU3D_PRAZO_MS;
     v->pontos = pontos; v->tri_s = tri_s; v->kpix_s = kpix_s;
     if (estado == GPU3D_ATIVO) { v->reservado[1] = capas.bits; v->reservado[2] = capas.unidades; }   /* D425 */
@@ -1969,6 +2045,7 @@ int32_t gpu3d_prova(uint32_t ptr, uint32_t n)
 
 int32_t gpu3d_ctl(uint32_t op)
 {
+    if (op == 7 || op == 8) { depurar_a_mao = true; depurar_por(op == 8, "gpu3d depurar"); return 0; }   /* D493 */
     if (!drv || estado == GPU3D_DESATIVADO || estado == GPU3D_SEM_GPU) return ERRO_INVALIDO;
     if (op_hilo_vivo()) return ERRO_OCUPADO;   /* D436: un programa está dentro de una orden (cediendo la CPU) */
     if (op == 0) {

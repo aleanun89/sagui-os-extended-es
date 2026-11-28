@@ -40,7 +40,7 @@ static const char *vic_desc[] = {
 static const int tiempo_values[] = { 15, 30, 45, 60, 90, 120 };
 
 ConfPartida su = { .players = 4, .map = 0, .size = 2, .tiempo = 1, .victoria = VIC_STANDARD, .compartida = 1, .recursos_mapa = 1, .recursos = 0, .popcap = 4, .seed = 1,
-	.diff = { 1, 1, 1, 1, 1, 1, 1, 1 }, .civ = { 0, 1, 2, 3, 4, 5, 6, 7 }, .team = { 0 }, .color = { 1, 2, 3, 4, 5, 6, 7, 8 }, .res = { 2, 2, 2, 2 } };
+	.diff = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 }, .civ = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1 }, .team = { 0 }, .color = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }, .res = { 2, 2, 2, 2 } };
 
 void new_seed(void) { su.seed = (int)(SDL_GetTicks() * 2654435761u) & 0x7fffffff; if (su.seed < 1) su.seed = 1; }
 
@@ -165,7 +165,7 @@ static void dibujar_prevista(int x, int y, int w, int h) {
 		float u = prev_ini[p][0], v = prev_ini[p][1];
 		int mx = x + (int)((u + v) * 0.5f * w), my = y + (int)((0.5f + (u - v) * 0.5f) * h);
 		gfx_fill(mx - 6, my - 6, 13, 13, gfx_rgb(10, 8, 6));
-		gfx_fill(mx - 5, my - 5, 11, 11, col_player[(su.color[p] - 1) & 7]);
+		gfx_fill(mx - 5, my - 5, 11, 11, col_player[(su.color[p] - 1 + MAX_PLAYERS) % MAX_PLAYERS]);
 		char b[4]; snprintf(b, sizeof b, "%d", p + 1);
 		gfx_text(mx - 2, my - 3, b, gfx_rgb(10, 8, 6), 1);
 	}
@@ -195,6 +195,7 @@ static void columna_jugadores(int x, int y, int w, int h) {
 	gfx_ts(x + 134 - gfx_t_w(buf, 1) / 2 + 4, y + 4, buf, COL_CREAM, 1);
 	if (button(x + 150, y, 26, 24, "+", su.players < MAX_PLAYERS, 1)) {
 		++su.players;
+		if (su.players > 8 && su.size < 2) su.size = 2;   /* con más de 8 jugadores el mapa pequeño no da sitio a los inicios */
 		su.color[su.players - 1] = color_libre(su.players - 1, 0) ? color_libre(su.players - 1, 1) : su.color[su.players - 1];
 	}
 	if (button(x + w - 150, y, 150, 24, "Equipos al azar", su.players > 2, 1)) {
@@ -221,7 +222,7 @@ static void columna_jugadores(int x, int y, int w, int h) {
 		/* color: clic, el siguiente libre; clic derecho, el anterior */
 		int over = hit(xc, yy + 1, cw_col, 24);
 		gfx_fill(xc, yy + 1, cw_col, 24, gfx_rgb(10, 8, 6));
-		gfx_fill(xc + 3, yy + 4, cw_col - 6, 18, col_player[(su.color[i] - 1) & 7]);
+		gfx_fill(xc + 3, yy + 4, cw_col - 6, 18, col_player[(su.color[i] - 1 + MAX_PLAYERS) % MAX_PLAYERS]);
 		bevel(xc, yy + 1, cw_col, 24, over ? COL_CREAM : COL_GOLD);
 		if (over) {
 			tip_simple((Rect){ xc, yy + 1, cw_col, 24 }, "Color", "Clic: el siguiente libre. Clic derecho: el anterior.");
@@ -552,19 +553,19 @@ void draw_options(void) {
 		y += 4 * 28 + 8;
 #ifdef SAGUI_AOEN
 		/* resolución de dibujo: en pantalla completa se dibuja a menos píxeles y el sistema amplía (más cuadros por segundo) */
-		static const int esc[] = { 100, 75, 50 };
-		static const char *escn[] = { "100 % (nativa)", "75 %", "50 %" };
-		int ei = app.escala_dibujo <= 50 ? 2 : app.escala_dibujo <= 75 ? 1 : 0;
+		static const int esc[] = { 100, 75, 50, ESCALA_ALTO_768 };
+		static const char *escn[] = { "100 % (nativa)", "75 %", "50 %", "Tamaño real → 768" };
+		int ei = app.escala_dibujo == ESCALA_ALTO_768 ? 3 : app.escala_dibujo <= 50 ? 2 : app.escala_dibujo <= 75 ? 1 : 0;
 		gfx_ts(px + 30, y + 5, "Resolución de dibujo:", COL_CREAM, 1);
 		if ((c = cycler(cx, y, cw, escn[ei]))) {
-			ei = (ei + c + 3) % 3; app.escala_dibujo = esc[ei]; cfg_set_int("escala_dibujo", app.escala_dibujo);
+			ei = (ei + c + 4) % 4; app.escala_dibujo = esc[ei]; cfg_set_int("escala_dibujo", app.escala_dibujo);
 			if (app.fullscreen) apply_fullscreen();
 		}
 		y += 34;
 #endif
 		texto_ajustado(px + 30, y, pw - 60, "Equipos lentos: sin efectos, como el AoEN original. Normal: los baratos. Completo: todo. "
 #ifdef SAGUI_AOEN
-			"La resolución de dibujo solo cuenta en pantalla completa: al 50 % se dibuja la cuarta parte de los píxeles."
+			"La resolución de dibujo solo cuenta en pantalla completa: al 50 % se dibuja la cuarta parte de los píxeles. «Tamaño real → 768» dibuja con 768 de alto y el ancho de tu pantalla (1920x1080: 1365x768) y el sistema lo amplía."
 #endif
 			, COL_DIM, MAX(0, MIN(3, (py + ph - 60 - y) / 16)));
 	} else if (opt_page == 1) {

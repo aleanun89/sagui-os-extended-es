@@ -85,6 +85,7 @@ uint32_t hw_video_memoria_kb(void) { return video.memoria_kb; }
 void hw_video_atualizar(uint32_t modo)
 {
     video.modo = modo;
+    video.grafico = info_boot.vesa_ativo;   /* D510: con el framebuffer alto se activa después de la captura */
     video.largura = info_boot.vesa_largura;
     video.altura = info_boot.vesa_altura;
     video.bpp = info_boot.vesa_bpp;

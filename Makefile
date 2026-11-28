@@ -55,7 +55,12 @@ CHECK_ELF32 := tools/elf32.py
 # entorno local las define (D184: NetSurf compilaba contra la glibc sin aviso).
 # Lo de dentro del SaguiOS no ve esas rutas; las herramientas que corren en el
 # PC (HOSTCC) las reciben explícitamente en HOST_CPATH (D191).
+# Se calcula en el make de fuera y se exporta: los make de dentro ($(MAKE) SEM_GPL=1 ..., entrega-sin-gpl) ya no
+# reciben CPATH y, sin esto, sus herramientas del PC se quedaban sin cabeceras (WSL sin glibc en /usr/include).
+ifeq ($(origin HOST_CPATH),undefined)
 HOST_CPATH := $(CPATH)
+endif
+export HOST_CPATH
 unexport CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH
 override CPATH :=
 override C_INCLUDE_PATH :=
@@ -106,6 +111,9 @@ FIRMWARE_RAMDISK :=
 FIRMWARE_RADEON :=
 FIRMWARE_BT_RTL :=
 FIRMWARE_BT_ATH :=
+FIRMWARE_AIC8800 :=
+FIRMWARE_IWLWIFI :=
+FIRMWARE_IBT :=
 else
 # D409: los pinchos experimentales (RTL8188CU/8192CU y RT2870/RT3070/RT5370): firmware de
 # linux-firmware con su licencia al lado (tools/firmware_wifi_usb.sh los baja y comprueba).
@@ -120,6 +128,15 @@ FIRMWARE_BT_ATH := $(wildcard firmware/atheros/ar3k/*.dfu)
 # D284/D287: microcódigo del procesador de órdenes (CP) de las Radeon (R7xx y R520_cp.bin de las R5xx),
 # de linux-firmware (tools/firmware_radeon.sh y tools/firmware_r5xx.sh), en /lib/firmware/radeon.
 FIRMWARE_RADEON := $(wildcard firmware/radeon/*.bin) firmware/radeon/LICENSE.radeon.txt
+# D499: el del Aicsemi AIC8800 (licencia sin aclarar): nunca en git ni en las públicas. Solo si hay
+# INPUT_SHARE (las privadas) y tools/aic8800_firmware.sh lo dejó en $(INPUT_SHARE)/firmware/aic8800D80.
+FIRMWARE_AIC8800 = $(if $(INPUT_SHARE),$(wildcard $(INPUT_SHARE)/firmware/aic8800D80/*.bin))
+# D516: el de las Intel AX201/AX210 (linux-firmware, redistribuible, LICENCE.iwlwifi_firmware al lado). Por ahora
+# solo en las privadas (con INPUT_SHARE), como pidió el mantenedor: tools/iwlwifi_firmware.sh lo deja en
+# $(INPUT_SHARE)/firmware/iwlwifi. Con «=» (no «:=»): INPUT_SHARE puede llegar después.
+FIRMWARE_IWLWIFI = $(if $(INPUT_SHARE),$(wildcard $(INPUT_SHARE)/firmware/iwlwifi/*.ucode $(INPUT_SHARE)/firmware/iwlwifi/*.pnvm $(INPUT_SHARE)/firmware/iwlwifi/LICENCE.iwlwifi_firmware))
+# D516: el del Bluetooth de esas tarjetas (ibt-*.sfi/.ddc, LICENCE.ibt_firmware) en /lib/firmware/intel, igual.
+FIRMWARE_IBT = $(if $(INPUT_SHARE),$(wildcard $(INPUT_SHARE)/firmware/intel/ibt-* $(INPUT_SHARE)/firmware/intel/LICENCE.ibt_firmware))
 endif
 # D259: PUBLICABLE=1 es lo que pasa gerar_versao.sh sin --con-input-share (lo que se
 # publica). Deja fuera lo que no puede ir en un binario GPL v3: NetSurf y GNUBoy (GPL-2.0
@@ -157,7 +174,8 @@ KERNEL_ASM := $(filter-out kernel/terceros/linux/%,$(KERNEL_ASM))
 endif
 KERNEL_OBJ := $(patsubst %.c,$(B)/%.o,$(KERNEL_C)) $(patsubst %.asm,$(B)/%.asm.o,$(KERNEL_ASM)) \
               $(B)/gerado/fonte8x16.o
-KERNEL_HDR := $(shell find kernel -name '*.h')
+# también los .inc que se incluyen en un .c (gpu3d_r600_v4.inc): sin ellos, cambiar uno no recompilaba el kernel
+KERNEL_HDR := $(shell find kernel -name '*.h' -o -name '*.inc')
 ROOTFS     := $(shell find rootfs -type f | sort)
 
 # Programas de usuário: libsagui + um .c por programa em userland/programas/
@@ -236,7 +254,7 @@ COMPILACAO_H := $(B)/gerado/compilacao.h
 # libtls (D060-D063): criptografia, X.509 e TLS, só nos programas que usam rede cifrada.
 TLS_OBJ   := $(patsubst userland/libtls/%.c,$(B)/userland/libtls/%.o,$(wildcard userland/libtls/*.c)) \
              $(B)/userland/libtls/sha256.o
-TLS_PROGS := dav sshd ssh ssh-keygen wg curl wget certificados cipo sha256sum ia chatia configuracion correo jclicbajar sintonia pluma macaco tucan traductor debug-app
+TLS_PROGS := dav sshd ssh ssh-keygen wg curl wget speedtest certificados cipo sha256sum ia chatia configuracion correo jclicbajar sintonia pluma macaco tucan traductor debug-app
 # O cliente de IA (D134): a biblioteca da API compativel com a da OpenAI, que
 # o `ia` do terminal e o assistente do Mico partilham. Fica numa pasta propria
 # (como a libtls) porque so os programas que falam com a IA a ligam.
@@ -478,7 +496,7 @@ APPS_MB ?= 0
 # D324: lo que se mueve del ramdisk a /apps para adelgazarlo (el ramdisk entero se copia a la
 # RAM al arrancar). APPS_MOVER acumula, ademas, lo que solo existe segun la configuracion
 # (opentyrian, python). La lista y los MB de cada cosa estan en docs/decisoes.md (D324).
-APPS_MOVER_FIJO := cipo pluma macaco tucan mico correo planomini gebramini arara visorpdf chatia ia \
+APPS_MOVER_FIJO := cipo pluma macaco tucan mico correo planomini gebramini arara quati visorpdf chatia ia \
   reproductor musica camara grabadora paint pascal cc spider sagui3d buscaminas snake banana sgldemo es11demo es20demo \
   chip8 chip8asm jclic jclicbajar traductor convertir-audio jabuti llm
 APPS_PROGRAMAS := sqlite3 qjs sintonia $(GP_APPS) $(APPS_MOVER_FIJO) $(APPS_MOVER)
@@ -939,6 +957,8 @@ $(B)/userland/bin/servicios $(B)/userland/bin/login $(B)/userland/testes/usuario
 $(B)/userland/bin/instalar: $(B)/userland/libtls/sha256.o
 # D392: «arranque estado» da el sha256 del kernel y del ramdisk del disco.
 $(B)/userland/bin/arranque: $(B)/userland/libtls/sha256.o
+# D492: «actualizar-arranque» comprueba el sha256 del extracto y da el del kernel.
+$(B)/userland/bin/actualizar-arranque: $(B)/userland/libtls/sha256.o
 $(B)/userland/programas/instalar.o: userland/programas/instalar_asistente.h
 
 # As rotinas SSE2 da libsagui são o mesmo kernel/lib/sse2.c, compilado sem
@@ -982,14 +1002,15 @@ $(B)/userland/libsagui/%.asm.o: userland/libsagui/%.asm
 # Se quedan ESTÁTICOS (BIN_ESTATICOS) los que hacen falta para arrancar y para reparar el sistema sin las .so:
 #  - los del initramfs (modo rescate, antes de montar la raíz; tools/mkinitramfs.py los rechaza si son dinámicos);
 #  - servicios (el gestor de servicios, el primer proceso), login, admin, su y passwd (entrar y cuentas);
-#  - instalar, reparar (también lo lanza el servicio reparar-arranque), arranque y kconfig (arranque y opciones);
+#  - instalar, reparar (también lo lanza el servicio reparar-arranque), arranque, actualizar-arranque (D492: se copia
+#    suelto a una máquina por SSH, sin depender de sus .so) y kconfig (arranque y opciones);
 #  - chmod, chown, chgrp y kill: el kernel solo carga el intérprete si /lib es de root sin escritura de otros, y
 #    con ellos se arregla aunque ningún programa dinámico arranque;
 #  - terminal (para llegar a un shell desde el escritorio) y sshd (reparar a distancia).
 # DINAMICO=0 es la vuelta atrás: todo como hasta la v8.5.5.2 (estático; las .so siguen en /lib para /apps).
 DINAMICO ?= 1
 BIN_ESTATICOS := sagsh sh ls cat cp mv rm mkdir echo mount umount montar desmontar discos dmesg mem ps sync \
-  servicios login admin su passwd instalar reparar arranque kconfig chmod chown chgrp kill terminal sshd
+  servicios login admin su passwd instalar reparar arranque actualizar-arranque kconfig chmod chown chgrp kill terminal sshd
 LIGADOS_EM_SO = $(LIBSAGUI_OBJ) $(LIBC_OBJ) $(QJS_LIBM)
 es_dinamico = $(and $(filter 1,$(DINAMICO)),$(filter-out $(BIN_ESTATICOS),$(notdir $(1))))
 ifeq ($(DINAMICO),1)
@@ -1066,7 +1087,7 @@ $(B)/userland/bin/es11demo: $(SGL_OBJ)
 # son de ES 1.1 pasan por sgl2_despacho.c) más la API de ES 2.0, el compilador de GLSL ES 1.00 y la representación
 # intermedia. Los programas de ES 1.1 (SGL_OBJ, Brumacanto, TCC) siguen con los objetos de siempre.
 # es20conf = las pruebas de conformidad (tests/sgl/es20_conformidad.c, las mismas que en el anfitrión); es20demo = la demo.
-SGL2_SOLO := sgl2 sgl2_desenho sgl2_despacho sgl2_gpu sgl_glsl sgl_ri sgl_ri_cpu sgl_tgsi
+SGL2_SOLO := sgl2 sgl2_desenho sgl2_despacho sgl2_gpu sgl_glsl sgl_ri sgl_ri_cpu sgl_tgsi sgl_r600 sgl_ri_plano sgl_r500 sgl_intel
 SGL2_OBJ  := $(B)/userland/libsgl/es2/sgl.o $(B)/userland/libsgl/es2/sgl_fixo.o $(B)/userland/libsgl/es2/sgl_egl.o \
              $(addprefix $(B)/userland/libsgl/,$(addsuffix .o,$(SGL2_SOLO)))
 SGL2_HDR  := $(SGL_HDR) userland/libsgl/sgl2_procs.inc $(wildcard userland/inc/GLES2/*.h)
@@ -1203,6 +1224,8 @@ $(B)/userland/programas/macaco.o: userland/programas/macaco_funciones.h userland
 $(B)/userland/programas/pluma.o: userland/programas/pluma_cinta.h
 # Arara (D465): el modelo, el formato .arara y el dibujo viven en cabeceras
 $(B)/userland/programas/arara.o: userland/programas/arara_modelo.h userland/programas/arara_dibujo.h
+# Quati (D496): el modelo, el texto, el dibujo, las plantillas y el PDF viven en cabeceras
+$(B)/userland/programas/quati.o: $(wildcard userland/programas/quati_*.h)
 $(B)/userland/programas/tucan.o: userland/programas/tucan_cinta.h userland/programas/tucan_modos.h userland/programas/tucan_pres.h userland/programas/tucan_agente.h
 $(B)/userland/programas/macaco.o: userland/programas/macaco_cinta.h
 $(B)/userland/bin/gebramini: $(GBM_OBJ)
@@ -1622,9 +1645,9 @@ $(B)/userland/testes/compartidas: $(B)/userland/testes/compartidas.o $(B)/userla
 	$(call enlazar_dinamico,$(B)/userland/testes/compartidas.o,$(LIBC_SO) $(LIBSAGUI_SO) $(MEDIOS_SO))
 APPS_RECURSOS += testes:$(B)/apps-testes   # /apps/lib: SO_APPS (D462)
 $(APPS_DEP): $(MEDIOS_SO) $(LIBSAGUI_SO) $(LIBC_SO) $(B)/apps-testes/.feito
-$(B)/apps-testes/.feito: $(DL_PROG_TESTE) $(DL_TESTE_SO)
+$(B)/apps-testes/.feito: $(DL_PROG_TESTE) $(DL_TESTE_SO) $(CXX_TESTES_BIN)
 	@rm -rf $(B)/apps-testes && mkdir -p $(B)/apps-testes/lib
-	cp $(DL_PROG_TESTE) $(B)/apps-testes/
+	cp $(DL_PROG_TESTE) $(CXX_TESTES_BIN) $(B)/apps-testes/
 	cp $(DL_TESTE_SO) $(B)/apps-testes/lib/
 	@touch $@
 
@@ -1645,7 +1668,7 @@ $(B)/apps-testes/.feito: $(DL_PROG_TESTE) $(DL_TESTE_SO)
 # las pruebas (h08, h16, h24, h59...) leen de ahí el contenido exacto de la imagen.
 # D313: los catálogos de traducción (.cat) salen de los .po de idiomas/ y de las marcas _()/N_()
 # del código (el pseudo-idioma «xx» se genera de las fuentes). Van a /sistema/idiomas del ramdisk.
-IDIOMAS_FUENTES := $(wildcard idiomas/*/*.po) $(wildcard kernel/gui/*.c kernel/dispositivos/acpi.c kernel/nucleo/supervisor.c kernel/nucleo/energia.c userland/programas/*.c userland/programas/arara_*.h userland/libsagui/*.c userland/inc/*.h)
+IDIOMAS_FUENTES := $(wildcard idiomas/*/*.po) $(wildcard kernel/gui/*.c kernel/dispositivos/acpi.c kernel/nucleo/supervisor.c kernel/nucleo/energia.c userland/programas/*.c userland/programas/arara_*.h userland/programas/quati_*.h userland/libsagui/*.c userland/inc/*.h)
 $(B)/idiomas/.feito: tools/extraer_textos.py $(IDIOMAS_FUENTES)
 	@rm -rf $(B)/idiomas && mkdir -p $(B)/idiomas
 	$(PY) tools/extraer_textos.py compilar $(B)/idiomas
@@ -1666,7 +1689,7 @@ $(B)/sonidos/saguios/.feito: tools/gerar_sonidos.py
 # aplicación Ayuda; no se duplican en git.
 GUIAS_AYUDA := $(wildcard docs/guia-*.md)
 $(B)/ramdisk.sgfs: $(B)/sonidos/saguios/.feito $(SONIDOS_KENNEY) $(B)/idiomas/.feito $(ROOTFS) $(GUIAS_AYUDA) $(PROGRAMAS) $(PROG_TESTE) $(SO_SISTEMA) $(C8_ROMS) $(LMK_PY) tools/mksgfs.py \
-                  userland/libsgl/sgl.c userland/libsgl/sgl.h $(RAMDISK_APPS_DEP) $(APPS_MARCA) $(FIRMWARE_RAMDISK) $(FIRMWARE_RADEON) $(FIRMWARE_BT_RTL) $(FIRMWARE_BT_ATH) \
+                  userland/libsgl/sgl.c userland/libsgl/sgl.h $(RAMDISK_APPS_DEP) $(APPS_MARCA) $(FIRMWARE_RAMDISK) $(FIRMWARE_RADEON) $(FIRMWARE_BT_RTL) $(FIRMWARE_BT_ATH) $(FIRMWARE_AIC8800) $(FIRMWARE_IWLWIFI) $(FIRMWARE_IBT) \
                   $(UEFI_EFI) $(B)/boot/mbr.bin
 	@set -e; \
 	d="$$(mktemp -d $(B)/rootfs.XXXXXX)"; \
@@ -1701,6 +1724,12 @@ $(B)/ramdisk.sgfs: $(B)/sonidos/saguios/.feito $(SONIDOS_KENNEY) $(B)/idiomas/.f
 	if [ "$(MICROPYTHON)" = "0" ]; then rm -rf "$$d/lib/python" "$$d/bin/lmk"; fi; \
 	if [ -n "$(FIRMWARE_RAMDISK)" ]; then mkdir -p "$$d/lib/firmware"; cp $(FIRMWARE_RAMDISK) "$$d/lib/firmware/"; fi; \
 	if [ -n "$(FIRMWARE_RADEON)" ]; then mkdir -p "$$d/lib/firmware/radeon"; cp $(FIRMWARE_RADEON) "$$d/lib/firmware/radeon/"; fi; \
+	if [ -n "$(FIRMWARE_AIC8800)" ]; then echo "Makefile: firmware del AIC8800 (PRIVADO, D499) -> /lib/firmware/aic8800D80"; \
+	  mkdir -p "$$d/lib/firmware/aic8800D80"; cp $(FIRMWARE_AIC8800) "$$d/lib/firmware/aic8800D80/"; fi; \
+	if [ -n "$(FIRMWARE_IWLWIFI)" ]; then echo "Makefile: firmware de Intel iwlwifi (D516) -> /lib/firmware/iwlwifi"; \
+	  mkdir -p "$$d/lib/firmware/iwlwifi"; cp $(FIRMWARE_IWLWIFI) "$$d/lib/firmware/iwlwifi/"; fi; \
+	if [ -n "$(FIRMWARE_IBT)" ]; then echo "Makefile: firmware del Bluetooth Intel (D516) -> /lib/firmware/intel"; \
+	  mkdir -p "$$d/lib/firmware/intel"; cp $(FIRMWARE_IBT) "$$d/lib/firmware/intel/"; fi; \
 	if [ -n "$(FIRMWARE_BT_RTL)" ]; then mkdir -p "$$d/lib/firmware/rtl_bt"; cp $(FIRMWARE_BT_RTL) "$$d/lib/firmware/rtl_bt/"; fi; \
 	if [ -n "$(FIRMWARE_BT_ATH)" ]; then mkdir -p "$$d/lib/firmware/ar3k"; cp $(FIRMWARE_BT_ATH) "$$d/lib/firmware/ar3k/"; fi; \
 	mkdir -p "$$d/sistema/efi/EFI/BOOT" "$$d/sistema/arranque" "$$d/sistema/idiomas"; \
@@ -1733,7 +1762,7 @@ $(B)/$(FONTES_DIR)/%.o: $(FONTES_DIR)/%.c userland/inc/fontes.h $(USER_HDR)
 	$(CC) $(FONTES_FLAGS) -c -o $@ $<
 
 # Los programas que usan fuentes vectoriales enlazan la libfontes.
-$(B)/userland/bin/pluma $(B)/userland/bin/tucan $(B)/userland/bin/fuentes $(B)/userland/bin/macaco $(B)/userland/bin/configuracion $(B)/userland/bin/editor $(B)/userland/bin/paint $(B)/userland/bin/terminal $(B)/userland/testes/pruebafuentes: $(FONTES_OBJ)
+$(B)/userland/bin/pluma $(B)/userland/bin/tucan $(B)/userland/bin/quati $(B)/userland/bin/fuentes $(B)/userland/bin/macaco $(B)/userland/bin/configuracion $(B)/userland/bin/editor $(B)/userland/bin/paint $(B)/userland/bin/terminal $(B)/userland/testes/pruebafuentes: $(FONTES_OBJ)
 
 # ---------- /apps (D194) ----------
 # D228: lo de $(INPUT_SHARE)/apps (docs/input_share.md) va encima, tal cual; la marca
@@ -1851,7 +1880,9 @@ priv_descargas:
 	@[ -f userland/terceros/gnuboy/jogo/VERSAO ] || bash tools/gnuboy_fuentes.sh
 	@# D374: Freeciv (GPL-2.0 o posterior) también va en las públicas si sus fuentes están preparadas
 	@# (antes de «make variantes», ejecutar tools/freeciv_fuentes.sh); aquí se preparan para las privadas.
-	bash tools/freeciv_fuentes.sh
+	@# tolua se compila con el cc del PC: recibe las cabeceras del anfitrión (HOST_CPATH, D191), que en un PC sin glibc en
+	@# /usr/include (WSL con las de ~/.local/saguitools) solo llegan por CPATH, y el Makefile lo anula para todo lo demás.
+	CPATH="$(HOST_CPATH)" bash tools/freeciv_fuentes.sh
 	@# D384: TCC (LGPL-2.1 o posterior), el compilador de C de dentro y AoEN compilable dentro (públicas y privadas).
 	@[ -f userland/terceros/tcc/fuentes/.preparado ] || bash tools/tcc_fuentes.sh
 	@# D383: Chocolate Doom (GPL-2.0 o posterior) y Freedoom (BSD-3-Clause) también van en las públicas
@@ -1871,6 +1902,12 @@ priv_descargas:
 	@$(PY) -c "import sys; sys.path.insert(0, 'tools'); import fuentes_typodermic as f; sys.exit(0 if f.buscar_zip() else 3)" || \
 	    echo "priv_descargas: sin las fuentes de Typodermic (opcionales; se sigue sin ellas): baja a mano $(TYPODERMIC_ZIP) de typodermicfonts.com/public-domain/ y ponlo en NEW_FONTS/"
 	@[ -d input_share ] || echo "priv_descargas: AVISO: no hay input_share/ (los juegos propios no entrarán; ver docs/input_share.md)"
+	@# D499: firmware del pincho Aicsemi AIC8800 (licencia sin aclarar): a input_share/firmware, solo privadas.
+	@bash tools/aic8800_firmware.sh --comprobar >/dev/null 2>&1 || bash tools/aic8800_firmware.sh || \
+	    echo "priv_descargas: sin el firmware del AIC8800 (tools/aic8800_firmware.sh): el pincho 88M80 no funcionará en la privada"
+	@# D516: firmware de las Intel AX201/AX210 (redistribuible) a input_share/firmware/iwlwifi, solo privadas por ahora.
+	@bash tools/iwlwifi_firmware.sh --comprobar >/dev/null 2>&1 || bash tools/iwlwifi_firmware.sh || \
+	    echo "priv_descargas: sin el firmware de Intel iwlwifi (tools/iwlwifi_firmware.sh): la AX201/AX210 no arrancará en la privada"
 	@# D375: OpenTTD (GPL-2.0 solo) va SOLO en las imágenes privadas: se compila como paquete desde su repositorio
 	@# aparte y se instala en input_share/apps, que el make vuelca en /apps. Las públicas (INPUT_SHARE=) no lo llevan.
 	@if [ -d "$(OPENTTD_REPO_DIR)/.git" ] || [ -n "$(OPENTTD_URL)" ]; then \
@@ -1890,8 +1927,9 @@ priv_variantes: priv_descargas
 # D418: imagenes de DEPURACION para probar en portatiles por SSH: como priv_variantes, pero con la clave publica
 # del PC en root, sshd y ntp activados, huella del servidor fija y un aviso rojo en el escritorio. NO publicar.
 #   make debug_variantes DEBUG_DESTINO=DIR [DEBUG_CLAVE=~/.ssh/saguios_amilo.pub] [JOGOS_MB=1600] [DEBUG_SIN_ROOT=1]
+#                        [DEBUG_GERAR="--smp --uacpi --ext2"]   (solo esas variantes; por omisión --todas)
 debug_variantes:
-	DEBUG_DESTINO="$(DEBUG_DESTINO)" DEBUG_CLAVE="$(DEBUG_CLAVE)" DEBUG_SIN_ROOT="$(DEBUG_SIN_ROOT)" GERAR_OPC="$(GERAR_OPC)" bash tools/debug_variantes.sh
+	DEBUG_DESTINO="$(DEBUG_DESTINO)" DEBUG_CLAVE="$(DEBUG_CLAVE)" DEBUG_SIN_ROOT="$(DEBUG_SIN_ROOT)" DEBUG_GERAR="$(DEBUG_GERAR)" GERAR_OPC="$(GERAR_OPC)" bash tools/debug_variantes.sh
 
 # Ayuda: objetivos y variables principales (el detalle, en compilar_versiones.md).
 help:

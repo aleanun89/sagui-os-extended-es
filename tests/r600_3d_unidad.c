@@ -389,6 +389,7 @@ static void inicio(void)
     VERIFICA(par(p, n, 0x88C4, &a) == (1u | (3u << 6)) && a, "VGT_CACHE_INVALIDATION (solo la de texturas)");
     VERIFICA(par(p, n, 0x88C8, &a) == 160 && a, "VGT_GS_PER_ES");
     (void)par(p, n, 0xA008, &a); VERIFICA(a, "SMX_SAR_CTL0 en la RV710");
+    VERIFICA((par(p, n, 0x9508, &a) & 3u) == 3u && a, "TA_CNTL_AUX de la RV710: DISABLE_CUBE_WRAP y DISABLE_CUBE_ANISO (cubos de ES 2.0, D491)");
     /* RV770: 8 tuberías de mosaico, 4 backends. */
     memset(&le, 0, sizeof le);
     n = r7_inicio_motor(R63D_RV770, &le, p, R7_INICIO_MAX, &ctx);
@@ -421,6 +422,7 @@ static void inicio_r6(void)
         uint32_t sq = par(p, n, 0x8C00, &a);
         VERIFICA(a && ((sq & 1u) != 0) == (f != R63D_RV610) && (sq & 0xFF000004u) == 0xE4000004u, "SQ_CONFIG R6xx: %x", sq);
         VERIFICA(par(p, n, 0x88C4, &a) == (f == R63D_RV610 ? 1u : 2u) && a, "VGT_CACHE_INVALIDATION R6xx");
+        VERIFICA((par(p, n, 0x9508, &a) & 3u) == 3u && a, "TA_CNTL_AUX R6xx: DISABLE_CUBE_WRAP y DISABLE_CUBE_ANISO");
     }
     /* RV610: 1 tubería de mosaico, 1 backend; RAMCFG con 8 bancos (bit 0), ráfaga larga (bit 8) y 3 de filas (bits 4:2). */
     memset(&le, 0, sizeof le);

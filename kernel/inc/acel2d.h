@@ -38,6 +38,8 @@ typedef struct {
     uint32_t memoria;        /* bytes de memoria de vídeo que anunció el VBE */
     int      bytes_px;       /* D305: 4 (32 bits 0x00RRGGBB); 3 (24 bits) o 2 (RGB565) solo con
                                 los aceleradores que lo aceptan (outras_profundidades) */
+    uint64_t fb_fis64;       /* D510/D500: la misma dirección entera; con la pantalla por encima de 4 GB,
+                                fb_fisico vale 0 (los drivers de 32 bits no la ven) y solo esta sirve */
 } acel_tela_t;
 
 /* D391: de dónde sale la vuelta (VRAM -> RAM): una dirección del MC de la VRAM (el destino del 3D) o,
@@ -107,6 +109,10 @@ typedef struct {
     bool        outras_profundidades;
     /* D387 (opcional; NULL en los demás): volcado del búfer de atrás por la GPU. */
     const acel_volcado_t *volcado;
+    /* D531 (opcional; false en los demás): el driver sabe de la pantalla y las BAR por encima de 4 GB (usa
+     * acel_tela_t.fb_fis64 y BAR de 64 bits, mapeadas con PAE, D510). Solo estos se eligen con la pantalla alta;
+     * entonces fb_fisico vale 0. */
+    bool tela_alta;
 } acel_driver_t;
 
 /* Un plazo con el TSC (y, sin TSC medido, con un número de vueltas). */

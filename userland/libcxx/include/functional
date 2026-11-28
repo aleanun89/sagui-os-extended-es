@@ -4,6 +4,8 @@
 #define SAGUI_CXX_FUNCTIONAL
 #pragma GCC system_header
 
+#include <stddef.h>
+
 namespace std {
 
 template <class T = void> struct less {
@@ -20,6 +22,50 @@ template <class T = void> struct equal_to {
 };
 template <class T = void> struct plus {
     constexpr T operator()(const T &a, const T &b) const { return a + b; }
+};
+
+// std::hash (D520): lo que piden las tablas de <unordered_map> y <unordered_set>. En 32 bits,
+// los enteros de 64 bits pliegan la parte alta sobre la baja; los reales usan sus bytes.
+template <class T> struct hash;
+#define SAGUI_HASH_INT(T) \
+    template <> struct hash<T> { size_t operator()(T v) const noexcept { return static_cast<size_t>(v); } };
+SAGUI_HASH_INT(bool)
+SAGUI_HASH_INT(char)
+SAGUI_HASH_INT(signed char)
+SAGUI_HASH_INT(unsigned char)
+SAGUI_HASH_INT(wchar_t)
+SAGUI_HASH_INT(char16_t)
+SAGUI_HASH_INT(char32_t)
+SAGUI_HASH_INT(short)
+SAGUI_HASH_INT(unsigned short)
+SAGUI_HASH_INT(int)
+SAGUI_HASH_INT(unsigned int)
+SAGUI_HASH_INT(long)
+SAGUI_HASH_INT(unsigned long)
+#undef SAGUI_HASH_INT
+template <> struct hash<long long> {
+    size_t operator()(long long v) const noexcept { return static_cast<size_t>(v) ^ static_cast<size_t>(static_cast<unsigned long long>(v) >> 32); }
+};
+template <> struct hash<unsigned long long> {
+    size_t operator()(unsigned long long v) const noexcept { return static_cast<size_t>(v) ^ static_cast<size_t>(v >> 32); }
+};
+template <class T> struct hash<T *> {
+    size_t operator()(T *p) const noexcept { return reinterpret_cast<size_t>(p); }
+};
+namespace detalhe_hash {
+inline size_t bytes(const void *p, size_t n)   // FNV-1a
+{
+    const unsigned char *c = static_cast<const unsigned char *>(p);
+    size_t h = 2166136261u;
+    for (size_t i = 0; i < n; i++) { h ^= c[i]; h *= 16777619u; }
+    return h;
+}
+}  // namespace detalhe_hash
+template <> struct hash<float> {
+    size_t operator()(float v) const noexcept { return v == 0.0f ? 0 : detalhe_hash::bytes(&v, sizeof v); }
+};
+template <> struct hash<double> {
+    size_t operator()(double v) const noexcept { return v == 0.0 ? 0 : detalhe_hash::bytes(&v, sizeof v); }
 };
 
 } // namespace std

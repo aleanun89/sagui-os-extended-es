@@ -1,12 +1,12 @@
-# Aplicaciones portables: Mico, Pluma, Macaco, Tucán, Paint, PlanoMini, GebraMini, VisualPythonS y Arara sobre SDL 2 (D459, D465)
+# Aplicaciones portables: Mico, Pluma, Macaco, Tucán, Paint, PlanoMini, GebraMini, VisualPythonS, Arara y Quati sobre SDL 2 (D459, D465, D496)
 
-Mico, Pluma, Macaco, Tucán, Paint, PlanoMini, GebraMini y Arara se pueden compilar para Linux con las **mismas fuentes** que en SaguiOS. Lo único que cambia es la
+Mico, Pluma, Macaco, Tucán, Paint, PlanoMini, GebraMini, Arara y Quati se pueden compilar para Linux con las **mismas fuentes** que en SaguiOS. Lo único que cambia es la
 capa que hace de kernel: `userland/portable/`.
 
 ## Compilar
 
     sudo apt install build-essential libsdl2-dev python3
-    make -f userland/portable/Makefile -j4        # build/portable/{mico,pluma,macaco,tucan,paint,planomini,gebramini,arara}
+    make -f userland/portable/Makefile -j4        # build/portable/{mico,pluma,macaco,tucan,paint,planomini,gebramini,arara,quati}
     SAGUI_DATOS=rootfs ./build/portable/pluma documento.rtf
 
 `SAGUI_DATOS` es la carpeta con `fontes/` (las siete caras DejaVu de `rootfs/fontes/`); sin ella Pluma y Macaco usan solo la
@@ -44,7 +44,7 @@ Windows/MinGW sin probar.
 ## Repositorios
 
 `tools/portable_repos.py [app ...]` genera los repositorios locales (`mico`, `pluma`, `macaco`, `tucan`, `paint`, `planomini`,
-`gebramini`, `visualpythons`, `arara`) con un único commit. Cada uno lleva copia de lo que enlaza. Regenerar uno borra el repositorio local y cambia su
+`gebramini`, `visualpythons`, `arara`, `quati`) con un único commit. Cada uno lleva copia de lo que enlaza. Regenerar uno borra el repositorio local y cambia su
 commit: nombra solo los que quieras regenerar.
 
 ## Qué funciona fuera de SaguiOS, app por app (segunda tanda)
@@ -55,13 +55,14 @@ commit: nombra solo los que quieras regenerar.
 | Paint | todas las herramientas con el ratón, deshacer, abrir BMP/PPM/PGM/PNG, guardar BMP de 24 bits y PPM | nada propio (no guarda PNG, tampoco en SaguiOS) |
 | PlanoMini | órdenes y ratón, capas, cotas, modificar, DXF (importar y exportar), PDF y PNG, `.pmini`, modo sin ventana (`--orden`, `--abrir`, `--listar`) | nada propio; los ejemplos salen de `datos/ejemplos/planomini/` |
 | Arara | figuras de las cuatro paletas, conectores rectos y en ángulo que siguen a las figuras, texto, inspector, deshacer, páginas, `.arara` y exportar a PNG, SVG y PDF, modo sin ventana (`--abrir`, `--png`, `--svg`, `--pdf`) | nada propio; los ejemplos salen de `datos/ejemplos/arara/` |
+| Quati | páginas con cuadros de texto enlazados, imágenes, formas, WordArt y tablas, maestras, guías, plantillas, combinar correspondencia, `.quati` (JSON), PNG y **PDF con fuentes incrustadas**, sangrado y marcas de corte, modo sin ventana (`--abrir`, `--plantilla`, `--pdf`, `--png`, `--combinar`) | imprimir (hoy se exporta a PDF); los ejemplos salen de `datos/ejemplos/quati/` |
 | GebraMini | puntos, rectas, circunferencias, funciones y raíces, deslizadores, `.gbm`, PNG y PDF, modo sin ventana | nada propio; los ejemplos salen de `datos/ejemplos/gebramini/` |
 
 PlanoMini y GebraMini usan la FPU x87 con ensamblador en línea (`gbm_mat.h`); en x86-64 funciona igual y la prueba compara
 con los mismos resultados que en SaguiOS. Fuera de x86 no compilarían tal cual.
 
 Pruebas: `python3 tests/h459_apps_portables.py [--docs]` (Mico, Pluma, Macaco) y `python3 tests/h459b_apps_portables.py [--docs]`
-(Tucán, Paint, PlanoMini, GebraMini); Arara la prueba `tests/h465_arara.py` (parte portable, sin QEMU, y parte de SaguiOS).
+(Tucán, Paint, PlanoMini, GebraMini); Arara la prueba `tests/h465_arara.py` y Quati `tests/h496_quati.py` (parte portable, sin QEMU, y parte de SaguiOS).
 
 ## VisualPythonS y el MicroPython de SaguiOS (`visualpythons`)
 

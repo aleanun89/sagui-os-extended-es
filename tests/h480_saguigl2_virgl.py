@@ -50,10 +50,34 @@ def fuentes():
     for f in ("v4_programa", "v4_recurso", "v4_subir", "v4_desenhar", "v4_limpar", "v4_ler", "v4_soltar_tudo"):
         verificar(f"static int {f}(" in v or f"static void {f}(" in v, f"gpu3d_virgl.c: {f}")
     verificar("&v4_driver" in v and "while (1)" not in v and "for (;;)" not in v, "gpu3d_virgl.c: el driver anuncia v4 y no espera sin plazo")
-    for n in ("GPU3D_OP_V4_DESENHAR", "drv->v4"):
+    for n in ("GPU3D_OP_V4_DESENHAR", "v4d = v4_validado(drv)", "v4d->desenhar"):
         verificar(n in ler("kernel/gui/gpu3d.c"), f"gpu3d.c: {n}")
-    for f in ("gpu3d_intel.c", "gpu3d_intel9.c", "gpu3d_r500.c", "gpu3d_r600.c", "gpu3d_evergreen.c", "gpu3d_sim.c"):
+    # D493: las tablas v4 de los drivers, con nombre (nunca por posición), y cada función v4 con la vigía de su pila
+    for f, t in (("gpu3d_virgl.c", "v4_driver"), ("gpu3d_r500.c", "r5_v4"), ("gpu3d_r600_v4.inc", "r3_v4")):
+        src = ler("kernel/dispositivos/" + f)
+        m = re.search(r"static const gpu3d_v4_driver_t " + t + r" = \{(.*?)\};", src, re.S)
+        verificar(m is not None, f"{f}: la tabla {t}")
+        campos = re.findall(r"\.(\w+) = ", m.group(1))
+        verificar(campos == ["caps", "programa", "recurso", "subir", "desenhar", "limpar", "ler", "soltar_tudo"],
+                  f"{f}: la tabla {t} rellena con nombre los ocho campos de gpu3d_v4_driver_t ({campos})")
+        verificar(src.count("VIGIA_MARCO();") >= 8, f"{f}: VIGIA_MARCO en las ocho funciones v4")
+    verificar("_Static_assert(__builtin_offsetof(gpu3d_v4_driver_t, recurso) == 2 * sizeof(void *)" in ler("kernel/inc/gpu3d.h"),
+              "gpu3d.h: el orden de gpu3d_v4_driver_t fijado con _Static_assert")
+    # D490, D491 y D518: las R5xx, las R6xx/R7xx y las Intel Gen9/Gen12 también anuncian v4, cada una con su formato de
+    # programas (h490, h491, h518); el resto, no
+    for f in ("gpu3d_intel.c", "gpu3d_evergreen.c", "gpu3d_sim.c"):
         verificar("v4" not in ler("kernel/dispositivos/" + f).replace("gpu3d v4", ""), f"{f}: no anuncia v4 (la libsgl sigue por la CPU)")
+    # D491: las R6xx/R7xx tienen v4 (con su propio formato de programas), solo si se pide en gpu3d-r600.conf (h491)
+    verificar("&r3_v4" in ler("kernel/dispositivos/gpu3d_r600.c") and "R3D_COM_V4" in ler("kernel/dispositivos/gpu3d_r600_v4.inc"),
+              "gpu3d_r600.c: v4 (D491) solo con «inicio 28ffc 40»")
+    verificar("c->formato = G3D4_FMT_R500;" in ler("kernel/dispositivos/gpu3d_r500.c"), "gpu3d_r500.c: v4 (D490) con el formato R500")
+    # D490/D491: un solo mecanismo para el formato de los programas (gpu3d_v4_caps_t.formato); TGSI es el 0 (VirGL no lo toca)
+    abi = ler("kernel/inc/abi.h"); g = ler("userland/libsgl/sgl2_gpu.c")
+    verificar("#define G3D4_FMT_TGSI    0u" in abi and "unsigned int formato_info;" in abi and "reservado[0]" not in g
+              and "formato_conhecido" in g and "prog_preparar" in g and "limpar_programa" in g,
+              "abi.h y sgl2_gpu.c: el formato de los programas en caps.formato, TGSI = 0, despacho por formato")
+    verificar("formato" not in ler("kernel/dispositivos/gpu3d_virgl.c").split("v4_caps(gpu3d_v4_caps_t *c)")[1].split("\n}")[0],
+              "gpu3d_virgl.c: no toca el formato (TGSI)")
     verificar("## D480." in ler("docs/decisoes.md"), "la decisión D480 está en docs/decisoes.md")
     verificar("D480" in ler("docs/saguigl2.md") and "TGSI" in ler("docs/saguigl2.md"), "docs/saguigl2.md habla de la fase 2")
     verificar("D480" in ler("docs/gpus.md"), "docs/gpus.md habla de D480")
@@ -274,10 +298,11 @@ def conf(out):
     return (int(g.group(1)), int(g.group(2))) if g else None, tuple(int(x) for x in gp.groups()) if gp else None
 
 
-def virgl():
-    img = imagem_de_teste("", ["--vesa", "--apps", APPS_RAIZ])
+def virgl(smp=False):
+    # D493: también con dos CPU (--smp): ES 2.0 cede la CPU dentro del kernel (gpu3d_respirar) y no debe volver en otra
+    img = imagem_de_teste("", ["--vesa", "--apps", APPS_RAIZ] + (["--smp"] if smp else []))
     try:
-        with Maquina("h480g", "ide", imagem=img, extras=GL) as m:
+        with Maquina("h480s" if smp else "h480g", "ide", imagem=img, extras=GL, nucleos=2 if smp else 1) as m:
             err = Err(m)
             try:
                 m.esperar_serial("area de trabalho no ar", 150)
@@ -291,6 +316,12 @@ def virgl():
             s = m.serial()
             verificar("[VIRGL] autoprueba: BIEN" in s, "la autoprueba de VirGL del arranque (D473) sigue bien")
             verificar("[GPU3D] virgl:" in s, "la capa gpu3d elige el driver virgl")
+            # D493: la depuración del 3D, apagada de serie (sin vigía ni autopruebas hasta pedirla); se enciende para la prueba
+            verificar("[VIGIA] autoprueba" not in m.serial(), "D493: sin depuración del 3D, la vigía no trabaja ni hace sus autopruebas")
+            out = m.comando("gpu3d", 30)
+            verificar("depuracion del 3D (D493): no" in out, "gpu3d dice que la depuración está apagada")
+            out = m.comando("gpu3d depurar si", 30)
+            verificar("encendida" in out, "gpu3d depurar si la enciende (" + out[-120:] + ")")
             # 1. la conformidad por la CPU y por la GPU
             out = m.comando("es20conf --cpu", 900)
             cpu, gcpu = conf(out)
@@ -328,16 +359,25 @@ def virgl():
                 print(f"    {esc}: {res['gpu'].get(esc)} ms por cuadro por VirGL, {res['cpu'].get(esc)} por la CPU")
             sano = "EXCECAO" not in m.serial() and "PANICO" not in m.serial()
             verificar(sano, "sin excepciones ni pánicos")
+            # D493: la vigía de la pila de los drivers v4 (registros de depuración) funciona y no vio nada raro
+            s = m.serial()
+            verificar("[VIGIA] autoprueba de los registros de depuracion: bien" in s, "la vigía: la CPU avisa de las escrituras vigiladas")
+            verificar("una vuelta pisada se devuelve" in s, "la vigía: una dirección de vuelta pisada (0x20, como en el Amilo) vuelve a su sitio")
+            verificar("SIN aviso" not in s and "escribio en" not in s, "la vigía no vio ninguna pila de driver pisada")
+            verificar("salio en la CPU" not in s and "no deberia pasar" not in s,
+                      "D493: ninguna llamada ni función v4 vuelve en otra CPU que la de entrada")
+            if smp:
+                verificar("2 procesador(es) trabajando" in s, "con dos CPU trabajando")
             err.leer()
     except OSError as e:
         print("    omitida:", e)
 
 
 def main():
-    partes = sys.argv[1:] or ["fuentes", "tgsi", "virgl"]
+    partes = sys.argv[1:] or ["fuentes", "tgsi", "virgl", "smp"]
     for p in partes:
         print(f"== {p}")
-        {"fuentes": fuentes, "tgsi": tgsi, "virgl": virgl}[p]()
+        {"fuentes": fuentes, "tgsi": tgsi, "virgl": virgl, "smp": lambda: virgl(True)}[p]()
     print("H480: BIEN")
     return 0
 

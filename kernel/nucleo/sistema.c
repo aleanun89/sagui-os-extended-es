@@ -201,7 +201,15 @@ static quadro_t *tratar_sistema(quadro_t *q)
      * siguen valiendo aunque duerma: espaco_pode_tirar espera a que salga. */
     processo_atual()->em_chamada = true;
     eu->quadro_chamada = q;   /* D401: fork y exec lo necesitan */
+    uint32_t cpu_ent = cpu_atual();
     r = tabela[n](q->ebx, q->ecx, q->edx, q->esi, q->edi);
+    if (cpu_atual() != cpu_ent) {
+        /* D493: no debe pasar nunca (un proceso parado en el kernel sigue en su CPU): se dice siempre en el registro */
+        static uint32_t vistas;
+        if (vistas++ < 16)
+            klog("[SMP] la llamada %u del proceso %d (%s) entro en la CPU %u y salio en la %u (D493: no deberia pasar)\n", n,
+                 eu->pid, eu->nome, cpu_ent, cpu_atual());
+    }
     eu->quadro_chamada = NULL;
     espaco_chamada_fim();
     if (r == SIS_REPETIR) {

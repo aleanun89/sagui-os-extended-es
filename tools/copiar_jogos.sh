@@ -14,6 +14,7 @@
 #     no es 0, más el leeme del SaguiOS;
 #   - quake/: el shareware de Quake si se bajó (tools/quake_datos.sh, D229) y
 #     QUAKE_DATOS no es 0, más el leeme del SaguiOS;
+#   - AOE2/Data: los DRS de Age of Empires II que lee AoEN (D495; solo con INPUT_SHARE/Age of Empires II);
 #   - gb/: el leeme de las ROM de Game Boy (D235; las ROM, nunca: INPUT_SHARE/games/gb las trae);
 #   - INPUT_SHARE/games/<carpeta> en <carpeta> (docs/input_share.md); INPUT_SHARE
 #     vacío = nada. Salvo INPUT_SHARE/games/CnC con las ISO de C&C Gold (D230): de
@@ -99,6 +100,10 @@ if [ -n "$ENTRADA" ] && [ -d "$ENTRADA/games" ]; then
         if [ "$n" = "TZAR" ] && [ -d "$g/Packs" ]; then
             continue
         fi
+        # Age of Empires II (D495) va aparte, más abajo: solo los DRS que lee AoEN.
+        if [ "$n" = "AOE2" ] && [ -f "$g/Data/graphics.drs" ]; then
+            continue
+        fi
         # AoE (D382): si es el CD entero (con GAME/DATA), solo la carpeta GAME sin los vídeos
         # (AVI, 127 MB): el instalador, DirectX y las demos del CD no los usa AoEN, que
         # encuentra /jogos/AOE/GAME/DATA solo (userland/juegos/aoen/config.c).
@@ -139,6 +144,21 @@ if [ -n "$t" ]; then
     for x in Packs Maps Campaign; do [ -d "$t/$x" ] && cp -r "$t/$x" "$R/TZAR/"; done
     for x in intro.MPG Tzar.ini; do [ -f "$t/$x" ] && cp "$t/$x" "$R/TZAR/"; done
     echo "copiar_jogos: $t -> /jogos/TZAR (paquetes, mapas, campañas e introducción)"
+fi
+# Age of Empires II (+ The Conquerors) (D495): la instalación del mantenedor, «INPUT_SHARE/Age of Empires II» (o games/AOE2), va a /jogos/AOE2/Data
+# con solo lo que lee AoEN para dibujar el Castillo, la Torre de bombardeo y el Galeón cañonero con los sprites originales: los DRS de
+# gráficos y de interfaz (la paleta). No se copian los sonidos, las campañas, los vídeos ni el ejecutable. Solo con INPUT_SHARE
+# (imágenes privadas): las entregas lo dejan vacío; nada de esto va a git, a las imágenes públicas ni a capturas. Unos 140 MB (JOGOS_MB grande).
+a2=""
+if [ -n "$ENTRADA" ] && [ -f "$ENTRADA/Age of Empires II/Data/graphics.drs" ]; then
+    a2="$ENTRADA/Age of Empires II/Data"
+elif [ -n "$ENTRADA" ] && [ -f "$ENTRADA/games/AOE2/Data/graphics.drs" ]; then
+    a2="$ENTRADA/games/AOE2/Data"
+fi
+if [ -n "$a2" ]; then
+    mkdir -p "$R/AOE2/Data"
+    for x in graphics.drs interfac.drs; do [ -f "$a2/$x" ] && cp "$a2/$x" "$R/AOE2/Data/"; done
+    echo "copiar_jogos: $a2 -> /jogos/AOE2/Data (graphics.drs e interfac.drs; AoEN los lee en tiempo de ejecución)"
 fi
 # Las marcas de descarga de Windows no son del juego.
 find "$R" -name '*:Zone.Identifier' -exec rm -f {} +

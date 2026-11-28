@@ -32,13 +32,15 @@ La página se pinta en un búfer aparte y se copia a la ventana de una vez (nunc
 maquetación y el repintado se agrupan (como mucho cada 80 ms, más uno final). Al desplazarse se mueven las filas ya
 pintadas y solo se pinta la franja nueva (si hay `fixed`/`sticky` o un vídeo, se repinta entera de una vez).
 
-## Descargas simultáneas
-Con 1 todo se baja en serie; el valor por defecto es 4. Con N, hasta N hilos bajan por adelantado las imágenes y fuentes web de la página; el análisis, la decodificación y el pintado siguen en el hilo principal. Si la memoria libre no alcanza (equipos de 128-256 MB), el valor efectivo baja y el panel Rendimiento lo dice. `cipo --hilos N [dirección]` lo fija solo esa vez. Las conexiones HTTPS se serializan (la TLS no es reentrante). Medido (QEMU, 30 imágenes de 250 ms): 1 → 7800 ms, 4 → 2080 ms, 12 → 870 ms.
+## Descargas simultáneas y red por hilos (D373, D522)
+La ventana no espera a la red: cada pestaña tiene un gestor con su hilo que baja el documento, pide sus hojas de estilo en cuanto llega y lanza hasta N hilos hijos (el ajuste «hilos», 4 por defecto) para las imágenes y fuentes web; los hijos también decodifican las imágenes. Mientras llega el documento, la página anterior sigue a la vista y responde; otra navegación, Parar o cerrar la pestaña abandonan lo que esté en curso sin esperar. Con 1 hay un solo hijo (en serie). Si la memoria libre no alcanza (equipos de 128-256 MB), el valor efectivo baja y el panel Rendimiento lo dice. `cipo --hilos N [dirección]` lo fija solo esa vez. La TLS es reentrante: las conexiones HTTPS también van en paralelo. Medido (QEMU, 30 imágenes de 250 ms, D373): 1 → 7800 ms, 4 → 2080 ms, 12 → 870 ms.
+
+**Panel Red** (F12, Ctrl+Mayús+E o el menú «≡»): a la derecha, una fila por petición de la página (estado HTTP, tipo, archivo, tamaño o «caché», el hilo que la bajó y una cascada de tiempos); al pulsar una fila, su dirección, inicio y duración; si es un WebSocket, sus tramas enviadas y recibidas con hora, tamaño y texto. Se actualiza mientras carga; abrirlo o cerrarlo no recarga la página.
 
 ## Red (D487)
 - **Cookies** completas (Domain, Path, Expires, Max-Age, Secure, HttpOnly, SameSite); las persistentes se guardan por usuario en `/home/.config/cipo/cookies`. Panel Privacidad: cuántas hay y «Borrar cookies y caché».
 - **Formularios** con `method=post` (urlencoded, `multipart/form-data` o `text/plain`) y redirecciones 301/302/303/307/308 con el método correcto.
-- **JavaScript**: `fetch`, `XMLHttpRequest`, `FormData`, `Blob`, `AbortController`, CORS sencillo y `WebSocket` (`ws://` y `wss://`); `localStorage` persistente (`/home/.config/cipo/storage/`, 1 MB por origen) y `sessionStorage`, por origen.
+- **JavaScript**: `fetch`, `XMLHttpRequest`, `FormData`, `Blob`, `AbortController`, CORS sencillo y `WebSocket` (`ws://` y `wss://`; la conexión se abre en un hilo, D522); `localStorage` persistente (`/home/.config/cipo/storage/`, 1 MB por origen) y `sessionStorage`, por origen.
 - Respuestas **gzip, deflate y brotli**; **caché HTTP** en memoria (`Cache-Control`, `ETag`, `Last-Modified`); User-Agent `Mozilla/5.0 (X11; SaguiOS i686) Cipo/8.5 (like Gecko)`.
 - `sobre:red` muestra el estado de la red; `sobre:red?recargar` (escrito en la barra) relee cookies y almacenamiento del disco.
 
@@ -46,6 +48,6 @@ Con 1 todo se baja en serie; el valor por defecto es 4. Con N, hasta N hilos baj
 DOM mutable con remaquetado incremental, eventos completos, bucle de eventos, medidas e historial: ver la ayuda «Cipó: JavaScript y DOM» (`rootfs/ayuda/cipo-javascript.md`).
 
 ## Pendiente
-Modo de compatibilidad; HTTP/2; `<input type=file>` en formularios; CSS y JS en paralelo; Web Workers.
+Modo de compatibilidad; HTTP/2; `<input type=file>` en formularios; `<script src>` externos; los `@import` y el `fetch` de los scripts aún se bajan en el hilo principal; Web Workers.
 
-Pruebas: `tests/h373_cipo_ui.py` (`ui` o `hilos` para una parte), `tests/h487_rede.py` (red), `tests/h488_cipo_js_dom.py` (JavaScript y DOM), `tests/h489_cipo_css_medios.py` (zoom, overflow, tablas, CSS y medios). Decisiones: D373, D487, D488, D489.
+Pruebas: `tests/h373_cipo_ui.py` (`ui` o `hilos` para una parte), `tests/h487_rede.py` (red), `tests/h488_cipo_js_dom.py` (JavaScript y DOM), `tests/h489_cipo_css_medios.py` (zoom, overflow, tablas, CSS y medios), `tests/h522_cipo_red.py` (panel Red y ventana que responde). Decisiones: D373, D487, D488, D489, D522.

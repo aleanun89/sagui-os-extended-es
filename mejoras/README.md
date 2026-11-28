@@ -144,3 +144,13 @@ Al crear o cerrar una mejora, actualiza esta tabla.
 | 141 | [DOOM clásico: Chocolate Doom con Freedoom](141-doom.md) | hecha (v8.5.4.8, D383) | media |
 | 142 | [TCC dentro de SaguiOS y AoEN compilable dentro](142-tcc.md) | hecha la fase 1 (v8.5.4.9, D384); mods con libtcc y laboratorio de C pendientes | media |
 | 143 | [libsagui con licencia MIT](143-libsagui-mit.md) | idea, sin versión | media |
+| 144 | [Revisión de la gestión de CPU y de los cerrojos (8 propuestas)](144-revision-cpu-cerrojos.md) | aplicadas 1, 3, 5, 6, 7 y 8 (D517); 4 descartada; 2 pendiente | media |
+
+| 145 | [Cipó: carga progresiva (ver la página antes de que baje todo)](145-cipo-carga-progresiva.md) | propuesta | alta |
+
+| 146 | [Completar el C++ propio (`userland/libcxx/`)](146-libcxx-completa.md) | propuesta (2026-11-28) | media |
+| 147 | [SaguiVA: vídeo por hardware (como VA-API en Linux y FreeBSD)](147-video-por-hardware.md) | idea, a futuro | media |
+| 148 | [Sección «Ratón y panel táctil» en Configuración](148-raton-panel-tactil.md) | propuesta (2026-11-28) | media |
+| 149 | [Reorganizar, agrupar y documentar la batería de pruebas](149-reorganizar-pruebas.md) | idea, a futuro | media |
+| 150 | [Completar el MicroPython (lo que falta respecto a CPython)](150-micropython-completo.md) | idea, a futuro | media |
+

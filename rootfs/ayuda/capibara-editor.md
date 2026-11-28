@@ -57,6 +57,24 @@ Los separadores entre paneles se arrastran, y la pastilla del medio pliega y des
   nodo o lo crea si falta) y Comprobar guion.
 - **Ver**: rejilla, imán, colisiones, encuadrar, capa de casillas.
 
+## Arrastrar y soltar, selección múltiple y atajos de ratón
+
+- **De Recursos al lienzo**: una textura crea un `Sprite` en el punto donde sueltas (con imán a la rejilla; mientras arrastras se ve
+  un fantasma con su tamaño), un `.wav` un `ReproductorAudio` y una escena (`.esc`) una instancia. Se deshace de una vez.
+- **De Recursos al árbol**: soltar sobre un nodo lo crea como hijo suyo (las instancias no admiten hijos). **De Recursos al inspector**:
+  una textura sobre una propiedad de imagen (`textura`), un `.wav` sobre `sonido` o un `.lua` sobre `guion` la asigna.
+- **Selección múltiple**: **Mayús+clic** en el lienzo alterna un nodo, **Ctrl+clic** lo añade; en el árbol los dos alternan; el rectángulo con
+  **Mayús** o **Ctrl** añade a lo elegido. Mover, **Ctrl+D** (duplicar) y **Supr** (borrar) actúan sobre todos y cada uno es un solo paso de
+  deshacer. El hijo de un nodo elegido se mueve con su padre (no se mueve dos veces).
+- **Ctrl+arrastre** duplica: se arrastra una copia y el original se queda. Con **Mayús pulsado durante el arrastre** el imán se apaga
+  al vuelo (el ratón solo entrega Mayús y Ctrl al programa, no Alt).
+- **Flechas** (con el lienzo enfocado) mueven lo elegido 1 píxel; con **Mayús**, una celda de la rejilla. Las pulsaciones seguidas son un paso
+  de deshacer.
+- **Casillas**: con el pincel, **Mayús+arrastre** rellena un rectángulo (con varias casillas elegidas en la paleta se repite como mosaico) y
+  **Mayús+botón derecho** arrastrando borra un rectángulo; sin Mayús el trazo es continuo y el botón derecho borra.
+- **Números del inspector**: arrastrar sobre el valor lo cambia (4 píxeles por paso); todo el arrastre es un paso de deshacer.
+- Arrastrar ficheros desde el gestor «Archivos» al editor aún no se puede (SaguiOS no tiene arrastre entre ventanas).
+
 ## Jugar y depurar
 
 **Jugar** lanza `/apps/bin/capibara` con el proyecto y recoge lo que escribe (`print` de Lua, avisos del motor, errores): sale

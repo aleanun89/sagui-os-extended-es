@@ -7589,11 +7589,19 @@ void motor_fontes_limpar(void)
     for (int i = 0; i < n_cache_f; i++) { libera(cache_f[i].url); if (cache_f[i].f) fonte_fechar(cache_f[i].f); }
     n_cache_f = 0;
 }
+static fonte_t *fonte_de_dados(motor_t *m, const char *url, const char *fam, uint8_t *d, unsigned n);
 static fonte_t *fonte_da_url(motor_t *m, const char *url, const char *fam)
 {
     for (int i = 0; i < n_cache_f; i++) if (compara_texto(cache_f[i].url, url) == 0) return cache_f[i].f;
     unsigned n = 0;
     uint8_t *d = m->g.baixar ? m->g.baixar(url, &n) : NULL;
+    return fonte_de_dados(m, url, fam, d, n);
+}
+/* La fuente con los bytes ya bajados (se queda con d; NULL = no se pudo bajar). D522. */
+static fonte_t *fonte_de_dados(motor_t *m, const char *url, const char *fam, uint8_t *d, unsigned n)
+{
+    (void)m;
+    for (int i = 0; i < n_cache_f; i++) if (compara_texto(cache_f[i].url, url) == 0) { libera(d); return cache_f[i].f; }
     fonte_t *f = d ? fonte_abrir(d, n) : NULL;
     if (d) libera(d);
     if (n_cache_f < 32) {
@@ -7622,6 +7630,74 @@ int motor_urls_pendentes(motor_t *m, const char **urls, int max)
     return k;
 }
 
+/* Lo que llega de una imagen: SVG (guarda el texto) o mapa de bits (lo decodifica el gancho).
+ * No se queda con d. */
+static void imagem_receber(motor_t *m, imagem_m *im, const uint8_t *d, unsigned n)
+{
+    int l, a;
+    uint32_t *px = NULL;
+    if (svg_tamanho((const char *)d, (int)n, &l, &a)) {   /* SVG: guarda o texto; rasteriza no tamanho natural agora e no exibido depois */
+        im->svg = m_dup(m, (const char *)d, (int)n); im->svg_n = (int)n; im->nl = l; im->na = a;
+        motor_t *antes = mo; mo = m;
+        svg_no_tamanho(im, l > 2048 ? 2048 : l, a > 2048 ? 2048 : a, 0xFF000000u);
+        mo = antes;
+    }
+    else if (m->g.imagem && m->g.imagem(d, n, &px, &l, &a)) { im->px = px; im->l = l; im->a = a; }
+}
+
+/* D522: el navegador baja los recursos con sus hilos y los entrega en el orden en que llegan, no en el
+ * de motor_imagens. d = los bytes (el motor se queda con ellos; NULL = no se pudo bajar); px = la imagen
+ * ya decodificada por el hilo (el motor se queda con ella; NULL = decodificar aquí). Devuelve cuántos
+ * huecos (imágenes o fuentes) la esperaban; 0 = nadie, y se libera todo. */
+int motor_entregar(motor_t *m, const char *url, uint8_t *d, unsigned n, uint32_t *px, int l, int a)
+{
+    int k = 0;
+    for (int i = 0; i < m->n_imgs; i++) {
+        imagem_m *im = &m->imgs[i];
+        if (im->tentou || compara_texto(im->url, url) != 0) continue;
+        im->tentou = 1;
+        k++;
+        if (px) {
+            uint32_t *c = px;
+            if (k > 1) {   /* la misma imagen en otro hueco: una copia (cada hueco libera la suya) */
+                c = aloca((size_t)l * (size_t)a * 4);
+                if (c) memcpy(c, px, (size_t)l * (size_t)a * 4);
+            }
+            if (c) { im->px = c; im->l = l; im->a = a; }
+        } else if (d) imagem_receber(m, im, d, n);
+    }
+    if (px && !k) libera(px);
+    for (int i = 0; i < m->n_faces; i++) {
+        if (m->faces[i].tentou || !m->faces[i].quer || compara_texto(m->faces[i].url, url) != 0) continue;
+        m->faces[i].tentou = 1;
+        k++;
+        m->faces[i].f = fonte_de_dados(m, url, m->fams[m->faces[i].fam], d, n);   /* la primera se queda con d; las demás, de la caché */
+        d = NULL;
+    }
+    libera(d);
+    return k;
+}
+
+/* D522: la misma resolución de direcciones que usa el motor (el navegador la usa para pedir las
+ * hojas de estilo antes de que el motor las pida, y que coincidan). */
+void motor_juntar_url(const char *base, const char *rel, char *s, int max) { juntar(base, rel, s, max); }
+
+/* D522: las imágenes data: (sin red), de una vez. Devuelve cuántas. */
+int motor_imagens_locais(motor_t *m)
+{
+    int k = 0;
+    for (int i = 0; i < m->n_imgs; i++) {
+        imagem_m *im = &m->imgs[i];
+        if (im->tentou || !comeca_com(im->url, "data:")) continue;
+        im->tentou = 1;
+        k++;
+        unsigned n = 0;
+        uint8_t *d = dados_url(im->url, &n);
+        if (d) { imagem_receber(m, im, d, n); libera(d); }
+    }
+    return k;
+}
+
 int motor_imagens(motor_t *m, int max)
 {
     int k = 0;
@@ -7643,15 +7719,7 @@ int motor_imagens(motor_t *m, int max)
         if (comeca_com(im->url, "data:")) d = dados_url(im->url, &n);
         else if (m->g.baixar) d = m->g.baixar(im->url, &n);
         if (!d) continue;
-        int l, a;
-        uint32_t *px = NULL;
-        if (svg_tamanho((const char *)d, (int)n, &l, &a)) {   /* SVG: guarda o texto; rasteriza no tamanho natural agora e no exibido depois */
-            im->svg = m_dup(m, (const char *)d, (int)n); im->svg_n = (int)n; im->nl = l; im->na = a;
-            motor_t *antes = mo; mo = m;
-            svg_no_tamanho(im, l > 2048 ? 2048 : l, a > 2048 ? 2048 : a, 0xFF000000u);
-            mo = antes;
-        }
-        else if (m->g.imagem && m->g.imagem(d, n, &px, &l, &a)) { im->px = px; im->l = l; im->a = a; }
+        imagem_receber(m, im, d, n);
         libera(d);
     }
     return k;

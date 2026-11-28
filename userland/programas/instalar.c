@@ -2175,11 +2175,25 @@ static int terminal(int argc, char **argv)
 
 #include "instalar_asistente.h"
 
+/* ¿Lo lanzó el escritorio (icono) y no un shell? Desde el icono la salida es la consola del kernel, que
+ * cuenta como terminal: sin esto el asistente no abría desde el escritorio. El padre de un programa del
+ * terminal es sagsh (como en «discos»). */
+static bool lanzado_por_escritorio(void)
+{
+    static info_processo_t v[64];
+    int n = info_sistema(INFO_PROCESSOS, v, 64);
+    int yo = meu_pid(), pai = -1;
+    for (int i = 0; i < n; i++) if (v[i].pid == yo) pai = v[i].pai;
+    for (int i = 0; i < n; i++)
+        if (v[i].pid == pai) return !comeca_com(v[i].nome, "sagsh") && !comeca_com(v[i].nome, "sshd");
+    return false;
+}
+
 int principal(int argc, char **argv)
 {
     if (argc >= 2 && (compara_texto(argv[1], "--ventana") == 0 || compara_texto(argv[1], "-v") == 0 ||
                       compara_texto(argv[1], "--asistente") == 0)) return janela();
     /* D318: sin nada y fuera del Terminal (Inicio, el icono del escritorio), el asistente, como «discos» (D121). */
-    if (argc == 1 && !eh_terminal(SAIDA)) return janela();
+    if (argc == 1 && (!eh_terminal(SAIDA) || lanzado_por_escritorio())) return janela();
     return terminal(argc, argv);
 }

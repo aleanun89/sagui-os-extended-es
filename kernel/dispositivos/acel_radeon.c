@@ -1234,4 +1234,5 @@ const acel_driver_t acel_radeon = {
     true,    /* la zona de prueba va debajo de la pantalla visible */
     0, false, NULL, false,
     &radeon_volcado,   /* D387 */
+    false,   /* D531: sin pantalla por encima de 4 GB (driver de 32 bits) */
 };

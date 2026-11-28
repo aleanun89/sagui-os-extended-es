@@ -6,6 +6,7 @@
 #include "ia.h"
 #include "hilos.h"
 #include "ordenes.h"
+#include "muros.h"
 
 World W;
 
@@ -28,6 +29,9 @@ const BldDef bld_def[] = {
 	{ "Muralla",        250, 1,   0, 0,   0,   5,   6, AGE_TOOL  },
 	{ "Muelle",         350, 3, 150, 0,   0,   0,  45, AGE_TOOL  },
 	{ "Maravilla",     1500, 5, 600, 0, 600, 400, 160, AGE_IRON  },
+	/* D495 */
+	{ "Castillo",      2400, 4,   0, 0,   0, 650, 120, AGE_IRON  },
+	{ "Torre de bombardeo", 450, 2, 50, 0, 100, 150, 50, AGE_IRON },
 };
 
 const UnitDef unit_def[] = {
@@ -59,6 +63,7 @@ const UnitDef unit_def[] = {
 	{ "Arquero a caballo",60, 0,  50,  70, 0, 34, 2.6f, 5.0f, 1.0f, 6.0f, AGE_BRONZE, E_ARCHERY,      0, 0, 1 },
 	{ "Barco mercante", 100,100,   0,   0, 0, 35, 2.0f, 0.0f, 0.0f, 0.8f, AGE_TOOL,   E_DOCK,        0, 2, 0 },
 	{ "Carro mercante",  70, 80,  60,   0, 0, 40, 1.8f, 0.0f, 0.0f, 0.8f, AGE_BRONZE, E_MARKET,      0, 1, 0 },
+	{ "Galeón cañonero",230,150,   0, 150, 0, 50, 1.9f,22.0f,55.0f, 9.0f, AGE_IRON,   E_DOCK,        1, 6, 1 },   /* D495 */
 	{ "Caballo salvaje",30,  0,   0,   0, 0,  0, 3.2f, 0.0f, 0.0f, 0.8f, AGE_STONE,  E_TYPE_COUNT,  0, 0, 0 },
 	{ "Elefante salvaje",200,0,   0,   0, 0,  0, 1.8f, 8.0f, 2.0f, 0.9f, AGE_STONE,  E_TYPE_COUNT,  1, 3, 0 },
 };
@@ -95,6 +100,10 @@ const TechDef tech_def[T_COUNT] = {
 	{ "Astronomía",              "Todas las unidades y edificios ven +2",   E_MARKET,   AGE_BRONZE, 0, 0, 120, 0, 40, -1 },
 	{ "Mística",                 "Sacerdotes: curan un 50% más",            E_TEMPLE,   AGE_IRON,   0, 0, 200, 0, 45, T_FAITH },
 	{ "Logística",               "Población máxima +20",                    E_GOVERNMENT, AGE_IRON, 0, 200, 150, 0, 45, -1 },
+	/* D494: mejoras del Muelle para los barcos de pesca (peces y perlas); se acumulan */
+	{ "Redes de lino trenzado",  "Barcos de pesca: recogida +20% y velocidad +10%", E_DOCK, AGE_BRONZE, 100, 150, 0, 0, 40, -1 },
+	{ "Cascos de cedro y buzos de apnea", "Barcos de pesca: recogida +25% y velocidad +15% más", E_DOCK, AGE_IRON, 150, 250, 100, 0, 50, T_FISH_NETS },
+	{ "Pólvora",                 "Torre de bombardeo y Galeón cañonero",    E_CASTLE,   AGE_IRON,   0, 400, 300, 0, 60, -1 },   /* D495 */
 };
 
 const Civ civ_def[NUM_CIVS] = {
@@ -121,18 +130,23 @@ const AgeDef age_def[AGE_COUNT] = {
 #define CARRY_CAP 10
 #define GATHER_RATE 1.0f
 
-int is_building(EntType t) { return t >= E_TOWN_CENTER && t <= E_WONDER; }   /* E_WALL y E_DOCK están dentro del rango */
+int is_building(EntType t) { return t >= E_TOWN_CENTER && t <= E_ULTIMO_EDIFICIO; }   /* E_WALL y E_DOCK están dentro del rango */
 int is_unit(EntType t) { return t >= E_VILLAGER && t <= E_ELEPHANT; }
-int is_naval(EntType t) { return t == E_FISHBOAT || t == E_TRANSPORT || t == E_WARSHIP || t == E_TRADESHIP; }
+int is_naval(EntType t) { return t == E_FISHBOAT || t == E_TRANSPORT || t == E_WARSHIP || t == E_TRADESHIP || t == E_GALLEON; }
 int is_trader(EntType t) { return t == E_TRADESHIP || t == E_TRADECART; }
 int is_siege(EntType t) { return t == E_BALLISTA || t == E_CATAPULT || t == E_HEAVYCAT; }
-float unit_cooldown(EntType t) { return t == E_BALLISTA ? 3.0f : (t == E_CATAPULT || t == E_HEAVYCAT) ? 4.0f : unit_def[t - E_VILLAGER].ranged ? 2.0f : 1.5f; }
+float unit_cooldown(EntType t) { return t == E_GALLEON ? 3.0f : t == E_BALLISTA ? 3.0f : (t == E_CATAPULT || t == E_HEAVYCAT) ? 4.0f : unit_def[t - E_VILLAGER].ranged ? 2.0f : 1.5f; }
 float unit_min_range(EntType t) { return t == E_CATAPULT ? 2.5f : t == E_HEAVYCAT ? 3.0f : 0.0f; }
-float unit_splash(EntType t) { return t == E_CATAPULT ? 1.3f : t == E_HEAVYCAT ? 1.8f : 0.0f; }
-int unit_tech_req(EntType t) { return t == E_HEAVYCAT ? T_ENGINEERING : -1; }
-int pcolor(int p) { int c = (p >= 0 && p < MAX_PLAYERS) ? W.setup.color[p] : 0; return c >= 1 && c <= MAX_PLAYERS ? c - 1 : (p < 0 ? 0 : p & 7); }   /* color 0 = automático (el del número de jugador) */
+float unit_splash(EntType t) { return t == E_GALLEON ? 0.9f : t == E_CATAPULT ? 1.3f : t == E_HEAVYCAT ? 1.8f : 0.0f; }
+int unit_tech_req(EntType t) { return t == E_HEAVYCAT ? T_ENGINEERING : t == E_GALLEON ? T_GUNPOWDER : -1; }
+/* D495: cañones. La Torre de bombardeo exige Pólvora para construirse; la bala de ambos explota en un radio pequeño */
+int bld_tech_req(EntType t) { return t == E_BOMBARD ? T_GUNPOWDER : -1; }
+int es_cannon(EntType t) { return t == E_GALLEON || t == E_BOMBARD; }
+float bombard_min_range(void) { return 3.0f; }
+float cannon_splash(EntType t) { return t == E_GALLEON ? 0.9f : t == E_BOMBARD ? 1.0f : 0.0f; }
+int pcolor(int p) { int c = (p >= 0 && p < MAX_PLAYERS) ? W.setup.color[p] : 0; return c >= 1 && c <= MAX_PLAYERS ? c - 1 : (p < 0 ? 0 : p % MAX_PLAYERS); }   /* color 0 = automático (el del número de jugador) */
 static int is_animal(EntType t) { return t == E_HORSE || t == E_ELEPHANT; }
-int is_resource(EntType t) { return t >= E_BERRIES && t <= E_RELIC; }
+int is_resource(EntType t) { return t >= E_BERRIES && t <= E_PEARL; }
 /* diplomacia: el equipo de la partida fija las relaciones iniciales; después se pueden cambiar (cmd_diplomacy) */
 int same_team(int a, int b) { return a >= 0 && b >= 0 && a < MAX_PLAYERS && b < MAX_PLAYERS && (a == b || W.pl[a].dipl[b] == DIPL_ALLY); }
 const char *dipl_name(int level) { return level == DIPL_ALLY ? "Aliado" : level == DIPL_NEUTRAL ? "Neutral" : "Enemigo"; }
@@ -335,6 +349,7 @@ static int ent_new(EntType t, int owner, float x, float y) {
 		case E_CARCASS: e->amount = 150; break;
 		case E_FISH: e->amount = 300; break;
 		case E_RELIC: e->amount = 1; break;
+		case E_PEARL: e->amount = PERLA_ORO; break;
 		default: e->amount = 75; break;
 		}
 		e->maxhp = e->hp = 1;
@@ -631,7 +646,7 @@ static int dropsite_accepts_u(const Entity *b, int kind, const Entity *u) {
 	if (kind == RES_COUNT) return b->type == E_TEMPLE;
 	switch (b->type) {
 	case E_TOWN_CENTER: return 1;
-	case E_DOCK: return kind == RES_FOOD;
+	case E_DOCK: return kind == RES_FOOD || (kind == RES_GOLD && u && u->type == E_FISHBOAT);   /* D494: el oro de las perlas */
 	case E_GRANARY: return kind == RES_FOOD;
 	case E_STORAGE: return kind != RES_FOOD || lleva_carne(u);
 	default: return 0;
@@ -651,7 +666,7 @@ static int res_kind_of(EntType t) {
 	switch (t) {
 	case E_RELIC: return RES_COUNT;
 	case E_BERRIES: case E_FARM: case E_CARCASS: case E_FISH: return RES_FOOD;
-	case E_GOLD: return RES_GOLD;
+	case E_GOLD: case E_PEARL: return RES_GOLD;
 	case E_STONE: return RES_STONE;
 	default: return RES_WOOD;
 	}
@@ -851,8 +866,14 @@ void cmd_target(Ref r, Ref tr) {
 		e->target = tr;
 		e->state = ST_BOARD;
 	} else if (is_resource(t->type)) {
-		if (e->type == E_FISHBOAT && t->type == E_FISH) { e->carry_kind = RES_FOOD; goto_target(e, t, ST_GATHER); return; }
-		if (e->type != E_VILLAGER || t->type == E_FISH) { goto_point(e, t->x, t->y); e->target = NOREF; return; }
+		if (e->type == E_FISHBOAT && (t->type == E_FISH || t->type == E_PEARL)) {
+			/* D494: la carga del barco es comida o oro; si cambia de recurso, lo que llevaba se pierde (como con los aldeanos) */
+			if (e->carry_kind != res_kind_of(t->type)) e->carry = 0;
+			e->carry_kind = res_kind_of(t->type);
+			goto_target(e, t, ST_GATHER);
+			return;
+		}
+		if (e->type != E_VILLAGER || t->type == E_FISH || t->type == E_PEARL) { goto_point(e, t->x, t->y); e->target = NOREF; return; }
 		if (e->carry_kind != res_kind_of(t->type)) { e->carry = 0; }
 		e->carry_kind = res_kind_of(t->type);
 		goto_target(e, t, ST_GATHER);
@@ -967,6 +988,7 @@ float eff_attack(int p, EntType t, int vs_building) {
 	const UnitDef *u = &unit_def[t - E_VILLAGER];
 	float d = vs_building ? u->dmg_bld : u->dmg;
 	if (is_siege(t)) { if (has_tech(p, T_BALLISTICS)) d *= 1.25f; if (p >= 0 && civ_def[W.pl[p].civ].siege > 0) d *= civ_def[W.pl[p].civ].siege; }
+	else if (t == E_GALLEON) { if (has_tech(p, T_BALLISTICS)) d *= 1.25f; }   /* D495: el cañón no usa las mejoras del arco; la Balística lo mejora */
 	else if (u->ranged) d += has_tech(p, T_BOW) + has_tech(p, T_COMPOSITE) + (p >= 0 ? civ_def[W.pl[p].civ].ranged_atk : 0);
 	else if (t != E_PRIEST && t != E_VILLAGER) d += 2 * has_tech(p, T_BRONZE_WEAPONS) + 2 * has_tech(p, T_IRON_WEAPONS) + (p >= 0 ? civ_def[W.pl[p].civ].melee_atk : 0);
 	return d;
@@ -1038,6 +1060,7 @@ int cmd_build(int p, Ref worker, EntType t, int tx, int ty) {
 	if (!w || w->type != E_VILLAGER || w->owner != p || !is_building(t) || t == E_TOWN_CENTER) return 0;
 
 	if (W.pl[p].age < bld_def[t].age) { if (p == W.human) world_msg("Necesitas una edad superior"); return 0; }
+	if (bld_tech_req(t) >= 0 && !has_tech(p, bld_tech_req(t))) { if (p == W.human) { char m[96]; snprintf(m, sizeof m, "Necesitas la mejora: %s", tech_def[bld_tech_req(t)].name); world_msg(m); } return 0; }
 	int cost[RES_COUNT] = { bld_def[t].wood, bld_def[t].food, bld_def[t].gold, bld_def[t].stone };
 	if (!afford(p, cost)) { if (p == W.human) world_msg("No tienes suficientes recursos"); return 0; }
 	if (!can_place(t, tx, ty)) { if (p == W.human) world_msg("No se puede construir aquí"); return 0; }
@@ -1066,6 +1089,33 @@ int cmd_build_grupo(int p, const Ref *workers, int n, EntType t, int tx, int ty)
 		return 1;
 	}
 	return 0;
+}
+
+/* D530: un muro arrastrado de (x0,y0) a (x1,y1). Cada tramo es un edificio de una casilla (cuesta lo suyo y se levanta por separado);
+ * los aldeanos reparten los primeros tramos a lo largo de la línea y, al acabar uno, pasan al siguiente cercano (muro_siguiente). Los
+ * tramos que no caben (ocupados, fuera del mapa) se saltan; si falta piedra, se hacen los que se puedan pagar, de uno en uno. */
+int cmd_muro(int p, const Ref *workers, int n, int x0, int y0, int x1, int y1) {
+	if (ord_cap_grupo(OP_MURO, workers, n, x0 | (y0 << 16), x1 | (y1 << 16), 0)) return 1;
+	if (x0 < 0 || y0 < 0 || x1 < 0 || y1 < 0 || p < 0 || p >= MAX_PLAYERS) return 0;
+	Ref vivos[ORD_REFS]; int nv = 0;
+	for (int k = 0; k < n && nv < ORD_REFS; ++k) { Entity *w = ent_get(workers[k]); if (w && w->type == E_VILLAGER && w->owner == p) vivos[nv++] = workers[k]; }
+	if (!nv) return 0;
+	if (W.pl[p].age < bld_def[E_WALL].age) { if (p == W.human) world_msg("Necesitas una edad superior"); return 0; }
+	int tx[MURO_MAX], ty[MURO_MAX], idx[MURO_MAX], np = 0, tn = muro_trazar(x0, y0, x1, y1, tx, ty, MURO_MAX), sin_sitio = 0, sin_piedra = 0;
+	int cost[RES_COUNT] = { bld_def[E_WALL].wood, bld_def[E_WALL].food, bld_def[E_WALL].gold, bld_def[E_WALL].stone };
+	for (int k = 0; k < tn; ++k) {
+		if (!can_place(E_WALL, tx[k], ty[k])) { ++sin_sitio; continue; }
+		if (!afford(p, cost)) { ++sin_piedra; break; }
+		for (int r = 0; r < RES_COUNT; ++r) W.pl[p].res[r] -= cost[r];
+		int i = ent_new(E_WALL, p, tx[k] + 0.5f, ty[k] + 0.5f);
+		if (i < 0) { for (int r = 0; r < RES_COUNT; ++r) W.pl[p].res[r] += cost[r]; break; }
+		W.ents[i].progress = 0.01f; W.ents[i].hp = W.ents[i].maxhp * 0.1f;
+		idx[np++] = i;
+	}
+	if (!np) { if (p == W.human) world_msg(sin_piedra ? "No tienes suficientes recursos" : "No se puede construir aquí"); return 0; }
+	for (int k = 0; k < nv; ++k) cmd_target(vivos[k], ent_ref(idx[(int)((long long)k * np / nv)]));
+	AOEN_LOG("[AOEN] muro: jugador %d, %d tramos de %d (sin sitio %d, sin piedra %d), coste %d de piedra, %d constructores", p, np, tn, sin_sitio, sin_piedra, np * cost[RES_STONE], nv);
+	return 1;
 }
 
 void cmd_eliminar(Ref r) {
@@ -1162,10 +1212,31 @@ static float dist_to_ent(const Entity *u, const Entity *t) {
 	return sqrtf(dx * dx + dy * dy);
 }
 
+/* D494: las dos mejoras del Muelle se acumulan (suman) y valen para peces y perlas */
+float pesca_mult_recogida(int p) { return 1.0f + 0.20f * has_tech(p, T_FISH_NETS) + 0.25f * has_tech(p, T_FISH_HULLS); }
+float pesca_mult_velocidad(int p) { return 1.0f + 0.10f * has_tech(p, T_FISH_NETS) + 0.15f * has_tech(p, T_FISH_HULLS); }
+
+/* Recursos por segundo con que la unidad e recoge ese recurso. Las perlas van al 80 % de lo que el mismo barco pesca en un banco de
+ * peces (con sus mismas mejoras y bonificaciones, las de la comida); la carga y el tiempo de entrega no cuentan aquí */
+float tasa_recoleccion(const Entity *e, EntType tt) {
+	int perla = tt == E_PEARL;
+	if (perla) tt = E_FISH;
+	float rate = tt == E_FARM ? 0.6f : tt == E_CARCASS ? 1.2f : tt == E_FISH ? 0.8f : tt == E_BERRIES ? 0.9f : tt == E_GOLD ? 0.7f : tt == E_STONE ? 0.65f : 0.75f;
+	if (tt == E_TREE) rate *= 1.0f + 0.25f * (has_tech(e->owner, T_TOOLWORKING) + has_tech(e->owner, T_BRONZE_AXE));
+	else if (tt == E_GOLD || tt == E_STONE) rate *= 1.0f + 0.25f * has_tech(e->owner, T_MINING);
+	else if (tt == E_FARM || tt == E_BERRIES || tt == E_FISH) rate *= 1.0f + 0.25f * (has_tech(e->owner, T_DOMESTICATION) + has_tech(e->owner, T_PLOW));
+	if (tt == E_FISH && e->owner >= 0) rate *= pesca_mult_recogida(e->owner);
+	if (e->owner >= 0 && W.pl[e->owner].ai) rate *= W.pl[e->owner].diff == 0 ? 0.8f : W.pl[e->owner].diff == 2 ? 1.3f : 1.0f;
+	int kind = perla ? RES_FOOD : e->carry_kind;
+	if (e->owner >= 0 && kind >= 0 && kind < RES_COUNT) rate *= civ_def[W.pl[e->owner].civ].gather[kind];
+	return perla ? rate * PERLA_FACTOR : rate;
+}
+
 static int walk_step(Entity *e, float dt) {
 	float speed = unit_def[e->type - E_VILLAGER].speed;
 	if (e->owner >= 0 && e->type != E_VILLAGER && !is_naval(e->type)) speed *= civ_def[W.pl[e->owner].civ].speed;
 	if (e->owner >= 0 && has_tech(e->owner, T_WHEEL) && (e->type == E_VILLAGER || e->type == E_SCOUT || e->type == E_CAVALRY || e->type == E_HEAVYCAV || e->type == E_CHARIOT)) speed *= 1.1f;
+	if (e->type == E_FISHBOAT && e->owner >= 0) speed *= pesca_mult_velocidad(e->owner);   /* D494: Redes de lino trenzado y Cascos de cedro */
 	float gx, gy;
 
 	if (e->path && e->pidx < e->plen) {
@@ -1203,18 +1274,58 @@ static EntType kind_type(int kind) {
 	return kind == RES_FOOD ? E_BERRIES : kind == RES_GOLD ? E_GOLD : kind == RES_STONE ? E_STONE : E_TREE;
 }
 
+/* D494: barcos de pesca que tienen ese banco de perlas por objetivo (en camino o recogiendo), sin contar al de índice excepto */
+int perla_ocupacion(int banco, int excepto) {
+	int n = 0;
+	for (int j = 0; j < W.nents; ++j) {
+		const Entity *b = &W.ents[j];
+		if (j == excepto || !b->alive || b->type != E_FISHBOAT || b->state != ST_GATHER || b->target.idx != banco) continue;
+		if (b->target.gen == W.ents[banco].gen) ++n;
+	}
+	return n;
+}
+
+/* Los que de verdad recogen ahora (en el banco, no en camino): el límite de 4 se aplica a estos */
+static int perla_ocupacion_activa(int banco, int excepto) {
+	int n = 0;
+	for (int j = 0; j < W.nents; ++j) {
+		const Entity *b = &W.ents[j];
+		if (j == excepto || !b->alive || b->type != E_FISHBOAT || b->state != ST_GATHER || !b->acting || b->target.idx != banco) continue;
+		++n;
+	}
+	return n;
+}
+
+/* otro banco de perlas a menos de 18 casillas con menos de 4 barcos asignados (o -1) */
+static int perla_libre_cerca(const Entity *e, int actual) {
+	int best = -1, yo = (int)(e - W.ents); float bd = 18 * 18;
+	for (int i = 0; i < W.nents; ++i) {
+		const Entity *r = &W.ents[i];
+		if (i == actual || !r->alive || r->type != E_PEARL || r->amount <= 0) continue;
+		if (!ord_red && W.fog[tidx(r->bx, r->by)] == 0 && e->owner == W.human) continue;
+		float d = (r->x - e->x) * (r->x - e->x) + (r->y - e->y) * (r->y - e->y);
+		if (d < bd && perla_ocupacion(i, yo) < PERLA_MAX_BARCOS) { bd = d; best = i; }
+	}
+	return best;
+}
+
 static void find_next_resource(Entity *e, EntType kind) {
-	int best = -1; float bd = 1e9f;
+	int best = -1, lleno = -1, yo = (int)(e - W.ents); float bd = 1e9f, ld = 1e9f;
 	for (int i = 0; i < W.nents; ++i) {
 		Entity *r = &W.ents[i];
 		int farm = r->type == E_FARM && r->owner == e->owner && r->progress >= 1;
 		if (!r->alive || !(is_resource(r->type) || farm) || res_kind_of(r->type) != res_kind_of(kind) || r->amount <= 0) continue;
-		if (res_kind_of(kind) == RES_FOOD && (e->type == E_FISHBOAT) != (r->type == E_FISH)) continue;   /* los barcos solo pescan; los aldeanos no */
+		/* los barcos solo recogen de los bancos de peces y de perlas; los aldeanos, de ninguno de los dos */
+		if ((e->type == E_FISHBOAT) != (r->type == E_FISH || r->type == E_PEARL)) continue;
 		if (!ord_red && W.fog[tidx(r->bx, r->by)] == 0 && e->owner == W.human) continue;   /* D461: en red la niebla es de cada máquina: no decide nada */
 		float d = (r->x - e->x) * (r->x - e->x) + (r->y - e->y) * (r->y - e->y);
-		if (d < bd && d < 18 * 18) { bd = d; best = i; }
+		if (d >= (r->type == E_PEARL ? 60 * 60 : 18 * 18)) continue;   /* los bancos de perlas están mar adentro: el barco los busca desde el muelle */
+		/* D494: un banco de perlas con 4 barcos ya no admite más: se busca otro y, si no hay, se espera junto al más cercano */
+		if (r->type == E_PEARL && perla_ocupacion(i, yo) >= PERLA_MAX_BARCOS) { if (d < ld) { ld = d; lleno = i; } continue; }
+		if (d < bd) { bd = d; best = i; }
 	}
-	if (best >= 0) cmd_target(ent_ref((int)(e - W.ents)), ent_ref(best));
+	if (best < 0) best = lleno;
+	if (best >= 0) cmd_target(ent_ref(yo), ent_ref(best));
 	else stop_unit(e);
 }
 
@@ -1249,7 +1360,7 @@ static void start_dying(Entity *e) {
 int fuego_amigo;   /* ver game.h; AOEN_FUEGO_AMIGO=1 lo activa (pruebas) */
 
 /* tipo de proyectil de cada unidad: flecha, virote (balista), piedra (catapulta) o piedra de fuego (catapulta pesada) */
-static int shot_kind(EntType t) { return t == E_BALLISTA ? 1 : t == E_CATAPULT ? 2 : t == E_HEAVYCAT ? 3 : 0; }
+static int shot_kind(EntType t) { return t == E_GALLEON ? 4 : t == E_BALLISTA ? 1 : t == E_CATAPULT ? 2 : t == E_HEAVYCAT ? 3 : 0; }
 
 static void add_shot(float x0, float y0, float x1, float y1, int kind) {
 	if (W.nshots >= 64) return;
@@ -1603,22 +1714,26 @@ static void update_unit(Entity *e, float dt) {
 			break;
 		}
 		e->angle = datan2f(t->y - e->y, t->x - e->x);
+		if (t->type == E_PEARL && perla_ocupacion_activa((int)(t - W.ents), (int)(e - W.ents)) >= PERLA_MAX_BARCOS) {
+			/* D494: ya hay 4 barcos recogiendo aquí: este espera y, cada segundo, mira si hay otro banco cercano con sitio */
+			e->timer += dt;
+			if (e->timer >= 1.0f) {
+				e->timer = 0;
+				int otro = perla_libre_cerca(e, (int)(t - W.ents));
+				if (otro >= 0) cmd_target(ent_ref((int)(e - W.ents)), ent_ref(otro));
+			}
+			break;
+		}
 		e->acting = 1;
 		e->timer += dt;
 		if (e->timer >= 1.2f) {
 			e->timer -= 1.2f;
 			if (e->owner == W.human || rand() % 3 == 0)
-				snd_event(t->type == E_GOLD || t->type == E_STONE ? SND_MINE : t->type == E_BERRIES || t->type == E_FARM || t->type == E_CARCASS || t->type == E_FISH ? SND_FORAGE : SND_WOOD, e->x, e->y);
+				snd_event(t->type == E_GOLD || t->type == E_STONE ? SND_MINE : t->type == E_BERRIES || t->type == E_FARM || t->type == E_CARCASS || t->type == E_FISH || t->type == E_PEARL ? SND_FORAGE : SND_WOOD, e->x, e->y);
 		}
 		e->phase = e->timer / 1.2f;
 
-		/* la velocidad de recolección depende de lo que se recoge (recursos por segundo) */
-		float rate = t->type == E_FARM ? 0.6f : t->type == E_CARCASS ? 1.2f : t->type == E_FISH ? 0.8f : t->type == E_BERRIES ? 0.9f : t->type == E_GOLD ? 0.7f : t->type == E_STONE ? 0.65f : 0.75f;
-		if (t->type == E_TREE) rate *= 1.0f + 0.25f * (has_tech(e->owner, T_TOOLWORKING) + has_tech(e->owner, T_BRONZE_AXE));
-		else if (t->type == E_GOLD || t->type == E_STONE) rate *= 1.0f + 0.25f * has_tech(e->owner, T_MINING);
-		else if (t->type == E_FARM || t->type == E_BERRIES || t->type == E_FISH) rate *= 1.0f + 0.25f * (has_tech(e->owner, T_DOMESTICATION) + has_tech(e->owner, T_PLOW));
-		if (e->owner >= 0 && W.pl[e->owner].ai) rate *= W.pl[e->owner].diff == 0 ? 0.8f : W.pl[e->owner].diff == 2 ? 1.3f : 1.0f;
-		if (e->carry_kind >= 0 && e->carry_kind < RES_COUNT) rate *= civ_def[W.pl[e->owner].civ].gather[e->carry_kind];
+		float rate = tasa_recoleccion(e, t->type);
 		e->gacc += rate * dt;
 		if (e->type == E_VILLAGER) e->com_espera = t->type == E_CARCASS;   /* carne: también se entrega en el almacén */
 		while (e->gacc >= 1.0f && t && t->amount > 0 && e->carry < CARRY_CAP) {
@@ -1691,6 +1806,10 @@ static void update_unit(Entity *e, float dt) {
 			if (t->type == E_FARM) t->amount = 250;
 			if (t->owner == W.human) { world_msg("Construcción terminada"); snd_event(SND_BUILD_DONE, t->x, t->y); }
 			stop_unit(e);
+			if (t->type == E_WALL && !muro_siguiente(e, t)) {   /* D530: el último tramo del muro */
+				int cl[PZ_CLASES], tot = muro_resumen(t->owner, cl);
+				if (t->owner == W.human) AOEN_LOG("[AOEN] muro terminado: %d piezas (aisladas %d, extremos %d, rectas %d, esquinas %d, T %d, cruces %d)", tot, cl[PZ_AISLADA], cl[PZ_EXTREMO], cl[PZ_RECTA], cl[PZ_ESQUINA], cl[PZ_T], cl[PZ_CRUZ]);
+			}
 			/* los constructores de los puntos de depósito empiezan a recolectar cerca */
 			if (t->type == E_GRANARY) find_next_resource(e, E_BERRIES);
 			else if (t->type == E_STORAGE) find_next_resource(e, E_TREE);
@@ -1763,8 +1882,9 @@ static void update_unit(Entity *e, float dt) {
 			e->timer = 0;
 			if (is_resource(t->type)) { stop_unit(e); break; }
 			float dmg = eff_attack(e->owner, e->type, is_building(t->type));
+			if (es_cannon(e->type) && is_naval(t->type)) dmg *= 1.5f;   /* D495: el cañón es lo mejor contra barcos */
 			if (ud->ranged) add_shot(e->x, e->y, t->x, t->y, shot_kind(e->type));
-			snd_event(ud->ranged ? SND_SHOOT : SND_HIT_MELEE, e->x, e->y);
+			snd_event(es_cannon(e->type) ? SND_CANNON : ud->ranged ? SND_SHOOT : SND_HIT_MELEE, e->x, e->y);
 			float tx0 = t->x, ty0 = t->y;
 			damage(t, dmg, e, ud->ranged);
 			/* las catapultas dañan en área a todo lo enemigo cerca del impacto (mitad de daño) */
@@ -1906,6 +2026,67 @@ static void update_building(Entity *b, float dt) {
 				b->timer = 0;
 				add_shot(b->x, b->y, W.ents[best].x, W.ents[best].y, 0);
 				damage(&W.ents[best], tdmg, b, 1);
+			}
+		}
+	}
+
+	/* D495: el Castillo dispara flechas como una torre fuerte: más alcance, más daño y cadencia, y tres flechas a la vez a objetivos distintos */
+	if (b->type == E_CASTLE && b->progress >= 1) {
+		b->timer += dt;
+		float crange = 10.0f + 2.0f * has_tech(b->owner, T_GUARD), cdmg = 9.0f + 3.0f * has_tech(b->owner, T_SENTRY) + 3.0f * has_tech(b->owner, T_GUARD) + civ_def[W.pl[b->owner].civ].tower;
+		if (b->timer >= (has_tech(b->owner, T_BALLISTA_T) ? 1.0f : 1.5f)) {
+			int usados[3] = { -1, -1, -1 }, n = 0;
+			for (int k = 0; k < 3; ++k) {
+				int best = -1; float bd = crange * crange;
+				for (int i = 0; i < W.nents; ++i) {
+					Entity *t = &W.ents[i];
+					if (!t->alive || t->state == ST_DYING || t->state == ST_ABOARD || !is_unit(t->type) || !hostile(b->owner, t->owner)) continue;
+					if (i == usados[0] || i == usados[1]) continue;
+					float d = (t->x - b->x) * (t->x - b->x) + (t->y - b->y) * (t->y - b->y);
+					if (d < bd) { bd = d; best = i; }
+				}
+				if (best < 0) break;
+				usados[k] = best; ++n;
+				add_shot(b->x, b->y, W.ents[best].x, W.ents[best].y, 0);
+				damage(&W.ents[best], cdmg, b, 1);
+			}
+			if (n) b->timer = 0;
+		}
+	}
+
+	/* D495: la Torre de bombardeo lanza una bala de cañón cada 4 s: mucho alcance y daño (más contra barcos y edificios), con
+	 * una explosión pequeña, y no alcanza lo que tiene pegado (alcance mínimo) */
+	if (b->type == E_BOMBARD && b->progress >= 1) {
+		b->timer += dt;
+		if (b->timer >= 4.0f) {
+			float rmax = 11.0f, rmin = bombard_min_range();
+			int best = -1, bprio = -1; float bd = 1e9f;
+			for (int i = 0; i < W.nents; ++i) {
+				Entity *t = &W.ents[i];
+				if (!t->alive || t->state == ST_DYING || t->state == ST_ABOARD || t->owner < 0 || is_resource(t->type) || !hostile(b->owner, t->owner)) continue;
+				if (t->type == E_WALL || (is_building(t->type) && t->progress < 1)) continue;
+				float d = dist_to_ent(b, t);
+				if (d > rmax || d < rmin) continue;
+				int prio = is_naval(t->type) ? 3 : is_unit(t->type) ? 2 : 1;   /* barcos, luego unidades, luego edificios */
+				if (prio > bprio || (prio == bprio && d < bd)) { bprio = prio; bd = d; best = i; }
+			}
+			if (best >= 0) {
+				b->timer = 0;
+				Entity *t = &W.ents[best];
+				float dmg = (is_building(t->type) ? 70.0f : 28.0f) * (has_tech(b->owner, T_BALLISTICS) ? 1.25f : 1.0f) * (is_naval(t->type) ? 1.5f : 1.0f);
+				float tx0 = t->x, ty0 = t->y;
+				add_shot(b->x, b->y, tx0, ty0, 4);
+				snd_event(SND_CANNON, b->x, b->y);
+				damage(t, dmg, b, 1);
+				float rad = cannon_splash(E_BOMBARD);
+				for (int k = 0; k < W.nents; ++k) {
+					Entity *o = &W.ents[k];
+					if (!o->alive || o == t || o->state == ST_DYING || o->state == ST_ABOARD || is_resource(o->type)) continue;
+					if (!hostile(b->owner, o->owner) && !(fuego_amigo && o->owner >= 0 && b->owner >= 0)) continue;
+					float ox = o->x - tx0, oy = o->y - ty0, reachr = rad + (is_building(o->type) ? o->size * 0.5f : 0.0f);
+					if (ox * ox + oy * oy <= reachr * reachr) damage(o, dmg * 0.5f, b, 1);
+				}
+				AOEN_LOG("[AOEN] bombardeo: %s dispara a %s a %.1f casillas (daño %.0f)", bld_def[E_BOMBARD].name, is_building(t->type) ? bld_def[t->type].name : unit_def[t->type - E_VILLAGER].name, bd, dmg);
 			}
 		}
 	}
@@ -2470,6 +2651,126 @@ static void spawn_animal(EntType t, float x, float y) {
 	if (tile_walk((int)floorf(x), (int)floorf(y))) ent_new(t, -1, x, y);
 }
 
+/* Bancos de perlas (D494): en los mapas con agua, 2 por jugador (3 en mapas de 200 o más) con agua en la que navegar. El primero a unas
+ * 24 casillas de su inicio y el segundo a unas 34 (±4), en mar abierto (sin tierra a menos de 3 casillas si se puede, y nunca a menos de
+ * 2: los peces están pegados a la costa), en la misma masa de agua que la costa del jugador, más cerca de él que de cualquier otro
+ * (un 10 % como mínimo; si no hay sitio así, algo menos) y a 8 o más casillas de otro banco: cada jugador tiene los mismos bancos a
+ * distancias parecidas. Quien no tiene mar cerca recibe menos o ninguno (es geografía). Devuelve cuántos puso. */
+static int mar_abierto(int x, int y, int r) {
+	for (int dy = -r; dy <= r; ++dy) for (int dx = -r; dx <= r; ++dx) {
+		int xx = x + dx, yy = y + dy;
+		if (xx < 1 || yy < 1 || xx >= W.w - 1 || yy >= W.h - 1) return 0;
+		if (W.tile[tidx(xx, yy)] < TILE_WATER || W.block[tidx(xx, yy)]) return 0;
+	}
+	return 1;
+}
+
+static int en_masa(int c, const int *mias, int nm) {
+	for (int j = 0; j < nm; ++j) if (mias[j] == c) return 1;
+	return 0;
+}
+
+static int place_perlas(const int *sx, const int *sy, int np) {
+	size_t n = (size_t)W.w * W.h;
+	int *comp = (int *)calloc(n, sizeof(int)), *cola = (int *)malloc(n * sizeof(int));
+	if (!comp || !cola) { free(comp); free(cola); return 0; }
+	int ncomp = 0;
+	int *tam_c = (int *)calloc(n + 2, sizeof(int));   /* casillas de cada masa de agua */
+	if (!tam_c) { free(comp); free(cola); return 0; }
+	for (int i0 = 0; i0 < (int)n; ++i0) {   /* masas de agua (4 vecinos) */
+		if (comp[i0] || W.tile[i0] < TILE_WATER) continue;
+		int h = 0, t = 0;
+		comp[i0] = ++ncomp; cola[t++] = i0;
+		while (h < t) {
+			int i = cola[h++], x = i % W.w, y = i / W.w;
+			static const int ddx[4] = { 1, -1, 0, 0 }, ddy[4] = { 0, 0, 1, -1 };
+			for (int k = 0; k < 4; ++k) {
+				int xx = x + ddx[k], yy = y + ddy[k];
+				if (xx < 0 || yy < 0 || xx >= W.w || yy >= W.h) continue;
+				int j = tidx(xx, yy);
+				if (!comp[j] && W.tile[j] >= TILE_WATER) { comp[j] = ncomp; cola[t++] = j; }
+			}
+		}
+		tam_c[ncomp] = t;
+	}
+	free(cola);
+	int puestos = 0, por_jugador = W.w >= 200 ? 3 : 2;
+	/* distancia mínima de un banco a cualquier inicio: 20 casillas, o menos si los inicios están muy juntos (con 9 a 12 jugadores, D530, dos
+	 * inicios vecinos pueden quedar a 18 casillas y con 20 no habría sitio entre ellos para los bancos de ninguno) */
+	float dmin_inicios = 1e9f;
+	for (int a = 0; a < np; ++a) for (int b = a + 1; b < np; ++b) {
+		float d = sqrtf((float)((sx[a] - sx[b]) * (sx[a] - sx[b]) + (sy[a] - sy[b]) * (sy[a] - sy[b])));
+		if (d < dmin_inicios) dmin_inicios = d;
+	}
+	float lejos_inicio = CLAMP(dmin_inicios * 0.8f, 14.0f, 20.0f);
+	int px[MAX_PLAYERS * 3], py[MAX_PLAYERS * 3], nb = 0;
+	int mia_c[MAX_PLAYERS];   /* masa de agua de cada jugador (0: sin mar cerca) */
+	for (int p = 0; p < np; ++p) {
+		/* la masa de agua que usará: la del sitio donde podría levantar su muelle más cercano a su centro urbano (a 14 casillas como
+		 * mucho; es el que busca la máquina primero) si tiene 300 casillas o más; si es un estanque, la mayor de las que tocan un sitio */
+		int mias[1] = { 0 }, nm = 0, mejor_tam = 0, cerca_d = 1 << 30, cerca_c = 0;
+		for (int y = MAX(1, sy[p] - 14); y <= MIN(W.h - 2, sy[p] + 14); ++y) for (int x = MAX(1, sx[p] - 14); x <= MIN(W.w - 2, sx[p] + 14); ++x) {
+			if (!can_place(E_DOCK, x, y)) continue;
+			int md = 1 << 30, mc = 0;   /* el agua más cercana al sitio */
+			for (int yy = MAX(0, y - 4); yy <= MIN(W.h - 1, y + 6); ++yy) for (int xx = MAX(0, x - 4); xx <= MIN(W.w - 1, x + 6); ++xx) {
+				int d = (xx - x) * (xx - x) + (yy - y) * (yy - y);
+				if (comp[tidx(xx, yy)] && d < md) { md = d; mc = comp[tidx(xx, yy)]; }
+			}
+			if (!mc) continue;
+			int dc = (x - sx[p]) * (x - sx[p]) + (y - sy[p]) * (y - sy[p]);
+			if (dc < cerca_d) { cerca_d = dc; cerca_c = mc; }
+			if (tam_c[mc] > mejor_tam) { mejor_tam = tam_c[mc]; mias[0] = mc; nm = 1; }
+		}
+		if (cerca_c && tam_c[cerca_c] >= 300) { mias[0] = cerca_c; nm = 1; }
+		mia_c[p] = nm ? mias[0] : 0;
+	}
+	/* se reparte por vueltas (primero el banco cercano de todos y luego el lejano) para que, con muchos jugadores y poco mar, los últimos
+	 * jugadores no se queden con lo que sobra de los primeros (D530) */
+	for (int k = 0; k < por_jugador; ++k)
+		for (int p = 0; p < np; ++p) {
+			int mias[1] = { mia_c[p] }, nm = mia_c[p] ? 1 : 0;
+			if (!nm) continue;
+			float objetivo = 24.0f + 10.0f * (float)(k % 2) + (k >= 2 ? 10.0f : 0.0f);
+			int bx = -1, by = -1;
+			for (int intento = 0; intento < 900 && bx < 0; ++intento) {
+				/* los intentos se van relajando: más margen en la distancia, menos mar abierto (radio 3, luego 2) y menos ventaja sobre los demás */
+				float margen = intento < 300 ? 8.0f : intento < 600 ? 16.0f : 24.0f, ventaja = intento < 450 ? 1.1f : intento < 750 ? 1.0f : 0.0f;
+				float a = frand() * 6.2831853f, r = objetivo + (frand() - 0.5f) * margen;
+				int x = (int)(sx[p] + dcosf(a) * r), y = (int)(sy[p] + dsinf(a) * r);
+				if (x < 4 || y < 4 || x >= W.w - 4 || y >= W.h - 4 || !en_masa(comp[tidx(x, y)], mias, nm) || !mar_abierto(x, y, intento < 300 ? 3 : 2)) continue;
+				int bien = 1;
+				float dp = sqrtf((float)((x - sx[p]) * (x - sx[p]) + (y - sy[p]) * (y - sy[p])));
+				for (int q = 0; q < np && bien; ++q) {
+					float dq = sqrtf((float)((x - sx[q]) * (x - sx[q]) + (y - sy[q]) * (y - sy[q])));
+					if (dq < lejos_inicio || (q != p && dq < dp * ventaja)) bien = 0;
+				}
+				for (int j = 0; j < nb && bien; ++j) if ((x - px[j]) * (x - px[j]) + (y - py[j]) * (y - py[j]) < 8 * 8) bien = 0;
+				if (bien) { bx = x; by = y; }
+			}
+			if (bx < 0) {
+				/* sin suerte al azar: el sitio de su masa de agua más cercano a la distancia buscada (con tierra a 2 casillas o más, a 14 de
+				 * cualquier inicio y a 8 de otro banco) */
+				float mejor = 1e9f;
+				for (int y = 4; y < W.h - 4; ++y) for (int x = 4; x < W.w - 4; ++x) {
+					if (!en_masa(comp[tidx(x, y)], mias, nm) || !mar_abierto(x, y, 1)) continue;
+					int bien = 1;
+					for (int q = 0; q < np && bien; ++q) if ((x - sx[q]) * (x - sx[q]) + (y - sy[q]) * (y - sy[q]) < 14 * 14) bien = 0;
+					for (int j = 0; j < nb && bien; ++j) if ((x - px[j]) * (x - px[j]) + (y - py[j]) * (y - py[j]) < 8 * 8) bien = 0;
+					if (!bien) continue;
+					float dp = sqrtf((float)((x - sx[p]) * (x - sx[p]) + (y - sy[p]) * (y - sy[p])));
+					float c = fabsf(dp - objetivo);
+					if (c < mejor && dp < 50.0f) { mejor = c; bx = x; by = y; }
+				}
+			}
+			if (bx < 0) continue;
+			int ib = ent_new(E_PEARL, -1, (float)bx + 0.5f, (float)by + 0.5f);
+			if (ib >= 0) { W.ents[ib].variant = p + 1; px[nb] = bx; py[nb] = by; ++nb; ++puestos; }   /* variant: para quién se puso (solo lo mira la prueba) */
+		}
+	free(comp); free(tam_c);
+	AOEN_LOG("[AOEN] recursos: %d bancos de perlas", puestos);
+	return puestos;
+}
+
 static void place_wildlife(const Setup *s, const int *sx, const int *sy, int np) {
 	/* manadas cerca de cada inicio para que haya algo que cazar, y algunas por todo el mapa */
 	for (int p = 0; p < np; ++p) {
@@ -2514,6 +2815,7 @@ static void place_wildlife(const Setup *s, const int *sx, const int *sy, int np)
 			if (frand() < 0.05f && !canal) ent_new(E_FISH, -1, (float)x, (float)y);
 		}
 	}
+	place_perlas(sx, sy, np);   /* D494 */
 	(void)s;
 }
 
@@ -2585,6 +2887,24 @@ static void dev_escena(const char *nombre) {
 		}
 		for (int k = 0; k < 6; ++k) if (sold[k] >= 0) { W.ents[sold[k]].stance = STANCE_STAND; }
 		AOEN_LOG("[AOEN] escena asedio: cuartel %d, soldados 6, máquinas 3", cu);
+	} else if (!strcmp(nombre, "canon")) {
+		/* D495: en una bahía, a la izquierda el Castillo y la Torre de bombardeo del jugador 0 (con Pólvora) y su Galeón cañonero; al
+		 * otro lado, dos trirremes del jugador 1 y soldados pasivos junto a la orilla. Todo dispara solo */
+		W.pl[0].age = W.pl[1].age = AGE_IRON;
+		W.pl[0].techs |= 1u << T_GUNPOWDER;
+		memset(W.fog, 2, (size_t)W.w * W.h);
+		dev_bahia(cx, cy);
+		int cast = dev_place(E_CASTLE, 0, cx + 3.0f, cy + 4.0f);
+		int bomb = dev_place(E_BOMBARD, 0, cx + 6.0f, cy - 2.0f);
+		int gal = dev_place(E_GALLEON, 0, cx + 12.5f, cy + 3.5f);
+		int e1 = dev_place(E_WARSHIP, 1, cx + 18.5f, cy + 3.5f), e2 = dev_place(E_WARSHIP, 1, cx + 17.5f, cy - 1.5f);
+		int e3 = dev_place(E_WARSHIP, 1, cx + 22.5f, cy + 6.5f), e4 = dev_place(E_WARSHIP, 1, cx + 23.5f, cy + 0.5f);
+		if (e1 >= 0) W.ents[e1].stance = STANCE_PASSIVE;
+		if (e2 >= 0) W.ents[e2].stance = STANCE_PASSIVE;
+		if (e3 >= 0) W.ents[e3].stance = STANCE_PASSIVE;
+		if (e4 >= 0) W.ents[e4].stance = STANCE_PASSIVE;
+		for (int k = 0; k < 3; ++k) { int u = dev_place(E_CLUBMAN, 1, cx + 7.6f, cy + 5.5f + k * 0.8f); if (u >= 0) W.ents[u].stance = STANCE_PASSIVE; }
+		AOEN_LOG("[AOEN] escena canon: castillo %d, bombarda %d, galeón %d, trirremes %d %d", cast, bomb, gal, e1, e2);
 	} else if (!strcmp(nombre, "mar")) {
 		/* una bahía: tierra (aldeanos y soldados), muelle, peces, un barco de pesca y un transporte; al otro lado, otra orilla */
 		W.pl[0].age = AGE_BRONZE;
@@ -2703,6 +3023,21 @@ static void dev_escena(const char *nombre) {
 			}
 		}
 		AOEN_LOG("[AOEN] escena sprites: modo %s", modo);
+	} else if (!strcmp(nombre, "perlas")) {
+		/* D494: una bahía con el muelle del jugador, tres bancos de perlas (uno ya a medias) y seis barcos de pesca mandados al primero:
+		 * solo cuatro recogen a la vez y el resto se reparte por los otros bancos o espera */
+		W.pl[0].age = AGE_BRONZE;
+		for (int k = 0; k < RES_COUNT; ++k) W.pl[0].res[k] = 2000;
+		memset(W.fog, 2, (size_t)W.w * W.h);
+		dev_bahia(cx, cy);
+		int muelle = dev_place(E_DOCK, 0, cx + 6.5f, cy + 3.5f);
+		int bk[3] = { dev_place(E_PEARL, -1, cx + 15.5f, cy + 1.5f), dev_place(E_PEARL, -1, cx + 20.5f, cy + 6.5f), dev_place(E_PEARL, -1, cx + 24.5f, cy + 1.5f) };
+		if (bk[1] >= 0) W.ents[bk[1]].amount = 4300;
+		for (int k = 0; k < 6; ++k) {
+			int b = dev_place(E_FISHBOAT, 0, cx + 10.5f + (k % 3) * 1.1f, cy + 0.5f + (k / 3) * 1.3f);
+			if (b >= 0 && bk[0] >= 0) cmd_target(ent_ref(b), ent_ref(bk[0]));
+		}
+		AOEN_LOG("[AOEN] escena perlas: muelle %d, bancos %d %d %d, 6 barcos", muelle, bk[0], bk[1], bk[2]);
 	} else if (!strcmp(nombre, "flota")) {
 		/* un trirreme contra soldados enemigos quietos en la orilla (estando a más alcance que ellos) */
 		W.pl[0].age = AGE_BRONZE;
@@ -2734,6 +3069,18 @@ static void dev_escena(const char *nombre) {
 /* sigue las escenas de prueba: informes y órdenes diferidas */
 static void dev_escena_tick(void) {
 	if (!esc_nombre[0]) return;
+	if (!strcmp(esc_nombre, "canon") && !esc_listo && W.time >= 20.0f) {
+		esc_listo = 1;
+		int vivos = 0, hp = 0, gal_hp = 0, soldados = 0;
+		for (int i = 0; i < W.nents; ++i) {
+			Entity *b = &W.ents[i];
+			if (!b->alive) continue;
+			if (b->type == E_WARSHIP && b->owner == 1) { ++vivos; hp += (int)b->hp; }
+			if (b->type == E_GALLEON && b->owner == 0) gal_hp = (int)b->hp;
+			if (b->type == E_CLUBMAN && b->owner == 1) ++soldados;
+		}
+		AOEN_LOG("[AOEN] escena canon: a los 20 s quedan %d trirremes enemigos (vida %d), el galeón tiene %d de vida y quedan %d soldados", vivos, hp, gal_hp, soldados);
+	}
 	if (!strcmp(esc_nombre, "mar") && esc_listo < 2 && W.time >= (esc_listo ? 40.0f : 14.0f)) {
 		for (int i = 0; i < W.nents; ++i) {
 			Entity *b = &W.ents[i];
@@ -2745,6 +3092,17 @@ static void dev_escena_tick(void) {
 			if (b->type == E_FISHBOAT) AOEN_LOG("[AOEN] escena mar: barco de pesca lleva %d de comida, entregado %d, estado %d", b->carry, W.pl[0].gathered_k[RES_FOOD], b->state);
 			if (b->type == E_CLUBMAN && b->owner == 0 && esc_listo) AOEN_LOG("[AOEN] escena mar: soldado en %.1f,%.1f estado %d", b->x, b->y, b->state);
 		}
+		++esc_listo;
+	}
+	if (!strcmp(esc_nombre, "perlas") && esc_listo < 3 && W.time >= 14.0f + 20.0f * esc_listo) {
+		int act[3] = { 0, 0, 0 }, nb = 0, esperan = 0, otro = 0;
+		for (int i = 0; i < W.nents; ++i) {
+			Entity *b = &W.ents[i];
+			if (!b->alive || b->type != E_PEARL) continue;
+			if (nb < 3) { for (int j = 0; j < W.nents; ++j) if (W.ents[j].alive && W.ents[j].type == E_FISHBOAT && W.ents[j].state == ST_GATHER && W.ents[j].acting && W.ents[j].target.idx == i) ++act[nb]; ++nb; }
+		}
+		for (int j = 0; j < W.nents; ++j) if (W.ents[j].alive && W.ents[j].type == E_FISHBOAT) { if (W.ents[j].state == ST_GATHER && !W.ents[j].acting) ++esperan; else if (W.ents[j].state != ST_GATHER) ++otro; }
+		AOEN_LOG("[AOEN] escena perlas: t=%.0f recogen %d/%d/%d, esperan %d, en camino o entregando %d, oro entregado %d", W.time, act[0], act[1], act[2], esperan, otro, W.pl[0].gathered_k[RES_GOLD]);
 		++esc_listo;
 	}
 	if (!strcmp(esc_nombre, "minimo") && esc_listo < 2 && W.time >= (esc_listo ? 12.0f : 0.2f)) {
@@ -2769,8 +3127,9 @@ void world_new(const Setup *s) {
 	W.setup = *s;
 	fuego_amigo = W.setup.fuego_amigo;   /* D447: la opción de la partida; AOEN_FUEGO_AMIGO sigue mandando en las pruebas */
 	if (getenv("AOEN_FUEGO_AMIGO")) fuego_amigo = W.setup.fuego_amigo = atoi(getenv("AOEN_FUEGO_AMIGO")) != 0;
-	W.w = CLAMP(s->width, 48, 512);
-	W.h = CLAMP(s->height, 48, 512);
+	int lado_min = s->players > 8 ? 100 : 48;   /* D530: 12 inicios necesitan sitio (anillo de 0,35 del lado) */
+	W.w = CLAMP(s->width, lado_min, 512);
+	W.h = CLAMP(s->height, lado_min, 512);
 	W.rng = (unsigned)s->seed * 2654435761u + 12345u;
 	if (!W.rng) W.rng = 1;
 
@@ -2869,7 +3228,7 @@ static void world_update_int(float dt) {
 	}
 
 	for (int k = 0; k < W.nshots; ) {
-		W.shots[k].t += dt * (W.shots[k].kind >= 2 ? 1.6f : 4);   /* las piedras vuelan más despacio */
+		W.shots[k].t += dt * (W.shots[k].kind == 4 ? 2.2f : W.shots[k].kind >= 2 ? 1.6f : 4);   /* las piedras vuelan más despacio */
 		if (W.shots[k].t >= 1) {
 			if (W.shots[k].kind >= 2 && W.nimpactos < 24) { W.impactos[W.nimpactos].x = W.shots[k].x1; W.impactos[W.nimpactos].y = W.shots[k].y1; W.impactos[W.nimpactos].t = 0; ++W.nimpactos; }
 			W.shots[k] = W.shots[--W.nshots];

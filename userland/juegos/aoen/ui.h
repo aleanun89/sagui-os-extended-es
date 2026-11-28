@@ -9,6 +9,7 @@ extern View V;
 
 typedef struct { Slp *stand, *move, *attack, *die, *decay; Slp *over[2]; int die_sin_dir, over_acting; } AnimSet;   /* over: capas encima (velas, remos) */
 
+Sprite *arte_icono(EntType t);   /* D495: icono (el propio dibujo) del Castillo, la Torre de bombardeo y el Galeón; NULL si no hay */
 int assets_load(const char *dir);
 void assets_free(void);
 Sprite *icon_unit(int idx);
@@ -35,6 +36,7 @@ void fondo_propio(void);   /* paisaje dibujado por código, cuando faltan los fo
 void draw_background(int which);   /* 0 menú principal, 1 pantalla de un jugador */
 void render_world(int top_h, int bottom_h);
 void render_placement(EntType t, int tx, int ty);
+int render_placement_muro(int x0, int y0, int x1, int y1, int *coste);   /* D530 */
 void render_minimap(int x, int y, int w, int h);
 int minimap_pick(int x, int y, int w, int h, int mx, int my, float *wx, float *wy);
 

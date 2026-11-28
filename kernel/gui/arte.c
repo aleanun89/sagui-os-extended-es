@@ -909,6 +909,25 @@ static const char *const arara[] = {   /* Arara: dos figuras (azul y amarilla) u
     "................",
 };
 
+static const char *const quati[] = {   /* Quati: una página con un banner azul, una imagen verde y líneas de texto (D496) */
+    "..PPPPPPPPPPPP..",
+    "..PVVVVVVVVVVP..",
+    "..PVVVVVVVVVVP..",
+    "..PPPPPPPPPPPP..",
+    "..PBBBBBBBBBBP..",
+    "..PBGGGGBBYYBP..",
+    "..PBGGGGBBYYBP..",
+    "..PBGGGGBBBBBP..",
+    "..PBBBBBBBBBBP..",
+    "..PBPPPPPPPPBP..",
+    "..PBBBBBBBBBBP..",
+    "..PBPPPPPPBBBP..",
+    "..PBBBBBBBBBBP..",
+    "..PBPPPPPPPBBP..",
+    "..PPPPPPPPPPPP..",
+    "................",
+};
+
 static const char *const vps[] = {   /* VisualPythonS: un formulario con barra azul, un botón y la serpiente amarilla (D297) */
     "................",
     ".PPPPPPPPPPPPPP.",
@@ -1551,6 +1570,7 @@ const desenho_t arte_marca_ia         = { marca_ia, 16, 16 };   /* D380: logo «
 const desenho_t arte_mini_macaco      = { macaco, 16, 16 };
 const desenho_t arte_mini_pluma       = { pluma, 16, 16 };
 const desenho_t arte_mini_arara        = { arara, 16, 16 };   /* D465: diagramas */
+const desenho_t arte_mini_quati        = { quati, 16, 16 };   /* D496: maquetación */
 const desenho_t arte_mini_tucan       = { tucan, 16, 16 };   /* D369: editor de presentaciones */   /* mejora 116, D291 */
 const desenho_t arte_mini_gebramini   = { gebramini, 16, 16 };   /* mejora 128, D309 */
 const desenho_t arte_mini_planomini   = { planomini, 16, 16 };   /* mejora 129, D312 */

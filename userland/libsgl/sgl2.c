@@ -276,7 +276,7 @@ const GLubyte *sgl2_glGetString(GLenum n)
 {
     switch (n) {
     case GL_VENDOR: return (const GLubyte *)"SaguiOS";
-    case GL_RENDERER: return (const GLubyte *)"SaguiGL 2.0 (CPU)";
+    case GL_RENDERER: return (const GLubyte *)sgl2_gpu_nome();   /* el camino de verdad (sgl2_gpu.c) */
     case GL_VERSION: return (const GLubyte *)"OpenGL ES 2.0 SaguiGL 2.0";
     case GL_SHADING_LANGUAGE_VERSION: return (const GLubyte *)"OpenGL ES GLSL ES 1.00 SaguiGL 2.0";
     case GL_EXTENSIONS: return (const GLubyte *)EXTS;

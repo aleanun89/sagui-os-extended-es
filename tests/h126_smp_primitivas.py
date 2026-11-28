@@ -79,6 +79,9 @@ def main():
             verificar(primeiro == "1", "o cerrojo livre se toma")
             verificar(segundo == "0", "o cerrojo tomado não se pode tomar otra vez")
             verificar(terceiro == "1", "o cerrojo fica livre depois de soltar")
+        # D517: spin_trylock aguanta un spin_lock anidado de la misma CPU (una interrupción)
+        verificar("[TESTE] spinlock anidado: fora=1 ainda=1 outro=0 livre=1" in s,
+                  "spin_trylock con un spin_lock anidado: el de fuera sigue tomado y luego queda libre")
 
         # os dados por CPU
         d = re.findall(r"\[TESTE\] cpu: atual=(\d+) numero=(\d+) pilha=(\d+)", s)

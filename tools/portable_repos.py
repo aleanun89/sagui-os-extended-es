@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""portable_repos.py - genera los repositorios git locales de Mico, Pluma, Macaco, Tucán, Paint, PlanoMini, GebraMini, VisualPythonS y Arara portables (D459, D465).
+"""portable_repos.py - genera los repositorios git locales de Mico, Pluma, Macaco, Tucán, Paint, PlanoMini, GebraMini, VisualPythonS, Arara y Quati portables (D459, D465, D496).
 
 Cada repositorio lleva una COPIA de lo que esa aplicacion compila (calculado con `gcc -MM`): las fuentes de la
 aplicacion, la capa userland/portable/, los ficheros de la libsagui que enlaza, las cabeceras, las fuentes DejaVu (Pluma y
@@ -41,7 +41,7 @@ LIB = ("compressao deflado_continuo difer edicao_rica edicao_rica_dialogos edica
        "gui_arquivos gui_arvore gui_barras gui_cinta gui_componentes gui_desfazer gui_explorador gui_inspetor gui_moderno gui_pestanas gui_revisar gui_selcor gui_vista "
        "hora icones iconos98 idioma presentacion presentacion_io presentacion_pptx imagem imagem_gif imagem_idct imagem_jpeg imagem_png_escribir inflado_continuo "
        "pdf_escribir regex rtf texto texto_rico utilitarios wordart entrada zonas sincronia http sonidos conf_maquina "
-       "contas empacotar dialogos_cf dialogos_objeto gui_grafico grafico_calc").split()
+       "contas empacotar dialogos_cf dialogos_objeto gui_grafico grafico_calc json_mini gui_progreso unidades_red").split()
 PORT = "janelas_sdl sistema_sdl sistema_nulo rapido_c".split()
 FLAGS = ["-DSAGUI_HOST", "-DSAGUI_PORTABLE", "-w", "-I" + RAIZ + "/userland/inc", "-I" + RAIZ + "/userland/portable",
          "-I" + RAIZ + "/userland/libsagui", "-I" + RAIZ + "/userland/libfontes", "-I" + RAIZ + "/userland/ia", "-I" + RAIZ + "/userland/planomini", "-I" + RAIZ + "/userland/gebramini",
@@ -95,6 +95,16 @@ APPS = {
                               "deshacer, varias páginas, guardado `.arara` (JSON) y exportar a PNG, SVG y PDF, modo sin ventana "
                               "(`--abrir`, `--png`, `--svg`, `--pdf`)",
                   falta_es="nada relevante"),
+    "quati": dict(desc_es="maquetación al estilo de Publisher con PDF de calidad", desc_en="Publisher-style page layout with quality PDF output",
+                  desc_pt="diagramação no estilo do Publisher com PDF de qualidade",
+                  fuentes=lambda: ["userland/programas/quati.c"], fontes=True,
+                  extra=["userland/programas/quati_modelo.h", "userland/programas/quati_texto.h", "userland/programas/quati_dibujo.h",
+                         "userland/programas/quati_plantillas.h", "userland/programas/quati_pdf.h"], captura="H496-portable-gui.png",
+                  ejemplos="quati", ejemplos_abrir=True,
+                  funciona_es="páginas con cuadros de texto enlazados, imágenes, formas, WordArt y tablas, maestras, guías, plantillas, "
+                              "combinar correspondencia y PDF con fuentes incrustadas, sangrado y marcas de corte; modo sin ventana "
+                              "(`--abrir`, `--plantilla`, `--pdf`, `--png`, `--combinar`)",
+                  falta_es="imprimir (la impresión por red llegará más adelante; hoy se exporta a PDF)"),
     "gebramini": dict(desc_es="geometría dinámica", desc_en="dynamic geometry", desc_pt="geometria dinâmica",
                       fuentes=lambda: ["userland/programas/gebramini.c"] + sorted(ls("userland/gebramini", ".c")),
                       fontes=False, extra=[], captura="H459b-gebramini.png", ejemplos="gebramini",
@@ -102,9 +112,9 @@ APPS = {
                                   "modo sin ventana (`--orden`, `--abrir`, `--pdf`)",
                       falta_es="nada relevante"),
 }
-HERMANOS = ["mico", "pluma", "macaco", "tucan", "paint", "planomini", "gebramini", "visualpythons", "arara"]
+HERMANOS = ["mico", "pluma", "macaco", "tucan", "paint", "planomini", "gebramini", "visualpythons", "arara", "quati"]
 NOMBRES = {"mico": "Mico", "pluma": "Pluma", "macaco": "Macaco", "tucan": "Tucán", "paint": "Paint",
-           "planomini": "PlanoMini", "gebramini": "GebraMini", "visualpythons": "VisualPythonS", "arara": "Arara"}
+           "planomini": "PlanoMini", "gebramini": "GebraMini", "visualpythons": "VisualPythonS", "arara": "Arara", "quati": "Quati"}
 
 
 def ls(d, ext):

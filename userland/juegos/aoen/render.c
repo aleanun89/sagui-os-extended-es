@@ -3,6 +3,7 @@
 /* Carga de recursos y dibujo del mundo (terreno isométrico, entidades, niebla, minimapa). */
 #include "ui.h"
 #include "efectos.h"
+#include "muros.h"
 #include "hilos.h"
 #include "gpu.h"
 
@@ -11,11 +12,31 @@ void render_terrain_tiles(int x0, int x1, int y0, int y1, float time);
 View V = { 0, 0, 1.0f, 800, 600 };
 u32 col_player[MAX_PLAYERS];
 
+/* Colores de jugador 9 a 12 (D530): los datos originales traen 8 rampas de color; las otras cuatro se generan con el brillo
+ * de la rampa del jugador 1 (cada entrada se escala hasta el color pedido) y se dejan detrás de la paleta de 256 colores. */
+/* Se eligieron para que ningún par se confunda (distancia CIELAB mínima 20 a pleno brillo y a 0,6 de brillo, en tests/aoen_area.c): el blanco de la
+ * primera versión (D530) se parecía demasiado al gris del jugador 7, así que el cuarto es un verde lima. */
+const int col_base[8][3] = { { 40, 90, 255 }, { 230, 40, 40 }, { 40, 190, 60 }, { 240, 230, 40 }, { 255, 140, 30 }, { 150, 100, 45 }, { 190, 190, 190 }, { 70, 190, 190 } };   /* de los datos originales: azul, rojo, verde, amarillo, naranja, marrón, gris, cian */
+const int col_extra[4][3] = { { 160, 70, 215 }, { 255, 130, 200 }, { 160, 235, 40 }, { 130, 25, 55 } };   /* violeta, rosa, lima, granate */
+void rampas_extra(void) {
+	int lmax = 1;
+	for (int i = 0; i < 16; ++i) { u32 c = fb.pal[16 + i]; int l = (int)(((c >> 16) & 255) * 30 + ((c >> 8) & 255) * 59 + (c & 255) * 11) / 100; if (l > lmax) lmax = l; }
+	for (int k = 0; k < 4; ++k)
+		for (int i = 0; i < 16; ++i) {
+			u32 c = fb.pal[16 + i];
+			int l = (int)(((c >> 16) & 255) * 30 + ((c >> 8) & 255) * 59 + (c & 255) * 11) / 100;
+			int f = l * 256 / lmax;   /* 0..256 */
+			int r = col_extra[k][0] * f / 256, g = col_extra[k][1] * f / 256, b = col_extra[k][2] * f / 256;
+			if (f > 230) { int a = (f - 230) * 4; r += (255 - r) * a / 256; g += (255 - g) * a / 256; b += (255 - b) * a / 256; }   /* brillo en lo más claro */
+			fb.pal[256 + 16 * k + i] = gfx_rgb(CLAMP(r, 0, 255), CLAMP(g, 0, 255), CLAMP(b, 0, 255));
+		}
+}
+
 static Drs d_graphics, d_interfac, d_terrain;
 static Slp *trn[4];
 Sprite *terrain_sprite(int kind, int variant) { return slp_frame(trn[kind], variant); }
 static AnimSet set_vill, set_wood, set_miner, set_forager;
-#define NUM_UNIT_ART 29
+#define NUM_UNIT_ART 30   /* D495: el galeón cañonero (27) va entre el carro mercante y el caballo salvaje */
 static AnimSet unit_art[NUM_UNIT_ART];
 /* capas que se dibujan encima (vela y remos de los barcos del original); 0 = ninguna. Orden de unit_art_ids */
 static const u32 unit_art_sup[NUM_UNIT_ART][2] = {
@@ -56,6 +77,7 @@ static const u32 unit_art_ids[NUM_UNIT_ART][5] = {
 	{ 422, 661, 209, 318, 377 }, /* arquero a caballo (Cavalry3_Arch) */
 	{ 639, 639, 639, 262, 262 }, /* barco mercante (trd_1, con vela propia) */
 	{ 412, 650, 412, 310, 369 }, /* carro mercante (provisional: el AoE original no tiene carro; gráfico del carro arquero) */
+	{ 0, 0, 0, 0, 0 },           /* galeón cañonero (D495): sin DRS, arte.c pone el suyo (arte libre) */
 	{ 475, 696, 475, 386, 385 }, /* caballo salvaje: 475 quieto, 696 galopando */
 	{ 428, 667, 215, 324, 386 }, /* elefante salvaje (324 muriendo, 386 cuerpo) */
 };
@@ -143,6 +165,12 @@ int assets_load(const char *dir) {
 		unit_art[i].over_acting = (unit_art_sup_acting(i, 0) ? 1 : 0) | (unit_art_sup_acting(i, 1) ? 2 : 0);
 	}
 
+	/* D495: el galeón cañonero usa arte libre (arte.c), convertido a esta paleta, una vez puesta */
+	for (int i = 0; i < 256; ++i) fb.pal[i] = 0xff000000u | pal_game[i];
+	arte_iniciar();
+	unit_art[E_GALLEON - E_VILLAGER].stand = unit_art[E_GALLEON - E_VILLAGER].move = unit_art[E_GALLEON - E_VILLAGER].attack = unit_art[E_GALLEON - E_VILLAGER].die = unit_art[E_GALLEON - E_VILLAGER].decay = arte_galeon();
+	unit_art[E_GALLEON - E_VILLAGER].die_sin_dir = 1;
+
 	s_tc = slp_load(&d_graphics, 280); s_tc_flag = slp_load(&d_graphics, 230);
 	s_barracks = slp_load(&d_graphics, 254);
 	s_house = slp_load(&d_graphics, 165);
@@ -166,12 +194,11 @@ int assets_load(const char *dir) {
 	load_bkg(0, 50051);
 	load_bkg(1, 50052);
 
-	col_player[0] = gfx_rgb(40, 90, 255); col_player[1] = gfx_rgb(230, 40, 40);
-	col_player[2] = gfx_rgb(40, 190, 60); col_player[3] = gfx_rgb(240, 230, 40);
-	col_player[4] = gfx_rgb(255, 140, 30); col_player[5] = gfx_rgb(150, 100, 45);
-	col_player[6] = gfx_rgb(190, 190, 190); col_player[7] = gfx_rgb(70, 190, 190);
+	for (int k = 0; k < 8; ++k) col_player[k] = gfx_rgb(col_base[k][0], col_base[k][1], col_base[k][2]);
+	for (int k = 0; k < 4; ++k) col_player[8 + k] = gfx_rgb(col_extra[k][0], col_extra[k][1], col_extra[k][2]);
 
 	for (int i = 0; i < 256; ++i) fb.pal[i] = 0xff000000u | pal_game[i];
+	rampas_extra();
 	gfx_pal_changed();
 	return 1;
 }
@@ -205,7 +232,7 @@ void draw_background(int which) {
 	if (!s) { fondo_propio(); return; }   /* sin arte original: paisaje propio (fondo.c) */
 	gfx_fill(0, 0, fb.w, fb.h, gfx_rgb(10, 8, 6));
 
-	u32 save[256];
+	u32 save[PAL_N];
 	memcpy(save, fb.pal, sizeof save);
 	for (int i = 0; i < 256; ++i) fb.pal[i] = 0xff000000u | pal_bkg[which][i];
 	gfx_pal_changed();
@@ -344,6 +371,7 @@ static void draw_shadow(const Entity *e) {
 	float z = V.zoom;
 	if (is_unit(e->type)) {
 		if (e->state == ST_DYING) return;
+		if (e->type == E_GALLEON) { gfx_shadow_ellipse(sx, sy + (int)(3 * z), (int)(30 * z), MAX(2, (int)(9 * z))); return; }
 		gfx_shadow_ellipse(sx, sy - (int)(1 * z), (int)(10 * z), MAX(2, (int)(4 * z)));
 	} else if (is_building(e->type)) {
 		gfx_shadow_ellipse(sx + (int)(e->size * 7 * z), sy + (int)(e->size * 4 * z), (int)(e->size * 15 * z), (int)(e->size * 6 * z));
@@ -352,6 +380,52 @@ static void draw_shadow(const Entity *e) {
 	} else if (e->type == E_BERRIES || e->type == E_GOLD || e->type == E_STONE) {
 		gfx_shadow_ellipse(sx + (int)(2 * z), sy, (int)(9 * z), MAX(2, (int)(4 * z)));
 	}
+}
+
+/* Banco de perlas (D494): no hay gráfico de perlas en los datos originales, así que se dibuja con primitivas (gfx_fill y gfx_ellipse; sale
+ * igual por la CPU y por la GPU). Un círculo de ondas lentas sobre el agua y hasta cuatro ostras abiertas con su perla, que parpadea con
+ * un destello en cruz; según se vacía el banco quedan menos ostras. (sx, sy): centro de la casilla; zoom: escala de la vista;
+ * shade: 256 normal, menos en lo ya explorado pero no visible; t: reloj de las animaciones. */
+void perla_banco_dibujar(int sx, int sy, float zoom, int shade, float amount, float t) {
+	int s = shade > 255 ? 256 : MAX(shade, 0);
+	#define TINTE(r, g, b) gfx_rgb((r) * s >> 8, (g) * s >> 8, (b) * s >> 8)
+	#define ESC(v) MAX(1, (int)((v) * zoom))
+	u32 onda = TINTE(200, 232, 244), concha = TINTE(236, 214, 196), concha_osc = TINTE(150, 112, 96), interior = TINTE(250, 232, 238), perla = TINTE(255, 255, 255), sombra_p = TINTE(176, 190, 214);
+	/* ondas: dos anillos que se abren y se desvanecen, y un brillo de agua clara debajo */
+	gfx_ellipse(sx, sy, ESC(24), ESC(13), TINTE(150, 210, 230), 44);
+	for (int k = 0; k < 2; ++k) {
+		float ph = fmodf(t * 0.35f + k * 0.5f, 1.0f);
+		int a = (int)(ESC(25) * (0.5f + ph * 0.5f)), b = (int)(ESC(13) * (0.5f + ph * 0.5f));
+		for (int d = 0; d < 32; ++d) {
+			float ang = d * 6.2831853f / 32;
+			gfx_fill_a(sx + (int)(cosf(ang) * a), sy + (int)(sinf(ang) * b), 1, 1, onda, (int)(200 * (1.0f - ph)));
+		}
+	}
+	static const float ox[4] = { -11.0f, 10.0f, -1.0f, 3.0f }, oy[4] = { 3.0f, 4.0f, -5.0f, 7.5f };
+	int n = 1 + (int)ceilf(3.0f * CLAMP(amount / (float)PERLA_ORO, 0.0f, 1.0f));
+	n = MIN(n, 4);
+	for (int k = 0; k < n; ++k) {
+		int cx = sx + (int)(ox[k] * zoom), cy = sy + (int)(oy[k] * zoom + sinf(t * 1.3f + k * 1.7f) * 0.8f * zoom);   /* se mecen un poco */
+		int rx = ESC(8), ry = ESC(5);
+		gfx_ellipse(cx + 1, cy + ry / 2 + 1, rx, ry, TINTE(40, 70, 90), 90);                 /* sombra en el agua */
+		gfx_ellipse(cx, cy, rx + 1, ry + 1, concha_osc, 255);                                  /* borde de la concha */
+		gfx_ellipse(cx, cy, rx, ry, concha, 255);
+		gfx_ellipse(cx, cy - 1, MAX(1, rx - 2), MAX(1, ry - 2), interior, 255);               /* nácar de dentro */
+		for (int r = -1; r <= 1; ++r) gfx_fill(cx + r * MAX(2, rx / 2) - 0, cy + ry - ESC(3), 1, ESC(3), concha_osc);   /* estrías de la concha */
+		int pr = MAX(2, (int)(3.0f * zoom));
+		gfx_ellipse(cx, cy - 1, pr, pr, sombra_p, 255);                                       /* la perla */
+		gfx_ellipse(cx - 1, cy - 2, MAX(1, pr - 1), MAX(1, pr - 1), perla, 255);
+		/* destello: una cruz que crece y se apaga, con la fase distinta en cada ostra */
+		float f = sinf(t * 2.2f + k * 2.3f);
+		if (f > 0.55f) {
+			int l = (int)((f - 0.55f) * 4.0f * ESC(6)) + 1;
+			u32 br = TINTE(255, 255, 255);
+			gfx_fill_a(cx - l, cy - 2, 2 * l + 1, 1, br, 230);
+			gfx_fill_a(cx - 1, cy - 2 - l, 1, 2 * l + 1, br, 230);
+		}
+	}
+	#undef ESC
+	#undef TINTE
 }
 
 static void draw_entity(const Entity *e, int shade) {
@@ -377,6 +451,30 @@ static void draw_entity(const Entity *e, int shade) {
 		int f = dir_frame(s, anim, e->angle, &flip);
 		if (e->state == ST_DYING && as->die_sin_dir) { f = MIN((int)anim, MAX(0, s->nframes - 1)); flip = 0; }
 		int owner = e->owner >= 0 ? pcolor(e->owner) : 0;   /* color elegido en la configuración de la partida */
+		if (e->type == E_GALLEON) {
+			/* D495: ocho vistas del arte libre; al morir se hunde (se recorta por la línea de flotación y baja) */
+			s = as->stand; flip = 0;
+			if (s) f = s->nframes == 8 ? arte_galeon_cuadro(e->angle) : dir_frame(s, 0, e->angle, &flip);   /* 8 vistas del arte libre, o las 16 direcciones de AoE II */
+			if (s) {
+				if (e->state == ST_DYING) {
+					float hund = MIN(1.0f, e->die_t / 4.0f);
+					Sprite *sp = slp_frame(s, f);
+					if (hund >= 1.0f || !sp) return;
+					gfx_clip(0, 0, fb.w, sy + (int)(6 * V.zoom));
+					gfx_sprite(sp, sx, sy + (int)(hund * sp->h * 0.7f * V.zoom), sc, owner, shade, flip);
+					gfx_clip_reset();
+					return;
+				}
+				if (e->sel) {
+					int rx = (int)(26 * V.zoom), ry = (int)(12 * V.zoom);
+					gfx_ellipse(sx, sy, rx, MAX(1, ry), gfx_rgb(90, 255, 90), 38);
+					for (int a2 = 0; a2 < 48; ++a2) { float t = a2 * 6.2831853f / 48; gfx_fill(sx + (int)(cosf(t) * rx), sy + (int)(sinf(t) * ry), 2, 1, gfx_rgb(90, 255, 90)); }
+				}
+				gfx_sprite(slp_frame(s, f), sx, sy, sc, owner, shade, flip);
+				if (e->sel || e->hp < e->maxhp) draw_hpbar(sx, sy - (int)(48 * V.zoom), e->hp / e->maxhp, (int)(36 * V.zoom));
+				return;
+			}
+		}
 		if (e->sel) {
 			int rx = (int)(14 * V.zoom), ry = (int)(7 * V.zoom);
 			gfx_ellipse(sx, sy, rx, MAX(1, ry), gfx_rgb(90, 255, 90), 38);
@@ -444,6 +542,8 @@ static void draw_entity(const Entity *e, int shade) {
 		return;
 	}
 
+	if (e->type == E_PEARL) { perla_banco_dibujar(sx, sy, V.zoom, shade, e->amount, tiempo_anim()); return; }
+
 	if (e->type == E_FISH) {
 		/* banco de peces dibujado con unos pocos trazos: ondas y tres pececillos */
 		float t = tiempo_anim();
@@ -504,6 +604,8 @@ static void draw_entity(const Entity *e, int shade) {
 	case E_WALL: rel = 10; break;
 	case E_DOCK: rel = 7; break;
 	case E_WONDER: s = style_slp_id(wonder_ids[style]); break;
+	case E_CASTLE: s = arte_castillo(); break;   /* D495: arte libre (arte.c) */
+	case E_BOMBARD: s = arte_bombarda(); break;
 	default: s = s_storage; break;
 	}
 	if (rel >= 0) {
@@ -523,7 +625,14 @@ static void draw_entity(const Entity *e, int shade) {
 		view_to_screen((float)e->bx, (float)(e->by + e->size), &cx[3], &cy[3]);
 		for (int k = 0; k < 4; ++k) gfx_line(cx[k], cy[k], cx[(k + 1) % 4], cy[(k + 1) % 4], gfx_rgb(90, 255, 90));
 	}
-	{
+	if (e->type == E_WALL) {   /* D530: dibujo propio, según los vecinos (muros.c) */
+		int own = e->owner >= 0 ? pcolor(e->owner) : 0;
+		int mx = (int)floorf(e->x), my = (int)floorf(e->y);
+		int shift = g_sink > 0 ? (int)(g_sink * 20 * V.zoom) : 0;
+		if (g_sink > 0) gfx_clip(0, 0, fb.w, sy + (int)(4 * V.zoom));
+		muro_dibujar(e, sx, sy + shift, own, shade, muro_vecinos(mx, my, e->owner), muro_tinte);
+		if (g_sink > 0) gfx_clip_reset();
+	} else {
 		Sprite *sp = slp_frame(s, f);
 		int own = e->owner >= 0 ? pcolor(e->owner) : 0;
 		int obra = efx.construccion && e->progress < 1 && sp, ruina = efx.construccion && g_sink > 0 && sp;
@@ -594,7 +703,7 @@ static void bandera(int x, int y, int color) {
 	if (f) { gfx_sprite(f, x, y, sc, color, 256, 0); return; }
 	int hh = (int)(26 * V.zoom), ww = (int)(14 * V.zoom);
 	gfx_fill(x - 1, y - hh, 2, hh, gfx_rgb(230, 225, 210));
-	gfx_fill(x + 1, y - hh, ww, ww * 2 / 3, col_player[color & 7]);
+	gfx_fill(x + 1, y - hh, ww, ww * 2 / 3, col_player[color % MAX_PLAYERS]);
 	gfx_rect(x + 1, y - hh, ww, ww * 2 / 3, gfx_rgb(20, 14, 8));
 	gfx_ellipse(x, y, (int)(6 * V.zoom) + 1, (int)(3 * V.zoom) + 1, gfx_rgb(0, 0, 0), 90);
 }
@@ -651,6 +760,7 @@ void render_world(int top_h, int bottom_h) {
 	if (gpu_ativo) gpu_mundo_empezar();   /* D436: lo de encima del terreno va a la GPU, en orden */
 	else gfx_lista_empezar();   /* D393: lo de encima del terreno se graba y se dibuja por franjas en los hilos (gfx.c) */
 
+	muro_rejilla_rehacer();   /* D530: vecinos de los muros (también los de la vista previa) */
 	/* recoge las entidades */
 	unsigned long long t_recoger = perf_activo ? perf_reloj() : 0;
 	static DrawItem *items; static int icap;
@@ -755,6 +865,27 @@ void render_world(int top_h, int bottom_h) {
 		view_to_screen(x, y, &sx, &sy);
 		view_to_screen(xb, yb, &bx, &by);
 		int kind = W.shots[k].kind;
+		if (kind == 4) {
+			/* D495: bala de cañón: bola de hierro en un arco bajo, con estela de humo y el fogonazo en la boca. Solo primitivas de relleno
+			 * (igual por la CPU y por la GPU) */
+			float alto = sinf(t * 3.1416f) * 30 * V.zoom;
+			int r = MAX(2, (int)(3 * V.zoom));
+			for (int h = 1; h <= 4; ++h) {
+				float th = MAX(0.0f, t - 0.05f * h);
+				int hx, hy;
+				view_to_screen(W.shots[k].x0 + (W.shots[k].x1 - W.shots[k].x0) * th, W.shots[k].y0 + (W.shots[k].y1 - W.shots[k].y0) * th, &hx, &hy);
+				gfx_fill_a(hx - r + h, hy - (int)(sinf(th * 3.1416f) * 30 * V.zoom) - (int)(8 * V.zoom) - h, 2 * r, 2 * r, gfx_rgb(150, 148, 142), 120 - h * 24);
+			}
+			gfx_fill(sx - r, sy - (int)alto - (int)(8 * V.zoom) - r, 2 * r, 2 * r, gfx_rgb(24, 24, 28));
+			gfx_fill(sx - r + 1, sy - (int)alto - (int)(8 * V.zoom) - r + 1, MAX(1, r - 1), MAX(1, r - 1), gfx_rgb(120, 122, 130));
+			if (t < 0.2f) {
+				int sx0, sy0; view_to_screen(W.shots[k].x0, W.shots[k].y0, &sx0, &sy0);
+				int fr = (int)((10 + 14 * (0.2f - t) * 5) * V.zoom);
+				gfx_ellipse(sx0, sy0 - (int)(14 * V.zoom), fr, fr * 2 / 3 + 1, gfx_rgb(255, 214, 110), 150);
+				gfx_ellipse(sx0, sy0 - (int)(14 * V.zoom), fr / 2 + 1, fr / 3 + 1, gfx_rgb(255, 250, 220), 200);
+			}
+			continue;
+		}
 		if (kind >= 2) {
 			/* piedra de catapulta: sube en arco y gira; si faltan los datos del original se dibuja una piedra sencilla */
 			float alto = sinf(t * 3.1416f) * 46 * V.zoom;
@@ -815,7 +946,43 @@ void render_placement(EntType t, int tx, int ty) {
 	memset(&ghost, 0, sizeof ghost);
 	ghost.type = t; ghost.owner = W.human; ghost.bx = tx; ghost.by = ty; ghost.size = s;
 	ghost.x = tx + s / 2.0f; ghost.y = ty + s / 2.0f; ghost.progress = 1; ghost.maxhp = ghost.hp = 1;
+	if (t == E_WALL) { muro_rejilla_marcar(tx, ty, W.human); muro_tinte = !ok; }
 	draw_entity(&ghost, 170);
+	muro_tinte = 0;
+	if (t == E_WALL) muro_rejilla_marcar(tx, ty, -1);
+}
+
+/* vista previa de un muro arrastrado (D530): los tramos de la línea con sus uniones y el contorno de cada casilla; los que no
+ * caben, en rojo. Devuelve cuántos caben y, en *coste, la piedra que costarían los que caben. */
+int render_placement_muro(int x0, int y0, int x1, int y1, int *coste) {
+	int tx[MURO_MAX], ty[MURO_MAX], ok[MURO_MAX], n = muro_trazar(x0, y0, x1, y1, tx, ty, MURO_MAX), validos = 0;
+	for (int k = 0; k < n; ++k) {
+		ok[k] = can_place(E_WALL, tx[k], ty[k]);
+		if (ok[k]) { ++validos; muro_rejilla_marcar(tx[k], ty[k], W.human); }
+	}
+	/* de lejos a cerca (la y de pantalla es x - y) */
+	int orden[MURO_MAX];
+	for (int k = 0; k < n; ++k) orden[k] = k;
+	for (int a = 1; a < n; ++a) { int v = orden[a], b = a - 1; while (b >= 0 && tx[orden[b]] - ty[orden[b]] > tx[v] - ty[v]) { orden[b + 1] = orden[b]; --b; } orden[b + 1] = v; }
+	for (int q = 0; q < n; ++q) {
+		int k = orden[q], cx[4], cy[4];
+		view_to_screen((float)tx[k], (float)ty[k], &cx[0], &cy[0]);
+		view_to_screen((float)(tx[k] + 1), (float)ty[k], &cx[1], &cy[1]);
+		view_to_screen((float)(tx[k] + 1), (float)(ty[k] + 1), &cx[2], &cy[2]);
+		view_to_screen((float)tx[k], (float)(ty[k] + 1), &cx[3], &cy[3]);
+		u32 col = ok[k] ? gfx_rgb(90, 255, 90) : gfx_rgb(255, 70, 70);
+		for (int j = 0; j < 4; ++j) gfx_line(cx[j], cy[j], cx[(j + 1) % 4], cy[(j + 1) % 4], col);
+		Entity ghost;
+		memset(&ghost, 0, sizeof ghost);
+		ghost.type = E_WALL; ghost.owner = W.human; ghost.bx = tx[k]; ghost.by = ty[k]; ghost.size = 1;
+		ghost.x = tx[k] + 0.5f; ghost.y = ty[k] + 0.5f; ghost.progress = 1; ghost.maxhp = ghost.hp = 1;
+		muro_tinte = !ok[k];
+		draw_entity(&ghost, 170);
+	}
+	muro_tinte = 0;
+	for (int k = 0; k < n; ++k) if (ok[k]) muro_rejilla_marcar(tx[k], ty[k], -1);
+	if (coste) *coste = validos * bld_def[E_WALL].stone;
+	return validos;
 }
 
 /* ---------- minimapa ---------- */
@@ -879,12 +1046,12 @@ void render_minimap(int x, int y, int w, int h) {
 	if (mm_filtro & MM_RECURSOS) {
 		for (int i = 0; i < W.nents; ++i) {
 			Entity *e = &W.ents[i];
-			if (!e->alive || !(e->type == E_GOLD || e->type == E_STONE || e->type == E_BERRIES || e->type == E_FISH)) continue;
+			if (!e->alive || !(e->type == E_GOLD || e->type == E_STONE || e->type == E_BERRIES || e->type == E_FISH || e->type == E_PEARL)) continue;
 			int fx = CLAMP((int)e->x, 0, W.w - 1), fy = CLAMP((int)e->y, 0, W.h - 1);
 			if (!W.fog[fy * W.w + fx]) continue;
 			float u = e->x / W.w, v = e->y / W.h;
 			int mx = x + (int)((u + v) * 0.5f * w), my = y + (int)((0.5f + (u - v) * 0.5f) * h);
-			u32 c = e->type == E_GOLD ? gfx_rgb(255, 215, 40) : e->type == E_STONE ? gfx_rgb(200, 200, 205) : e->type == E_BERRIES ? gfx_rgb(230, 80, 200) : gfx_rgb(140, 220, 255);
+			u32 c = e->type == E_GOLD ? gfx_rgb(255, 215, 40) : e->type == E_STONE ? gfx_rgb(200, 200, 205) : e->type == E_BERRIES ? gfx_rgb(230, 80, 200) : e->type == E_PEARL ? gfx_rgb(255, 240, 250) : gfx_rgb(140, 220, 255);
 			gfx_fill(mx - 1, my - 1, 2, 2, c);
 		}
 	}

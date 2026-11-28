@@ -55,6 +55,9 @@ void xhci_reiniciar_ep(usb_disp_t *d, bool entrada);
 int  xhci_int_armar(usb_disp_t *d, uint8_t ep, uint16_t tam);
 int  xhci_int_ler(usb_disp_t *d, uint8_t ep, uint8_t *dados, int max);
 int  xhci_rx_abrir(usb_disp_t *d, uint32_t buffer_fis, uint16_t tam);   /* D215: Wi-Fi */
+/* D499: lo mismo en un endpoint dado (sin el bit 0x80): bulk con plazo y lectura armada. */
+int  xhci_bulk_ep(usb_disp_t *d, uint8_t ep, uint16_t mps, bool entrada, void *dados, uint32_t tam, uint32_t plazo_ms);
+int  xhci_rx_abrir_ep(usb_disp_t *d, uint8_t ep, uint32_t buffer_fis, uint16_t tam);
 /* D238: colas de varias transferencias bulk en vuelo a la vez (el Wi-Fi), sobre
  * buffers del que llama (n de tam bytes seguidos desde base, sin cruzar 64 KB).
  * De entrada, todas armadas siempre; xhci_fila_ler da la más antigua terminada

@@ -64,12 +64,14 @@ static const char *const nomes[PLANIFICADOR_MAX + 1] = {
 };
 
 /* Datos por CPU de los planificadores: aparte de cpu_dados_t, que tiene que
- * caber en su línea de caché. */
+ * caber en su línea de caché. Cada CPU en su línea (D517): "trocar" lo lee cada
+ * CPU en su tic y al salir de cada llamada al sistema, y no debe viajar porque
+ * otra CPU escriba lo suyo. */
 static struct {
     volatile uint32_t trocar;    /* planificar ya (pedido con el cerrojo) */
     uint32_t ociosos_ant;        /* tiques_ociosos en el último reparto */
     uint32_t ociosos_delta;      /* tiques ociosos del último periodo */
-} por_cpu[CPU_MAX];
+} __attribute__((aligned(CPU_LINHA_CACHE))) por_cpu[CPU_MAX];
 
 /* ------------------------------------------------------------ utilidades */
 
@@ -110,6 +112,12 @@ bool planificador_pode_cpu(const processo_t *p, uint32_t cpu)
 {
     /* Las tareas del kernel, solo en la CPU 0 (D165). */
     if (!p->usuario) return cpu == 0;
+    /* D493 (Amilo, 2026-11-26): un programa que quedó parado DENTRO del kernel (su marco guardado es del anillo 0: cedió
+     * en una espera del driver, gpu3d_respirar, o en cpu_espera) sigue solo en la CPU donde paró. El código del kernel
+     * cuenta con lo de su CPU entre una espera y la siguiente (los registros de depuración, la FPU del kernel, la TSS,
+     * lo que el driver dejó a medias); un programa en modo usuario o que repite su llamada (SIS_REPETIR, marco del
+     * anillo 3) puede cambiar de CPU como siempre. */
+    if (p->quadro && !(p->quadro->cs & 3) && cpu != p->cpu) return false;
     uint32_t m = p->mascara_cpu;
     if (!m || (m & (1u << cpu))) return true;
     /* Una máscara sin ninguna CPU que trabaje no deja al proceso sin correr. */
@@ -355,7 +363,7 @@ static processo_t *escolher_prioridade(uint32_t cpu, processo_t *atual, uint32_t
 
 processo_t *planificador_escolher(uint32_t cpu, processo_t *atual)
 {
-    if (cpu < CPU_MAX) por_cpu[cpu].trocar = 0;   /* la petición se atiende ahora */
+    if (cpu < CPU_MAX && por_cpu[cpu].trocar) por_cpu[cpu].trocar = 0;   /* la petición se atiende ahora (solo se escribe si la había) */
     uint32_t agora = relogio_tiques();
     processo_t *a = escolher_audio(cpu, atual);   /* D436 */
     if (a) return a;

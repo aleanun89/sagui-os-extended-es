@@ -67,6 +67,7 @@ The tables of this section come from that table: each row is an entry of the men
 | Traductor (Translator) | `/apps/bin/traductor` | translation editor (in the style of Poedit) | `userland/programas/traductor.c` | D335 |
 | Macaco (spreadsheet) | `/apps/bin/macaco` | spreadsheet | `userland/programas/macaco.c` | D142 |
 | Tucán (presentations) | `/apps/bin/tucan` | presentation editor | `userland/programas/tucan.c` | D369 |
+| Quati (page layout) | `/apps/bin/quati` | Publisher-style page layout with quality PDF | `userland/programas/quati.c` | D496 |
 | Visor de PDF (PDF viewer) | `/apps/bin/visorpdf` | PDF viewer (engine in userland/pdf/) | `userland/programas/visorpdf.c` | D139 |
 | IA (chat) (AI chat) | `/apps/bin/ia` | AI chat on the command line (library in userland/ia/) | `userland/programas/ia.c` | D139 |
 | Chat IA (AI chat) | `/apps/bin/chatia` | AI chat in a window (library in userland/ia/) | `userland/programas/chatia.c` | D143 |
@@ -355,6 +356,7 @@ the one the code itself gives. The **Command** column shows where the executable
 | `/bin/sonidos` | the system sounds (D421): plays the one of an event and watches USB and battery | `userland/programas/sonidos.c` |
 | `/bin/sort` | sorts the lines of files or of the input (D097) | `userland/programas/sort.c` |
 | `/apps/bin/spider` | SaguiOS Spider solitaire (D173) | `userland/programas/spider.c` |
+| `/bin/speedtest` | measures ping, download and upload with speedtest.net using several connections at once (D526; C rewrite of speedtest-cli) | `userland/programas/speedtest.c` |
 | `/bin/split` | splits a file into pieces (D232) | `userland/programas/split.c` |
 | `/apps/bin/sqlite3` | interpreter of SQL commands over the SQLite of userland/terceros/sqlite (D116) | `userland/programas/sqlite3.c` |
 | `/bin/ssh` | SSH client (D317): log in from SaguiOS to another machine | `userland/programas/ssh.c` |
@@ -382,6 +384,7 @@ the one the code itself gives. The **Command** column shows where the executable
 | `/bin/tree` | shows folders and files as a tree (D097) | `userland/programas/tree.c` |
 | `/bin/truncate` | changes the size of a file (D232) | `userland/programas/truncate.c` |
 | `/apps/bin/tucan` | the SaguiOS presentation editor (D369), with the ribbon of the suite (Pluma, Macaco) | `userland/programas/tucan.c` |
+| `/apps/bin/quati` | Publisher-style page layout (D496): linked text frames, images, shapes, WordArt, masters, templates, mail merge and PDF with embedded fonts | `userland/programas/quati.c` |
 | `/bin/umount` | umount <folder/device> - writes what is pending and unmounts (D040) | `userland/programas/umount.c` |
 | `/bin/uname` | name and version of the system (D097) | `userland/programas/uname.c` |
 | `/bin/uniq` | removes (or counts) consecutive repeated lines (D097) | `userland/programas/uniq.c` |

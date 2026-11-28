@@ -58,6 +58,10 @@ typedef struct {
     /* Atheros (ath3k): petición de control de fabricante (tipo con el bit de dirección) y bulk de salida. Bloquean. */
     int      (*usb_vendor)(uint8_t tipo, uint8_t pedido, uint16_t valor, uint16_t indice, void *d, int n);
     int      (*usb_bulk_salida)(const void *d, int n);
+    /* D516: Intel (cargador de arranque): espera un evento HCI entero del endpoint de interrupción o del bulk de
+     * entrada (en modo cargador el Intel contesta por los dos). Bytes del evento (código, longitud, datos), 0 si
+     * venció el plazo, <0 si el USB falló. NULL = no se puede cargar el firmware de Intel. */
+    int      (*evento_esperar)(uint8_t *ev, int max, uint32_t ms);
 } bt_plat_t;
 
 /* ------------------------------------------------------------------ estado del adaptador */

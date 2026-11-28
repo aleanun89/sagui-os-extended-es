@@ -57,7 +57,7 @@ typedef struct cpu_dados {
     uint32_t em_irq;          /* 48: IRQ de hardware anidadas en esta CPU (D165) */
     volatile uint32_t esperando_trava;  /* 52: esperando el cerrojo general: no ejecuta el programa (D165) */
     volatile uint32_t recarregar_cr3;   /* 56: otra CPU quitó páginas del espacio de esta (D165) */
-    uint32_t extra[1];        /* hasta completar la línea de caché (64 bytes) */
+    uint32_t tics_sem_trava;  /* 60: tics seguidos en que quiso planificar y el cerrojo general estaba ocupado (D517) */
 } cpu_dados_t;
 
 /* Deslocamentos dentro da linha: o acesso por GS usa-os. */

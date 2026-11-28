@@ -1,0 +1,32 @@
+// <unordered_set> - unordered_set y unordered_multiset sobre la tabla de <__hash> (D520).
+// SPDX-License-Identifier: GPL-2.0-or-later
+#ifndef SAGUI_CXX_UNORDERED_SET
+#define SAGUI_CXX_UNORDERED_SET
+#pragma GCC system_header
+
+#include <__hash>
+
+namespace std {
+
+template <class K, class H = hash<K>, class E = equal_to<K>> class unordered_set
+    : public detalhe_hash::desordenada<K, K, detalhe_hash::identidade, H, E, false, true> {
+    typedef detalhe_hash::desordenada<K, K, detalhe_hash::identidade, H, E, false, true> base;
+public:
+    using base::base;
+    unordered_set() {}
+};
+
+template <class K, class H = hash<K>, class E = equal_to<K>> class unordered_multiset
+    : public detalhe_hash::desordenada<K, K, detalhe_hash::identidade, H, E, true, true> {
+    typedef detalhe_hash::desordenada<K, K, detalhe_hash::identidade, H, E, true, true> base;
+public:
+    using base::base;
+    unordered_multiset() {}
+};
+
+template <class K, class H, class E> void swap(unordered_set<K, H, E> &a, unordered_set<K, H, E> &b) { a.swap(b); }
+template <class K, class H, class E> void swap(unordered_multiset<K, H, E> &a, unordered_multiset<K, H, E> &b) { a.swap(b); }
+
+}  // namespace std
+
+#endif

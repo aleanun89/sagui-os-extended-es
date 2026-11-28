@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* ws.c - WebSocket de cliente (RFC 6455) para el Cipó, sobre TCP o TLS (D487).
  *
- * El apretón de manos se hace de forma bloqueante al abrir; después la conexión se sondea sin
- * esperar (ws_receber) desde el temporizador del JavaScript, así que no hay hilos. Las tramas
- * del cliente van siempre enmascaradas. Si la conexión es wss, cada operación TLS toma el
- * mismo cerrojo que las descargas HTTPS (la TLS no es reentrante). */
+ * D522: la conexión y el apretón de manos los hace un hilo por WebSocket (ws_abrir vuelve en el
+ * acto con el socket «conectando»; la interfaz no se congela) y el JavaScript ve el resultado al
+ * sondear (ws_estado). Después la conexión se sondea sin esperar (ws_receber) desde el bucle del
+ * navegador. Las tramas del cliente van siempre enmascaradas. La TLS ya es reentrante: wss no
+ * toma ningún cerrojo salvo que el programa lo pida con ws_definir_trava. Un observador
+ * (ws_definir_observador) recibe la apertura, el resultado, cada trama y el cierre (panel Red). */
 #include "rede.h"
 #include "tls.h"
 
@@ -15,7 +17,16 @@
 typedef struct { uint8_t *d; int n, tipo, cod; } msg_t;
 typedef struct {
     bool uso;
-    int estado;                 /* 0 conectando, 1 abierto, 2 cerrando, 3 cerrado */
+    volatile int estado;        /* 0 conectando, 1 abierto, 2 cerrando, 3 cerrado */
+    /* D522: el hilo del apretón de manos */
+    thread_t *th;
+    volatile uint32_t hilo_fim;     /* el hilo acabó: se recoge con thread_join */
+    volatile uint32_t cancela;      /* se cerró (o liberó) mientras conectaba */
+    bool liberar_pendente;          /* ws_liberar con el hilo vivo: se libera al recogerlo */
+    char *url, *origem, *protos;    /* lo que necesita el hilo (copias) */
+    char erro[160];
+    bool aviso_estado;              /* el observador ya supo cómo acabó la conexión */
+    bool cierre_obs;                /* y su cierre */
     conexao_t cn;
     bool tls;
     uint8_t *rx; int rxn, rxcap;
@@ -28,8 +39,11 @@ typedef struct {
 static ws_t sockets[WS_MAX];
 static tls_config_t cfg;
 static mutex_t *tls_lock;
+static ws_observador_t observador;
 
 void ws_definir_trava(mutex_t *m) { tls_lock = m; }
+void ws_definir_observador(ws_observador_t f) { observador = f; }
+static void observar(int id, int ev, const uint8_t *d, int n, int tipo) { if (observador) observador(id, ev, d, n, tipo); }
 
 /* ---- SHA-1 y base64 (solo para el apretón de manos) ---- */
 static uint32_t rol(uint32_t v, int n) { return v << n | v >> (32 - n); }
@@ -121,6 +135,7 @@ static void encolar(ws_t *w, int tipo, uint8_t *d, int n, int cod)
 
 static void enviar_trama(ws_t *w, int opcode, const uint8_t *d, int n)
 {
+    if (opcode == 1 || opcode == 2) observar((int)(w - sockets), WSO_ENVIADA, d, n, opcode);
     uint8_t *f = aloca((size_t)n + 14);
     if (!f) return;
     int k = 0;
@@ -141,6 +156,7 @@ static void cerrar_socket(ws_t *w, int cod)
     if (w->estado == 3) return;
     w->estado = 3;
     w->cod_cierre = cod;
+    if (!w->cierre_obs) { w->cierre_obs = true; observar((int)(w - sockets), WSO_CERRADO, NULL, 0, cod); }
     trava_tomar(w);
     conexao_fechar(&w->cn);
     trava_largar(w);
@@ -191,7 +207,7 @@ static void analizar(ws_t *w)
             w->fragn += (int)len;
             if (fin) {
                 uint8_t *d = aloca((size_t)w->fragn + 1);
-                if (d) { memcpy(d, w->frag, (size_t)w->fragn); d[w->fragn] = 0; encolar(w, w->fragtipo, d, w->fragn, 0); }
+                if (d) { memcpy(d, w->frag, (size_t)w->fragn); d[w->fragn] = 0; observar((int)(w - sockets), WSO_RECIBIDA, d, w->fragn, w->fragtipo); encolar(w, w->fragtipo, d, w->fragn, 0); }
                 w->fragn = 0;
             }
         }
@@ -217,32 +233,29 @@ static void bombear(ws_t *w)
     }
 }
 
-int ws_abrir(const char *url, const char *origem, const char *protos, char *erro, int emax)
+/* El apretón de manos (en el hilo del WebSocket). true = abierto. */
+static bool conectar_ws(ws_t *w, char *erro, int emax)
 {
-    erro[0] = 0;
+    const char *url = w->url, *origem = w->origem && w->origem[0] ? w->origem : NULL, *protos = w->protos;
     char http[REDE_URL_MAX];
     if (comeca_com(url, "ws://")) formatar_texto(http, sizeof http, "http://%s", url + 5);
-    else if (comeca_com(url, "wss://")) formatar_texto(http, sizeof http, "https://%s", url + 6);
-    else { copia_texto(erro, "esquema no válido", (size_t)emax); return -1; }
+    else formatar_texto(http, sizeof http, "https://%s", url + 6);
     url_t u;
-    if (!url_separar(http, &u)) { copia_texto(erro, "dirección no válida", (size_t)emax); return -1; }
-    /* mixto: una página https no abre ws:// */
-    if (origem && comeca_com(origem, "https://") && !u.https) { copia_texto(erro, "contenido mixto bloqueado", (size_t)emax); return -1; }
-    int id = -1;
-    for (int i = 0; i < WS_MAX; i++) if (!sockets[i].uso) { id = i; break; }
-    if (id < 0) { copia_texto(erro, "demasiados WebSocket", (size_t)emax); return -1; }
-    ws_t *w = &sockets[id];
-    memset(w, 0, sizeof *w);
-    w->uso = true;
-    w->tls = u.https;
+    if (!url_separar(http, &u)) { copia_texto(erro, "dirección no válida", (size_t)emax); return false; }
     char e2[160];
+    tls_config_t c;   /* la de cada hilo: tls_config_padrao solo carga las raíces una vez (D522) */
+    memset(&c, 0, sizeof c);
     if (u.https) {
         if (tls_lock) mutex_tomar(tls_lock);
-        if (!cfg.raizes && !tls_config_padrao(&cfg, NULL, e2, sizeof e2)) { if (tls_lock) mutex_largar(tls_lock); copia_texto(erro, "sin raíces de certificados", (size_t)emax); w->uso = false; return -1; }
+        bool okc = tls_config_padrao(&c, NULL, e2, sizeof e2);
+        if (tls_lock) mutex_largar(tls_lock);
+        if (!okc) { copia_texto(erro, "sin raíces de certificados", (size_t)emax); return false; }
     }
-    int rc = conexao_abrir(&w->cn, &u, &cfg);
+    if (u.https && tls_lock) mutex_tomar(tls_lock);
+    int rc = conexao_abrir(&w->cn, &u, &c);
     if (u.https && tls_lock) mutex_largar(tls_lock);
-    if (rc < 0) { formatar_texto(erro, (size_t)emax, "%s", w->cn.erro); conexao_fechar(&w->cn); w->uso = false; return -1; }
+    if (rc < 0) { formatar_texto(erro, (size_t)emax, "%s", w->cn.erro); conexao_fechar(&w->cn); return false; }
+    if (w->cancela) { conexao_fechar(&w->cn); copia_texto(erro, "cancelado", (size_t)emax); return false; }
     /* apretón de manos */
     uint8_t clave[16];
     char k64[32], pedido[2048];
@@ -260,12 +273,12 @@ int ws_abrir(const char *url, const char *origem, const char *protos, char *erro
         ck[0] ? "Cookie: " : "", ck);
     if (ck[0]) np += formatar_texto(pedido + np, sizeof pedido - (size_t)np, "\r\n");
     np += formatar_texto(pedido + np, sizeof pedido - (size_t)np, "\r\n");
-    if (es_escribir(w, pedido, np) < 0) { copia_texto(erro, "no se pudo enviar el apretón de manos", (size_t)emax); cerrar_socket(w, 1006); w->uso = false; return -1; }
+    if (es_escribir(w, pedido, np) < 0) { copia_texto(erro, "no se pudo enviar el apretón de manos", (size_t)emax); conexao_fechar(&w->cn); return false; }
     tempo_limite(w->cn.fd, 10000);
     char *cab = aloca(8192);
-    if (!cab) { cerrar_socket(w, 1006); w->uso = false; return -1; }
+    if (!cab) { conexao_fechar(&w->cn); copia_texto(erro, "sin memoria", (size_t)emax); return false; }
     int nc = 0, fin = -1;
-    while (fin < 0 && nc < 8000) {
+    while (fin < 0 && nc < 8000 && !w->cancela) {
         trava_tomar(w);
         int n = conexao_ler(&w->cn, cab + nc, (unsigned)(8190 - nc));
         trava_largar(w);
@@ -275,7 +288,7 @@ int ws_abrir(const char *url, const char *origem, const char *protos, char *erro
     }
     tempo_limite(w->cn.fd, 0);
     bool ok = false;
-    if (fin > 0) {
+    if (fin > 0 && !w->cancela) {
         int resto = nc - fin;   /* lo que sobre son tramas */
         uint8_t *sobra = resto > 0 ? aloca((size_t)resto) : NULL;
         if (sobra) memcpy(sobra, cab + fin, (size_t)resto);
@@ -292,20 +305,97 @@ int ws_abrir(const char *url, const char *origem, const char *protos, char *erro
             if (sobra && rx_crecer(w, resto)) { memcpy(w->rx, sobra, (size_t)resto); w->rxn = resto; }
         } else formatar_texto(erro, (size_t)emax, "el servidor no aceptó el WebSocket");
         libera(sobra);
-    } else copia_texto(erro, "sin respuesta al apretón de manos", (size_t)emax);
+    } else copia_texto(erro, w->cancela ? "cancelado" : "sin respuesta al apretón de manos", (size_t)emax);
     libera(cab);
-    if (!ok) { cerrar_socket(w, 1006); w->uso = false; return -1; }
-    w->estado = 1;
-    analizar(w);
+    if (!ok) conexao_fechar(&w->cn);
+    return ok;
+}
+
+static void *hilo_ws(void *arg)
+{
+    ws_t *w = arg;
+    bool ok = conectar_ws(w, w->erro, sizeof w->erro);
+    if (ok && w->cancela) { conexao_fechar(&w->cn); ok = false; copia_texto(w->erro, "cancelado", sizeof w->erro); }
+    if (!ok) w->cod_cierre = 1006;
+    atomico_barreira();             /* todo escrito antes de que el hilo principal vea el estado */
+    w->estado = ok ? 1 : 3;
+    atomico_barreira();
+    w->hilo_fim = 1;
+    return NULL;
+}
+
+/* Recoge el hilo del apretón de manos si ya acabó (hilo principal). */
+static void ws_recolher_hilo(ws_t *w)
+{
+    if (!w->th || !w->hilo_fim) return;
+    thread_join(w->th);
+    w->th = NULL;
+    libera(w->url); libera(w->origem); libera(w->protos);
+    w->url = w->origem = w->protos = NULL;
+    int id = (int)(w - sockets);
+    if (!w->aviso_estado) {
+        w->aviso_estado = true;
+        observar(id, w->estado == 3 ? WSO_ERROR : WSO_ABIERTO, (const uint8_t *)w->erro, (int)tam_texto(w->erro), 0);
+    }
+    if (w->estado == 1) analizar(w);   /* las tramas que llegaron con la respuesta */
+    if (w->liberar_pendente) { w->liberar_pendente = false; ws_liberar(id); }
+}
+
+static char *dup_texto(const char *t)
+{
+    int n = t ? (int)tam_texto(t) : 0;
+    char *c = aloca((size_t)n + 1);
+    if (c) { if (n) memcpy(c, t, (size_t)n); c[n] = 0; }
+    return c;
+}
+
+int ws_abrir(const char *url, const char *origem, const char *protos, char *erro, int emax)
+{
+    erro[0] = 0;
+    char http[REDE_URL_MAX];
+    if (comeca_com(url, "ws://")) formatar_texto(http, sizeof http, "http://%s", url + 5);
+    else if (comeca_com(url, "wss://")) formatar_texto(http, sizeof http, "https://%s", url + 6);
+    else { copia_texto(erro, "esquema no válido", (size_t)emax); return -1; }
+    url_t u;
+    if (!url_separar(http, &u)) { copia_texto(erro, "dirección no válida", (size_t)emax); return -1; }
+    /* mixto: una página https no abre ws:// */
+    if (origem && comeca_com(origem, "https://") && !u.https) { copia_texto(erro, "contenido mixto bloqueado", (size_t)emax); return -1; }
+    for (int i = 0; i < WS_MAX; i++) ws_recolher_hilo(&sockets[i]);
+    int id = -1;
+    for (int i = 0; i < WS_MAX; i++) if (!sockets[i].uso) { id = i; break; }
+    if (id < 0) { copia_texto(erro, "demasiados WebSocket", (size_t)emax); return -1; }
+    ws_t *w = &sockets[id];
+    memset(w, 0, sizeof *w);
+    w->uso = true;
+    w->tls = u.https;
+    w->estado = 0;
+    w->url = dup_texto(url); w->origem = dup_texto(origem); w->protos = dup_texto(protos);
+    if (!w->url || !w->origem || !w->protos) { libera(w->url); libera(w->origem); libera(w->protos); w->uso = false; copia_texto(erro, "sin memoria", (size_t)emax); return -1; }
+    observar(id, WSO_ABRIR, (const uint8_t *)url, (int)tam_texto(url), 0);
+    w->th = thread_create(hilo_ws, w, 64 * 1024);
+    if (!w->th) {   /* sin hilo: como antes, en el acto */
+        bool ok = conectar_ws(w, erro, emax);
+        libera(w->url); libera(w->origem); libera(w->protos); w->url = w->origem = w->protos = NULL;
+        w->aviso_estado = true;
+        observar(id, ok ? WSO_ABIERTO : WSO_ERROR, (const uint8_t *)erro, (int)tam_texto(erro), 0);
+        if (!ok) { w->uso = false; return -1; }
+        w->estado = 1;
+        analizar(w);
+    }
     return id;
 }
 
-int ws_estado(int id) { return id >= 0 && id < WS_MAX && sockets[id].uso ? sockets[id].estado : 3; }
+int ws_estado(int id)
+{
+    if (id < 0 || id >= WS_MAX || !sockets[id].uso) return 3;
+    ws_recolher_hilo(&sockets[id]);
+    return sockets[id].th ? 0 : sockets[id].estado;   /* con el hilo vivo, sigue «conectando» */
+}
 const char *ws_protocolo(int id) { return id >= 0 && id < WS_MAX && sockets[id].uso ? sockets[id].protocolo : ""; }
 
 int ws_enviar(int id, const void *d, int n, bool binario)
 {
-    if (id < 0 || id >= WS_MAX || !sockets[id].uso || sockets[id].estado != 1) return -1;
+    if (id < 0 || id >= WS_MAX || !sockets[id].uso || sockets[id].th || sockets[id].estado != 1) return -1;
     if (n > WS_MSG_MAX) return -1;
     enviar_trama(&sockets[id], binario ? 2 : 1, d, n);
     return 0;
@@ -315,6 +405,7 @@ int ws_fechar(int id, int codigo, const char *razao)
 {
     if (id < 0 || id >= WS_MAX || !sockets[id].uso) return -1;
     ws_t *w = &sockets[id];
+    if (w->th) { w->cancela = 1; return 0; }   /* conectando: el hilo lo deja y la conexión acaba con 1006 */
     if (w->estado == 1) {
         uint8_t b[130] = { 0 };
         int n = 0;
@@ -334,6 +425,8 @@ int ws_receber(int id, uint8_t **dados, int *tipo, int *codigo)
 {
     if (id < 0 || id >= WS_MAX || !sockets[id].uso) return -1;
     ws_t *w = &sockets[id];
+    ws_recolher_hilo(w);
+    if (w->th) return -1;   /* aún conectando */
     bombear(w);
     if (w->cola_n > 0) {
         msg_t *m = &w->cola[w->cola_ini];
@@ -354,7 +447,11 @@ int ws_receber(int id, uint8_t **dados, int *tipo, int *codigo)
 int ws_ativos(void)
 {
     int n = 0;
-    for (int i = 0; i < WS_MAX; i++) if (sockets[i].uso && sockets[i].estado != 3) n++;
+    for (int i = 0; i < WS_MAX; i++) {
+        ws_recolher_hilo(&sockets[i]);
+        /* también el que falló al conectar y el JavaScript aún no lo ha visto: hay que seguir sondeando (D522) */
+        if (sockets[i].uso && (sockets[i].estado != 3 || sockets[i].th || !sockets[i].cierre_entregado)) n++;
+    }
     return n;
 }
 
@@ -362,6 +459,9 @@ void ws_liberar(int id)
 {
     if (id < 0 || id >= WS_MAX || !sockets[id].uso) return;
     ws_t *w = &sockets[id];
+    ws_recolher_hilo(w);
+    if (w->th) { w->cancela = 1; w->liberar_pendente = true; return; }   /* el hilo aún conecta: se libera al recogerlo */
+    if (w->estado == 3 && !w->cierre_obs) { w->cierre_obs = true; observar(id, WSO_CERRADO, NULL, 0, w->cod_cierre); }
     cerrar_socket(w, 1000);
     for (int i = 0; i < w->cola_n; i++) libera(w->cola[(w->cola_ini + i) % WS_COLA].d);
     libera(w->rx); libera(w->frag);

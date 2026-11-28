@@ -18,6 +18,7 @@
 #include "usb.h"
 #include "lapic.h"
 #include "frequencia.h"
+#include "prazo.h"
 
 #define PIT_FREQ   1193182u
 #define PIT_CANAL0 0x40
@@ -36,6 +37,9 @@ static quadro_t *ao_tique(quadro_t *q)
     uvc_tique();     /* cámara UVC: recoge los paquetes isócronos recibidos y monta cuadros (D277) */
     i8042_tique();   /* red de seguridad: ningún byte queda parado en la cola del teclado/touchpad */
     frequencia_tic_cpu();   /* el P-state de esta CPU, si hay algo pendiente (D175) */
+#ifdef FPU_MEDIR
+    { void fpu_relatorio(uint32_t agora); fpu_relatorio(tiques); }   /* D517: diagnóstico de las #NM */
+#endif
     if (!processo_atual())
         return q;   /* antes de que existan los procesos */
     return escalonador_tique(q);
@@ -61,6 +65,52 @@ void relogio_iniciar(void)
     porta_escreve8(PIT_CANAL0, divisor & 0xFF);
     porta_escreve8(PIT_CANAL0, divisor >> 8);
     irq_registrar(0, ao_tique);
+}
+
+/* D514: el canal 0 en modo 2 baja ~1,19 veces por microsegundo: entre dos lecturas con ~200 accesos al
+ * puerto 0x80 por medio (~200 us) tiene que haber cambiado. Tres veces igual = el reloj del 8254 está
+ * apagado (ITSSPRC.8254CGE del PCH; los registros siguen respondiendo, pero no cuenta ni hay IRQ 0). */
+static uint16_t pit_canal0(void)
+{
+    porta_escreve8(PIT_CMD, 0x00);   /* fija la cuenta del canal 0 */
+    uint16_t lo = porta_le8(PIT_CANAL0);
+    uint16_t hi = porta_le8(PIT_CANAL0);
+    return (uint16_t)(lo | (hi << 8));
+}
+
+bool relogio_pit_parado(void)
+{
+    bool i0 = int_salva_desliga();
+    uint16_t a = pit_canal0();
+    bool parado = true;
+    for (int k = 0; k < 3 && parado; k++) {
+        for (int i = 0; i < 200; i++) porta_pausa();
+        if (pit_canal0() != a) parado = false;
+    }
+    int_restaura(i0);
+    return parado;
+}
+
+/* D514: ¿llega la IRQ 0? Cuenta los tics durante «ms» medidos por el TSC, con las interrupciones abiertas
+ * (si estaban cerradas o no hay TSC, -1: sin medir). La cuenta del PIT puede seguir bajando con la IRQ 0
+ * cortada (Linux v5.5, commit «x86/timer: Skip PIT initialization on modern chipsets»: con el 8254
+ * apagado «the registers can still be programmed as normal, but there are no IRQ0 timer interrupts»). */
+int relogio_irq0_chega(uint32_t ms)
+{
+    uint32_t khz = hw_tsc_khz();
+    bool i0 = int_salva_desliga();
+    int_restaura(i0);
+    if (!i0 || !khz) return -1;
+    uint32_t t0 = tiques;
+    uint64_t alvo = prazo_tsc() + (uint64_t)khz * ms;
+    while (prazo_tsc() < alvo && tiques == t0)
+        __asm__ volatile("pause");
+    return tiques != t0;
+}
+
+bool relogio_tic_pelo_lapic(void)
+{
+    return irq0_pelo_lapic(VETOR_TIC_PRINCIPAL);
 }
 
 uint32_t relogio_tiques(void)   { return tiques; }

@@ -63,6 +63,25 @@ int usb_bulk(usb_disp_t *d, bool entrada, void *dados, uint32_t tam)
                      entrada ? &d->alterna_entrada : &d->alterna_saida, dados, tam);
 }
 
+/* D499: un endpoint bulk cualquiera (el principal o uno de «extra»), con plazo propio. */
+int usb_bulk_ep(usb_disp_t *d, uint8_t ep, void *dados, uint32_t tam, uint32_t plazo_ms)
+{
+    bool entrada = (ep & 0x80) != 0;
+    uint8_t num = ep & 0x0F;
+    uint16_t mps = 0;
+    uint8_t *alt = NULL;
+    if (entrada && num == d->ep_entrada) { mps = d->mps_entrada; alt = &d->alterna_entrada; }
+    else if (!entrada && num == d->ep_saida) { mps = d->mps_saida; alt = &d->alterna_saida; }
+    else
+        for (int i = 0; i < d->n_extra && i < USB_MAX_EXTRA; i++)
+            if (d->extra[i].ep == ep) { mps = d->extra[i].mps; alt = &d->extra[i].alterna; break; }
+    if (!num || !mps || !alt) return USB_ERRO;
+    if (d->tipo_ctl == USB_XHCI) return xhci_bulk_ep(d, num, mps, entrada, dados, tam, plazo_ms);
+    if (d->tipo_ctl == USB_EHCI) return ehci_bulk_plazo(d, num, mps, entrada, alt, dados, tam, plazo_ms);
+    if (d->tipo_ctl == USB_UHCI) return uhci_bulk(d, num, mps, entrada, alt, dados, tam);
+    return ohci_bulk(d, num, mps, entrada, alt, dados, tam);
+}
+
 /* D468: partes seguidas en el mismo endpoint. EHCI y xHCI las entregan de una vez; UHCI y OHCI
  * (USB 1.1, donde el bus es el límite) las hacen de una en una con la misma semántica. */
 int usb_bulk_cadeia(usb_disp_t *d, bool entrada, usb_parte_t *p, int n)
@@ -252,6 +271,27 @@ int usb_rx_abrir(usb_disp_t *d, uint32_t buffer_fis, uint32_t tam)
     return ehci_rx_abrir(d, d->ep_entrada, d->mps_entrada, buffer_fis, tam);
 }
 
+/* D499: la recepción continua en otro endpoint de entrada (con 0x80). */
+int usb_rx_abrir_ep(usb_disp_t *d, uint8_t ep, uint32_t buffer_fis, uint32_t tam)
+{
+    uint8_t num = ep & 0x0F;
+    if (!(ep & 0x80) || !num || tam > 16384) return USB_ERRO;
+    if (d->tipo_ctl == USB_XHCI) return xhci_rx_abrir_ep(d, num, buffer_fis, (uint16_t)tam);
+    if (d->tipo_ctl != USB_EHCI) return USB_ERRO;
+    uint16_t mps = num == d->ep_entrada ? d->mps_entrada : 0;
+    for (int i = 0; !mps && i < d->n_extra && i < USB_MAX_EXTRA; i++)
+        if (d->extra[i].ep == ep) mps = d->extra[i].mps;
+    if (!mps) return USB_ERRO;
+    return ehci_rx_abrir(d, num, mps, buffer_fis, tam);
+}
+
+int usb_rx_ler_ep(usb_disp_t *d, int h, uint8_t ep, uint8_t *dados, int max)
+{
+    if (d->tipo_ctl == USB_XHCI) return xhci_int_ler(d, ep & 0x0F, dados, max);
+    if (d->tipo_ctl != USB_EHCI) return USB_ERRO;
+    return ehci_rx_ler(h, dados, max);
+}
+
 /* D238: con el xHCI, el identificador de una cola es USB_FILA_XHCI (la de
  * siempre devuelve 0). */
 #define USB_FILA_XHCI 1
@@ -396,19 +436,42 @@ static void anotar_resultado(const usb_disp_t *m, int r)
  * endpoints bulk, para el almacenamiento) y las interfaces HID con su
  * endpoint de interrupción de entrada. En USB 3.0, el "companion" de cada
  * endpoint bulk da su ráfaga. */
+/* D499: la interfaz que hace de principal en un compuesto que lo pide (la primera ff/ff/ff). */
+static int interface_vendor(const uint8_t *b, int n)
+{
+    for (int i = 0; i + 1 < n && b[i] >= 2 && i + b[i] <= n; i += b[i])
+        if (b[i + 1] == 4 && b[i] >= 9 && b[i + 3] == 0 && b[i + 5] == 0xFF && b[i + 6] == 0xFF && b[i + 7] == 0xFF)
+            return b[i + 2];
+    return -1;
+}
+
 static void ler_configuracao(usb_disp_t *d, const uint8_t *b, int n)
 {
     bool primeira = false, em_primeira = false;
     uint8_t classe_primeira = 0;
     usb_hid_if_t *hid = NULL;
     uint8_t *ultimo_burst = NULL;
+    /* D499: el AIC8800 con firmware: la principal es la del Wi-Fi y lo demás va a «extra». */
+    int vend = usb_interface_vendor_primeiro(d->id_fabricante, d->id_produto) ? interface_vendor(b, n) : -1;
+    int if_atual = -1;
+    d->n_extra = 0;
     for (int i = 0; i + 1 < n && b[i] >= 2 && i + b[i] <= n; i += b[i]) {
         uint8_t tipo = b[i + 1];
         if (tipo == 4 && b[i] >= 9) {                       /* interfaz */
             ultimo_burst = NULL;
             hid = NULL;
             em_primeira = false;
+            if_atual = -1;
             if (b[i + 3] != 0) continue;                    /* solo la alternativa 0 */
+            if_atual = b[i + 2];
+            if (vend >= 0) {
+                if (b[i + 2] == vend && !primeira) {
+                    primeira = em_primeira = true;
+                    classe_primeira = 0xFF;
+                    d->interface = b[i + 2];
+                }
+                continue;                                   /* sin HID ni nada más en estos */
+            }
             if (!primeira) {
                 primeira = em_primeira = true;
                 classe_primeira = b[i + 5];
@@ -432,6 +495,28 @@ static void ler_configuracao(usb_disp_t *d, const uint8_t *b, int n)
             uint8_t ep = b[i + 2], atr = b[i + 3] & 3;
             uint16_t mps = (uint16_t)((b[i + 4] | (b[i + 5] << 8)) & 0x7FF);
             ultimo_burst = NULL;
+            if (vend >= 0 && if_atual >= 0) {               /* D499: compuesto con la principal elegida */
+                if (atr == 3 && (ep & 0x80) && !d->ep_int && if_atual != vend) {   /* eventos HCI del Bluetooth */
+                    d->ep_int = ep & 0x0F;
+                    d->mps_int = mps;
+                    d->int_intervalo = b[i + 6];
+                } else if (atr == 2) {
+                    if (em_primeira && (ep & 0x80) && !d->ep_entrada) {
+                        d->ep_entrada = ep & 0x0F; d->mps_entrada = mps; ultimo_burst = &d->burst_entrada;
+                    } else if (em_primeira && !(ep & 0x80) && !d->ep_saida) {
+                        d->ep_saida = ep & 0x0F; d->mps_saida = mps; ultimo_burst = &d->burst_saida;
+                    } else if (d->n_extra < USB_MAX_EXTRA) {
+                        d->extra[d->n_extra].ep = ep;
+                        d->extra[d->n_extra].interface = (uint8_t)if_atual;
+                        d->extra[d->n_extra].mps = mps;
+                        d->extra[d->n_extra].alterna = 0;
+                        d->extra[d->n_extra].burst = 0;
+                        ultimo_burst = &d->extra[d->n_extra].burst;
+                        d->n_extra++;
+                    }
+                }
+                continue;
+            }
             if (em_primeira && classe_primeira != 3 && atr == 3 && (ep & 0x80) && !d->ep_int) {   /* D279: eventos HCI de un Bluetooth */
                 d->ep_int = ep & 0x0F;
                 d->mps_int = mps;
@@ -1101,6 +1186,7 @@ static void tarefa_usb(void *arg)
         /* D227: con las interrupciones encendidas; cada transferencia toma el
          * cerrojo de su controlador y las esperas duermen (usb_pausa_ms). */
         usb_verificar_conexoes();
+        uvc_tarefa();   /* D519: la cámara de un proceso que murió sin cerrarla */
         int_desliga();
         processo_atual()->acordar_em = relogio_tiques() + TIQUES_POR_SEGUNDO / 2;
         bloquear(&canal_usb);   /* también la despierta el xHCI cuando cambia un puerto */

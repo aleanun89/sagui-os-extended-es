@@ -104,9 +104,12 @@ Graba `saguios.img` en un pendrive como siempre (Rufus en modo DD, o `dd`).
 3. **Con CSM:** *Launch CSM: Enabled*. El menú (F8) ofrece dos entradas para el mismo pendrive:
    la que empieza por «UEFI:» arranca por UEFI; la otra, por BIOS (la etapa 2 de siempre). Prueba
    las dos.
-4. **Above 4G Decoding / Resizable BAR:** si están activados, la GOP de la tarjeta gráfica puede
-   quedar por encima de 4 GB, donde un kernel de 32 bits no llega. El cargador lo avisa («el
-   framebuffer está por encima de 4 GB»); desactívalos.
+4. **Above 4G Decoding / Resizable BAR:** si están activados (o el firmware lo hace siempre, como
+   en muchos portátiles), la GOP de la tarjeta gráfica puede quedar por encima de 4 GB. Desde D510
+   no hace falta tocar nada: el cargador dice «framebuffer por encima de 4 GB (0x...): el kernel lo
+   mapea con PAE» y el kernel lo mapea con la paginación PAE (activa por defecto). Solo con
+   `kconfig pae=no` (o `--sem-pae`) se sigue sin vídeo. El 2D por la GPU, con la pantalla ahí
+   arriba, todavía lo hace la CPU.
 
 ### Probar un kernel de una vez por UEFI (D439)
 
@@ -163,8 +166,8 @@ otro disco.
    instalado; el cargador la usa en el arranque siguiente.
 
 Si `discos` no lista `nvme0` y el registro dice `[NVME] ... BAR0 inexistente o por encima de 4 GB`,
-apaga *Above 4G Decoding* (y *Resizable BAR*) en la BIOS: el kernel de 32 bits no llega por encima
-de 4 GB (D270).
+apaga *Above 4G Decoding* (y *Resizable BAR*) en la BIOS: el driver del NVMe solo recoloca la BAR
+de los del bus 0 (D283) y todavía no la mapea con PAE como la pantalla (D510).
 
 **Qué mandar si falla:** foto del texto del cargador (`ERROR: no se encuentra SaguiOS...` si no
 ve la partición de SaguiOS: di si el NVMe lleva bloques de 512 o 4096, `discos` lo dice en el

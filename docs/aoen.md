@@ -78,7 +78,7 @@ Athlon reales.
 - **Victoria** (`Setup.victory`): conquista, Maravilla, reliquias (60 s) o tiempo (puntuación). **Diplomacia**: enemigo,
   neutral, aliado y tributo (hace falta un mercado).
 - **Órdenes**: Mayús + clic derecho encola puntos de ruta (hasta 4); patrulla.
-- Partidas guardadas: formato 4; las anteriores se rechazan como incompatibles.
+- Partidas guardadas: formato 9 (D530: 12 jugadores); las anteriores se rechazan como incompatibles.
 
 Estas funciones del juego están en `game.c`; la interfaz que las muestra (menús, tooltips, pantalla final) la lleva otra rama.
 `userland/juegos/aoen/NOTAS-IA.md` explica lo que la IA aún no usa.
@@ -289,7 +289,7 @@ Fallos que vio el mantenedor jugando, y lo que se cambió:
 | Establo | Explorador, carro, caballería, elefante de guerra; caballería pesada, catafracta | Explorador, caballería, caballería pesada, catafracta, elefante de guerra | Falta el carro (no arquero) |
 | Academia | Hoplita; falange, centurión | Igual | — |
 | Taller de asedio | Lanzapiedras (Bronce), catapulta, balista, helépolis | Balista, catapulta, catapulta pesada (Hierro) | Pendiente: taller en el Bronce; falta la helépolis |
-| Muelle | Pesca, mercante, transporte, barcos de guerra; recoge pescado; mejoras de barcos; de la Edad de Piedra | Pesca, mercante, transporte y trirreme; recoge el pescado de los barcos; de Herramientas | Pendiente: mejoras de barcos, trirreme de catapultas; los aldeanos no pescan desde la orilla |
+| Muelle | Pesca, mercante, transporte, barcos de guerra; recoge pescado; mejoras de barcos; de la Edad de Piedra | Pesca, mercante, transporte y trirreme; recoge el pescado y el oro de las perlas de los barcos; Redes de lino trenzado y Cascos de cedro y buzos de apnea (D494); de Herramientas | Pendiente: otras mejoras de barcos, trirreme de catapultas; los aldeanos no pescan desde la orilla |
 | Mercado | Mejoras económicas (madera, minería, agricultura, Rueda, Acuñación); necesario para las granjas y el tributo | Rueda y Astronomía; compra y venta de recursos; tributo (se queda el 20 %); carro mercante | Compra/venta y carro mercante son de AoEN; las de recolección están en Almacén y Granero |
 | Templo | Sacerdotes; mejoras religiosas; (las reliquias no existen en el original) | Sacerdotes; Medicina, Fe, Mística, Monoteísmo; guarda reliquias (dan oro) | Faltan Politeísmo, Más allá y Fanatismo |
 | Centro de gobierno | Arquitectura, Nobleza, Escritura, Aristocracia, Alquimia, Balística, Ingeniería; permite más centros urbanos | Arquitectura, Ingeniería, Balística, Logística | Faltan Nobleza, Escritura, Aristocracia y Alquimia |
@@ -306,7 +306,10 @@ Fallos que vio el mantenedor jugando, y lo que se cambió:
   Teclas (la misma tabla que F1).
 - **Fuego** en los edificios por debajo del 40 % (con «Humo, fuego y polvo»).
 - **Resolución de dibujo** en pantalla completa (SaguiOS): `escala_dibujo` = 100, 75 o 50 (`AOEN_DIBUJO`); el búfer se
-  hace más pequeño y la SDL del sistema lo amplía. Nunca por debajo de 640x480.
+  hace más pequeño y la SDL del sistema lo amplía. Nunca por debajo de 640x480. **«Tamaño real → 768»** (`escala_dibujo` = 768,
+  `AOEN_DIBUJO=768`, D530): el alto pasa a 768 y el ancho sigue la relación de aspecto del escritorio (`dibujo_tam` en `escala.c`:
+  1920x1080 -> 1365x768, 1920x1200 -> 1229x768, 3440x1440 -> 1835x768); si el escritorio ya es de 768 de alto o menos, no cambia.
+  El registro dice `pantalla completa: escritorio WxH, dibujo a alto 768 (wxh)`.
 - **GPU**: el renderizador de la SDL (`render2d`) sube el cuadro hecho por la CPU y lo vuelve a leer para presentarlo
   (D288): no gana nada con AoEN y sigue apagado por defecto. Ver D394.
 - Escenas nuevas: `AOEN_SCENE=cursores` (todos los cursores ampliados), `AOEN_SCENE=options AOEN_PAG=0..3`; guion
@@ -492,6 +495,72 @@ latencia del kernel, las esperas de la GPU ceden la CPU (`gpu3d_respirar`), la c
 dibujo por GPU; `AOEN_AUDIO_PRIO=0/1`): el kernel deja pasar delante al hilo de audio mientras gaste poco (`PLAN_AUDIO`).
 `SDL_SAGUI_GPU_TIEMPOS=1` escribe cada 5 s cuánto dura cada llamada al 3D (la más larga y cuántas pasan de 20 y de 80 ms).
 
+## v8.5.7: Castillo, Pólvora, Torre de bombardeo y Galeón cañonero (D495)
+
+Cuatro piezas de la Edad del Hierro, con arte libre propio (CC0) y, si el usuario los tiene, los gráficos de Age of Empires II.
+
+| Pieza | Dónde | Coste | Qué hace |
+|---|---|---|---|
+| **Castillo** | aldeanos (Edad del Hierro) | 650 piedra, 120 s de obra, 2400 PV, 4x4 | dispara **tres flechas a la vez** a enemigos distintos (alcance 10, daño 9, cada 1,5 s; las mejoras de torres suben daño, alcance y cadencia); investiga **Pólvora** |
+| **Pólvora** | Castillo (Hierro) | 400 comida + 300 oro, 60 s | desbloquea la Torre de bombardeo y el Galeón cañonero |
+| **Torre de bombardeo** | aldeanos (Hierro, **requiere Pólvora**) | 50 madera + 100 oro + 150 piedra, 50 s, 450 PV, 2x2 | **bala de cañón** cada 4 s: alcance 3 a 11 (**alcance mínimo 3**: no daña lo que tiene pegado), daño 28 a unidades, **70 a edificios**, **x1,5 a barcos**, explosión pequeña (radio 1, mitad de daño; respeta «fuego amigo»); prefiere barcos, luego unidades y luego edificios; la Balística sube un 25 % |
+| **Galeón cañonero** | Muelle (Hierro, **requiere Pólvora**) | 150 madera + 150 oro, 50 s, 230 PV | alcance 9, daño 22 (55 a edificios, x1,5 a barcos), cada 3 s, explosión de radio 0,9: el barco más fuerte del mar |
+
+- **Número de tipos, tecnologías y partidas guardadas (fusión con D494 y D530, formato 9).** `E_CASTLE` y `E_BOMBARD` van tras `E_WONDER`, `E_GALLEON` tras `E_TRADECART` y
+  `E_PEARL` (D494) sigue al final, tras `E_RELIC`. Tecnologías: `T_LOGISTICS` (26), `T_FISH_NETS` (27), `T_FISH_HULLS` (28), `T_GUNPOWDER` (29); `T_COUNT` = 30, y la
+  máscara de `techs` (32 bits) tiene sitio para dos más. El **formato de partida es el 9** (`SAVE_VERSION`, `save.c`): 12 jugadores (`MAX_PLAYERS`) y este orden de tipos y
+  tecnologías, un solo formato para las tres líneas de trabajo (D494, D495, D530). **Las partidas guardadas anteriores (formatos 4 a 8, de 8 jugadores) se rechazan**: el
+  mantenedor decidió no mantener la compatibilidad, así que no hay tabla de conversión (`tipo_antiguo` y la corrección de bits del formato 7 se quitaron). Si otra rama añade tipos
+  o tecnologías, basta con subir `SAVE_VERSION`.
+- **Proyectil** (`shots` de tipo 4): bola de hierro en arco bajo con estela de humo, fogonazo en la boca (solo primitivas de relleno, igual por
+  CPU y GPU) y la explosión de las piedras de catapulta. El disparo suena a **cañonazo generado** (`cannon_sound` en `audio.c`: golpe grave que
+  baja de tono más ruido de pólvora), sin muestras de terceros.
+- **IA** (`ia.c`): construye el **Castillo** en el Hierro (normal y difícil) cuando tiene 18 aldeanos y 650 de piedra (ahorra piedra para él y le
+  manda 5 u 8 aldeanos a la obra), investiga **Pólvora** con las demás mejoras, levanta **torres de bombardeo** (normal 1, difícil 3; la primera junto al
+  muelle si lo hay, las demás hacia el centro del mapa) y, con Pólvora, **galeones** en lugar de trirremes (cuentan como barcos de guerra en toda la
+  lógica de flota). Rodea los castillos y los cañones rivales como las torres.
+- **Interfaz:** botones de construcción con ayuda de coste, tamaño, PV y efecto; el que falta (Pólvora) sale en rojo («Necesitas la mejora Pólvora (en el
+  Castillo)»); el Castillo lista Pólvora al seleccionarlo; el galeón sale entre las órdenes del Muelle con su aviso. Iconos: el propio dibujo.
+- **Árbol:** Edad del Hierro -> Castillo -> Pólvora -> (Torre de bombardeo, Galeón cañonero).
+
+### Gráficos libres (`arte.c`, `userland/juegos/aoen/arte/`)
+
+| Pieza | Origen (OpenGameArt) | Autor | Licencia |
+|---|---|---|---|
+| Castillo | «Western-European Castle (Isometric 2.5D)» | feudalwars | **CC0** |
+| Torre de bombardeo | «Medieval Wooden Guard Tower (Isometric 2.5D)» + cañón y estandarte dibujados por código | feudalwars | **CC0** |
+| Galeón cañonero | «Pirate Ships - 3 Types with Multiple Angle Renders» (barco grande con cañones, 8 ángulos) | City Building Game Art (CityBuildingKit.com) | **CC0** |
+
+Los PNG convertidos están en git (CC0, 215 KB) y van **dentro del ejecutable** (`.incbin`); `tools/aoen_arte_libre.sh` los rehace desde las descargas
+con sumas SHA-256 fijas (`tools/aoen_arte_reducir.c` reduce, `tools/aoen_arte_libre.py` compone). **Paleta y escala de AoEN:** el castillo mide 4x4
+casillas (252 px) y el cañón 2x2; al arrancar, `arte_iniciar` convierte cada píxel a la **paleta del juego** (la del original que haya cargado, `fb.pal`),
+así que sombras de la niebla, GPU y recortes funcionan como con cualquier otro sprite. **Color del jugador:** estandartes dibujados en las torres del
+castillo y en la de bombardeo, y las velas del galeón, con la convención «alfa 254 = color del jugador» que `arte.c` pasa a la rampa del jugador. Al morir,
+el galeón se hunde. Las sombras proyectadas del dibujo original se quitan (el juego pinta las suyas).
+
+### Camino privado: gráficos de Age of Empires II (opcional)
+
+Si el usuario tiene **Age of Empires II + The Conquerors**, AoEN dibuja las tres piezas con sus sprites originales. **Nada de AoE II va a git, a las imágenes
+públicas, a recortes ni a capturas versionadas**: solo se lee en tiempo de ejecución desde los datos del usuario y se convierte en memoria.
+- **Dónde:** `AOEN_AOE2=<carpeta con graphics.drs e interfac.drs>` (`-` lo apaga) o `/jogos/AOE2/Data`. `tools/copiar_jogos.sh` copia `graphics.drs` e
+  `interfac.drs` de `input_share/Age of Empires II/Data` (o `games/AOE2/Data`) a `/jogos/AOE2/Data` **solo en las imágenes privadas** (unos 140 MB: hace falta
+  `JOGOS_MB` grande; `PRIV_JOGOS_MB` ya es 2048). No se copian sonidos, campañas ni vídeos: los sonidos de AoE II no se usan (el cañonazo es generado).
+- **Ids** (`graphics.drs`): castillo 302, torre de bombardeo 2549, casco del galeón cañonero 4244 y sus velas 4245 (se componen en un solo sprite de 9 cuadros
+  de 16 direcciones, como el casco de los trirremes del AoE I). Se reconocieron mirando los SLP de The Conquerors; si otra edición los numera distinto, el
+  arte libre sigue valiendo (`arte=aoe2 parcial` en el registro dice cuántos se cargaron).
+- **Conversión:** `slp_load2` decodifica el SLP de AoE II (sus órdenes de contorno 0x4E-0x7E no llevan colores: se saltan); cada cuadro se **reduce a 2/3**
+  (la casilla de AoE II es de 96x48 y la de AoEN, de 64x32; el castillo queda en 253 px = 4 casillas), sus colores pasan a la **paleta de AoEN** y los píxeles
+  del color del jugador de AoE II (rampa de 8 tonos, índices 16 x (jugador+1) + 0..7) pasan a la rampa de 16 tonos de AoEN.
+- **Prueba** (solo en local; se salta sola sin los datos): `python3 tests/h389_aoen.py canon-aoe2`.
+
+### Pruebas (D495)
+
+`python3 tests/h495_castillo.py` (o `tests/h389_aoen.py canon canon-aoe2`): arnés del PC (`tests/aoen_ia.c`, `AOEN_IA_CANON=reglas|tiro|castillo|naval|guardar`):
+costes y requisitos (sin Pólvora no hay torre ni galeón y no se gasta nada), proyectil, alcance mínimo, 70 de daño a edificios, alcance máximo, obras que no
+disparan, tres flechas del castillo, galeón que hunde un trirreme, guardar y cargar (y el rechazo de las partidas de formatos anteriores),
+la IA (`AOEN_IA_CANON_IA`: castillo, Pólvora, torres y galeones en 25 min) y el arte (`AOEN_IA_ARTE`); en SaguiOS con DRS sintéticos, la escena
+`AOEN_ESCENA=canon` (captura `H389-40-canon`: arte libre y terreno sintético, sin datos originales). `h389 edificios` incluye ya el Castillo, la Pólvora y el galeón.
+
 ## Plan: gráficos propios de las unidades (solo documentado)
 
 Decisión del mantenedor (2026-11-19): **sin trabajo previsto** en la 8.5.5.3; aquí solo el plan y el alcance.
@@ -542,7 +611,7 @@ Mapeo de gráficos: `python3 tests/aoen_sprites.py`; área y fe: `python3 tests/
 
 **Qué es.** «Multijugador (red local)» en el menú principal: un anfitrión crea la sala, los demás la encuentran por difusión UDP (o
 escriben su IP), cada uno elige civilización, color y equipo, el anfitrión añade plazas de la máquina, elige mapa y reglas (también el
-fuego amigo) y empieza. Hasta 8 jugadores entre personas y máquina. Todos simulan el mismo mundo (**lockstep**): solo viajan las
+fuego amigo) y empieza. Hasta 12 jugadores entre personas y máquina (D530). Todos simulan el mismo mundo (**lockstep**): solo viajan las
 órdenes. Detalle del protocolo, de lo que rompía el determinismo y de las decisiones: D461 en `docs/decisoes.md`.
 
 **Archivos:** `ordenes.c/.h` (cola de órdenes, formato de red, aplicación), `red.c/.h` (canal fiable sobre UDP, sala, lockstep,
@@ -575,3 +644,50 @@ desincronización en ese jugador), `AOEN_RED_VOLCADO=carpeta` (dónde se escribe
 
 **Pendiente:** retomar tras un corte breve, espectadores, guardar y cargar en red, SaguiOS contra el PC (medido: misma evolución pero sumas
 distintas por los bits de los float de la x87 frente a SSE; ver D461), probarlo en dos portátiles reales.
+
+## Banco de perlas y mejoras del Muelle (D494, v8.5.7)
+
+- **Banco de perlas** (recurso marino, oro): 10 000 de oro por banco. Solo lo recogen los **barcos de pesca**, a un **80 %** de la velocidad con que pescan
+  (`tasa_recoleccion()` en `game.c`: 0,64 por segundo sin mejoras, contra 0,8 de los peces). **Cuatro barcos a la vez como mucho** por banco: el quinto
+  busca otro banco a menos de 18 casillas con sitio o espera junto a él. Se entrega en el Muelle. La carga del barco es comida o oro: al cambiar de recurso se
+  pierde. Al vaciarse, el banco desaparece como un pez. Gráfico propio (ostras con perla y destellos, `perla_banco_dibujar()` en `render.c`); la ficha enseña el
+  icono de oro, «Banco de perlas» y el oro que queda.
+- **Generador** (islas, continentes y costa, cuando el muelle tiene mar): 2 bancos por jugador (3 desde 200x200), el primero a unas 24 casillas del inicio y el
+  segundo a unas 34, en mar abierto y en la masa de agua del muelle del jugador; los mapas sin agua no los llevan. **Con hasta 12 jugadores (D530)** se reparten por vueltas
+  (el banco cercano de todos y luego el lejano) y la distancia mínima a los inicios se adapta a lo juntos que estén (entre 14 y 20 casillas), de modo que con 100x100 y 12 inicios
+  todos tienen mar y casi todos sus dos bancos.
+- **Mejoras del Muelle** (se suman; valen para peces y perlas): **Redes de lino trenzado** (Bronce, 150 de comida y 100 de madera, 40 s): recogida +20 % y
+  velocidad +10 %; **Cascos de cedro y buzos de apnea** (Hierro, 250 de comida, 150 de madera y 100 de oro, 50 s, requiere las Redes): recogida +25 % y
+  velocidad +15 %. Iconos propios en el botón y en el aviso de mejora terminada.
+- **La máquina** manda a los pesqueros a las perlas cuando le falta oro (menos de 250) y vuelve a los peces si le sobra (1000) y falta comida; investiga las dos
+  mejoras si tiene al menos un barco de pesca.
+- **Guardado:** formato 9 (sección del Castillo); las partidas de formatos anteriores, de 8 jugadores, no cargan.
+- **Pruebas:** `python3 tests/h494_aoen_perlas.py [calculos generador ia guardar saguios]` (arnés `tests/aoen_perlas.c`; la parte `saguios` usa la escena
+  `AOEN_ESCENA=perlas` y los guiones `AOEN_PRUEBA=perlas` y `AOEN_PRUEBA=muelle`; capturas H494-1 a H494-3, con gráficos sintéticos y propios). Sin datos del
+  juego original.
+
+## v8.5.8: 12 jugadores, «Tamaño real → 768» y muros por arrastre (D530)
+
+- **Hasta 12 jugadores** (`MAX_PLAYERS` = 12). Colores: los 8 de los datos originales (rampas de la paleta) y **4 propios, generados**
+  (violeta, rosa, lima y granate) con el brillo de la rampa del jugador 1 y guardados detrás de la paleta (`PAL_N` = 320; `poff_color`
+  en `aoen.h`; `rampas_extra` en `render.c`); la configuración reparte los 12 colores sin repetir. Con más de 8 jugadores el mapa se
+  sube al menos a 100x100 (anillo de inicios de 0,35 del lado: 18 casillas mínimo entre dos inicios) y el menú sube el tamaño al
+  añadir el noveno. IA, equipos, diplomacia, marcador, minimapa, guardado y red (lockstep, plazas de la sala) usan `MAX_PLAYERS`.
+  Medido en el PC (host, 100x100, 300 s de juego con 12 IA normales): unos 0,03 ms por tic.
+  Pendiente: el panel de diplomacia con 11 filas pide una pantalla de al menos 768 de alto.
+- **Adaptación de D494 y D495 a 12 jugadores (rama `v8.5.8-aoen-12`).** Formato de partida **9** (un solo formato; las de 8 jugadores no cargan), color 11 **lima** en lugar de blanco
+  (el blanco se confundía con el gris: distancia CIELAB de 18 frente a 31,6 del peor par actual), bancos de perlas repartidos por vueltas, `NENL` de la red (enlaces del anfitrión)
+  igual a `MAX_PLAYERS`, y pruebas con 12 jugadores: `aoen_area.py` (colores y estandartes/velas de los tres elementos nuevos), `h494` (generador, máquina con perlas, guardado),
+  `h389` (la máquina con Castillo, Pólvora, bombardas y galeones) y `h461` (10 personas + 2 de la máquina por red, misma suma). El camino con los sprites de AoE II recolorea 9 a 12 con las rampas de AoEN
+  (el SLP solo trae 8 colores): el color de jugador se marca al convertir y se pinta con `poff_color`, igual que el arte libre.
+- **Muros por arrastre** (`muros.c`, `cmd_muro` en `game.c`, `OP_MURO` en la red): con *Muralla* elegida, pulsar y arrastrar traza la
+  línea (`muro_trazar`: recta a lo largo de un eje cuando uno de los lados es el doble del otro, si no diagonal en escalera con casilla
+  de enlace, hasta 160 tramos); vista previa con cada casilla en verde o rojo y, junto al ratón, «N tramos · C de piedra». Al soltar se
+  crea un edificio de una casilla por tramo (5 de piedra cada uno, en obra) y los aldeanos elegidos se reparten a lo largo de la línea;
+  cuando uno acaba un tramo pasa al sin terminar más cercano (`muro_siguiente`). Los tramos ocupados se saltan sin cobrarlos y, si falta
+  piedra, se hacen los que se puedan pagar. **Arte propio** (`muro_dibujar`): bloques de piedra clara con juntas, cuerpo recto continuo
+  entre vecinos y **pilar** (con remate del color del jugador) solo donde hay extremo, esquina, T, cruz o tramo aislado; las torres
+  propias también enlazan. La clase de pieza sale de los vecinos (`muro_vecinos`, `muro_clase`). El registro dice `muro: jugador J, N
+  tramos de M ...` y, al acabar el último, `muro terminado: N piezas (aisladas, extremos, rectas, esquinas, T, cruces)`.
+- **Pruebas:** `python3 tests/h530_aoen_muros_12.py [pc] [fuentes] [qemu]` (`tests/aoen_muros.c` en el PC; la parte QEMU usa
+  `AOEN_PRUEBA=muro`, `AOEN_PLAYERS=12` y `AOEN_DIBUJO=768` en un escritorio de 1920x1080; capturas `H530-1..3`).

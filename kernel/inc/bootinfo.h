@@ -50,7 +50,11 @@ typedef struct EMPACOTADO {
     uint32_t cab_end;     /* copia de la cabecera de arranque (0 = 0x7E00, donde la deja el MBR) */
     uint32_t rsdp;        /* RSDP de ACPI dado por el firmware (0 = buscarlo en la EBDA y 0xE0000) */
     uint32_t smbios;      /* punto de entrada "_SM_" o "_SM3_" dado por el firmware (0 = buscarlo en 0xF0000) */
-    uint32_t reservado2;
+    /* D510: el framebuffer del GOP está por encima de 4 GB (la BAR de 64 bits que el firmware dejó arriba):
+     * su dirección física >> 12 (0 = por debajo de 4 GB, o la etapa 2). Entonces el cargador deja vesa_ok,
+     * vesa_ativo y vesa_fb a cero (un kernel anterior arranca sin vídeo, como antes, y no pinta en la
+     * dirección truncada) y el resto del modo relleno; el kernel lo mapea con PAE (video_fb_alto_preparar). */
+    uint32_t vesa_fb_pag_alta;
 } info_boot_t;
 
 #define FIRMWARE_BIOS      0
@@ -165,6 +169,14 @@ extern modo_vbe_t modos_vbe[MODOS_MAX];
 #define CAB_GPU_EN_SIM      0x01
 #define CAB_GPU_EN_FALLO    0x02
 #define CAB_GPU_EN_CUELGUE  0x04
+/* D510: u8 (mkimagem.py), solo para las pruebas: bit 0 --fb-alto-prueba (el cargador UEFI pasa el ramfb de QEMU a
+ * RAM por encima de 4 GB). Solo lo lee el cargador UEFI. */
+#define CAB_VIDEO_OPC 168
+#define CAB_VIDEO_FB_ALTO_PRUEBA 0x01
+/* D519: u8 (mkimagem.py): bit 0 --sin-msi: ningún dispositivo usa MSI/MSI-X (todo por INTx o sondeo, como antes).
+ * «kconfig msi=si|no». */
+#define CAB_IRQ_OPC 169
+#define CAB_IRQ_SIN_MSI 0x01
 #define CAB_TROCA_MB 160   /* u16 D352 (mkimagem.py --swap-mb N): tope del almacén de la swap en MB; 0 = automático */
 /* D353: 192-255 = lo que guarda kconfig (KCONF_* de kconf.h). Quien lee CAB_MEM_OPC, CAB_DISCO_OPC o CAB_FREQ
  * usa kconf_cab(), que pone lo guardado encima de la imagen. */

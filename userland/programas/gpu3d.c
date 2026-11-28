@@ -7,6 +7,9 @@
  *                       color, Z, mezcla, textura, color interpolado, especular y Z de 16
  *                       bits, mirando píxeles del cuadro) y la medida (triángulos por
  *                       segundo, relleno y lo que cuesta traer el cuadro)
+ *   gpu3d depurar si|no   (D493; solo root) la depuración del 3D al momento: la vigía de la pila de
+ *                       las funciones v4 y los volcados (apagada de serie; «depurar=si» en
+ *                       /sistema/conf/gpu3d.conf la enciende en cada «gpu3d encender»)
  *   gpu3d probar --detalle   lo mismo y los registros de la GPU en el log del kernel
  *                       (líneas [GPU3D]; «dmesg > /home/gpu3d.txt»), con lo que dejó la GPU
  *                       en el destino tras cada etapa (D390: sentinelas a1b2c3 y 5a5a5a5a)
@@ -263,8 +266,23 @@ int principal(int argc, char **argv)
             if (r.reservado[2]) ver_etapas(seg, guardar);
             else imprimir("gpu3d probar --ver: el kernel no guardo las imagenes (sin memoria o sin autoprueba)\n");
         }
+        {
+            info_gpu3d_t g;
+            memset(&g, 0, sizeof g);
+            if (info_sistema(INFO_GPU3D, &g, sizeof g) == 0)
+                imprimir("gpu3d probar: depuracion del 3D (D493): %s\n", g.variante & GPU3D_VAR_DEPURAR ? "SI (vigia de la pila v4)" : "no");
+        }
         imprimir("gpu3d probar: %s\n", r.resultado == 1 ? "BIEN" : r.resultado == 0 ? "MAL" : "sin 3D por GPU");
         return r.resultado == 1 ? 0 : 1;
+    }
+    if (argc > 1 && compara_texto(argv[1], "depurar") == 0) {   /* D493 */
+        if (argc != 3 || (compara_texto(argv[2], "si") != 0 && compara_texto(argv[2], "no") != 0)) {
+            imprimir_em(ERROS, "uso: gpu3d depurar si|no\n");
+            return 1;
+        }
+        int r = info_sistema(INFO_GPU3D_CTL, (void *)(long)(compara_texto(argv[2], "si") == 0 ? 8 : 7), 0);
+        imprimir("gpu3d depurar: %s\n", r == 0 ? (compara_texto(argv[2], "si") == 0 ? "encendida (vigia de la pila v4; dmesg | grep VIGIA)" : "apagada") : "no se pudo (solo root)");
+        return r == 0 ? 0 : 1;
     }
     if (argc > 1 && (compara_texto(argv[1], "apagar") == 0 || compara_texto(argv[1], "encender") == 0)) {
         int enc = compara_texto(argv[1], "encender") == 0;
@@ -292,7 +310,7 @@ int principal(int argc, char **argv)
         return enc ? (r == 0 ? 0 : 1) : 0;
     }
     if (argc > 1) {
-        imprimir_em(ERROS, "uso: gpu3d [probar [--detalle] [--ver [segundos]] [--guardar] | apagar | encender [anillo] [gtt | sin-gtt]]\n");
+        imprimir_em(ERROS, "uso: gpu3d [probar [--detalle] [--ver [segundos]] [--guardar] | apagar | encender [anillo] [gtt | sin-gtt] | depurar si|no]\n");
         return 1;
     }
     info_gpu3d_t v;
@@ -304,6 +322,7 @@ int principal(int argc, char **argv)
     imprimir("3D por GPU: %s\n", nome_estado(v.estado));
     imprimir("  driver %s, tarjeta %s\n", v.nome, v.placa);
     imprimir("  %s\n", v.motivo);
+    imprimir("  depuracion del 3D (D493): %s\n", v.variante & GPU3D_VAR_DEPURAR ? "SI (vigia de la pila v4; gpu3d depurar no la apaga)" : "no");
     if (v.estado == GPU3D_ATIVO) {
         imprimir("  ordenes: %s; plazo del vigilante: %u ms; memoria de GPU: %u KB usados de %u KB (%u libres)\n",
                  v.variante & GPU3D_VAR_ANEL ? "en el anillo" : "por lotes", v.prazo_ms, v.memoria_kb - v.livre_kb, v.memoria_kb, v.livre_kb);

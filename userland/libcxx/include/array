@@ -1,0 +1,86 @@
+// <array> - std::array (D520).
+// SPDX-License-Identifier: GPL-2.0-or-later
+#ifndef SAGUI_CXX_ARRAY
+#define SAGUI_CXX_ARRAY
+#pragma GCC system_header
+
+#include <stddef.h>
+#include <utility>
+#include <iterator>
+#include <stdexcept>
+#include <type_traits>
+
+namespace std {
+
+template <class T, size_t N> struct array {
+    typedef T value_type;
+    typedef size_t size_type;
+    typedef ptrdiff_t difference_type;
+    typedef T &reference;
+    typedef const T &const_reference;
+    typedef T *pointer;
+    typedef const T *const_pointer;
+    typedef T *iterator;
+    typedef const T *const_iterator;
+    typedef std::reverse_iterator<iterator> reverse_iterator;
+    typedef std::reverse_iterator<const_iterator> const_reverse_iterator;
+
+    T _elems[N ? N : 1];   // público, para la inicialización con llaves (agregado)
+
+    T &operator[](size_t i) { return _elems[i]; }
+    constexpr const T &operator[](size_t i) const { return _elems[i]; }
+    T &at(size_t i) { if (i >= N) throw out_of_range("array::at"); return _elems[i]; }
+    const T &at(size_t i) const { if (i >= N) throw out_of_range("array::at"); return _elems[i]; }
+    T &front() { return _elems[0]; }
+    const T &front() const { return _elems[0]; }
+    T &back() { return _elems[N ? N - 1 : 0]; }
+    const T &back() const { return _elems[N ? N - 1 : 0]; }
+    T *data() noexcept { return _elems; }
+    const T *data() const noexcept { return _elems; }
+
+    iterator begin() noexcept { return _elems; }
+    iterator end() noexcept { return _elems + N; }
+    const_iterator begin() const noexcept { return _elems; }
+    const_iterator end() const noexcept { return _elems + N; }
+    const_iterator cbegin() const noexcept { return _elems; }
+    const_iterator cend() const noexcept { return _elems + N; }
+    reverse_iterator rbegin() noexcept { return reverse_iterator(end()); }
+    reverse_iterator rend() noexcept { return reverse_iterator(begin()); }
+    const_reverse_iterator rbegin() const noexcept { return const_reverse_iterator(end()); }
+    const_reverse_iterator rend() const noexcept { return const_reverse_iterator(begin()); }
+
+    constexpr bool empty() const noexcept { return N == 0; }
+    constexpr size_t size() const noexcept { return N; }
+    constexpr size_t max_size() const noexcept { return N; }
+
+    void fill(const T &v) { for (size_t i = 0; i < N; i++) _elems[i] = v; }
+    void swap(array &o) { for (size_t i = 0; i < N; i++) { T t(std::move(_elems[i])); _elems[i] = std::move(o._elems[i]); o._elems[i] = std::move(t); } }
+};
+
+template <class T, size_t N> bool operator==(const array<T, N> &a, const array<T, N> &b)
+{
+    for (size_t i = 0; i < N; i++) if (!(a[i] == b[i])) return false;
+    return true;
+}
+template <class T, size_t N> bool operator!=(const array<T, N> &a, const array<T, N> &b) { return !(a == b); }
+template <class T, size_t N> bool operator<(const array<T, N> &a, const array<T, N> &b)
+{
+    for (size_t i = 0; i < N; i++) {
+        if (a[i] < b[i]) return true;
+        if (b[i] < a[i]) return false;
+    }
+    return false;
+}
+template <class T, size_t N> bool operator>(const array<T, N> &a, const array<T, N> &b) { return b < a; }
+template <class T, size_t N> bool operator<=(const array<T, N> &a, const array<T, N> &b) { return !(b < a); }
+template <class T, size_t N> bool operator>=(const array<T, N> &a, const array<T, N> &b) { return !(a < b); }
+template <class T, size_t N> void swap(array<T, N> &a, array<T, N> &b) { a.swap(b); }
+
+template <size_t I, class T, size_t N> T &get(array<T, N> &a) { static_assert(I < N, "indice fuera de array"); return a._elems[I]; }
+template <size_t I, class T, size_t N> const T &get(const array<T, N> &a) { static_assert(I < N, "indice fuera de array"); return a._elems[I]; }
+
+template <class T, class... U> array(T, U...) -> array<T, 1 + sizeof...(U)>;
+
+}  // namespace std
+
+#endif

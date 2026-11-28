@@ -14,6 +14,38 @@
 
 /* Cabecera: [0] mágico, [1] arranque (contador), [2] entradas escritas en total, [3] mágico invertido. */
 static volatile uint32_t *pg;
+/* D493: el registro guardado en la pantalla roja: [0] mágico, [1] bytes, [2] mágico invertido, y el texto */
+#define RASTRO_TXT_MAGICO 0x54524131u   /* «TRA1» */
+#define RASTRO_TXT_BYTES  ((RASTRO_PAGINAS - 1) * 4096u - 16u)
+static volatile uint32_t *txt;
+
+void rastro_guardar_log(void)
+{
+    if (!txt) return;
+    static char b[RASTRO_TXT_BYTES];
+    uint32_t n = console_log_copiar(b, sizeof b);
+    volatile char *d = (volatile char *)(txt + 4);
+    for (uint32_t i = 0; i < n; i++) d[i] = b[i];
+    txt[1] = n; txt[0] = RASTRO_TXT_MAGICO; txt[2] = ~RASTRO_TXT_MAGICO;
+    __asm__ volatile("" ::: "memory");
+}
+
+static void txt_mostrar(void)
+{
+    if (txt[0] != RASTRO_TXT_MAGICO || txt[2] != ~RASTRO_TXT_MAGICO || txt[1] > RASTRO_TXT_BYTES) return;
+    uint32_t n = txt[1];
+    const volatile char *t = (const volatile char *)(txt + 4);
+    klog("[RASTRO] registro del kernel guardado en la pantalla roja del arranque anterior (%u bytes, D493):\n", n);
+    char l[180];
+    uint32_t k = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        char c = t[i];
+        if (c == '\n' || k + 1 >= sizeof l) { l[k] = 0; klog("[RASTRO] | %s\n", l); k = 0; if (c == '\n') continue; }
+        l[k++] = (c >= ' ' || c < 0) ? c : ' ';
+    }
+    if (k) { l[k] = 0; klog("[RASTRO] | %s\n", l); }
+    kprintf("[RASTRO] la pantalla roja del arranque anterior dejo su registro: dmesg | grep RASTRO\n");
+}
 
 void rastro_marca(uint32_t v)
 {
@@ -151,7 +183,7 @@ void rastro_iniciar(void)
 {
     uint64_t f = rastro_pagina();
     if (!f || f >= 0x100000000ull) { klog("[RASTRO] sin pagina para las marcas\n"); return; }
-    volatile uint32_t *p = (volatile uint32_t *)janela_mapear_tipo((uint32_t)f, 4096, PG_PCD | PG_PWT);
+    volatile uint32_t *p = (volatile uint32_t *)janela_mapear_tipo((uint32_t)f, RASTRO_PAGINAS * 4096u, PG_PCD | PG_PWT);
     if (!p) { klog("[RASTRO] sin ventana para la pagina %x\n", (uint32_t)f); return; }
     uint32_t arranque = 0;
     if (p[0] == RASTRO_MAGICO && p[3] == ~RASTRO_MAGICO) {
@@ -178,6 +210,9 @@ void rastro_iniciar(void)
     mce_iniciar();
     p[0] = RASTRO_MAGICO; p[1] = arranque + 1; p[2] = 0; p[3] = ~RASTRO_MAGICO;
     pg = p;
+    txt = p + 1024;
+    txt_mostrar();
+    txt[0] = 0; txt[2] = 0;
 }
 
 void rastro_excecao(uint32_t vetor, uint32_t erro, uint32_t eip)

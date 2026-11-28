@@ -44,6 +44,8 @@ static int foco_campo = -1;
 #define LARG_MIN    560
 #define ALT_MIN     300
 #define LARG      (j->larg)
+static int dev_largura(void);       /* el panel lateral de desarrollador (D522): 0 si está cerrado */
+#define LARG_PAG  (LARG - dev_largura())   /* lo que queda para la página */
 #define ALT       (j->alt)
 #define ABA_A     28                /* altura da barra de abas, arriba del todo (D148, D373) */
 #define BARRA_A   34                /* la barra de herramientas, debajo de las pestañas */
@@ -53,7 +55,7 @@ static int foco_campo = -1;
 #define AREA_A    (ALT - ABA_Y - RODAPE)
 #define ROLAGEM   14
 #define MARGEM    12
-#define LARG_TEXTO (LARG - ROLAGEM - 2 * MARGEM)
+#define LARG_TEXTO (LARG_PAG - ROLAGEM - 2 * MARGEM)
 #define LINHA_A   18
 #define VISIVEIS  ((AREA_A - 8) / LINHA_A)
 #define URL_MAX   600
@@ -69,6 +71,7 @@ static int foco_campo = -1;
 #define FAIXA_PINTURA 96
 #define TECLA_F3_CIPO 0x10C         /* TECLA_F1 + 2 en teclado.h del kernel */
 #define TECLA_F5_CIPO 0x10E
+#define TECLA_F12_CIPO 0x115        /* TECLA_F1 + 11 */
 
 /* Estilos (bits) */
 #define E_NEGRITO 1
@@ -123,7 +126,14 @@ static bool    doc_html = true;
 static int     foco_alvo = -1;                /* enlace con foco de teclado (Tab); -1 = ninguno */
 static bool    rolando;                       /* arrastrando el pulgar de la barra */
 static int     rolando_dy;
-static bool    endereco_sel;                  /* la dirección está "seleccionada" (Ctrl+L): lo que se escribe la reemplaza */
+/* Selección en la barra de direcciones (D522): el ancla es un extremo y el cursor, el otro. */
+static int     end_anc = -1;                  /* ancla de la selección (-1 = ninguna) */
+static int     end_ini;                       /* primer carácter visible de la dirección */
+static bool    end_arrasta;                   /* botón izquierdo apretado dentro de la barra */
+static int     end_press_col = -1;            /* primer clic sin foco: todo seleccionado hasta que se arrastre */
+static unsigned end_ult_ms;                   /* último clic en la barra (para doble y triple clic) */
+static int     end_ult_n, end_ult_x;
+#define endereco_sel (end_anc >= 0 && end_anc != endereco.cursor)
 
 /* Búsqueda en la página (Ctrl+F). */
 static bool    buscando;
@@ -140,6 +150,7 @@ static bool pintura_pendente;
 static bool relayout_pendente;      /* hay trozos nuevos sin maquetar (D441) */
 static unsigned ult_relayout;
 static unsigned est_repintados, est_apresentacoes, est_layouts, est_ms_pintura, est_trozos;   /* medidas del log */
+static unsigned est_recursos;   /* recursos entregados al motor en esta página (barra de estado, D522) */
 static video_t *vid;                  /* declaración anticipada (la definición está en la sección de <video>) */
 static int pintura_y;
 static char salvar_imagem_url[URL_MAX];
@@ -174,6 +185,9 @@ typedef struct {
     bool    carregando;               /* indicador de carga de la pestaña (D373) */
     bool    tem_fav, fav_tentado;     /* favicon de 16x16 (o el icono genérico) */
     uint32_t fav[16 * 16];
+    struct gestor *ges;               /* la red de la pestaña (D522) */
+    bool    doc_pendente;             /* el documento nuevo aún no ha llegado (la página vieja sigue a la vista) */
+    int     gen;                      /* su navegación (panel Red) */
 } aba_t;
 static aba_t abas[ABAS_MAX];
 static int   qtd_abas;
@@ -191,6 +205,7 @@ static int  qtd_marcadores;
 #define COD_MENU_ABA 66          /* el menú de una pestaña (D373) */
 #define COD_MENU_ESTRELA 67
 #define COD_MENU_PRINCIPAL 68    /* el menú «≡» */
+#define COD_MENU_ENDERECO 62     /* el menú del botón derecho en la dirección (D522) */
 #define COD_MENU_PASTA 69        /* una carpeta de la barra de marcadores */
 #define COD_COMBO 70             /* de 70 en adelante: los desplegables de los ajustes */
 
@@ -268,11 +283,8 @@ static void desenhar_barra(void);
 static void desenhar_abas(void);
 static void desenhar_marcb(void);
 static void desc_iniciar(const char *url);
-static void pf_limpar(void);
-static void pf_lote(void);
 static void sugestoes_fechar(void);
 static void hst_registar(const char *url, const char *tit);
-static uint8_t *pf_pegar(const char *url, unsigned *n, bool *achou);
 static char *inicio_gerar(void);
 static void painel_desenhar(void);
 static void novo_tamanho(void);
@@ -281,6 +293,18 @@ static void interpretar_entrada(const char *t, char *url, int max);
 static void favicon_buscar(void);
 static bool carregando_agora(void);
 static void fechar_aba_idx(int i);
+/* La red por hilos (D522, cipo_rede.h): lo que se usa antes de su definición. */
+struct gestor;
+static struct gestor *ges;
+static volatile int pag_gen;
+static volatile uint32_t rlog_versao;
+static void ges_cancelar(struct gestor *g);
+static void ges_ativar(struct gestor *g, bool sim);
+static bool painel_red;            /* el panel lateral de desarrollador (pestaña Red) está abierto */
+static void dev_desenhar(void);
+static void dev_alternar(void);
+static void dev_tick(void);
+static bool dev_evento(const evento_t *e);
 
 /* ------------------------------------------------------------ memoria */
 
@@ -1023,13 +1047,13 @@ static int max_topo(void)
  * La página se pinta en un búfer aparte (pag_fb) y se copia a la ventana de una vez: la
  * ventana nunca muestra el fondo vacío ni una página a medias. Al desplazarse se mueven
  * las filas ya pintadas del búfer y solo se pinta la franja que entra. */
-static uint32_t *pag_fb;          /* la página visible: (LARG - ROLAGEM) x AREA_A */
+static uint32_t *pag_fb;          /* la página visible: (LARG_PAG - ROLAGEM) x AREA_A */
 static int pag_fb_l, pag_fb_a;
 static bool pag_fb_ok;            /* pag_fb tiene la página entera para rol_px */
 
 static bool pag_fb_garantir(void)
 {
-    int l = LARG - ROLAGEM, a = AREA_A;
+    int l = LARG_PAG - ROLAGEM, a = AREA_A;
     if (l <= 0 || a <= 0) return false;
     if (pag_fb && pag_fb_l == l && pag_fb_a == a) return true;
     libera(pag_fb);
@@ -1042,7 +1066,7 @@ static bool pag_fb_garantir(void)
 /* La barra de desplazamiento (solo ella se dibuja directo en la ventana: es una columna). */
 static void desenhar_barra_rolagem(void)
 {
-    int bx = LARG - ROLAGEM;
+    int bx = LARG_PAG - ROLAGEM;
     g_retangulo(j, bx, ABA_Y, ROLAGEM, AREA_A, 0xE6E9EC);
     g_retangulo(j, bx, ABA_Y, 1, AREA_A, COR_BORDA);
     if (motor_altura > AREA_A) {
@@ -1101,7 +1125,7 @@ static void desenhar_pagina(void)
         return;
     }
     pintura_pendente = false;
-    g_retangulo(j, 0, ABA_Y, LARG - ROLAGEM, AREA_A, motor ? motor_fundo(motor) : COR_BRANCO);
+    g_retangulo(j, 0, ABA_Y, LARG_PAG - ROLAGEM, AREA_A, motor ? motor_fundo(motor) : COR_BRANCO);
     desenhar_barra_rolagem();
     jan_mostrar_area(j, 0, ABA_Y, LARG, AREA_A);
 }
@@ -1287,7 +1311,188 @@ static void ajustar_barra(void)
 }
 
 /* ¿Hay algo cargándose en la pestaña activa? */
-static bool carregando_agora(void) { return recursos_pendentes || pintura_pendente || abas[aba_atual].carregando; }
+static bool doc_pendente;   /* la navegación en curso aún no tiene documento (D522): se ve la página vieja */
+static bool carregando_agora(void) { return doc_pendente || recursos_pendentes || pintura_pendente || abas[aba_atual].carregando; }
+
+/* ---- la dirección editable con selección, como en Firefox/Chrome (D522) ---- */
+static void end_intervalo(int *a, int *b)
+{
+    int x = end_anc < 0 ? endereco.cursor : end_anc, y = endereco.cursor;
+    if (x > y) { int t = x; x = y; y = t; }
+    *a = x; *b = y;
+}
+
+/* Dibuja la caja de la dirección: texto desplazado para que el cursor se vea, y la selección resaltada. */
+static void desenhar_endereco(jan_t *jj, caixa_t *c)
+{
+    int a = LETRA_A + 8;
+    int nt = (int)tam_texto(c->texto);
+    if (!c->foco) { end_anc = -1; end_ini = 0; }
+    if (c->cursor > nt) c->cursor = nt;
+    if (c->cursor < 0) c->cursor = 0;
+    if (end_anc > nt) end_anc = nt;
+    g_retangulo(jj, c->x, c->y, c->l, a, COR_CAMPO);
+    g_moldura(jj, c->x, c->y, c->l, a, c->foco ? COR_DESTAQUE : COR_BORDA);
+    if (c->foco) g_moldura(jj, c->x + 1, c->y + 1, c->l - 2, a - 2, COR_DESTAQUE);
+    int cabem = (c->l - 10) / LETRA_L;
+    if (cabem < 1) cabem = 1;
+    if (c->cursor < end_ini) end_ini = c->cursor;
+    if (c->cursor > end_ini + cabem) end_ini = c->cursor - cabem;
+    if (end_ini > nt) end_ini = nt;
+    if (end_ini < 0) end_ini = 0;
+    int vis = nt - end_ini;
+    if (vis > cabem) vis = cabem;
+    g_texto_n(jj, c->x + 5, c->y + 4, c->texto + end_ini, vis, COR_TEXTO);
+    if (c->foco && endereco_sel) {
+        int s, f;
+        end_intervalo(&s, &f);
+        if (s < end_ini) s = end_ini;
+        if (f > end_ini + vis) f = end_ini + vis;
+        if (f > s) {
+            g_retangulo(jj, c->x + 4 + (s - end_ini) * LETRA_L, c->y + 3, (f - s) * LETRA_L + 2, LETRA_A + 2, COR_SELECAO);
+            g_texto_n(jj, c->x + 5 + (s - end_ini) * LETRA_L, c->y + 4, c->texto + s, f - s, COR_BRANCO);
+        }
+    } else if (c->foco) {
+        g_retangulo(jj, c->x + 5 + (c->cursor - end_ini) * LETRA_L, c->y + 4, 2, LETRA_A, COR_TEXTO);
+    }
+    jan_mostrar_area(jj, c->x, c->y, c->l, a);
+}
+
+/* Deja constancia de la selección actual en el registro (lo lee la prueba h531). */
+static void end_registrar(const char *que)
+{
+    int s, f;
+    char b[130];
+    end_intervalo(&s, &f);
+    int n = f - s;
+    if (n > 127) n = 127;
+    memcpy(b, endereco.texto + s, (size_t)n);
+    b[n] = 0;
+    registrar("cipo: url: %s %d-%d \"%s\"\n", que, s, f, b);
+}
+
+static void end_apagar_sel(void)
+{
+    int s, f, n = (int)tam_texto(endereco.texto);
+    end_intervalo(&s, &f);
+    memmove(endereco.texto + s, endereco.texto + f, (size_t)(n - f + 1));
+    endereco.cursor = s;
+    end_anc = -1;
+}
+
+/* Copia la selección (o toda la dirección si no hay) al portapapeles del sistema. */
+static void end_copiar(void)
+{
+    int s = 0, f = (int)tam_texto(endereco.texto);
+    if (endereco_sel) end_intervalo(&s, &f);
+    char b[130];
+    int n = f - s;
+    if (n > 127) n = 127;
+    memcpy(b, endereco.texto + s, (size_t)n);
+    b[n] = 0;
+    copiar_texto(b, (unsigned)n);
+    registrar("cipo: url: copiado \"%s\" (%d bytes)\n", b, n);
+}
+
+/* Teclas de edición con selección; true = ya tratada (en otro caso sigue la caja normal). */
+static bool end_tecla(const evento_t *e)
+{
+    unsigned t = e->tecla;
+    bool shift = (e->modificadores & 1) != 0, sel = endereco_sel;
+    int n = (int)tam_texto(endereco.texto);
+    if (t == 1) { end_anc = 0; endereco.cursor = n; desenhar_barra(); end_registrar("seleccion"); return true; }   /* Ctrl+A */
+    if (t == 24) {                                                                                                   /* Ctrl+X */
+        if (sel) { end_copiar(); end_apagar_sel(); desenhar_barra(); }
+        return true;
+    }
+    if (t == TECLA_ESQUERDA || t == TECLA_DIREITA || t == TECLA_HOME || t == TECLA_END) {
+        int c = endereco.cursor, s, f;
+        end_intervalo(&s, &f);
+        int novo = t == TECLA_ESQUERDA ? (c > 0 ? c - 1 : 0) : t == TECLA_DIREITA ? (c < n ? c + 1 : n) : t == TECLA_HOME ? 0 : n;
+        if (shift) { if (end_anc < 0) end_anc = c; c = novo; }
+        else if (sel && t == TECLA_ESQUERDA) { c = s; end_anc = -1; }
+        else if (sel && t == TECLA_DIREITA) { c = f; end_anc = -1; }
+        else { end_anc = -1; c = novo; }
+        endereco.cursor = c;
+        desenhar_barra();
+        if (shift) end_registrar("seleccion");
+        return true;
+    }
+    if (sel && (t == '\b' || t == TECLA_DELETE)) { end_apagar_sel(); desenhar_barra(); return true; }
+    if (sel && ((t >= 0x20 && t < 0x100 && t != 0x7F) || t == 22)) end_apagar_sel();   /* escribir o pegar sustituye */
+    else if (!sel) end_anc = -1;
+    return false;
+}
+
+static bool end_separador(char c) { return c == ' ' || c == '/' || c == '.' || c == ':' || c == '?' || c == '&' || c == '=' || c == '#' || c == '-'; }
+
+/* Columna (carácter) bajo la x de la ventana; fuera de la caja se sale un carácter por el lado. */
+static int end_col(int x)
+{
+    int n = (int)tam_texto(endereco.texto), cabem = (endereco.l - 10) / LETRA_L;
+    int col;
+    if (x < endereco.x + 3) col = end_ini - 1;
+    else if (x > endereco.x + endereco.l - 3) col = end_ini + cabem + 1;
+    else col = end_ini + (x - endereco.x - 5 + LETRA_L / 2 + 4 * LETRA_L) / LETRA_L - 4;
+    return col < 0 ? 0 : col > n ? n : col;
+}
+
+/* Ratón en la dirección: clic, doble y triple clic, Mayús+clic, arrastrar y el menú del botón derecho. */
+static bool end_rato(const evento_t *e)
+{
+    bool dentro = e->x >= endereco.x && e->x < endereco.x + endereco.l && e->y >= endereco.y && e->y < endereco.y + LETRA_A + 8;
+    if (e->tipo == EV_SOLTOU && end_arrasta) {
+        end_arrasta = false; end_press_col = -1;
+        if (endereco_sel) end_registrar("seleccion");
+        return true;
+    }
+    if (e->tipo == EV_MOVER && end_arrasta && (e->botoes & 1)) {
+        int col = end_col(e->x);
+        if (end_press_col >= 0) {
+            if (col == end_press_col) return true;
+            end_anc = end_press_col; end_press_col = -1;
+        }
+        if (col != endereco.cursor) { endereco.cursor = col; desenhar_barra(); }
+        return true;
+    }
+    if (e->tipo != EV_CLIQUE) return false;
+    if (!dentro) { end_arrasta = false; return false; }
+    if (e->botoes & 2) {
+        if (!endereco.foco) { endereco.foco = true; desenhar_barra(); }
+        menu_contextual(j->id, e->x, e->y, "Cortar\nCopiar\nPegar\nSeleccionar todo", COD_MENU_ENDERECO);
+        return true;
+    }
+    if (!(e->botoes & 1)) return false;
+    bool tinha = endereco.foco;
+    if (buscando) caixa_tratar(j, &caixa_busca, e);   /* el clic le quita el foco a la búsqueda */
+    endereco.foco = true;
+    if (!tinha && sug_n) sugestoes_fechar();
+    unsigned agora = tempo_ms();
+    int n = (int)tam_texto(endereco.texto), col = end_col(e->x);
+    if (end_ult_n > 0 && agora - end_ult_ms < 500 && e->x - end_ult_x < 5 && end_ult_x - e->x < 5) end_ult_n++;
+    else end_ult_n = 1;
+    end_ult_ms = agora; end_ult_x = e->x;
+    end_press_col = -1;
+    if (!tinha) {                       /* primer clic sin foco: toda la URL; si se arrastra, parte de ella */
+        end_anc = 0; endereco.cursor = n; end_press_col = col; end_ult_n = 1;
+    } else if (e->modificadores & 1) {  /* Mayús+clic amplía */
+        if (end_anc < 0) end_anc = endereco.cursor;
+        endereco.cursor = col;
+    } else if (end_ult_n == 2) {        /* doble clic: la palabra */
+        int s = col, f = col;
+        while (s > 0 && !end_separador(endereco.texto[s - 1])) s--;
+        while (f < n && !end_separador(endereco.texto[f])) f++;
+        end_anc = s; endereco.cursor = f;
+    } else if (end_ult_n >= 3) {        /* triple clic: todo */
+        end_anc = 0; endereco.cursor = n;
+    } else {
+        end_anc = col; endereco.cursor = col;
+    }
+    end_arrasta = true;
+    desenhar_barra();
+    if (end_ult_n >= 2 || (e->modificadores & 1) || !tinha) end_registrar("seleccion");
+    return true;
+}
 
 static void desenhar_barra(void)
 {
@@ -1312,13 +1517,7 @@ static void desenhar_barra(void)
     if (comeca_com(url_atual, "https://")) icone(B_CANDADO, br[B_CANDADO].x, br[B_CANDADO].y, cert_ok ? COR_DESTAQUE : 0xC98A10, false);
     else if (comeca_com(url_atual, "http://")) icone(B_CANDADO, br[B_CANDADO].x, br[B_CANDADO].y, 0xB03A2E, true);
     else icone(B_CANDADO, br[B_CANDADO].x, br[B_CANDADO].y, 0x8A939C, false);
-    caixa_desenhar(j, &endereco);
-    if (endereco_sel && endereco.foco) {   /* dirección "seleccionada" (Ctrl+L) */
-        int n = (int)tam_texto(endereco.texto), cabem = (endereco.l - 10) / LETRA_L;
-        if (n > cabem) n = cabem;
-        g_retangulo(j, endereco.x + 4, endereco.y + 3, n * LETRA_L + 2, LETRA_A + 2, COR_SELECAO);
-        g_texto_n(j, endereco.x + 5, endereco.y + 4, endereco.texto, n, COR_BRANCO);
-    }
+    desenhar_endereco(j, &endereco);
     desenhar_marcb();
     jan_mostrar_area(j, 0, ABA_A, LARG, BARRA_A + (conf.barra_marc ? MARCB_A : 0));
 }
@@ -1568,6 +1767,7 @@ static void aba_guardar(void)
     a->recursos_pendentes = recursos_pendentes;
     a->a_carregar_registrado = a_carregar_registrado;
     a->pintura_pendente = pintura_pendente; a->pintura_y = pintura_y;
+    a->ges = ges; a->doc_pendente = doc_pendente; a->gen = pag_gen;
 }
 
 /* Carrega o estado de uma aba nas variáveis do programa. */
@@ -1582,10 +1782,12 @@ static void aba_trocar(int i)
     recursos_pendentes = a->recursos_pendentes;
     a_carregar_registrado = a->a_carregar_registrado;
     pintura_pendente = a->pintura_pendente; pintura_y = a->pintura_y;
+    ges = a->ges; doc_pendente = a->doc_pendente; pag_gen = a->gen;
+    atomico_inc32(&rlog_versao);
     aba_atual = i;
     caixa_definir(&endereco, url_atual);          /* la dirección de la pestaña (D373) */
     endereco.foco = false;
-    endereco_sel = false;
+    end_anc = -1;
 }
 
 
@@ -1602,10 +1804,10 @@ static void trocar_aba(int i)
 {
     if (i < 0 || i >= qtd_abas || i == aba_atual) return;
     video_parar();
-    pf_limpar();
+    ges_ativar(ges, false);   /* la pestaña que se deja sigue bajando solo su documento y sus estilos (D522) */
     aba_guardar();
     aba_trocar(i);
-    recursos_pendentes = false;
+    ges_ativar(ges, true);
     pintura_pendente = false;
     aba_titulo_janela();
     desenhar_barra();
@@ -1618,9 +1820,12 @@ static void trocar_aba(int i)
 static void nova_aba_com_url(const char *url)
 {
     if (qtd_abas >= ABAS_MAX) { rodape("Já há muitas abas"); return; }
+    ges_ativar(ges, false);
     aba_guardar();
     motor = NULL;            /* a aba anterior ficou com o seu motor */
     doc = NULL; doc_tam = 0;
+    ges = NULL; doc_pendente = false;   /* y con su red (D522) */
+    recursos_pendentes = pintura_pendente = false;
     memset(&abas[qtd_abas], 0, sizeof abas[0]);
     aba_atual = qtd_abas++;
     bool link = url && url[0];
@@ -1650,9 +1855,10 @@ static void abrir_link_nova_aba(const char *url)
 static void fechar_aba_idx(int i)
 {
     if (qtd_abas <= 1 || i < 0 || i >= qtd_abas) return;
-    pf_limpar();
     aba_guardar();
     aba_t *a = &abas[i];
+    ges_cancelar(a->ges);    /* sus descargas se abandonan sin esperar (D522) */
+    a->ges = NULL;
     if (a->motor) motor_fim(a->motor);
     libera(a->doc);
     int cur = aba_atual;
@@ -1663,7 +1869,7 @@ static void fechar_aba_idx(int i)
         if (cur >= qtd_abas) cur = qtd_abas - 1;
         aba_atual = cur;
         aba_trocar(cur);
-        recursos_pendentes = false;
+        ges_ativar(ges, true);
         pintura_pendente = false;
     } else {
         if (i < cur) cur--;
@@ -1706,6 +1912,7 @@ static void desenhar_tudo(void)
     desenhar_abas();
     desenhar_pagina();
     desenhar_rodape();
+    if (painel_red) dev_desenhar();
     jan_mostrar(j);
 }
 
@@ -2077,7 +2284,7 @@ static void correr_scripts(void)
     qjs_definir_titulo(js, titulo);
     qjs_definir_corpo(js, "");
     qjs_tique(js, tempo_ms());     /* o relogio dos temporizadores */
-    qjs_definir_janela(js, LARG - ROLAGEM, AREA_A);     /* innerWidth, innerHeight y matchMedia (D271) */
+    qjs_definir_janela(js, LARG_PAG - ROLAGEM, AREA_A);     /* innerWidth, innerHeight y matchMedia (D271) */
     js_dom_sujo = false;
     js_faixa_y0 = 1 << 30; js_faixa_y1 = -(1 << 30);
     js_layouts = js_layouts_inc = 0; js_ms_layout = js_ms_pintura = 0;
@@ -2210,8 +2417,8 @@ static void diagramar(void)
             motor = NULL;
             motor_altura = 0;
         } else {
-            motor_altura = motor_layout(motor, LARG - ROLAGEM, AREA_A);
-            recursos_pendentes = true; relayout_pendente = false; ult_relayout = tempo_ms(); est_repintados = est_apresentacoes = est_layouts = est_ms_pintura = est_trozos = 0;
+            motor_altura = motor_layout(motor, LARG_PAG - ROLAGEM, AREA_A);
+            recursos_pendentes = true; relayout_pendente = false; ult_relayout = tempo_ms(); est_repintados = est_apresentacoes = est_layouts = est_ms_pintura = est_trozos = est_recursos = 0;
             a_carregar_registrado = false;
             copia_texto(titulo, motor_titulo(motor), sizeof titulo);
             if (motor_altura < 0) motor_altura = 0;
@@ -2267,17 +2474,39 @@ typedef struct {
     bool  arquivo;      /* el servidor manda un archivo que no se muestra: va al gestor de descargas */
     const char *erro;
     char  detalhe[200];
+    char  mime[48];     /* el Content-Type (para el panel Red, D522) */
+    bool  de_cache;
 } baixa_t;
+
+#include "cipo_rede.h"   /* la red por hilos y el registro del panel Red (D522) */
 
 /* Descarga la dirección (siguiendo redirecciones). "pagina" = es la página que se
  * muestra (actualiza barra, pie y url_atual); si no, es una imagen. */
-static mutex_t tls_trava = MUTEX_INICIAL;
 static tls_config_t cfg;   /* las raíces de certificados, una sola vez para todos los hilos */
-static void cert_resumo(tls_t *t, const char *host)
+static mutex_t cfg_trava = MUTEX_INICIAL;
+static volatile bool cfg_pronta;
+
+/* La configuración TLS, preparada una vez aunque la pidan varios hilos a la vez (D522: ya no hay
+ * cerrojo alrededor de cada conexión; la TLS es reentrante). */
+static bool cfg_garantir(char *erro, int max)
+{
+    if (cfg_pronta) { atomico_barreira(); return true; }
+    mutex_tomar(&cfg_trava);
+    bool ok = cfg_pronta;
+    if (!ok) {
+        tls_config_t c;
+        ok = tls_config_padrao(&c, NULL, erro, (unsigned)max);
+        if (ok) { cfg = c; atomico_barreira(); cfg_pronta = true; }
+    }
+    mutex_largar(&cfg_trava);
+    return ok;
+}
+
+static void cert_resumo_em(tls_t *t, const char *host, char *texto, int max, bool *ok)
 {
     const cert_t *c = NULL;
-    cert_ok = false;
-    cert_texto[0] = 0;
+    *ok = false;
+    texto[0] = 0;
     if (tls_cadeia(t, &c) < 1 || !c) return;
     char suj[96], emi[96], d1[24], d2[24], hu[100];
     x509_nome_curto(c[0].sujeito, suj, sizeof suj);
@@ -2285,8 +2514,8 @@ static void cert_resumo(tls_t *t, const char *host)
     x509_data_texto(c[0].antes, d1, sizeof d1);
     x509_data_texto(c[0].depois, d2, sizeof d2);
     x509_huella(&c[0], hu, sizeof hu);
-    cert_ok = tls_validacao(t) == X509_OK;
-    formatar_texto(cert_texto, sizeof cert_texto, "Sitio: %s\nEmitido para: %s\nEmitido por: %s\nVálido: %s a %s\nConexión: %s\nSHA-256: %s",
+    *ok = tls_validacao(t) == X509_OK;
+    formatar_texto(texto, (size_t)max, "Sitio: %s\nEmitido para: %s\nEmitido por: %s\nVálido: %s a %s\nConexión: %s\nSHA-256: %s",
                    host, suj, emi, d1, d2, tls_versao_texto(t), hu);
 }
 
@@ -2297,19 +2526,27 @@ static char nav_ref[URL_MAX];      /* página desde la que se hizo clic (Referer
 static bool nav_ref_valido;
 
 static void baixar_int(char *url, const rede_pedido_t *q, bool pagina, baixa_t *b, rede_resposta_t *extra,
-                       http_resposta_t *rr, conexao_t *cn, bool *tem_trava, char *pedido);
-static void baixar_ex(char *url, const rede_pedido_t *q, bool pagina, baixa_t *b, rede_resposta_t *extra)
+                       http_resposta_t *rr, conexao_t *cn, char *pedido, pedido_ctx_t *ctx);
+/* Un pedido, desde cualquier hilo. ctx = NULL: el hilo principal (toca la ventana y las globales de la
+ * página); si no, lo que el hilo necesita (cancelación, certificado). Queda en el registro (panel Red). */
+static void baixar_ctx(char *url, const rede_pedido_t *q, bool pagina, baixa_t *b, rede_resposta_t *extra, pedido_ctx_t *ctx)
 {
+    uint32_t reg = rlog_abrir(url, q->metodo, ctx ? ctx->tipo : (pagina ? RT_DOC : RT_OTRO), ctx ? ctx->gen : pag_gen);
     http_resposta_t *rr = aloca_zerado(sizeof *rr);
     conexao_t *cn = aloca_zerado(sizeof *cn);
     char *pedido = aloca(PEDIDO_MAX);
-    bool trava = false;
-    if (!rr || !cn || !pedido) { memset(b, 0, sizeof *b); b->erro = "Sin memoria"; libera(rr); libera(cn); libera(pedido); return; }
-    baixar_int(url, q, pagina, b, extra, rr, cn, &trava, pedido);
-    if (trava) mutex_largar(&tls_trava);
+    if (!rr || !cn || !pedido) { memset(b, 0, sizeof *b); b->erro = "Sin memoria"; libera(rr); libera(cn); libera(pedido); rlog_fechar(reg, 0, 0, NULL, RL_ERRO, false); return; }
+    baixar_int(url, q, pagina, b, extra, rr, cn, pedido, ctx);
     libera(rr);
     libera(cn);
     libera(pedido);
+    int est = ctx && ctx->cancela && *ctx->cancela ? RL_CANCELADO : b->erro ? RL_ERRO : RL_OK;
+    rlog_fechar(reg, b->codigo, b->tam, b->mime, est, b->de_cache || (extra && extra->de_cache));
+}
+
+static void baixar_ex(char *url, const rede_pedido_t *q, bool pagina, baixa_t *b, rede_resposta_t *extra)
+{
+    baixar_ctx(url, q, pagina, b, extra, NULL);
 }
 
 static void baixar(char *url, bool pagina, int maximo, baixa_t *b)
@@ -2329,25 +2566,6 @@ static char *post_corpo;
 static int post_n;
 static char post_tipo[100];
 static bool nav_clique;     /* la navegación viene de un clic o de un envío: lleva Referer */
-
-static void baixar_pagina(char *url, baixa_t *b)
-{
-    rede_pedido_t q;
-    memset(&q, 0, sizeof q);
-    q.metodo = post_corpo ? "POST" : "GET";
-    q.url = url;
-    q.maximo = PAGINA_MAX;
-    q.flags = RP_PAGINA | RP_NAVEGACAO | (post_corpo ? RP_SEM_CACHE : 0);
-    q.corpo = (const uint8_t *)post_corpo;
-    q.ncorpo = post_n;
-    q.tipo_corpo = post_tipo[0] ? post_tipo : NULL;
-    nav_ref_valido = nav_clique && nav_ref[0];
-    q.iniciador = nav_ref_valido ? nav_ref : NULL;
-    baixar_ex(url, &q, true, b, NULL);
-    libera(post_corpo);
-    post_corpo = NULL; post_n = 0; post_tipo[0] = 0;
-    nav_clique = false; nav_ref_valido = false;
-}
 
 /* Ejecuta el pedido de un script (fetch, XMLHttpRequest): cualquier método, cabeceras y cuerpo, con
  * CORS sencillo (D487). Devuelve 0 con la respuesta, o -1 si no se pudo (red caída, CORS, memoria). */
@@ -2428,6 +2646,8 @@ static bool baixa_da_cache(const char *url, baixa_t *b, rede_resposta_t *extra, 
     rede_cab_valor(cab, "Content-Type", tipo, sizeof tipo);
     for (char *p = tipo; *p; p++) *p = minuscula(*p);
     b->html = comeca_com(tipo, "text/html") || comeca_com(tipo, "application/xhtml");
+    copia_texto(b->mime, tipo, sizeof b->mime);
+    b->de_cache = true;
     (void)pagina;
     if (extra) { extra->cab = cab; extra->de_cache = true; extra->codigo = 200; }
     else libera(cab);
@@ -2436,11 +2656,12 @@ static bool baixa_da_cache(const char *url, baixa_t *b, rede_resposta_t *extra, 
 }
 
 static void baixar_int(char *url, const rede_pedido_t *q, bool pagina, baixa_t *b, rede_resposta_t *extra,
-                       http_resposta_t *rr, conexao_t *cn, bool *tem_trava, char *pedido)
+                       http_resposta_t *rr, conexao_t *cn, char *pedido, pedido_ctx_t *ctx)
 {
     memset(b, 0, sizeof *b);
     b->html = true;
-    const bool principal = thread_id() == meu_pid();   /* solo el hilo principal toca la ventana (D373) */
+    const bool principal = !ctx && thread_id() == meu_pid();   /* solo el hilo principal toca la ventana (D373) */
+    volatile uint32_t *cancela = ctx ? ctx->cancela : NULL;
     const bool bruto = (q->flags & RP_BRUTO) != 0;
     const int maximo = q->maximo;
     char metodo[12];
@@ -2470,9 +2691,9 @@ static void baixar_int(char *url, const rede_pedido_t *q, bool pagina, baixa_t *
         if (principal) rodape(st);
         /* HTTPS (D062): la misma lectura, por encima del TLS. Certificado
          * malo = página de error con el motivo; no hay "continuar de todos modos". */
-        if (u.https && !*tem_trava) { mutex_tomar(&tls_trava); *tem_trava = true; }   /* la TLS no es reentrante: una conexión HTTPS a la vez */
-        char e2[160];
-        if (u.https && !cfg.raizes && !tls_config_padrao(&cfg, NULL, e2, sizeof e2)) {
+        if (cancela && *cancela) { b->erro = "Cancelado"; return; }
+        char e2[160];   /* D522: sin cerrojo; cada conexión HTTPS en su hilo */
+        if (u.https && !cfg_garantir(e2, sizeof e2)) {
             b->erro = "No se pudo preparar HTTPS";
             copia_texto(b->detalhe, e2, sizeof b->detalhe);
             return;
@@ -2484,7 +2705,11 @@ static void baixar_int(char *url, const rede_pedido_t *q, bool pagina, baixa_t *
             conexao_fechar(cn);
             return;
         }
-        if (pagina && u.https && cn->tls) cert_resumo(cn->tls, u.host);
+        if (pagina && u.https && cn->tls) {
+            if (ctx) { cert_resumo_em(cn->tls, u.host, ctx->cert, sizeof ctx->cert, &ctx->cert_ok); ctx->cert_tem = true; }
+            else cert_resumo_em(cn->tls, u.host, cert_texto, sizeof cert_texto, &cert_ok);
+        }
+        if (ctx) tempo_limite(cn->fd, GE_LER_MS);   /* un hilo no se queda colgado para siempre de un servidor callado */
         int np = rede_montar_pedido(&qq, metodo, &u, url, tipo_corpo, ncorpo, est == CACHE_VELHA ? etag : NULL,
                                     est == CACHE_VELHA ? lm : NULL, pedido, PEDIDO_MAX);
         if (np < 0) { conexao_fechar(cn); b->erro = "Petición demasiado larga"; return; }
@@ -2512,7 +2737,7 @@ static void baixar_int(char *url, const rede_pedido_t *q, bool pagina, baixa_t *
             if (!rede_redirecao(rr->codigo, metodo, sizeof metodo)) { ncorpo = 0; corpo_env = NULL; tipo_corpo = NULL; }
             if (extra) extra->redirigido = true;
             copia_texto(url, nova, URL_MAX);
-            if (pagina) {
+            if (pagina && principal) {
                 copia_texto(url_atual, url, sizeof url_atual);
                 caixa_definir(&endereco, url);
                 desenhar_barra();
@@ -2523,6 +2748,7 @@ static void baixar_int(char *url, const rede_pedido_t *q, bool pagina, baixa_t *
         http_campo(rr->cabecalho, "Content-Type", tipo, sizeof tipo);
         for (char *p = tipo; *p; p++) *p = minuscula(*p);
         b->html = comeca_com(tipo, "text/html") || comeca_com(tipo, "application/xhtml");
+        copia_texto(b->mime, tipo, sizeof b->mime);
         if (pagina && !bruto && !b->html && !comeca_com(tipo, "text/")) {
             conexao_fechar(cn);
             b->arquivo = true;   /* no es una página: lo recoge el gestor de descargas (D373) */
@@ -2540,6 +2766,7 @@ static void baixar_int(char *url, const rede_pedido_t *q, bool pagina, baixa_t *
         int n, mostrado = 0;
         while ((n = http_ler_corpo(rr, b->corpo + b->tam, cap - b->tam)) > 0) {
             b->tam += n;
+            if (cancela && *cancela) { b->erro = "Cancelado"; b->truncado = true; break; }
             if (b->tam == cap) {
                 if (cap >= maximo) { b->truncado = true; break; }
                 int nova = cap * 2;
@@ -2591,7 +2818,7 @@ static uint8_t *motor_baixar(const char *url, unsigned *n)
 {
     *n = 0;
     bool achou;
-    uint8_t *previo = pf_pegar(url, n, &achou);   /* ya lo bajó un hilo (D373) */
+    uint8_t *previo = ges_pegar(ges, url, n, &achou);   /* ya lo bajó (o lo está bajando) un hilo (D522) */
     if (achou) return previo;
     char u[URL_MAX];
     copia_texto(u, url, sizeof u);
@@ -2708,7 +2935,7 @@ static void video_blit(void)
     if (bl < 1 || ba < 1) return;
     int bx = vid_px + (vid_pl - bl) / 2;
     int by = ABA_Y + vid_py + (vid_pa - ba) / 2 - rol_px;
-    int x0 = bx < 0 ? 0 : bx, x1 = bx + bl > LARG - ROLAGEM ? LARG - ROLAGEM : bx + bl;
+    int x0 = bx < 0 ? 0 : bx, x1 = bx + bl > LARG_PAG - ROLAGEM ? LARG_PAG - ROLAGEM : bx + bl;
     int y0 = by < ABA_Y ? ABA_Y : by, y1 = by + ba > ABA_Y + AREA_A ? ABA_Y + AREA_A : by + ba;
     if (x0 >= x1 || y0 >= y1) return;
     for (int yy = y0; yy < y1; yy++) {
@@ -2768,7 +2995,7 @@ static void media_controles_pintar(void)
     if (med_audio ? aud == NULL : vid == NULL) return;
     int wx = vid_px, wy = ABA_Y + vid_py - rol_px;
     int y = med_audio ? wy + (vid_pa - CTL_A) / 2 : wy + vid_pa - CTL_A;
-    if (vid_pl < 120 || vid_pa < CTL_A || y < ABA_Y || y + CTL_A > ABA_Y + AREA_A || wx < 0 || wx + vid_pl > LARG - ROLAGEM) return;
+    if (vid_pl < 120 || vid_pa < CTL_A || y < ABA_Y || y + CTL_A > ABA_Y + AREA_A || wx < 0 || wx + vid_pl > LARG_PAG - ROLAGEM) return;
     uint32_t fondo = med_audio ? 0xF1F3F4 : 0x202428, fg = med_audio ? 0x202428 : 0xFFFFFF, pista = med_audio ? 0xC4CBD2 : 0x59626B, resalta = 0x1A73E8;
     ctl_x = wx; ctl_y = y; ctl_l = vid_pl; ctl_vis = 1;
     g_retangulo(j, wx, y, vid_pl, CTL_A, fondo);
@@ -3122,7 +3349,7 @@ static void relayout_agora(void)
     relayout_pendente = false;
     ult_relayout = tempo_ms();
     est_layouts++;
-    motor_altura = motor_layout(motor, LARG - ROLAGEM, AREA_A);
+    motor_altura = motor_layout(motor, LARG_PAG - ROLAGEM, AREA_A);
     if (motor_altura < 0) motor_altura = 0;
     int nos = 0, cmds = 0, im = 0;
     if (motor) motor_numeros(motor, &nos, &cmds, &im);
@@ -3137,8 +3364,9 @@ static void relayout_agora(void)
     desenhar_pagina();
 }
 
-/* Descarga un recurso del motor por vuelta del bucle de eventos. */
-static void processar_recurso(void)
+/* Una vuelta del bucle sin eventos: pinta una franja de la primera pintura o recoge lo que bajaron
+ * los hilos (D522). true = hubo trabajo (el bucle vuelve sin esperar). Nunca espera a la red. */
+static bool processar_recurso(void)
 {
     if (painel) pintura_pendente = false;   /* el panel ocupa el sitio de la página */
     if (pintura_pendente && motor && pag_fb_garantir()) {
@@ -3159,29 +3387,63 @@ static void processar_recurso(void)
             registrar("cipo: pagina pintada\n");
             if (sug_n) sugestoes_desenhar();
         }
-        return;
+        return true;
     }
-    if (!recursos_pendentes || !motor) return;
+    if (!recursos_pendentes || !motor) return false;
     if (!conf.imagens) {      /* ajuste: sin imágenes (ni fuentes web) */
         recursos_pendentes = false;
         registrar("cipo: recursos omitidos (imágenes desactivadas)\n");
         rodape("Listo");
         desenhar_barra(); desenhar_abas();
-        return;
+        return true;
     }
-    pf_lote();                /* varios hilos bajan por adelantado lo que el motor pedirá (D373) */
-    rodape("Cargando recursos de la página...");
     if (!a_carregar_registrado) {
         a_carregar_registrado = true;
         rec_t0 = tempo_ms();
         registrar("cipo: a carregar recursos\n");
     }
-    if (motor_imagens(motor, 1) > 0) {
-        /* cada trozo que llega rehacía la maquetación y repintaba: ahora, como mucho cada REPINTA_MS (D441) */
-        relayout_pendente = true;
-        est_trozos++;
-        if (tempo_ms() - ult_relayout >= REPINTA_MS) relayout_agora();
-        return;
+    bool trabalho = false;
+    if (motor_imagens_locais(motor) > 0) { relayout_pendente = true; trabalho = true; }
+    if (!ges) { ges = ges_novo(); if (ges) ges->gen = pag_gen; }
+    if (!ges || ges->sem_hilo) {
+        /* sin hilos (memoria): como antes de D522, un recurso por vuelta en este hilo */
+        if (motor_imagens(motor, 1) > 0) {
+            relayout_pendente = true;
+            est_trozos++;
+            if (tempo_ms() - ult_relayout >= REPINTA_MS) relayout_agora();
+            return true;
+        }
+    } else {
+        /* lo que el motor quiere y aún no está en la cola, a la cola (en su orden: fuentes, fondos, fotos) */
+        const char *urls[64];
+        int n = motor_urls_pendentes(motor, urls, 64), pedidos = 0;
+        for (int i = 0; i < n; i++) if (ges_pedir(ges, urls[i], RT_OTRO, 3)) pedidos++;
+        if (pedidos) registrar("cipo: descargas en paralelo: %d recursos, %d hilos (pedidos %d)\n", pedidos, ges->max_filhos, conf.hilos);
+        /* los mensajes de los hilos: cada recurso listo va al motor (unos 30 ms por vuelta como mucho) */
+        unsigned t0 = tempo_ms();
+        int entregues = 0;
+        char *u = aloca(URL_MAX);
+        while (u && tempo_ms() - t0 < 30) {
+            uint8_t *d; unsigned nd; uint32_t *px; int l, a; bool falhou;
+            if (!ges_colher(ges, u, &d, &nd, &px, &l, &a, &falhou)) break;
+            motor_entregar(motor, u, falhou ? NULL : d, nd, falhou ? NULL : px, l, a);
+            if (falhou) { libera(d); libera(px); }
+            entregues++;
+        }
+        libera(u);
+        if (entregues) {
+            relayout_pendente = true;
+            est_trozos += (unsigned)entregues;
+            trabalho = true;
+            est_recursos += (unsigned)entregues;
+            int pend, baix;
+            ges_contar(ges, &pend, &baix);
+            char st[96];
+            formatar_texto(st, sizeof st, "Cargando recursos: %u listos, %d bajando, %d en cola", est_recursos, baix, pend);
+            rodape(st);
+        }
+        if (relayout_pendente && tempo_ms() - ult_relayout >= REPINTA_MS) { relayout_agora(); trabalho = true; }
+        if (n > 0 || ges_ocupado(ges)) return trabalho;
     }
     if (relayout_pendente) relayout_agora();
     recursos_pendentes = false;
@@ -3189,6 +3451,7 @@ static void processar_recurso(void)
     registrar("cipo: pintura: %u repintados, %u apresentacoes, %u layouts, %u ms pintando, %u trozos\n", est_repintados, est_apresentacoes, est_layouts, est_ms_pintura, est_trozos);
     rodape("Listo");
     desenhar_pagina();
+    return true;
 }
 
 /* Descarga imágenes del renderizador antiguo; no participa en el motor web. */
@@ -3223,7 +3486,10 @@ static void buscar_imagens(void)
     desenhar_pagina();
 }
 
-/* Descarga la dirección (siguiendo redirecciones) y arma la página. */
+/* Empieza una navegación (D522): el documento lo baja un hilo de la pestaña y, mientras, la página
+ * vieja sigue a la vista y la ventana responde. carregar_confirmar() la cambia cuando llegan el
+ * documento y sus hojas de estilo. Las páginas internas (sobre:) se arman en el acto. */
+static void carregar_confirmar(const char *url, gestor_t *g);
 static void carregar(const char *pedido)
 {
     char url[URL_MAX];
@@ -3233,6 +3499,54 @@ static void carregar(const char *pedido)
         formatar_texto(t, sizeof t, "http://%s", url);
         copia_texto(url, t, sizeof url);
     }
+    caixa_definir(&endereco, url);
+    endereco.foco = false;
+    end_anc = -1;
+    sugestoes_fechar();
+    /* lo que estaba en curso se abandona sin esperar (los hilos lo ven y acaban solos) */
+    ges_cancelar(ges);
+    ges = NULL;
+    doc_pendente = false;
+    recursos_pendentes = false;
+    pag_gen = (int)++nav_gen_cont;
+    atomico_inc32(&rlog_versao);
+    if (qtd_abas) { abas[aba_atual].gen = pag_gen; abas[aba_atual].carregando = true; abas[aba_atual].tem_fav = false; abas[aba_atual].fav_tentado = comeca_com(url, "sobre:"); }
+    registrar("cipo: abrindo %s\n", url);
+    if (comeca_com(url, "sobre:")) { carregar_confirmar(url, NULL); return; }
+    gestor_t *g = ges_novo();
+    if (!g) { carregar_confirmar(url, NULL); return; }   /* sin memoria: lo dice la página de error */
+    ges = g;
+    /* el pedido del documento: Referer y cuerpo (formularios POST) pasan al gestor */
+    copia_texto(g->doc_url, url, sizeof g->doc_url);
+    g->doc_ref_ok = nav_clique && url_atual[0];
+    copia_texto(g->doc_ref, url_atual, sizeof g->doc_ref);
+    g->doc_post = post_corpo; g->doc_post_n = post_n;
+    copia_texto(g->doc_post_tipo, post_tipo, sizeof g->doc_post_tipo);
+    post_corpo = NULL; post_n = 0; post_tipo[0] = 0;
+    nav_clique = false; nav_ref_valido = false;
+    ges_pedir(g, url, RT_DOC, 0);
+    if (g->sem_hilo) {   /* sin hilo: se baja aquí mismo, como antes de D522 */
+        mutex_tomar(&g->trava);
+        g->e[g->doc_k].estado = GE_BAIXANDO;
+        mutex_largar(&g->trava);
+        ges_baixar_doc(g, &g->e[g->doc_k]);
+        carregar_confirmar(url, g);
+        return;
+    }
+    doc_pendente = true;
+    url_t u;
+    char st[160];
+    if (url_separar(url, &u)) { formatar_texto(st, sizeof st, "Conectando con %s%s...", u.host, u.https ? " (HTTPS)" : ""); rodape(st); }
+    desenhar_barra();
+    desenhar_abas();
+}
+
+/* La página nueva sustituye a la vieja: con el documento ya bajado (g) o una página interna (g NULL). */
+static void carregar_confirmar(const char *pedido, gestor_t *g)
+{
+    char url[URL_MAX];
+    copia_texto(url, pedido, sizeof url);
+    doc_pendente = false;
     /* Guarda a posição de leitura do sítio que se está a deixar (D152): ao
      * voltar a ele, a página aparece onde se ficou. */
     if (url_atual[0]) {
@@ -3241,22 +3555,17 @@ static void carregar(const char *pedido)
         registrar("cipo: posicao guardada (%d px) em %s\n", rol_px, url_atual);
     }
     copia_texto(nav_ref, url_atual, sizeof nav_ref);   /* de dónde viene (Referer y SameSite) */
-    copia_texto(url_atual, url, sizeof url_atual);
-    caixa_definir(&endereco, url);
-    endereco.foco = false;
-    endereco_sel = false;
-    sugestoes_fechar();
+    copia_texto(url_atual, g ? g->doc_url : url, sizeof url_atual);   /* la dirección final (redirecciones) */
+    if (!endereco.foco) caixa_definir(&endereco, url_atual);   /* si se está escribiendo otra, no se pisa */
     if (painel) { painel = P_NADA; }
     foco_alvo = -1;
     codigo_pagina = 0;
     cert_texto[0] = 0;
     cert_ok = false;
-    pf_limpar();
+    if (g && g->doc_ctx.cert_tem) { copia_texto(cert_texto, g->doc_ctx.cert, sizeof cert_texto); cert_ok = g->doc_ctx.cert_ok; }
     liberar_imagens();
-    if (qtd_abas) { abas[aba_atual].carregando = true; abas[aba_atual].tem_fav = false; abas[aba_atual].fav_tentado = comeca_com(url, "sobre:"); }
     desenhar_barra();
     desenhar_abas();
-    registrar("cipo: abrindo %s\n", url);
 
     if (comeca_com(url, "sobre:")) {
         if (comeca_com(url, "sobre:red")) {
@@ -3277,9 +3586,12 @@ static void carregar(const char *pedido)
             else definir_doc_texto(pagina_inicio);
         }
         diagramar();
+    } else if (!g) {
+        pagina_de_erro("Sin memoria", url);
     } else {
         static baixa_t b;
-        baixar_pagina(url, &b);
+        b = g->doc_b;                       /* el documento pasa a la página */
+        memset(&g->doc_b, 0, sizeof g->doc_b);
         codigo_pagina = b.codigo;
         if (b.arquivo) {
             /* No es una página (un zip, un ejecutable...): lo baja el gestor de descargas (D373). */
@@ -3332,9 +3644,12 @@ static void carregar(const char *pedido)
         rolar_px(onde);
         registrar("cipo: posicao reposta (%d px) em %s\n", onde, url_atual);
     }
+    if (g && g->rol > 0) rolar_px(g->rol);   /* voltar/avancar: donde se estaba leyendo */
     desenhar_pagina();
     if (qtd_desc && desc_sel >= 0 && desc[desc_sel].estado == D_BAIXANDO && compara_texto(titulo, "Descarga") == 0) mostrar_painel(P_DESC);
+    if (painel_red) dev_desenhar();
 }
+
 
 static void navegar(const char *url)
 {
@@ -3403,7 +3718,7 @@ static void voltar(void)
     int outra = aba_com_url(u);
     if (outra >= 0) { trocar_aba(outra); return; }
     carregar(u);
-    if (onde > 0) rolar_px(onde);
+    if (onde > 0) { if (doc_pendente && ges) ges->rol = onde; else rolar_px(onde); }
     registrar("cipo: voltar para %s (pos %d)\n", u, onde);
 }
 
@@ -3433,7 +3748,7 @@ static void avancar(void)
     int outra = aba_com_url(u);
     if (outra >= 0) { trocar_aba(outra); return; }
     carregar(u);
-    if (onde > 0) rolar_px(onde);
+    if (onde > 0) { if (doc_pendente && ges) ges->rol = onde; else rolar_px(onde); }
 }
 
 static void recarregar(void)
@@ -3481,7 +3796,7 @@ static void abrir_alvo(int a)
 static int alvo_em(int x, int y)
 {
     const motor_alvo_t *a;
-    if (!motor || y < ABA_Y || y >= ALT - RODAPE || x >= LARG - ROLAGEM) return -1;
+    if (!motor || y < ABA_Y || y >= ALT - RODAPE || x >= LARG_PAG - ROLAGEM) return -1;
     a = motor_alvo(motor, x, y - ABA_Y + rol_px);
     if (!a) return -1;
     return a->tipo;
@@ -3489,7 +3804,7 @@ static int alvo_em(int x, int y)
 
 static const motor_alvo_t *alvo_motor_em(int x, int y)
 {
-    if (!motor || y < ABA_Y || y >= ALT - RODAPE || x >= LARG - ROLAGEM) return NULL;
+    if (!motor || y < ABA_Y || y >= ALT - RODAPE || x >= LARG_PAG - ROLAGEM) return NULL;
     return motor_alvo(motor, x, y - ABA_Y + rol_px);
 }
 
@@ -3690,7 +4005,7 @@ static void tecla_campo_motor(unsigned t)
         v[n] = 0;
     } else return;
     motor_foco_definir(motor, v);
-    motor_altura = motor_layout(motor, LARG - ROLAGEM, AREA_A);
+    motor_altura = motor_layout(motor, LARG_PAG - ROLAGEM, AREA_A);
     desenhar_pagina();
     js_campo_input();      /* el evento input (D488) */
 }
@@ -3812,8 +4127,7 @@ static void mostrar_marcadores(void)
 static void copiar_agora(void)
 {
     if (endereco.foco) {
-        int n = copiar_texto(endereco.texto, (unsigned)tam_texto(endereco.texto));
-        registrar("cipo: copiado o endereco (%d bytes)\n", n);
+        end_copiar();
         rodape("Endereço copiado");
         return;
     }
@@ -3919,7 +4233,7 @@ static void abrir_busca(void)
     }
     caixa_busca.foco = true;
     endereco.foco = false;
-    endereco_sel = false;
+    end_anc = -1;
     desenhar_barra();
     desenhar_tudo();
 }
@@ -4291,6 +4605,9 @@ static void favicon_escalar(aba_t *a, const uint32_t *px, int l, int h)
     a->tem_fav = true;
 }
 
+static char fav_pedido[URL_MAX];   /* el favicon que baja un hilo de la pestaña (D522) */
+static int fav_aba;
+static void favicon_processar(const char *abs, baixa_t *fb);
 static void favicon_buscar(void)
 {
     aba_t *a = &abas[aba_atual];
@@ -4312,7 +4629,39 @@ static void favicon_buscar(void)
     if (comeca_com(href, "data:")) return;
     if (!juntar_url(url_atual, href[0] ? href : "/favicon.ico", abs, sizeof abs)) return;
     static baixa_t fb;
+    if (ges && !ges->sem_hilo && !ges->cancela) {   /* D522: lo baja un hilo de la pestaña; favicon_tick lo recoge */
+        ges_pedir(ges, abs, RT_FAV, 4);
+        copia_texto(fav_pedido, abs, sizeof fav_pedido);
+        fav_aba = aba_atual;
+        return;
+    }
     baixar(abs, false, 65536, &fb);
+    favicon_processar(abs, &fb);
+}
+
+/* El favicon pedido a la red de la pestaña, cuando llega (sin esperar). */
+static void favicon_tick(void)
+{
+    if (!fav_pedido[0]) return;
+    if (fav_aba != aba_atual || !ges) { fav_pedido[0] = 0; return; }
+    uint8_t *d; unsigned n;
+    int r = ges_tomar(ges, fav_pedido, &d, &n);
+    if (r < 0) return;
+    static baixa_t fb;
+    memset(&fb, 0, sizeof fb);
+    fb.corpo = (char *)d; fb.tam = (int)n;
+    if (r == 0) fb.erro = "no disponible";
+    char abs[URL_MAX];
+    copia_texto(abs, fav_pedido, sizeof abs);
+    fav_pedido[0] = 0;
+    favicon_processar(abs, &fb);
+    desenhar_abas();
+}
+
+static void favicon_processar(const char *abs, baixa_t *fbp)
+{
+    aba_t *a = &abas[aba_atual];
+    baixa_t fb = *fbp;
     if (fb.erro || !fb.corpo || fb.tam < 24) { libera(fb.corpo); registrar("cipo: favicon no disponible (%s)\n", abs); return; }
     const uint8_t *d = (const uint8_t *)fb.corpo;
     int n = fb.tam;
@@ -4366,134 +4715,11 @@ static void favicon_buscar(void)
     else registrar("cipo: favicon sin imagen (%s)\n", abs);
 }
 
-/* ---- descargas simultáneas (D373): hilos de trabajo que bajan los recursos por adelantado ----
- *
- * El motor de páginas no es reentrante y la ventana tampoco: los hilos SOLO bajan bytes
- * (baixar() no toca la ventana si no es el hilo principal). El análisis, la decodificación y el
- * pintado siguen en el hilo principal, que recoge cada recurso de la caché cuando el motor lo pide
- * (motor_baixar). Con 1 hilo no hay nada de esto y se baja en serie, como siempre. */
-#define PF_MAX 24
-#define PF_BYTES (1024 * 1024)       /* tope de cada recurso por adelantado (los mayores se bajan en serie) */
-enum { PF_LIVRE = 0, PF_PEDIDO, PF_BAIXANDO, PF_LISTO, PF_ERRO, PF_FALHA };
-typedef struct { char url[URL_MAX]; volatile int estado; uint8_t *dados; unsigned n; } pf_t;
-static pf_t pf[PF_MAX];
-static mutex_t pf_trava = MUTEX_INICIAL;
-static volatile uint32_t pf_vivos;
-static thread_t *pf_th[HILOS_MAX];
-static int pf_nth;
-static volatile int pf_cancela;
-static int pf_hilos_usados;          /* hilos del último lote (para la ventana de ajustes) */
-
-static void *pf_trabalhador(void *arg)
-{
-    (void)arg;
-    for (;;) {
-        int k = -1;
-        mutex_tomar(&pf_trava);
-        if (!pf_cancela)
-            for (int i = 0; i < PF_MAX; i++) if (pf[i].estado == PF_PEDIDO) { pf[i].estado = PF_BAIXANDO; k = i; break; }
-        mutex_largar(&pf_trava);
-        if (k < 0) break;
-        baixa_t *b = aloca_zerado(sizeof *b);
-        char u[URL_MAX];
-        copia_texto(u, pf[k].url, sizeof u);
-        registrar("cipo: descarga hilo %d %s\n", thread_id(), u);
-        if (b) baixar(u, false, PF_BYTES, b);
-        mutex_tomar(&pf_trava);
-        if (b && !b->erro && !b->truncado && b->corpo && b->tam > 0) {
-            pf[k].dados = (uint8_t *)b->corpo; pf[k].n = (unsigned)b->tam; pf[k].estado = PF_LISTO;
-        } else {
-            if (b) libera(b->corpo);
-            pf[k].estado = (b && b->erro) ? PF_ERRO : PF_FALHA;
-        }
-        mutex_largar(&pf_trava);
-        libera(b);
-    }
-    atomico_dec32(&pf_vivos);
-    return NULL;
-}
-
-static void pf_juntar(void)
-{
-    for (int i = 0; i < pf_nth; i++) if (pf_th[i]) thread_join(pf_th[i]);
-    pf_nth = 0;
-}
-
-/* Deja la caché vacía (al cambiar de página o de pestaña): los hilos acaban lo que traen entre manos. */
-static void pf_limpar(void)
-{
-    pf_cancela = 1;
-    pf_juntar();
-    pf_cancela = 0;
-    mutex_tomar(&pf_trava);
-    for (int i = 0; i < PF_MAX; i++) { if (pf[i].dados) libera(pf[i].dados); pf[i].dados = NULL; pf[i].estado = PF_LIVRE; }
-    mutex_largar(&pf_trava);
-}
-
-/* Si la página tiene recursos por bajar y se piden varios hilos, lanza un lote. */
-static void pf_lote(void)
-{
-    int h = hilos_efectivos();
-    if (h < 2 || !motor || pf_vivos) return;
-    pf_juntar();
-    for (int i = 0; i < PF_MAX; i++) if (pf[i].estado == PF_PEDIDO || pf[i].estado == PF_BAIXANDO) return;
-    const char *urls[PF_MAX];
-    int n = motor_urls_pendentes(motor, urls, PF_MAX), pedidos = 0;
-    for (int i = 0; i < n; i++) {
-        bool ja = false;
-        for (int k = 0; k < PF_MAX; k++) if (pf[k].estado != PF_LIVRE && !compara_texto(pf[k].url, urls[i])) ja = true;
-        if (ja) continue;
-        for (int k = 0; k < PF_MAX; k++)
-            if (pf[k].estado == PF_LIVRE) { copia_texto(pf[k].url, urls[i], sizeof pf[k].url); pf[k].estado = PF_PEDIDO; pedidos++; break; }
-    }
-    if (pedidos < 2) {   /* uno solo no compensa: se baja en serie */
-        for (int k = 0; k < PF_MAX; k++) if (pf[k].estado == PF_PEDIDO) pf[k].estado = PF_LIVRE;
-        return;
-    }
-    int nth = h < pedidos ? h : pedidos;
-    pf_vivos = (uint32_t)nth;
-    pf_nth = 0;
-    for (int i = 0; i < nth; i++) {
-        thread_t *t = thread_create(pf_trabalhador, NULL, 64 * 1024);
-        if (!t) { atomico_dec32(&pf_vivos); continue; }
-        pf_th[pf_nth++] = t;
-    }
-    pf_hilos_usados = pf_nth;
-    registrar("cipo: descargas en paralelo: %d recursos, %d hilos (pedidos %d)\n", pedidos, pf_nth, conf.hilos);
-    if (!pf_nth) for (int k = 0; k < PF_MAX; k++) if (pf[k].estado == PF_PEDIDO) pf[k].estado = PF_LIVRE;
-}
-
-/* El recurso de la caché, esperando si lo está bajando un hilo. NULL + *achou = ya se intentó y falló. */
-static uint8_t *pf_pegar(const char *url, unsigned *n, bool *achou)
-{
-    *achou = false;
-    for (int i = 0; i < PF_MAX; i++) {
-        if (pf[i].estado == PF_LIVRE || compara_texto(pf[i].url, url) != 0) continue;
-        while (pf[i].estado == PF_BAIXANDO || (pf[i].estado == PF_PEDIDO && pf_vivos)) dormir(1);
-        mutex_tomar(&pf_trava);
-        int est = pf[i].estado;
-        uint8_t *d = pf[i].dados;
-        *n = pf[i].n;
-        pf[i].dados = NULL;
-        pf[i].estado = PF_LIVRE;
-        mutex_largar(&pf_trava);
-        if (est == PF_LISTO) { *achou = true; return d; }
-        if (est == PF_ERRO) { *achou = true; return NULL; }
-        return NULL;
-    }
-    return NULL;
-}
-
 /* ---- el gestor de descargas (D373) ---- */
 
 static int desc_hilo_ler(void *c, void *buf, unsigned n)
 {
-    conexao_t *cn = c;
-    if (!cn->tls) return conexao_ler(cn, buf, n);
-    mutex_tomar(&tls_trava);
-    int r = conexao_ler(cn, buf, n);
-    mutex_largar(&tls_trava);
-    return r;
+    return conexao_ler(c, buf, n);   /* la TLS es reentrante (D522): sin cerrojo */
 }
 
 static void desc_falha(desc_t *d, const char *t) { copia_texto(d->erro, t, sizeof d->erro); d->estado = D_ERRO; registrar("cipo: descarga error %s (%s)\n", d->nome, t); }
@@ -4513,18 +4739,12 @@ static void *desc_hilo(void *arg)
         url_t u;
         if (!url_separar(url, &u)) { desc_falha(d, "Dirección no válida"); goto fim; }
         char e2[160];
-        if (u.https) {
-            mutex_tomar(&tls_trava);
-            if (!cfg.raizes && !tls_config_padrao(&cfg, NULL, e2, sizeof e2)) { mutex_largar(&tls_trava); desc_falha(d, "No se pudo preparar HTTPS"); goto fim; }
-        }
+        if (u.https && !cfg_garantir(e2, sizeof e2)) { desc_falha(d, "No se pudo preparar HTTPS"); goto fim; }
         int rc = conexao_abrir(cn, &u, &cfg);
-        if (u.https) mutex_largar(&tls_trava);
         if (rc < 0) { conexao_fechar(cn); desc_falha(d, "No se pudo conectar"); goto fim; }
         char ped[1024];
         int np = http_montar_pedido(&u, "GET", NULL, ped, sizeof ped);
-        if (u.https) mutex_tomar(&tls_trava);
         int w = conexao_escrever(cn, ped, (unsigned)np);
-        if (u.https) mutex_largar(&tls_trava);
         if (w < 0 || http_ler_cabecalho_de(rr, desc_hilo_ler, cn) < 0) { conexao_fechar(cn); desc_falha(d, "Respuesta no válida"); goto fim; }
         char dest[URL_MAX];
         if (rr->codigo >= 300 && rr->codigo < 400 && http_campo(rr->cabecalho, "Location", dest, sizeof dest)) {
@@ -5104,7 +5324,8 @@ static void menu_principal(void)
     k += formatar_texto(t + k, (int)sizeof t - k, "%s\n", _("Buscar en la página\tCtrl+F"));
     k += formatar_texto(t + k, (int)sizeof t - k, "%s\n", _("Acercar\tCtrl++"));
     k += formatar_texto(t + k, (int)sizeof t - k, "%s\n", _("Alejar\tCtrl+-"));
-    k += formatar_texto(t + k, (int)sizeof t - k, "%s", _("Tamaño normal\tCtrl+0"));
+    k += formatar_texto(t + k, (int)sizeof t - k, "%s\n", _("Tamaño normal\tCtrl+0"));
+    k += formatar_texto(t + k, (int)sizeof t - k, "%s", painel_red ? _("Cerrar el panel de desarrollo\tF12") : _("Herramientas de desarrollo (Red)\tF12"));
     menu_contextual(j->id, br[B_MENU].x - 150, ABA_A + BARRA_A, t, COD_MENU_PRINCIPAL);
 }
 
@@ -5122,6 +5343,7 @@ static void acao_menu_principal(int k)
     else if (k == 7) zoom_paso(1);
     else if (k == 8) zoom_paso(-1);
     else if (k == 9) zoom_paso(0);
+    else if (k == 10) dev_alternar();
 }
 
 static void menu_aba(int i, int x, int y)
@@ -5183,7 +5405,9 @@ static bool clique_barra(const evento_t *e)
             if (carregando_agora()) {
                 recursos_pendentes = pintura_pendente = false;
                 abas[aba_atual].carregando = false;
-                pf_limpar();
+                ges_cancelar(ges);   /* D522: sin esperar a los hilos */
+                ges = NULL;
+                if (doc_pendente) { doc_pendente = false; caixa_definir(&endereco, url_atual); }
                 rodape("Carga detenida");
                 registrar("cipo: carga detenida\n");
                 desenhar_barra(); desenhar_abas();
@@ -5322,7 +5546,7 @@ static void zoom_fijar(int pct)
     int altura_antes = motor_altura > 0 ? motor_altura : 1;
     int rol_antes = rol_px;
     motor_zoom(motor, pct);
-    motor_altura = motor_layout(motor, LARG - ROLAGEM, AREA_A);
+    motor_altura = motor_layout(motor, LARG_PAG - ROLAGEM, AREA_A);
     if (motor_altura < 0) motor_altura = 0;
     linhas = (motor_altura + LINHA_A - 1) / LINHA_A + 1;
     int max = motor_altura > AREA_A ? motor_altura - AREA_A : 0;
@@ -5351,7 +5575,7 @@ static void zoom_paso(int dir)
 static void novo_tamanho(void)
 {
     if (motor) {
-        motor_altura = motor_layout(motor, LARG - ROLAGEM, AREA_A);
+        motor_altura = motor_layout(motor, LARG_PAG - ROLAGEM, AREA_A);
         if (motor_altura < 0) motor_altura = 0;
         linhas = (motor_altura + LINHA_A - 1) / LINHA_A + 1;
         int max = motor_altura > AREA_A ? motor_altura - AREA_A : 0;
@@ -5359,7 +5583,7 @@ static void novo_tamanho(void)
         topo = (rol_px + LINHA_A / 2) / LINHA_A;
     }
     registrar("cipo: ventana %dx%d, texto de %d px de ancho, %d lineas\n", LARG, ALT, LARG_TEXTO, linhas);
-    if (js) { qjs_definir_janela(js, LARG - ROLAGEM, AREA_A); qjs_despachar(js, -1, "resize", "{}"); js_refrescar(); }   /* D488 */
+    if (js) { qjs_definir_janela(js, LARG_PAG - ROLAGEM, AREA_A); qjs_despachar(js, -1, "resize", "{}"); js_refrescar(); }   /* D488 */
     if (painel) painel_layout();
     desenhar_tudo();
 }
@@ -5369,7 +5593,7 @@ static void ir_para_endereco(void)
     if (buscando) { caixa_busca.foco = false; desenhar_rodape(); }
     endereco.foco = true;
     endereco.cursor = (int)tam_texto(endereco.texto);
-    endereco_sel = true;
+    end_anc = 0;
     desenhar_barra();
 }
 
@@ -5382,6 +5606,7 @@ static bool atalho(const evento_t *e)
     if ((m & 4) && t == TECLA_DIREITA) { avancar(); return true; }
     if ((m & 4) && t == TECLA_HOME) { navegar(url_inicio()); return true; }
     if (t == TECLA_F5_CIPO || t == 18) { recarregar(); return true; }          /* F5, Ctrl+R */
+    if (t == TECLA_F12_CIPO || ((m & 2) && (m & 1) && (t == 'e' || t == 'E' || t == 5))) { dev_alternar(); return true; }   /* F12, Ctrl+Mayús+E: panel Red */
     if (t == 12) { ir_para_endereco(); return true; }                          /* Ctrl+L */
     if (t == 6) { abrir_busca(); return true; }                                /* Ctrl+F */
     if (t == 3) { copiar_agora(); return true; }                                /* Ctrl+C */
@@ -5409,6 +5634,301 @@ static bool atalho(const evento_t *e)
     return false;
 }
 
+/* ---- el panel de desarrollo, pestaña Red (D522) ----
+ * Una franja a la derecha de la página, como las herramientas de Firefox acopladas al lado: la página
+ * se maqueta con el ancho que queda (sin recargar). Una fila por petición de la navegación visible
+ * (documento, CSS, JS, imágenes, fuentes, fetch), con su estado HTTP, tamaño, duración, el hilo que
+ * la bajó y una cascada de tiempos. Se repinta sola mientras la página carga (rlog_versao). */
+#define DEV_CAB 22                 /* las pestañas del panel */
+#define DEV_RESUMO 18
+#define DEV_COLS 16                /* los títulos de las columnas */
+#define DEV_FILA 16
+#define DEV_DETALHE_MIN 70         /* la petición elegida, abajo */
+#define DEV_DETALHE_WS 176         /* con las tramas de un WebSocket */
+static int dev_detalhe;            /* el alto actual del detalle */
+static int dev_rol;                /* primera fila visible */
+static int dev_sel = -1;           /* índice en rlog de la fila elegida (-1 ninguna) */
+static uint32_t dev_sel_k;
+static uint32_t dev_visto;         /* rlog_versao pintada */
+static unsigned dev_ult;
+static rlog_t dev_filas[RLOG_MAX];
+static uint32_t dev_k[RLOG_MAX];   /* índice en el registro de cada fila */
+static int dev_n;
+static uint32_t dev_log_k[RLOG_MAX];   /* filas ya contadas en el log (k + 1) */
+
+static int dev_ws_fila_log = -1;
+
+/* La sub-vista de un WebSocket: sus últimas tramas (hora desde la apertura, sentido, tamaño, texto). */
+static void dev_tramas(const rlog_t *r, int x0, int y, int l, int cols)
+{
+    (void)l;
+    uint32_t k = dev_sel_k;
+    int env = 0, rec = 0;
+    uint32_t ini = wsq_total > WSQ_MAX ? wsq_total - WSQ_MAX : 0;
+    for (uint32_t i = ini; i < wsq_total; i++) if (wsq[i % WSQ_MAX].k == k) { if (wsq[i % WSQ_MAX].enviada) env++; else rec++; }
+    char t[160];
+    formatar_texto(t, sizeof t, _("Tramas: %d enviadas, %d recibidas"), env, rec);
+    g_texto_n(j, x0 + 6, y, t, cols, COR_TEXTO);
+    int caben = (DEV_DETALHE_WS - 5 * LETRA_A - 4) / LETRA_A, mostradas = 0;
+    /* las más nuevas, de arriba abajo en orden de llegada */
+    uint32_t desde = wsq_total;
+    for (uint32_t i = wsq_total; i > ini && mostradas < caben; i--) if (wsq[(i - 1) % WSQ_MAX].k == k) { desde = i - 1; mostradas++; }
+    int f = 0;
+    for (uint32_t i = desde; i < wsq_total && f < caben; i++) {
+        const wsq_t *q = &wsq[i % WSQ_MAX];
+        if (q->k != k) continue;
+        formatar_texto(t, sizeof t, "+%5u ms %s %5d B  %s", q->t - r->t0, q->enviada ? ">>" : "<<", q->n, q->texto);
+        g_texto_n(j, x0 + 6, y + (1 + f) * LETRA_A, t, cols, q->enviada ? 0x2F6FDE : 0x1E7E3A);
+        f++;
+    }
+    static int log_env = -1, log_rec = -1;
+    if (env != log_env || rec != log_rec) { log_env = env; log_rec = rec; registrar("cipo: red: tramas ws (enviadas %d, recibidas %d)\n", env, rec); }
+}
+
+static int dev_largura(void)
+{
+    if (!painel_red || !j) return 0;
+    int l = LARG * 46 / 100;
+    if (l > 470) l = 470;
+    if (l < 300) l = 300;
+    if (LARG - l < 260) l = LARG - 260;
+    return l < 0 ? 0 : l;
+}
+
+static uint32_t dev_cor_tipo(int t)
+{
+    switch (t) {
+    case RT_DOC: return 0x2F6FDE;
+    case RT_CSS: return 0x8B5CF6;
+    case RT_JS: return 0xD08A10;
+    case RT_IMG: return 0x1E9E4A;
+    case RT_FONTE: return 0x0D9488;
+    case RT_FETCH: return 0xC0507A;
+    case RT_FAV: return 0x6A7A8A;
+    case RT_WS: return 0x0B7FAB;
+    default: return 0x7A8490;
+    }
+}
+
+static const char *dev_tipo_curto(int t)
+{
+    static const char *const c[RT_N] = { "otro", "doc", "css", "js", "img", "fuente", "fetch", "ico", "ws" };
+    return t >= 0 && t < RT_N ? c[t] : "?";
+}
+
+/* Las filas de la navegación visible, de la más antigua a la más nueva. */
+static void dev_coletar(void)
+{
+    dev_n = 0;
+    mutex_tomar(&rlog_trava);
+    uint32_t ini = rlog_total > RLOG_MAX ? rlog_total - RLOG_MAX : 0;
+    for (uint32_t k = ini; k < rlog_total; k++) {
+        rlog_t *r = &rlog[k % RLOG_MAX];
+        if (r->gen != pag_gen) continue;
+        dev_filas[dev_n] = *r;
+        dev_k[dev_n] = k;
+        dev_n++;
+    }
+    mutex_largar(&rlog_trava);
+}
+
+static void dev_nome(const char *url, char *o, int max)
+{
+    /* el último trozo del camino (o el host si es la raíz), como la columna «Archivo» de Firefox */
+    const char *p = url, *ult = NULL;
+    const char *h = acha_char(url, ':');
+    if (h && h[1] == '/' && h[2] == '/') p = h + 3;
+    const char *host = p;
+    for (const char *q = p; *q && *q != '?' && *q != '#'; q++) if (*q == '/') ult = q;
+    if (!ult || !ult[1] || ult[1] == '?') {
+        int n = 0;
+        while (host[n] && host[n] != '/' && n < max - 1) n++;
+        memcpy(o, host, (size_t)n); o[n] = 0;
+        if (ult && ult[1] == '?') junta_texto(o, ult + 1, (size_t)max);
+        return;
+    }
+    copia_texto(o, ult + 1, (size_t)max);
+}
+
+static void dev_tamanho(int b, char *o, int max)
+{
+    if (b < 1024) formatar_texto(o, (size_t)max, "%d B", b);
+    else if (b < 1024 * 1024) formatar_texto(o, (size_t)max, "%d,%d KB", b / 1024, (b % 1024) * 10 / 1024);
+    else formatar_texto(o, (size_t)max, "%d,%d MB", b / (1024 * 1024), (b % (1024 * 1024)) * 10 / (1024 * 1024));
+}
+
+static int dev_visiveis(void)
+{
+    if (dev_detalhe < DEV_DETALHE_MIN) dev_detalhe = DEV_DETALHE_MIN;
+    int a = AREA_A - DEV_CAB - DEV_RESUMO - DEV_COLS - dev_detalhe;
+    return a > 0 ? a / DEV_FILA : 0;
+}
+
+static void dev_desenhar(void)
+{
+    if (!painel_red || painel) return;
+    int x0 = LARG_PAG, l = dev_largura(), y0 = ABA_Y, a = AREA_A;
+    if (l <= 0 || a <= 0) return;
+    dev_coletar();
+    dev_detalhe = DEV_DETALHE_MIN;   /* un WebSocket elegido enseña sus tramas: el detalle crece */
+    for (int i = 0; i < dev_n; i++) if (dev_sel >= 0 && dev_k[i] == dev_sel_k && dev_filas[i].tipo == RT_WS) dev_detalhe = DEV_DETALHE_WS;
+    dev_visto = rlog_versao;
+    dev_ult = tempo_ms();
+    unsigned agora = tempo_ms();
+    g_retangulo(j, x0, y0, l, a, COR_BRANCO);
+    g_retangulo(j, x0, y0, 1, a, COR_BORDA);
+    /* pestañas del panel (por ahora, solo Red) y cerrar */
+    g_retangulo(j, x0 + 1, y0, l - 1, DEV_CAB, 0xEEF1F4);
+    g_retangulo(j, x0 + 1, y0 + DEV_CAB - 1, l - 1, 1, COR_BORDA);
+    g_retangulo(j, x0 + 6, y0 + 2, 44, DEV_CAB - 2, COR_BRANCO);
+    g_retangulo(j, x0 + 6, y0 + DEV_CAB - 3, 44, 2, 0x2F6FDE);
+    g_texto(j, x0 + 12, y0 + 4, _("Red"), 0x1F2A36);
+    g_texto(j, x0 + l - 18, y0 + 4, "x", COR_TEXTO_FRACO);
+    /* resumen */
+    int total = 0, curso = 0, erros = 0;
+    unsigned tmin = 0, tmax = 0;
+    for (int i = 0; i < dev_n; i++) {
+        rlog_t *r = &dev_filas[i];
+        total += r->bytes;
+        if (r->estado == RL_CURSO) curso++;
+        if (r->estado == RL_ERRO || r->codigo >= 400) erros++;
+        unsigned fim = r->estado == RL_CURSO ? agora : r->t1;
+        if (!i || r->t0 < tmin) tmin = r->t0;
+        if (fim > tmax) tmax = fim;
+    }
+    char t[200], tam[24];
+    dev_tamanho(total, tam, sizeof tam);
+    if (curso) formatar_texto(t, sizeof t, _("%d peticiones, %s, %d en curso"), dev_n, tam, curso);
+    else formatar_texto(t, sizeof t, _("%d peticiones, %s, %u ms"), dev_n, tam, dev_n ? tmax - tmin : 0u);
+    int yr = y0 + DEV_CAB;
+    g_texto_n(j, x0 + 6, yr + 1, t, (l - 12) / LETRA_L, erros ? 0xB03A2E : COR_TEXTO_FRACO);
+    /* columnas */
+    int yc = yr + DEV_RESUMO;
+    g_retangulo(j, x0 + 1, yc, l - 1, DEV_COLS, 0xF4F6F8);
+    g_retangulo(j, x0 + 1, yc + DEV_COLS - 1, l - 1, 1, COR_BORDA);
+    const int cx_est = x0 + 4, cx_tipo = cx_est + 4 * LETRA_L, cx_nome = cx_tipo + 6 * LETRA_L;
+    int largo_resto = l - (cx_nome - x0) - 4;
+    int cw_nome = largo_resto * 42 / 100;
+    int cx_tam = cx_nome + cw_nome, cx_hilo = cx_tam + 8 * LETRA_L, cx_casc = cx_hilo + 5 * LETRA_L;
+    int cw_casc = x0 + l - 6 - cx_casc;
+    g_texto(j, cx_est, yc, _("Est"), COR_TEXTO);
+    g_texto(j, cx_tipo, yc, _("Tipo"), COR_TEXTO);
+    g_texto(j, cx_nome, yc, _("Archivo"), COR_TEXTO);
+    g_texto(j, cx_tam, yc, _("Tamaño"), COR_TEXTO);
+    g_texto(j, cx_hilo, yc, _("Hilo"), COR_TEXTO);
+    if (cw_casc > 30) g_texto(j, cx_casc, yc, _("Cascada"), COR_TEXTO);
+    /* filas */
+    int vis = dev_visiveis();
+    if (dev_rol > dev_n - vis) dev_rol = dev_n - vis;
+    if (dev_rol < 0) dev_rol = 0;
+    unsigned span = tmax > tmin ? tmax - tmin : 1;
+    int yf = yc + DEV_COLS;
+    const int pid = meu_pid();
+    for (int i = dev_rol; i < dev_n && i < dev_rol + vis; i++) {
+        rlog_t *r = &dev_filas[i];
+        int y = yf + (i - dev_rol) * DEV_FILA;
+        bool sel = dev_sel >= 0 && dev_k[i] == dev_sel_k;
+        if (sel) g_retangulo(j, x0 + 1, y, l - 1, DEV_FILA, 0xDCE8FA);
+        else if (i & 1) g_retangulo(j, x0 + 1, y, l - 1, DEV_FILA, 0xF8F9FB);
+        char c[16];
+        uint32_t ce = COR_TEXTO;
+        if (r->estado == RL_CURSO && r->codigo) { formatar_texto(c, sizeof c, "%d", r->codigo); ce = 0x0B7FAB; }   /* un WebSocket abierto: 101 */
+        else if (r->estado == RL_CURSO) { copia_texto(c, "...", sizeof c); ce = COR_TEXTO_FRACO; }
+        else if (r->estado == RL_CANCELADO) { copia_texto(c, "--", sizeof c); ce = COR_TEXTO_FRACO; }
+        else if (r->estado == RL_ERRO && !r->codigo) { copia_texto(c, "err", sizeof c); ce = 0xB03A2E; }
+        else { formatar_texto(c, sizeof c, "%d", r->codigo); if (r->codigo >= 400 || r->estado == RL_ERRO) ce = 0xB03A2E; else if (r->codigo >= 300) ce = 0xA06000; }
+        g_texto_n(j, cx_est, y, c, 3, ce);
+        g_texto_n(j, cx_tipo, y, dev_tipo_curto(r->tipo), 5, dev_cor_tipo(r->tipo));
+        char nome[RLOG_URL];
+        dev_nome(r->url, nome, sizeof nome);
+        g_texto_n(j, cx_nome, y, nome, (cw_nome - 4) / LETRA_L, COR_TEXTO);
+        if (r->estado != RL_CURSO) {
+            if (r->cache) copia_texto(tam, _("caché"), sizeof tam);
+            else dev_tamanho(r->bytes, tam, sizeof tam);
+            g_texto_n(j, cx_tam, y, tam, 8, r->cache ? COR_TEXTO_FRACO : COR_TEXTO);
+        }
+        if (r->hilo == pid) copia_texto(c, "ppal", sizeof c);
+        else formatar_texto(c, sizeof c, "%d", r->hilo);
+        g_texto_n(j, cx_hilo, y, c, 4, r->hilo == pid ? 0xA06000 : COR_TEXTO_FRACO);
+        if (cw_casc > 30) {
+            unsigned fim = r->estado == RL_CURSO ? agora : r->t1;
+            int bx = cx_casc + (int)((uint64_t)(r->t0 - tmin) * (unsigned)cw_casc / span);
+            int bl = (int)((uint64_t)(fim - r->t0) * (unsigned)cw_casc / span);
+            if (bl < 2) bl = 2;
+            if (bx + bl > cx_casc + cw_casc) bl = cx_casc + cw_casc - bx;
+            uint32_t cb = dev_cor_tipo(r->tipo);
+            if (r->estado == RL_CURSO) cb = ((cb >> 1) & 0x7F7F7F) + 0x808080;   /* en curso: más claro */
+            g_retangulo(j, bx, y + 4, bl, DEV_FILA - 8, cb);
+        }
+        if (r->tipo == RT_WS && dev_ws_fila_log != i) { dev_ws_fila_log = i; registrar("cipo: red: ws en la fila %d\n", i - dev_rol); }
+        /* el log de la prueba: cada fila, una vez, cuando acaba */
+        if (r->estado != RL_CURSO && dev_log_k[dev_k[i] % RLOG_MAX] != dev_k[i] + 1) {
+            dev_log_k[dev_k[i] % RLOG_MAX] = dev_k[i] + 1;
+            registrar("cipo: red: fila %s %d %d bytes %u ms hilo %s %s\n", dev_tipo_curto(r->tipo), r->codigo, r->bytes,
+                      r->t1 - r->t0, r->hilo == pid ? "principal" : "hijo", r->url);
+        }
+    }
+    if (!dev_n) g_texto_n(j, x0 + 8, yf + 4, _("Sin peticiones en esta página."), (l - 16) / LETRA_L, COR_TEXTO_FRACO);
+    /* el detalle de la elegida */
+    int yd = y0 + a - dev_detalhe;
+    g_retangulo(j, x0 + 1, yd, l - 1, 1, COR_BORDA);
+    g_retangulo(j, x0 + 1, yd + 1, l - 1, dev_detalhe - 1, 0xF8F9FB);
+    rlog_t *r = NULL;
+    for (int i = 0; i < dev_n; i++) if (dev_sel >= 0 && dev_k[i] == dev_sel_k) r = &dev_filas[i];
+    int cols = (l - 12) / LETRA_L;
+    if (!r) g_texto_n(j, x0 + 6, yd + 4, _("Pulsa una fila para ver la petición."), cols, COR_TEXTO_FRACO);
+    else {
+        int n = (int)tam_texto(r->url);
+        g_texto_n(j, x0 + 6, yd + 2, r->url, cols, COR_TEXTO);
+        if (n > cols) g_texto_n(j, x0 + 6, yd + 2 + LETRA_A, r->url + cols, cols, COR_TEXTO);
+        dev_tamanho(r->bytes, tam, sizeof tam);
+        formatar_texto(t, sizeof t, "%s %s, %s, HTTP %d, %s%s", r->metodo, rt_nome[r->tipo], r->estado == RL_CURSO ? _("en curso") : r->estado == RL_CANCELADO ? _("cancelada") : r->estado == RL_ERRO ? _("error") : _("lista"),
+                       r->codigo, tam, r->cache ? _(" (caché)") : "");
+        g_texto_n(j, x0 + 6, yd + 2 + 2 * LETRA_A, t, cols, COR_TEXTO_FRACO);
+        unsigned fim = r->estado == RL_CURSO ? agora : r->t1;
+        formatar_texto(t, sizeof t, _("Inicio +%u ms, duración %u ms, hilo %s %d"), r->t0 - tmin, fim - r->t0, r->hilo == pid ? _("principal") : _("hijo"), r->hilo);
+        g_texto_n(j, x0 + 6, yd + 2 + 3 * LETRA_A, t, cols, COR_TEXTO_FRACO);
+        if (r->tipo == RT_WS) dev_tramas(r, x0, yd + 2 + 4 * LETRA_A, l, cols);
+    }
+    jan_mostrar_area(j, x0, y0, l, a);
+}
+
+static void dev_alternar(void)
+{
+    painel_red = !painel_red;
+    dev_rol = 0;
+    registrar("cipo: panel Red %s\n", painel_red ? "abierto" : "cerrado");
+    novo_tamanho();   /* la página se maqueta con el ancho nuevo, sin recargar */
+}
+
+/* Repinta el panel si hay novedades (como mucho ~6 veces por segundo) o si algo sigue en curso. */
+static void dev_tick(void)
+{
+    if (!painel_red || painel) return;
+    unsigned d = tempo_ms() - dev_ult;
+    bool curso = false;
+    for (int i = 0; i < dev_n && !curso; i++) if (dev_filas[i].estado == RL_CURSO) curso = true;
+    if ((rlog_versao != dev_visto && d >= 150) || (curso && d >= 300)) dev_desenhar();
+}
+
+/* Ratón sobre el panel: true = era suyo. */
+static bool dev_evento(const evento_t *e)
+{
+    if (!painel_red || painel) return false;
+    int x0 = LARG_PAG, l = dev_largura();
+    if (e->x < x0 || e->x >= x0 + l || e->y < ABA_Y || e->y >= ABA_Y + AREA_A) return false;
+    if (e->tipo == EV_RODA) { dev_rol += (int)e->cliques * 3; dev_desenhar(); return true; }
+    if (e->tipo != EV_CLIQUE) return true;
+    if (e->y < ABA_Y + DEV_CAB && e->x >= x0 + l - 24) { dev_alternar(); return true; }
+    int yf = ABA_Y + DEV_CAB + DEV_RESUMO + DEV_COLS;
+    if (e->y >= yf && e->y < yf + dev_visiveis() * DEV_FILA) {
+        int i = dev_rol + (e->y - yf) / DEV_FILA;
+        if (i < dev_n) { dev_sel = i; dev_sel_k = dev_k[i]; registrar("cipo: red: elegida %s\n", dev_filas[i].url); }
+        dev_desenhar();
+    }
+    return true;
+}
+
 /* El indicador de carga (D373): el giro de las pestañas y el icono de recargar/parar. */
 static void indicadores_tick(void)
 {
@@ -5424,7 +5944,7 @@ int principal(int argc, char **argv)
     j = jan_abrir("Cipó", LARG_INICIO, ALT_INICIO);
     if (!j) return 1;
     jan_estilo(j, JAN_REDIMENSIONAVEL, LARG_MIN, ALT_MIN);
-    endereco = (caixa_t){ .x = 292, .y = 8, .l = LARG - 292 - 58 };
+    endereco = (caixa_t){ .x = 292, .y = 8, .l = LARG - 292 - 58, .desenhar = desenhar_endereco };
     copia_texto(rodape_texto, "?", sizeof rodape_texto);
     ajustar_barra();
     desenhar_barra();
@@ -5441,7 +5961,7 @@ int principal(int argc, char **argv)
     zoom_ler();
     rede_cookie_carregar();                 /* las cookies persistentes del usuario (D487) */
     rede_definir_executor(rede_js_executor);
-    ws_definir_trava(&tls_trava);
+    ws_definir_observador(cipo_ws_obs);     /* los WebSocket en el panel Red (D522) */
     registrar("cipo: ajustes: inicio %d, buscador %s, descargas simultáneas %d (efectivas %d), js %d, imágenes %d\n",
               conf.inicio_modo, buscadores[conf.buscador].nome, conf.hilos, hilos_efectivos(), conf.js, conf.imagens);
     ajustar_barra();
@@ -5490,12 +6010,30 @@ int principal(int argc, char **argv)
         js_volta();
         if (proximo_evento(j->id, &e, false) != 1) {
             indicadores_tick();
-            if (pintura_pendente || recursos_pendentes) { processar_recurso(); continue; }
-            if (!painel && qtd_abas && !abas[aba_atual].fav_tentado && doc && !tem_url_pendente) { favicon_buscar(); desenhar_abas(); continue; }
+            ges_recolher();   /* los hilos de las navegaciones abandonadas que ya acabaron (D522) */
+            if (doc_pendente && ges && ges_doc_pronto(ges)) {   /* llegó el documento (y sus estilos): cambia la página */
+                char u[URL_MAX];
+                copia_texto(u, ges->e[ges->doc_k].url, sizeof u);
+                carregar_confirmar(u, ges);
+                continue;
+            }
+            if ((pintura_pendente || recursos_pendentes) && processar_recurso()) continue;
+            if (painel_red) dev_tick();
+            if (!painel && qtd_abas && !abas[aba_atual].fav_tentado && doc && !tem_url_pendente && !doc_pendente) { favicon_buscar(); desenhar_abas(); continue; }
+            favicon_tick();
             if (painel == P_DESC && desc_activas() && tempo_ms() - ultimo_desc_ms > 300) { ultimo_desc_ms = tempo_ms(); painel_desc_desenhar(); }
-            if (esperar_evento(j->id, &e, js_espera_ms(vid_tocando ? 4 : 15)) != 1) continue;
+            int espera = js_espera_ms(vid_tocando ? 4 : 15);
+            if (carregando_agora() && espera > 8) espera = 8;   /* los hilos dejan mensajes: se mira a menudo, sin girar en vacío */
+            if (esperar_evento(j->id, &e, espera) != 1) continue;
         }
         if (e.tipo == EV_FECHAR) break;
+        if (e.tipo == EV_MENU && e.tecla == COD_MENU_ENDERECO) {
+            evento_t k = { .tipo = EV_TECLA };
+            k.tecla = e.x == 0 ? 24 : e.x == 1 ? 3 : e.x == 2 ? 22 : e.x == 3 ? 1 : 0;
+            if (k.tecla == 3) end_copiar();
+            else if (k.tecla && !end_tecla(&k) && k.tecla == 22) { caixa_tratar(j, &endereco, &k); sugestoes_calcular(); }
+            continue;
+        }
         if (e.tipo == EV_MENU && e.tecla == COD_MENU_CONTEXTUAL) {
             /* O menu do botão direito (D152): cada linha tem a sua acção. */
             if (e.x >= 0 && e.x < qtd_menu_acoes) {
@@ -5532,6 +6070,7 @@ int principal(int argc, char **argv)
         }
         if (jan_redimensionar(j, &e)) { novo_tamanho(); continue; }
         if (painel && painel_evento(&e)) continue;
+        if ((e.tipo == EV_CLIQUE || e.tipo == EV_RODA) && dev_evento(&e)) continue;   /* el panel Red (D522) */
         if (e.tipo == EV_RODA && e.y < ABA_A) {   /* la rueda sobre las pestañas pasa de una a otra */
             int n = (int)e.cliques;
             if (n && qtd_abas > 1) trocar_aba(((aba_atual + (n < 0 ? 1 : -1)) % qtd_abas + qtd_abas) % qtd_abas);
@@ -5543,7 +6082,7 @@ int principal(int argc, char **argv)
         }
         if (e.tipo == EV_RODA) {
             int n = (int)e.cliques;
-            if (e.y >= ABA_Y && e.y < ALT - RODAPE && motor && e.x < LARG - ROLAGEM &&
+            if (e.y >= ABA_Y && e.y < ALT - RODAPE && motor && e.x < LARG_PAG - ROLAGEM &&
                 motor_rolar_caixa(motor, e.x, e.y - ABA_Y + rol_px, 0, n * RODA_LINHAS * LINHA_A)) {   /* un bloque con overflow se queda la rueda (D489) */
                 desenhar_pagina();
                 registrar("cipo: rueda %d sobre un bloque con overflow\n", n);
@@ -5554,7 +6093,7 @@ int principal(int argc, char **argv)
             continue;
         }
         if (e.tipo == EV_SOLTOU && motor && motor_barra_arrastando(motor)) { motor_barra_soltar(motor); continue; }
-        if (e.tipo == EV_SOLTOU && rolando) { rolando = false; desenhar_barra_rolagem(); jan_mostrar_area(j, LARG - ROLAGEM, ABA_Y, ROLAGEM, AREA_A); continue; }
+        if (e.tipo == EV_SOLTOU && rolando) { rolando = false; desenhar_barra_rolagem(); jan_mostrar_area(j, LARG_PAG - ROLAGEM, ABA_Y, ROLAGEM, AREA_A); continue; }
         if (e.tipo == EV_TECLA) {
             unsigned t = e.tecla;
             if (atalho(&e)) continue;
@@ -5568,7 +6107,7 @@ int principal(int argc, char **argv)
             if (js && motor && !endereco.foco && (motor_tem_foco(motor) || (qjs_quer(js) & QJS_QUER_TECLA)) && js_tecla(t, e.modificadores)) continue;
             if (motor && motor_tem_foco(motor)) { tecla_campo_motor(t); continue; }
             if (endereco.foco) {
-                if (t == '\t' || t == TECLA_ESC || t == 27) { endereco.foco = false; endereco_sel = false; sugestoes_fechar(); desenhar_barra(); continue; }
+                if (t == '\t' || t == TECLA_ESC || t == 27) { endereco.foco = false; end_anc = -1; sugestoes_fechar(); desenhar_barra(); continue; }
                 if (sug_n && (t == TECLA_BAIXO || t == TECLA_CIMA)) {
                     sug_sel += t == TECLA_BAIXO ? 1 : -1;
                     if (sug_sel < -1) sug_sel = sug_n - 1;
@@ -5577,12 +6116,7 @@ int principal(int argc, char **argv)
                     continue;
                 }
                 if (t == '\n' && sug_n && sug_sel >= 0) { char u[URL_MAX]; copia_texto(u, sug_url[sug_sel], sizeof u); sugestoes_fechar(); navegar(u); continue; }
-                if (endereco_sel) {
-                    bool substitui = (t >= 0x20 && t < 0x100 && t != 0x7F) || t == '\b' || t == TECLA_DELETE || t == 22;
-                    endereco_sel = false;
-                    if (substitui) caixa_definir(&endereco, "");
-                    else desenhar_barra();
-                }
+                if (end_tecla(&e)) continue;
                 if (caixa_tratar(j, &endereco, &e) && endereco.texto[0]) {
                     char u[URL_MAX];
                     interpretar_entrada(endereco.texto, u, sizeof u);
@@ -5624,6 +6158,7 @@ int principal(int argc, char **argv)
             }
         }
         if (e.tipo == EV_SOLTOU) arrasto = -1;
+        if (end_rato(&e)) continue;   /* clic, arrastre y menú en la dirección (D522) */
         /* Las sugerencias de la dirección: un clic en una de ellas la abre. */
         if (e.tipo == EV_CLIQUE && sug_n) {
             int y0 = ABA_A + BARRA_A + (conf.barra_marc ? MARCB_A : 0);
@@ -5698,19 +6233,19 @@ int principal(int argc, char **argv)
         }
         if (e.tipo == EV_CLIQUE) {
             bool tinha = endereco.foco;
-            endereco_sel = false;
+            end_anc = -1;
             if (tinha) desenhar_barra();
             if (buscando && caixa_tratar(j, &caixa_busca, &e)) { /* Intro no llega con el ratón */ }
             if (caixa_tratar(j, &endereco, &e) && endereco.texto[0]) { char u[URL_MAX]; interpretar_entrada(endereco.texto, u, sizeof u); navegar(u); continue; }
             if (!endereco.foco && sug_n) sugestoes_fechar();
             if (!tinha && endereco.foco) {   /* primer clic en la dirección: queda seleccionada, como en los navegadores */
                 endereco.cursor = (int)tam_texto(endereco.texto);
-                endereco_sel = true;
+                end_anc = 0;
                 desenhar_barra();
             }
         }
         if (e.tipo == EV_CLIQUE && (e.botoes & 1)) {
-            if (e.x >= LARG - ROLAGEM && e.y >= ABA_Y && e.y < ALT - RODAPE && motor_altura > AREA_A) {
+            if (e.x >= LARG_PAG - ROLAGEM && e.y >= ABA_Y && e.y < ALT - RODAPE && motor_altura > AREA_A) {
                 /* Barra de desplazamiento: sobre el pulgar lo agarra; en otro punto, lo centra ahí y sigue arrastrando. */
                 int py, a;
                 pulgar(&py, &a);
@@ -5720,7 +6255,7 @@ int principal(int argc, char **argv)
                 desenhar_pagina();
                 continue;
             }
-            if (motor && e.y >= ABA_Y && e.y < ALT - RODAPE && e.x < LARG - ROLAGEM && motor_barra_pulsar(motor, e.x, e.y - ABA_Y + rol_px)) {   /* barra de un bloque con overflow (D489) */
+            if (motor && e.y >= ABA_Y && e.y < ALT - RODAPE && e.x < LARG_PAG - ROLAGEM && motor_barra_pulsar(motor, e.x, e.y - ABA_Y + rol_px)) {   /* barra de un bloque con overflow (D489) */
                 desenhar_pagina();
                 continue;
             }

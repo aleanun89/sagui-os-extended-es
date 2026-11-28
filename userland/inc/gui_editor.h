@@ -114,6 +114,7 @@ void inspetor_desenhar(jan_t *j, inspetor_t *s);
 int  inspetor_tratar(jan_t *j, inspetor_t *s, const evento_t *e);
 int  inspetor_linhas(const inspetor_t *s);                                  /* filas visibles (secciones plegadas ocultan las suyas) */
 void inspetor_valor_texto(const ins_prop_t *p, char *dst, int max);         /* «12,50», «Sí»... */
+int  inspetor_prop_en(const inspetor_t *s, int x, int y);                   /* propiedad bajo un punto de la ventana (-1 = ninguna) */
 void inspetor_definir_int(inspetor_t *s, int i, int valor);                 /* cambia un valor y avisa */
 
 /* ======================================================================== lienzo con zoom y desplazamiento */
@@ -125,6 +126,7 @@ enum { EDVISTA_NADA, EDVISTA_MUDOU };
 typedef struct vista {
     int x, y, l, a;
     int zoom;                 /* milésimas */
+    int zoom_100;             /* el zoom que cuenta como «100 %» en la etiqueta de la vista (0 = 1000); Quati lo pone al tamaño real */
     int ox, oy;               /* píxel (relativo a x, y) donde cae el origen del mundo */
     int grade;                /* paso de la rejilla en unidades del mundo (0 = sin rejilla) */
     bool iman;                /* imán: lo que se arrastra salta a la rejilla */

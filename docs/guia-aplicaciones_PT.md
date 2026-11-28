@@ -67,6 +67,7 @@ As tabelas desta seção saem dessa tabela: cada linha é uma entrada do menu, n
 | Traductor (Tradutor) | `/apps/bin/traductor` | editor de traduções (no estilo do Poedit) | `userland/programas/traductor.c` | D335 |
 | Macaco (planilha) (Macaco) | `/apps/bin/macaco` | planilha eletrônica | `userland/programas/macaco.c` | D142 |
 | Tucán (apresentações) (Tucán) | `/apps/bin/tucan` | editor de apresentações | `userland/programas/tucan.c` | D369 |
+| Quati (diagramação) | `/apps/bin/quati` | diagramação no estilo do Publisher, com PDF de qualidade | `userland/programas/quati.c` | D496 |
 | Visor de PDF (Visualizador de PDF) | `/apps/bin/visorpdf` | visualizador de PDF (motor em userland/pdf/) | `userland/programas/visorpdf.c` | D139 |
 | IA (chat) (IA (chat)) | `/apps/bin/ia` | chat com IA na linha de comando (biblioteca em userland/ia/) | `userland/programas/ia.c` | D139 |
 | Chat IA | `/apps/bin/chatia` | chat com IA em janela (biblioteca em userland/ia/) | `userland/programas/chatia.c` | D143 |
@@ -355,6 +356,7 @@ próprio código diz. A coluna **Comando** indica onde fica o executável na ima
 | `/bin/sonidos` | os sons do sistema (D421): toca o de um evento e vigia o USB e a bateria | `userland/programas/sonidos.c` |
 | `/bin/sort` | ordena as linhas de arquivos ou da entrada (D097) | `userland/programas/sort.c` |
 | `/apps/bin/spider` | a paciência Spider do SaguiOS (D173) | `userland/programas/spider.c` |
+| `/bin/speedtest` | mede o ping, o download e o upload com o speedtest.net, com várias conexões ao mesmo tempo (D526; reescrita em C do speedtest-cli) | `userland/programas/speedtest.c` |
 | `/bin/split` | divide um arquivo em pedaços (D232) | `userland/programas/split.c` |
 | `/apps/bin/sqlite3` | intérprete de comandos SQL sobre o SQLite de userland/terceros/sqlite (D116) | `userland/programas/sqlite3.c` |
 | `/bin/ssh` | cliente SSH (D317): entrar a partir do SaguiOS em outra máquina | `userland/programas/ssh.c` |
@@ -382,6 +384,7 @@ próprio código diz. A coluna **Comando** indica onde fica o executável na ima
 | `/bin/tree` | mostra pastas e arquivos como uma árvore (D097) | `userland/programas/tree.c` |
 | `/bin/truncate` | muda o tamanho de um arquivo (D232) | `userland/programas/truncate.c` |
 | `/apps/bin/tucan` | o editor de apresentações do SaguiOS (D369), com a faixa da suíte (Pluma, Macaco) | `userland/programas/tucan.c` |
+| `/apps/bin/quati` | diagramação no estilo do Publisher (D496): quadros de texto encadeados, imagens, formas, WordArt, mestras, modelos, mala direta e PDF com fontes incorporadas | `userland/programas/quati.c` |
 | `/bin/umount` | umount <pasta/dispositivo> - grava o que falta e desmonta (D040) | `userland/programas/umount.c` |
 | `/bin/uname` | nome e versão do sistema (D097) | `userland/programas/uname.c` |
 | `/bin/uniq` | tira (ou conta) linhas repetidas consecutivas (D097) | `userland/programas/uniq.c` |

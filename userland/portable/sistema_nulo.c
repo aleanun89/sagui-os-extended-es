@@ -63,3 +63,8 @@ bool tls_config_padrao(tls_config_t *cfg, const char *cacert, char *erro, unsign
 }
 int abrir_tv(int fds[2]) { (void)fds; return ERRO_NAO_SUPORTADO; }
 int conectar_tcp(const char *host, int porta, unsigned tempo_ms) { (void)host; (void)porta; (void)tempo_ms; return ERRO_SEM_REDE; }
+
+/* unidades de red WebDAV (D485): el puente al kernel no existe fuera de SaguiOS */
+int ponte_op(int op, unsigned a, unsigned b, unsigned c, unsigned d) { (void)op; (void)a; (void)b; (void)c; (void)d; return ERRO_NAO_SUPORTADO; }
+/* D485: fuera de SaguiOS no hay llavero en el kernel (lo enlaza la libtls con chaveiro.c) */
+int chaveiro_op(int op, unsigned a, const void *b) { (void)op; (void)a; (void)b; return ERRO_NAO_SUPORTADO; }

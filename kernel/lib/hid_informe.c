@@ -12,12 +12,16 @@
 #include "hid_informe.h"
 
 #define PILHA_MAX 4   /* Push/Pop anidados */
+#define COL_MAX   16  /* colecciones anidadas que se siguen (D514) */
 
 typedef struct {
     uint32_t pagina, tam, cont, id;
     int32_t  lmin;
     uint32_t lmax_v;       /* el máximo lógico tal como vino (sin signo) y su tamaño en bytes: */
     int      lmax_t;       /* el signo se decide al usarlo, cuando ya se sabe el mínimo */
+    int32_t  pmin, pmax;   /* físicos (D514) */
+    int8_t   expoente;
+    uint32_t unidade;
 } globais_t;
 
 /* El máximo lógico se lee con signo, pero muchos descriptores ponen 255 en un byte (0xFF)
@@ -33,19 +37,49 @@ static int32_t lmax_efetivo(const globais_t *g)
     return sv;
 }
 
-int hid_analisar(const uint8_t *d, int n, hid_desc_t *out)
+/* D514: el tamaño de cada informe (entrada y Feature) por identificador. */
+static void anotar_tam(hid_desc_t *out, uint8_t id, bool caract, uint32_t bits)
 {
-    globais_t g = { 0, 0, 0, 0, 0, 0, 0 };
+    int k;
+    for (k = 0; k < out->n_tam; k++)
+        if (out->tam_id[k] == id) break;
+    if (k == out->n_tam) {
+        if (k >= HID_IDS_TAM) return;
+        out->tam_id[k] = id;
+        out->tam_bits_ent[k] = out->tam_bits_car[k] = 0;
+        out->n_tam++;
+    }
+    if (caract) out->tam_bits_car[k] = (uint16_t)bits;
+    else out->tam_bits_ent[k] = (uint16_t)bits;
+}
+
+int hid_tamanho_informe(const hid_desc_t *d, uint8_t id, bool caract)
+{
+    for (int k = 0; k < d->n_tam; k++)
+        if (d->tam_id[k] == id) {
+            uint32_t bits = caract ? d->tam_bits_car[k] : d->tam_bits_ent[k];
+            if (!bits) return 0;
+            return (int)((bits + 7) / 8) + (d->usa_ids ? 1 : 0);
+        }
+    return 0;
+}
+
+static int analisar(const uint8_t *d, int n, hid_desc_t *out, bool tudo)
+{
+    globais_t g = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
     globais_t pilha[PILHA_MAX];
     int n_pilha = 0;
     uint32_t usos[HID_CAMPOS_MAX], n_usos = 0, uso_min = 0, uso_max = 0;
     bool tem_min = false;
     int prof = 0;
     uint32_t aplicacao = 0;
-    uint16_t desloc[256];          /* bits ya ocupados en cada informe (por identificador) */
-    for (int i = 0; i < 256; i++) desloc[i] = 0;
+    uint16_t col_num[COL_MAX], n_cols = 0;
+    uint32_t col_uso[COL_MAX];
+    uint16_t desloc[256], desloc_c[256];   /* bits ya ocupados en cada informe (por identificador) */
+    for (int i = 0; i < 256; i++) desloc[i] = desloc_c[i] = 0;
     out->n = 0;
     out->usa_ids = false;
+    out->n_tam = 0;
 
     for (int i = 0; i < n;) {
         uint8_t p = d[i++];
@@ -68,6 +102,10 @@ int hid_analisar(const uint8_t *d, int n, hid_desc_t *out)
             case 0: g.pagina = v; break;
             case 1: g.lmin = sv; break;
             case 2: g.lmax_v = v; g.lmax_t = t; break;
+            case 3: g.pmin = sv; break;
+            case 4: g.pmax = sv; break;
+            case 5: g.expoente = (int8_t)((v & 8) ? (int)(v & 0xF) - 16 : (int)(v & 0xF)); break;
+            case 6: g.unidade = v; break;
             case 7: g.tam = v; break;
             case 8:
                 if (v == 0 || v > 255) return -1;
@@ -83,7 +121,7 @@ int hid_analisar(const uint8_t *d, int n, hid_desc_t *out)
                 if (!n_pilha) return -1;
                 g = pilha[--n_pilha];
                 break;
-            default: break;        /* Physical, Unit, Exponent: no hacen falta */
+            default: break;
             }
         } else if (tipo == 2) {    /* local */
             uint32_t u = (t == 4) ? v : (g.pagina << 16) | v;
@@ -93,18 +131,27 @@ int hid_analisar(const uint8_t *d, int n, hid_desc_t *out)
         } else if (tipo == 0) {    /* principal */
             if (tag == 10) {       /* Collection */
                 uint32_t u = n_usos ? usos[0] : 0;
+                if (prof < COL_MAX) { col_num[prof] = ++n_cols; col_uso[prof] = u; }
                 prof++;
                 if (v == 1 && aplicacao == 0) aplicacao = u;   /* aplicación (la de más fuera) */
             } else if (tag == 12) {   /* End Collection */
                 if (prof == 0) return -1;
                 prof--;
                 if (prof == 0) aplicacao = 0;
-            } else if (tag == 8) {    /* Input */
+            } else if (tag == 8 || (tudo && tag == 11)) {    /* Input (y Feature, con «tudo») */
+                bool caract = tag == 11;
                 bool constante = v & 1, variavel = (v >> 1) & 1, relativo = (v >> 2) & 1;
                 int32_t lmax = lmax_efetivo(&g);
-                uint16_t *ds = &desloc[g.id & 0xFF];
-                if (g.tam > 32 || g.cont > 255) return -1;
-                if (!constante && g.tam) {
+                uint16_t *ds = caract ? &desloc_c[g.id & 0xFF] : &desloc[g.id & 0xFF];
+                uint16_t cn = 0;
+                uint32_t cu = 0;
+                if (prof > 0) { int k = prof <= COL_MAX ? prof - 1 : COL_MAX - 1; cn = col_num[k]; cu = col_uso[k]; }
+                if (g.tam > 32 || g.cont > 0xFFFF) return -1;
+                int primeiro = out->n;
+                /* D514: más de 255 valores (el Feature de 256 bytes del fabricante en los paneles Synaptics del
+                 * U7411, «96 00 01»: Linux lo acepta hasta HID_MAX_USAGES) ocupan sitio en el informe pero no dan
+                 * campos: llenarían la tabla y dejarían fuera el «Input Mode» de detrás. */
+                if (!constante && g.tam && g.cont <= 255) {
                     if (variavel) {
                         for (uint32_t k = 0; k < g.cont && out->n < HID_CAMPOS_MAX; k++) {
                             uint32_t u = k < n_usos ? usos[k] : (tem_min && !n_usos) ? uso_min + k
@@ -128,11 +175,17 @@ int hid_analisar(const uint8_t *d, int n, hid_desc_t *out)
                         c->matriz = 1; c->relativo = relativo; c->sinal = g.lmin < 0;
                     }
                 }
+                for (int k = primeiro; k < out->n; k++) {
+                    hid_campo_t *c = &out->c[k];
+                    c->caract = caract; c->colecao = cn; c->uso_colecao = cu;
+                    c->pmin = g.pmin; c->pmax = g.pmax; c->expoente = g.expoente; c->unidade = g.unidade;
+                }
                 uint32_t novo = *ds + g.tam * g.cont;
                 if (novo > 0xFFFF) return -1;
                 *ds = (uint16_t)novo;
+                if (tudo) anotar_tam(out, (uint8_t)g.id, caract, novo);
             } else if (tag == 9 || tag == 11) {
-                /* Output y Feature: no ocupan sitio en los informes de entrada */
+                /* Output (y Feature sin «tudo»): no ocupan sitio en los informes de entrada */
             }
             n_usos = 0; uso_min = uso_max = 0; tem_min = false;
         }
@@ -140,6 +193,9 @@ int hid_analisar(const uint8_t *d, int n, hid_desc_t *out)
     if (prof != 0) return -1;
     return out->n;
 }
+
+int hid_analisar(const uint8_t *d, int n, hid_desc_t *out) { return analisar(d, n, out, false); }
+int hid_analisar_tudo(const uint8_t *d, int n, hid_desc_t *out) { return analisar(d, n, out, true); }
 
 int32_t hid_ler_bits(const uint8_t *r, int n, uint32_t bit, uint8_t tam, bool sinal)
 {

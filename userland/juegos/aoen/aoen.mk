@@ -20,7 +20,7 @@ AOEN_FLAGS := -m32 -march=i686 -std=gnu99 -O2 \
   -Iuserland/terceros/stbimage -Iuserland/libsdl2 -I$(LIBC_DIR) -Iuserland/inc -idirafter kernel/inc \
   -DSAGUI_AOEN -DAOEN_FONTE_SAGUI -DSTBI_NO_THREAD_LOCALS -finput-charset=UTF-8 -fexec-charset=UTF-8 -Wall -Wno-unused-function -Wno-unused-parameter
 
-AOEN_HDR := $(wildcard $(AOEN_DIR)/*.h) userland/terceros/stbimage/stb_image.h $(AOEN_DIR)/aoen.mk
+AOEN_HDR := $(wildcard $(AOEN_DIR)/*.h) userland/terceros/stbimage/stb_image.h $(AOEN_DIR)/aoen.mk $(wildcard $(AOEN_DIR)/arte/*)   # arte: PNG libres que arte.c incluye en el ejecutable (D495)
 AOEN_OBJ := $(patsubst $(AOEN_DIR)/%.c,$(AOEN_O)/%.o,$(AOEN_SRC))
 AOEN_CFG_OBJ := $(AOEN_O)/cfg_aoen_config.o $(AOEN_O)/cfg_config.o
 

@@ -16,7 +16,10 @@ typedef uint16_t u16;
 typedef uint32_t u32;
 typedef int32_t i32;
 
-#define MAX_PLAYERS 8
+#define MAX_PLAYERS 12   /* D530: hasta 12 jugadores (antes 8) */
+#define PAL_N 320   /* entradas de la paleta: 256 de los datos + 4 rampas de 16 para los colores de jugador 9 a 12 */
+#define ESCALA_ALTO_768 768   /* valor de app.escala_dibujo: «Tamaño real -> 768» (alto fijo de 768, ancho según el escritorio) */
+int dibujo_tam(int dw, int dh, int escala, int *w, int *h);   /* escala.c */
 
 /* Registro de sucesos (D382): en SaguiOS va al registro del sistema (serie), donde lo leen las pruebas; en el PC, a stderr. */
 #ifdef SAGUI_AOEN
@@ -57,20 +60,32 @@ typedef struct {
 	int size;
 	int nframes;
 	Sprite **frames; /* decodificado de forma diferida */
+	int aoe2;        /* D495: SLP del Age of Empires II (órdenes 0x4E-0x7E de contorno, sin datos de color); solo con slp_load2 */
 } Slp;
 
 int drs_open(Drs *d, const char *path);
 void drs_close(Drs *d);
 u8 *drs_read(Drs *d, u32 id, int *size); /* reservado con malloc, lo libera quien llama */
 Slp *slp_load(Drs *d, u32 id);           /* NULL si falta */
+Slp *slp_load2(Drs *d, u32 id);          /* D495: igual, para un SLP del Age of Empires II (camino privado de arte.c) */
 Sprite *slp_frame(Slp *s, int index);
 int pal_load(Drs *d, u32 id, u32 *rgb256);   /* paleta JASC -> 0x00RRGGBB */
+
+/* ---------- arte.c (D495): arte libre del Castillo, la Torre de bombardeo y el Galeón cañonero, en la paleta de AoEN ---------- */
+void arte_iniciar(void);                 /* con la paleta del juego ya puesta */
+Slp *arte_castillo(void);
+Slp *arte_bombarda(void);
+Slp *arte_galeon(void);                  /* 8 cuadros: E, SE, S, SO, O, NO, N, NE (pantalla) */
+int arte_galeon_cuadro(float angle);
+const char *arte_origen(void);           /* «libre», «aoe2» o «aoe2 parcial»: de dónde salen los gráficos */
 
 /* ---------- rapido.c: rutas rápidas de píxeles (SSE2 por CPUID en SaguiOS; siempre con alternativa en C) ---------- */
 int px_sse2(void);
 void px_fill(u32 *d, u32 col, int n);
 void px_blend(u32 *d, const u32 *o, int n, int a);     /* d = (o*a + d*(256-a)) >> 8 por canal, a 0..256 */
 void px_blend_c(u32 *d, const u32 *o, int n, int a);
+/* desplazamiento de paleta del color de jugador c (0..11): 8 rampas en los datos originales y 4 propias detrás */
+static inline int poff_color(int c) { return c < 0 ? 0 : c < 8 ? 16 * (c + 1) : 256 + 16 * (c - 8); }
 void px_dim(u32 *d, int n, int shift, u32 mask);       /* d = (d >> shift) & mask, opaco */
 
 /* ---------- gfx.c: renderizador por software ---------- */
@@ -78,7 +93,7 @@ void px_dim(u32 *d, int n, int shift, u32 mask);       /* d = (d >> shift) & mas
 typedef struct {
 	u32 *px;
 	int w, h, pitch; /* paso de línea en píxeles */
-	u32 pal[256];    /* paleta en el formato de destino */
+	u32 pal[PAL_N];  /* paleta en el formato de destino: 0..255 las de los datos; 256.. rampas de los colores de jugador 9 a 12 */
 	int cx0, cy0, cx1, cy1; /* rectángulo de recorte (x1,y1 excluido), en píxeles reales */
 } Fb;
 
@@ -97,6 +112,7 @@ int gfx_ui_suspend(void);
 void gfx_ui_resume(int s);
 void gfx_pal_changed(void);                      /* avisa de que cambió fb.pal (se guardan paletas con sombra) */
 int fb_pal_version(void);                        /* D436: cambia cada vez que cambia fb.pal (el atlas de la GPU se rehace) */
+void perla_banco_dibujar(int sx, int sy, float zoom, int shade, float amount, float t);   /* render.c, D494: el banco de perlas */
 void carro_mercante_carga(int sx, int sy, int sc, int shade);   /* render.c, D447: carga y banda dorada sobre el gráfico provisional del carro mercante */
 void gfx_fill_grad(int x, int y, int w, int h, u32 top, u32 bottom);
 void gfx_ellipse(int cx, int cy, int rx, int ry, u32 col, int alpha);
@@ -137,7 +153,7 @@ void gfx_titulo(int x, int y, const char *s, u32 arriba, u32 abajo, u32 borde, i
 typedef enum {
 	SND_CLICK, SND_ERROR, SND_PLACE, SND_BUILD_DONE, SND_TRAIN_VILL, SND_TRAIN_MIL, SND_HIT_MELEE, SND_SHOOT,
 	SND_WOOD, SND_MINE, SND_FORAGE, SND_DIE_UNIT, SND_DIE_BLD, SND_SEL_VILL, SND_SEL_MIL, SND_SEL_BLD, SND_SEL_TC,
-	SND_ALERT, SND_AGE, SND_VICTORY, SND_DEFEAT, SND_CONVERT, SND_HEAL, SND_COUNT
+	SND_ALERT, SND_AGE, SND_VICTORY, SND_DEFEAT, SND_CONVERT, SND_HEAL, SND_CANNON, SND_COUNT
 } SndEvent;
 
 int audio_init(const char *data_dir);   /* devuelve 0 si no hay dispositivo de audio */

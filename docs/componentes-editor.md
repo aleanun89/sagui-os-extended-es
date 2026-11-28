@@ -77,7 +77,7 @@ v.acertar  = cb_acertar;   // int (*)(void *ctx, int wx, int wy): objeto bajo el
 v.aviso    = cb_aviso;     // void (*)(ctx, ev, a, b, c, d, fim)
 ```
 
-- **Zoom** con la rueda, centrado en el ratón (x1,25 por muesca; de `EDVISTA_ZOOM_MIN` 62 a `EDVISTA_ZOOM_MAX` 16000). `edvista_zoom`.
+- **Zoom** con la rueda, centrado en el ratón (x1,25 por muesca; de `EDVISTA_ZOOM_MIN` 62 a `EDVISTA_ZOOM_MAX` 16000). `edvista_zoom`. La etiqueta de la esquina muestra `zoom / 10` por ciento; con `v.zoom_100` (D496, Quati) se elige qué zoom cuenta como «100 %» (0 = 1000).
 - **Desplazar**: botón central, o Espacio (con el ratón encima y el foco) y arrastrar con el izquierdo. `edvista_centrar`.
 - **Rejilla** configurable (`v.grade`, 0 = ninguna; se agranda sola si queda demasiado fina) e **imán** (`v.iman`, `edvista_iman`).
 - **Selección por rectángulo**: arrastrar en vacío. Avisos: `EDVISTA_E_CLIQUE` (a = id o -1, b/c = punto del mundo),

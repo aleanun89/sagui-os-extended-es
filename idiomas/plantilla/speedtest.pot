@@ -1,0 +1,127 @@
+# Traducción de SaguiOS: catálogo «speedtest», idioma plantilla (D313).
+# Los msgid son los textos en español del código: no se cambian a mano.
+msgid ""
+msgstr ""
+"Project-Id-Version: SaguiOS-Extended\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: userland/programas/speedtest.c:634
+msgid ""
+"uso: speedtest [opciones]\n"
+"Mide la velocidad de Internet con speedtest.net (reescritura en C de speedtest-cli).\n"
+"  --no-download        no mide la bajada\n"
+"  --no-upload          no mide la subida\n"
+"  --single             una sola conexión (simula la copia de un archivo)\n"
+"  --bytes              muestra bytes/s en vez de bits/s (no afecta a --json ni --csv)\n"
+"  --simple             solo ping, bajada y subida\n"
+"  --csv                una línea CSV (bit/s); --csv-delimiter C; --csv-header\n"
+"  --json               resultado en JSON (bit/s)\n"
+"  --list               lista los servidores por distancia\n"
+"  --server ID          prueba contra ese servidor (repetible)\n"
+"  --exclude ID         descarta ese servidor (repetible)\n"
+"  --timeout S          tiempo de espera de la red en segundos (10)\n"
+"  --secure             HTTPS con los servidores de speedtest.net\n"
+"  --base URL           otro sitio para la configuración y la lista (pruebas)\n"
+"  --version            muestra la versión\n"
+"Basado en speedtest-cli (Apache-2.0).\n"
+msgstr ""
+
+#: userland/programas/speedtest.c:681 userland/programas/speedtest.c:683
+msgid "ID de servidor no válido"
+msgstr ""
+
+#: userland/programas/speedtest.c:685
+msgid "--timeout no válido"
+msgstr ""
+
+#: userland/programas/speedtest.c:687
+msgid "--csv-delimiter debe ser un solo carácter"
+msgstr ""
+
+#: userland/programas/speedtest.c:690
+msgid "opción no válida"
+msgstr ""
+
+#: userland/programas/speedtest.c:692
+msgid "no se puede usar --no-download con --no-upload"
+msgstr ""
+
+#: userland/programas/speedtest.c:705
+msgid "Obteniendo la configuración de speedtest.net..."
+msgstr ""
+
+#: userland/programas/speedtest.c:707
+msgid "No se pudo obtener la configuración de speedtest"
+msgstr ""
+
+#: userland/programas/speedtest.c:721
+#, c-format
+msgid "Probando desde %s (%s)...\n"
+msgstr ""
+
+#: userland/programas/speedtest.c:722
+msgid "Obteniendo la lista de servidores de speedtest.net..."
+msgstr ""
+
+#: userland/programas/speedtest.c:724
+msgid "No se pudo obtener la lista de servidores de speedtest"
+msgstr ""
+
+#: userland/programas/speedtest.c:728
+msgid "Obteniendo los datos del servidor elegido..."
+msgstr ""
+
+#: userland/programas/speedtest.c:728
+msgid "Eligiendo el mejor servidor por ping..."
+msgstr ""
+
+#: userland/programas/speedtest.c:736
+msgid "no se pudo conectar con los servidores para medir la latencia"
+msgstr ""
+
+#: userland/programas/speedtest.c:740
+#, c-format
+msgid "Alojado por %s (%s) [%s km]: %u ms\n"
+msgstr ""
+
+#: userland/programas/speedtest.c:751
+msgid "Probando la bajada"
+msgstr ""
+
+#: userland/programas/speedtest.c:757
+#, c-format
+msgid ""
+"\n"
+"Bajada: %s M%s/s\n"
+msgstr ""
+
+#: userland/programas/speedtest.c:760
+msgid "Se omite la prueba de bajada"
+msgstr ""
+
+#: userland/programas/speedtest.c:765
+msgid "Probando la subida"
+msgstr ""
+
+#: userland/programas/speedtest.c:771
+#, c-format
+msgid ""
+"\n"
+"Subida: %s M%s/s\n"
+msgstr ""
+
+#: userland/programas/speedtest.c:773
+msgid "Se omite la prueba de subida"
+msgstr ""
+
+#: userland/programas/speedtest.c:784
+#, c-format
+msgid ""
+"Ping: %s ms\n"
+"Bajada: %s M%s/s\n"
+"Subida: %s M%s/s\n"
+msgstr ""
+

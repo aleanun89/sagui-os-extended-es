@@ -86,7 +86,8 @@ enum {
 	IC_MADERA, IC_COMIDA, IC_ORO, IC_PIEDRA, IC_POB, IC_ATAQUE, IC_ARMADURA, IC_PERFORANTE, IC_ALCANCE, IC_VELOCIDAD, IC_VIDA, IC_TIEMPO,
 	IC_AGRESIVA, IC_DEFENSIVA, IC_QUIETA, IC_PASIVA, IC_PROTEGER, IC_PATRULLA, IC_DETENER, IC_DESEMBARCAR, IC_EMBARCAR,
 	IC_REUNION, IC_SIGUIENTE, IC_CANCELAR, IC_CONSTRUIR, IC_ELIMINAR, IC_DIPLOMACIA, IC_AYUDA, IC_PUNTOS, IC_ALERTA, IC_EDAD,
-	IC_MEJORA, IC_VENDER, IC_COMPRAR, IC_TRIBUTO, IC_ALDEANO, IC_SOLDADO, IC_RECURSOS, IC_MILITAR, IC_COUNT
+	IC_MEJORA, IC_VENDER, IC_COMPRAR, IC_TRIBUTO, IC_ALDEANO, IC_SOLDADO, IC_RECURSOS, IC_MILITAR,
+	IC_REDES, IC_CASCOS, IC_COUNT   /* D494: las mejoras del Muelle (iconos propios, sin datos originales) */
 };
 void icono(int id, int x, int y, int sz);              /* dentro de un cuadrado de sz x sz */
 void icono_rec(int kind, int x, int y, int h);          /* icono de recurso de alto h (para costes en línea) */
@@ -132,7 +133,7 @@ typedef struct {
 	int comercio;                                                 /* comercio mejorado (barcos y carros con modo intercambio) */
 	int fuego_amigo;                                              /* fuego amigo del daño en área (D447) */
 	int diff[MAX_PLAYERS], civ[MAX_PLAYERS], team[MAX_PLAYERS];   /* team 0: sin equipo */
-	int color[MAX_PLAYERS];                                       /* 1..8 */
+	int color[MAX_PLAYERS];                                       /* 1..12 */
 	int res[RES_COUNT];                                           /* recursos personalizados: índice en la tabla */
 } ConfPartida;
 extern ConfPartida su;
@@ -163,6 +164,7 @@ void select_none(void);
 void avisos_actualizar(float dt);
 void aviso(int icono, const char *texto, u32 col, float x, float y);   /* x < 0: sin posición */
 int saltar_aviso(void);
+int hud_orden_de(const char *titulo);                    /* posición de la orden con ese título en la rejilla, o -1 (pruebas) */
 int hud_orden_pos(int k, int *x, int *y);               /* centro del botón k de la rejilla, en píxeles reales (pruebas) */
 void hud_mm_pos(float wx, float wy, int *x, int *y);    /* un punto del mundo en el minimapa, en píxeles reales */
 extern Rect prueba_tributo, prueba_relacion;            /* botones de la diplomacia (pruebas) */
@@ -178,6 +180,7 @@ enum { CUR_FLECHA, CUR_ATACAR, CUR_MADERA, CUR_COMIDA, CUR_ORO, CUR_PIEDRA, CUR_
 void cursor_dibujar(int tipo, int x, int y, int s, int dx, int dy);   /* en píxeles reales; s: escala */
 void aro_elipse(int cx, int cy, int rx, int ry, u32 col, int grueso);
 int hud_cursor(int *dx, int *dy);                      /* el cursor que toca en la partida (dx, dy: desplazamiento) */
+void hud_rotulo_muro(void);                              /* D530: tramos y coste del muro que se traza (coordenadas lógicas) */
 void hud_rotulo_raton(void);                            /* rótulo de lo que hay bajo el ratón (coordenadas lógicas) */
 void dibujar_teclas(int x, int y, int w, int h);        /* la tabla de teclas (ayuda F1 y Opciones > Teclas) */
 

@@ -162,23 +162,32 @@ bool mont_preparar(mont_t *c, const uint8_t *modulo, unsigned nb)
 /* ------------------------------------------------------------ RSA */
 
 /* s^e mod n em bytes (k = tamanho do módulo). Falha se s >= n. */
+/* El contexto de Montgomery (1,5 KB) y los dos números van en el montón, uno por llamada: antes
+ * el contexto era static y dos hilos que verificaban a la vez se lo pisaban (D522). */
+typedef struct { mont_t c; uint32_t s[BN_MAX], x[BN_MAX]; } rsa_tmp_t;
 static bool rsa_publica(const uint8_t *n, unsigned nn, const uint8_t *e, unsigned ne,
                         const uint8_t *assin, unsigned na, uint8_t *em, unsigned *k)
 {
-    static mont_t c;   /* 1,5 KB: fora da pilha */
     while (nn && !*n) { n++; nn--; }
     if (nn < 128 || nn > RSA_MAX_BYTES || ne == 0 || ne > 8) return false;   /* 1024 a 4096 bits */
     if (na != nn) return false;   /* a assinatura tem exatamente o tamanho do módulo (8.2.2) */
-    if (!mont_preparar(&c, n, nn)) return false;
-    uint32_t s[BN_MAX], x[BN_MAX];
-    bn_de_bytes(s, c.n, assin, na);
-    if (bn_comparar(s, c.m, c.n) >= 0) return false;
-    mont_para(&c, x, s);
-    mont_potencia(&c, x, x, e, ne);
-    mont_de(&c, x, x);
-    bn_para_bytes(em, nn, x, c.n);
-    *k = nn;
-    return true;
+    rsa_tmp_t *w = aloca(sizeof *w);
+    if (!w) return false;
+    mont_t *c = &w->c;
+    bool ok = false;
+    if (mont_preparar(c, n, nn)) {
+        bn_de_bytes(w->s, c->n, assin, na);
+        if (bn_comparar(w->s, c->m, c->n) < 0) {
+            mont_para(c, w->x, w->s);
+            mont_potencia(c, w->x, w->x, e, ne);
+            mont_de(c, w->x, w->x);
+            bn_para_bytes(em, nn, w->x, c->n);
+            *k = nn;
+            ok = true;
+        }
+    }
+    libera(w);
+    return ok;
 }
 
 /* DigestInfo DER de cada hash (RFC 8017, 9.2, nota 1) */
@@ -186,12 +195,20 @@ static const uint8_t DI_SHA256[] = { 0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0
 static const uint8_t DI_SHA384[] = { 0x30, 0x41, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x02, 0x05, 0x00, 0x04, 0x30 };
 static const uint8_t DI_SHA512[] = { 0x30, 0x51, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x03, 0x05, 0x00, 0x04, 0x40 };
 
+static bool pkcs1_conferir(const uint8_t *em, unsigned k, const hash_alg_t *h, const uint8_t *hash);
 bool rsa_verificar_pkcs1(const uint8_t *n, unsigned nn, const uint8_t *e, unsigned ne,
                          const hash_alg_t *h, const uint8_t *hash, const uint8_t *assin, unsigned na)
 {
-    static uint8_t em[RSA_MAX_BYTES];
+    uint8_t *em = aloca(RSA_MAX_BYTES);   /* por llamada, no static (D522) */
+    if (!em) return false;
     unsigned k;
-    if (!rsa_publica(n, nn, e, ne, assin, na, em, &k)) return false;
+    bool ok = rsa_publica(n, nn, e, ne, assin, na, em, &k) && pkcs1_conferir(em, k, h, hash);
+    libera(em);
+    return ok;
+}
+
+static bool pkcs1_conferir(const uint8_t *em, unsigned k, const hash_alg_t *h, const uint8_t *hash)
+{
     const uint8_t *di = h == &HASH_SHA256 ? DI_SHA256 : h == &HASH_SHA384 ? DI_SHA384 : h == &HASH_SHA512 ? DI_SHA512 : NULL;
     if (!di) return false;
     unsigned t = sizeof DI_SHA256 + h->tam;
@@ -222,12 +239,20 @@ static void mgf1_xor(const hash_alg_t *h, const uint8_t *semente, unsigned ns, u
     }
 }
 
+static bool pss_conferir(const uint8_t *n, unsigned nn, const hash_alg_t *h, const uint8_t *hash, uint8_t *em, unsigned k, int sal);
 bool rsa_verificar_pss(const uint8_t *n, unsigned nn, const uint8_t *e, unsigned ne,
                        const hash_alg_t *h, const uint8_t *hash, const uint8_t *assin, unsigned na, int sal)
 {
-    static uint8_t em[RSA_MAX_BYTES];
+    uint8_t *em = aloca(RSA_MAX_BYTES);   /* por llamada, no static (D522) */
+    if (!em) return false;
     unsigned k;
-    if (!rsa_publica(n, nn, e, ne, assin, na, em, &k)) return false;
+    bool ok = rsa_publica(n, nn, e, ne, assin, na, em, &k) && pss_conferir(n, nn, h, hash, em, k, sal);
+    libera(em);
+    return ok;
+}
+
+static bool pss_conferir(const uint8_t *n, unsigned nn, const hash_alg_t *h, const uint8_t *hash, uint8_t *em, unsigned k, int sal)
+{
     while (nn && !*n) { n++; nn--; }
     /* modBits: bits do módulo; emBits = modBits - 1 (9.1.2 e 8.1.2) */
     unsigned bits = 8 * nn;

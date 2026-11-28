@@ -45,19 +45,23 @@ VIDEOS = {
     "v_theora.ogv": V + A + ["-c:v", "libtheora", "-c:a", "libvorbis", "-shortest"],
     "v_mjpeg.mkv": V + A + ["-c:v", "mjpeg", "-pix_fmt", "yuvj420p", "-q:v", "5", "-c:a", "pcm_s16le", "-shortest"],
     "v_mpeg1.mpg": V + ["-c:v", "mpeg1video", "-f", "mpeg"],
+    "v_png.png": V + ["-frames:v", "1"],
+    "v_gif.gif": V + ["-c:v", "gif"],
+    "v_vp9.webm": V + ["-c:v", "libvpx-vp9", "-b:v", "200k"],
     "v_mpeg2.ts": V + A + ["-c:v", "mpeg2video", "-c:a", "mp2", "-shortest", "-f", "mpegts"],
 }
 AUDIOS = {
     "a.m4a": ["-c:a", "aac"], "a.mp3": ["-c:a", "libmp3lame"], "a.ogg": ["-c:a", "libvorbis"],
     "a.opus": ["-c:a", "libopus"], "a.flac": ["-c:a", "flac"], "a.wav": ["-c:a", "pcm_s16le"],
-    "a.mp2": ["-c:a", "mp2"],
+    "a.mp2": ["-c:a", "mp2"], "a.ac3": ["-c:a", "ac3"],
 }
 # clase de comparación: exacto o aproximado
 AUDIO_EXACTO = {"a.flac", "a.wav"}
 VIDEO_CODEC = {"v_h264.mp4": "h264", "v_mpeg4.avi": "mpeg4", "v_vp8.webm": "vp8", "v_theora.ogv": "theora",
-               "v_mjpeg.mkv": "mjpeg", "v_mpeg1.mpg": "mpeg1video", "v_mpeg2.ts": "mpeg2video"}
+               "v_mjpeg.mkv": "mjpeg", "v_mpeg1.mpg": "mpeg1video", "v_mpeg2.ts": "mpeg2video",
+               "v_png.png": "png", "v_gif.gif": "gif", "v_vp9.webm": "vp9"}
 AUDIO_CODEC = {"a.m4a": "aac", "a.mp3": "mp3", "a.ogg": "vorbis", "a.opus": "opus", "a.flac": "flac", "a.wav": "pcm_s16le",
-               "a.mp2": "mp2"}
+               "a.mp2": "mp2", "a.ac3": "ac3"}
 # vídeo de rendimiento (320x240, 3 s): para medir
 PERF = {"p_h264.mp4": ["-c:v", "libx264", "-profile:v", "baseline", "-pix_fmt", "yuv420p"],
         "p_mpeg4.avi": ["-c:v", "mpeg4"], "p_mjpeg.avi": ["-c:v", "mjpeg", "-pix_fmt", "yuvj420p", "-q:v", "5"]}
@@ -127,6 +131,17 @@ def pc():
     verificar("fuentes/" not in ig, "las fuentes de FFmpeg no van en git")
     args = open(os.path.join(RAIZ, "userland", "terceros", "ffmpeg", "configurar.args"), encoding="utf-8").read()
     args = "\n".join(l for l in args.split("\n") if not l.startswith("#"))
+    verificar("--enable-zlib" in args, "configurar.args activa zlib (D521)")
+    verificar("zlib" in open(os.path.join(RAIZ, "userland", "terceros", "ffmpeg", "ffmpeg.mk"), encoding="utf-8").read(),
+              "ffmpeg.mk compila la zlib de userland/terceros/zlib")
+    cfg = os.path.join(BUILD, "ffmpeg", "obj", "config.h")
+    if os.path.isfile(cfg):
+        c = open(cfg, errors="replace").read() + open(cfg.replace("config.h", "config_components.h"), errors="replace").read()
+        for d in ("ZLIB", "HEVC_DECODER", "VP9_DECODER", "PNG_DECODER", "PNG_ENCODER", "GIF_DECODER", "GIF_ENCODER", "AC3_DECODER",
+                  "ALAC_DECODER", "WMV3_DECODER", "WMAV2_DECODER", "MSMPEG4V3_DECODER", "FLV_DECODER", "PRORES_DECODER",
+                  "DNXHD_DECODER", "VP6_DECODER", "H263_DECODER", "FLV_DEMUXER", "ASF_DEMUXER", "AIFF_DEMUXER", "AU_DEMUXER",
+                  "CAF_DEMUXER", "GIF_DEMUXER", "SRT_DEMUXER", "ASS_DEMUXER", "IMAGE2PIPE_DEMUXER"):
+            verificar("#define CONFIG_%s 1" % d in c, "config.h: CONFIG_%s" % d)
     verificar("--enable-gpl" not in args and "--enable-nonfree" not in args and "--enable-version3" not in args,
               "configurar.args no activa nada GPL ni no libre")
     log = os.path.join(BUILD, "ffmpeg", "obj", "configure.log")
@@ -163,6 +178,7 @@ def anfitrion():
     for n, a in (("q_h264.mp4", ["-c:v", "libx264", "-profile:v", "main", "-pix_fmt", "yuv420p", "-crf", "25"]),
                  ("q_mpeg4.avi", ["-c:v", "mpeg4", "-q:v", "5"])):
         ffpc("-f", "lavfi", "-i", "mandelbrot=size=640x360:rate=25", "-t", "5", *a, os.path.join(MED, n))
+    ref["png1"] = md5_pc("-f", "lavfi", "-i", "testsrc=size=160x96:rate=25", "-frames:v", "1", "-pix_fmt", "rgb24")
     ref["perf_cuadros"] = 250
     return ref
 
@@ -183,6 +199,14 @@ def saguios(ref):
         verificar("ffmpeg version 8.1.3" in out, "ffmpeg -version (%r)" % out[-120:])
         out, _ = orden(m, "ffprobe -version | grep -i 'configuration\\|version' | head -3", 30)
         verificar("--enable-gpl" not in out and "--enable-nonfree" not in out, "ffprobe -version: configuración sin GPL ni nonfree")
+        out, _ = orden(m, "ffmpeg -hide_banner -decoders | grep -c -E ' (hevc|vp9|png|gif|ac3|alac|wmv3|wmav2|msmpeg4|flv|prores|dnxhd|vp6|h263) '", 30)
+        verificar(re.search(r"^1[0-9]\s*$", out, re.M) is not None, "ffmpeg -decoders lista los nuevos (%r)" % out.strip()[-20:])
+        out, _ = orden(m, "ffmpeg -hide_banner -demuxers | grep -c -E ' (flv|asf|aiff|au|caf|gif|image2pipe|srt|ass|hevc|ac3) '", 30)
+        verificar(re.search(r"^1[01]\s*$", out, re.M) is not None, "ffmpeg -demuxers lista los nuevos (%r)" % out.strip()[-20:])
+        # PNG codificado dentro (zlib) y decodificado de nuevo: sin pérdida, la suma de los cuadros coincide con lavfi
+        orden(m, "ffmpeg -v error -y -f lavfi -i testsrc=size=160x96:rate=25 -frames:v 1 /tmp/s.png", 60)
+        out, _ = orden(m, "ffmpeg -v error -i /tmp/s.png -f md5 -", 60)
+        verificar(ref["png1"] in out, "PNG codificado y decodificado dentro: mismo cuadro que en el PC (zlib)")
         # ---- ffprobe de cada formato ----
         for n, c in {**VIDEO_CODEC, **AUDIO_CODEC}.items():
             out, _ = orden(m, "ffprobe -v error -show_entries stream=codec_name -of csv=p=0 /usb/%s" % n, 60)

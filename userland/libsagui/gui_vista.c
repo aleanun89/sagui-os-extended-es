@@ -298,7 +298,7 @@ void edvista_desenhar(jan_t *j, edvista_t *v)
         for (int y = b; y <= d; y += 4) { pixel_clip(j, v, a, y, mod_tema.acento); pixel_clip(j, v, a, y + 1, mod_tema.acento); pixel_clip(j, v, c, y, mod_tema.acento); pixel_clip(j, v, c, y + 1, mod_tema.acento); }
     }
     char t[16];
-    formatar_texto(t, sizeof t, "%d%%", (v->zoom + 5) / 10);
+    formatar_texto(t, sizeof t, "%d%%", (v->zoom * 100 + (v->zoom_100 ? v->zoom_100 : 1000) / 2) / (v->zoom_100 ? v->zoom_100 : 1000));
     int tl = (int)tam_texto(t) * LETRA_L + 8;
     g_caixa_red(j, v->x + v->l - tl - 6, v->y + 6, tl, 20, 4, mod_tema.superficie, mod_tema.borde);
     g_texto(j, v->x + v->l - tl - 2, v->y + 8, t, mod_tema.texto_fraco);

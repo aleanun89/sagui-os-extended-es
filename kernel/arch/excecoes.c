@@ -11,6 +11,10 @@
 #include "console.h"
 #include "processo.h"
 #include "abi.h"
+#include "vigia.h"
+#include "portas.h"
+#include "relogio.h"
+#include "info_hardware.h"
 
 static const char *const nomes[32] = {
     "División por cero", "Depuración", "Interrupción no enmascarable", "Punto de interrupción",
@@ -32,6 +36,30 @@ SEM_RETORNO void parar_maquina(void)
 {
     for (;;)
         __asm__ volatile("cli; hlt");
+}
+
+static inline uint64_t tsc_ler(void) { uint32_t lo, hi; __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi)); return ((uint64_t)hi << 32) | lo; }
+
+/* D493: tras la pantalla roja, R (teclado PS/2, juego 1: 0x13) o 2 minutos (si auto_r) y un reinicio en caliente,
+ * que conserva la RAM (y con ella el registro del rastro): el 8042 (0xFE) y, si no, un triple fallo. Nunca el
+ * 0xCF9 (reinicio completo: la RAM puede perderse). Sin TSC medido, solo con la tecla. */
+static SEM_RETORNO void esperar_r_e_reiniciar(bool auto_r)
+{
+    uint64_t khz = hw_tsc_khz(), fim = tsc_ler() + khz * 120000u;
+    for (;;) {
+        if ((porta_le8(0x64) & 0x21) == 0x01 && porta_le8(0x60) == 0x13) break;
+        if (auto_r && khz && tsc_ler() > fim) break;
+        __asm__ volatile("pause");
+    }
+    for (int i = 0; i < 10; i++) {
+        for (int k = 0; k < 100000 && (porta_le8(0x64) & 2); k++) __asm__ volatile("pause");
+        porta_escreve8(0x64, 0xFE);
+    }
+    uint64_t t = tsc_ler() + (khz ? khz * 500u : 1000000000u);
+    while (tsc_ler() < t) __asm__ volatile("pause");
+    struct __attribute__((packed)) { uint16_t limite; uint32_t base; } vazia = { 0, 0 };
+    __asm__ volatile("lidt %0; int3" : : "m"(vazia));
+    parar_maquina();
 }
 
 SEM_RETORNO void excecao_fatal(quadro_t *q)
@@ -57,6 +85,21 @@ SEM_RETORNO void excecao_fatal(quadro_t *q)
     kprintf("  ESI=%08x  EDI=%08x  EBP=%08x  ESP=%08x\n", q->esi, q->edi, q->ebp, q->esp_kernel + 20);
     kprintf("  DS=%04x  ES=%04x  FS=%04x  GS=%04x\n", q->ds, q->es, q->fs, q->gs);
     kprintf("  CR0=%08x  CR2=%08x  CR3=%08x\n", le_cr0(), cr2, le_cr3());
+    /* D493: la CPU, el proceso y la cima de la pila del kernel (solo si cae en su pila: leer otra cosa podría fallar otra vez) */
+    {
+        processo_t *pa = processo_atual();
+        uint32_t esp = q->esp_kernel + 20, base = pa ? pa->pilha_kernel : 0;
+        kprintf("  CPU %u, proceso %d (%s)\n", cpu_atual(), pa ? pa->pid : -1, pa ? pa->nome : "-");
+        if (base && esp >= base + 16 && esp + 48 <= base + PILHA_KERNEL) {
+            const uint32_t *w = (const uint32_t *)(esp - 16);
+            for (int l = 0; l < 2; l++) {
+                kprintf("  pila %08x:", esp - 16 + l * 32);
+                for (int i = l * 8; i < l * 8 + 8; i++) kprintf("%s%08x", i == 4 ? " |" : " ", w[i]);
+                kprintf("\n");
+            }
+        }
+    }
+    if (q->vetor == 1) vigia_explicar(q);
     if (q->vetor == 14) {
         /* Bits del código de error del fallo de página (manual de Intel):
          * 0 = página presente (violación de protección) o ausente,
@@ -67,8 +110,11 @@ SEM_RETORNO void excecao_fatal(quadro_t *q)
                 q->erro & 4 ? "usuario" : "kernel");
     }
     kprintf("\n  Haz una foto de esta pantalla para ayudar a encontrar el problema.\n");
-    kprintf("  Apaga o reinicia el ordenador.\n");
-    parar_maquina();
+    rastro_guardar_log();   /* D493: el fin del registro, en la RAM que sobrevive a un reinicio en caliente */
+    bool auto_r = relogio_tiques() > 60u * TIQUES_POR_SEGUNDO;   /* un fallo al arrancar no reinicia en bucle */
+    kprintf("  El registro queda en la RAM: pulsa R para reiniciar en caliente y verlo con «dmesg | grep RASTRO»%s.\n",
+            auto_r ? " (sin tecla, se reinicia solo en 2 minutos)" : "");
+    esperar_r_e_reiniciar(auto_r);
 }
 
 /* Error de un programa en el anillo 3: solo ese proceso termina. Es la protección

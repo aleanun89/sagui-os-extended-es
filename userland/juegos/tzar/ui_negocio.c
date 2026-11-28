@@ -31,7 +31,7 @@ TzRect tz_ui_neg_rect(const TzUi *u)
 	static const struct { int j, w, h; } t[] = {
 		{ TZ_UJ_TABERNA, 620, 430 }, { TZ_UJ_DADOS, 440, 340 }, { TZ_UJ_PRESTAMOS, 480, 300 }, { TZ_UJ_INTERCAMBIO, 480, 340 },
 		{ TZ_UJ_COMERCIO, 540, 380 }, { TZ_UJ_OBJETOS, 640, 470 }, { TZ_UJ_CRUZADA, 460, 320 }, { TZ_UJ_TRIBUTO, 480, 320 },
-		{ TZ_UJ_RENDICION, 440, 170 }, { TZ_UJ_FABRICA, 500, 390 }, { TZ_UJ_MERCADO, 620, 430 },
+		{ TZ_UJ_RENDICION, 440, 170 }, { TZ_UJ_FABRICA, 500, 390 }, { TZ_UJ_MERCADO, 620, 430 }, { TZ_UJ_MISSOES, 540, 360 },
 	};
 	int w = 500, h = 340;
 	for (unsigned i = 0; i < sizeof t / sizeof *t; ++i) if (t[i].j == u->janela) { w = t[i].w; h = t[i].h; }
@@ -595,7 +595,7 @@ int tz_ui_neg_pick(TzUi *u, int px, int py)
 }
 
 /* ------------------------------------------------------------------ objetos del héroe */
-static void item_texto(const TzUi *u, const TzObj *o, char *name, size_t nn, char *det, size_t nd)
+void tz_ui_item_texto(const TzUi *u, const TzObj *o, char *name, size_t nn, char *det, size_t nd)
 {
 	const char *img = o->item.imagem[0] ? o->item.imagem : o->original ? o->original->imagem : "";
 	const char *cl = nome_classe(u, o->classe);
@@ -680,7 +680,7 @@ static void objetos(TzUi *u, TzTela *t, TzRect j)
 		TzRect f = { j.x + 20, y + i * 38, j.w - 40, 34 };
 		if (t) { tz_tela_preencher(t, f, 0x60000000); tz_tela_moldura(t, f, 0xff504830); }
 		char nm[80], dt[160];
-		item_texto(u, o, nm, sizeof nm, dt, sizeof dt);
+		tz_ui_item_texto(u, o, nm, sizeof nm, dt, sizeof dt);
 		texto(u, t, f.x + 6, f.y + 2, COR_BRANCO, "%s", nm);
 		texto(u, t, f.x + 6, f.y + 17, COR_TEXTO, "%s", dt);
 		int bx = f.x + f.w - 4;
@@ -704,7 +704,7 @@ static void objetos(TzUi *u, TzTela *t, TzRect j)
 		if (!tz_obj_item(o) || (o->flags & (TZ_F_CARREGADO | TZ_F_MORTO | TZ_F_INATIVO))) continue;
 		if (abs(o->cx - ho->cx) > 6 || abs(o->cy - ho->cy) > 6) continue;
 		char nm[80], dt[160];
-		item_texto(u, o, nm, sizeof nm, dt, sizeof dt);
+		tz_ui_item_texto(u, o, nm, sizeof nm, dt, sizeof dt);
 		TzRect f = { j.x + 20, y2 + 14 + ns * 26, j.w - 40, 24 };
 		texto(u, t, f.x + 6, f.y + 4, COR_TEXTO, "%s (%d,%d)", nm, o->cx, o->cy);
 		btn(u, t, (TzRect){ f.x + f.w - 90, f.y, 86, 24 }, TZ_W_MUNDO + q, "Recoger", n < cap);
@@ -948,7 +948,7 @@ static void joia_texto(const TzUi *u, const struct TzJoia *jo, char *nm, size_t 
 	TzObj tmp;
 	memset(&tmp, 0, sizeof tmp);
 	tmp.classe = jo->classe; tmp.item = jo->item;
-	item_texto(u, &tmp, nm, nn, dt, nd);
+	tz_ui_item_texto(u, &tmp, nm, nn, dt, nd);
 }
 
 static void mercado(TzUi *u, TzTela *t, TzRect j)
@@ -991,7 +991,7 @@ static void mercado(TzUi *u, TzTela *t, TzRect j)
 			TzRect f = { j.x + 20, y + ns * 36, j.w - 40, 32 };
 			if (t) { tz_tela_preencher(t, f, 0x60000000); tz_tela_moldura(t, f, 0xff504830); }
 			char nm[80], dt[160];
-			item_texto(u, o, nm, sizeof nm, dt, sizeof dt);
+			tz_ui_item_texto(u, o, nm, sizeof nm, dt, sizeof dt);
 			texto(u, t, f.x + 6, f.y + 2, COR_BRANCO, "%s", nm);
 			texto(u, t, f.x + 6, f.y + 16, COR_TEXTO, "%s", dt);
 			icono_rec(u, t, TZ_OURO, f.x + f.w - 190, f.y + 6);
@@ -1023,6 +1023,38 @@ static void mercado_clique(TzUi *u, int id)
 	}
 }
 
+/* ------------------------------------------------------------------ misión actual (v8.5.8)
+ * hud.rs Panel::Quests (D_QUESTS): los objetivos que añaden las acciones del guion (AddQuest), dos por página; el título «curquest»,
+ * «none» si no hay y «page» de STRINGS.INI. El retrato (USER\\G...bmp del mapa) lo da `retrato_fn`. */
+static int n_missoes(const TzUi *u) { return u->missoes_fn ? u->missoes_fn(u->missoes_dados, -1, NULL, NULL) : 0; }
+
+static void missoes(TzUi *u, TzTela *t, TzRect j)
+{
+	titulo(u, t, j, tz_ui_txt(u->skin, "wnd_quests", "curquest", "Misión actual"));
+	int n = n_missoes(u), paginas = n ? (n + 1) / 2 : 1;
+	if (u->jan.aba >= paginas) u->jan.aba = paginas - 1;
+	if (u->jan.aba < 0) u->jan.aba = 0;
+	if (!n) texto(u, t, j.x + 24, j.y + 56, COR_APAGADO, "%s", tz_ui_txt(u->skin, "wnd_quests", "none", "No hay ninguna misión por ahora."));
+	for (int k = 0; k < 2; ++k) {
+		int q = u->jan.aba * 2 + k;
+		if (q >= n) break;
+		const char *tx = "", *re = NULL;
+		u->missoes_fn(u->missoes_dados, q, &tx, &re);
+		TzRect f = { j.x + 20, j.y + 44 + k * 118, j.w - 40, 110 };
+		if (t) { tz_tela_preencher(t, f, 0x50000000); tz_tela_moldura(t, f, 0xff504830); }
+		const TzImg *rt = re && u->retrato_fn ? u->retrato_fn(u->missoes_dados, re) : NULL;
+		int dx = 0;
+		if (rt && t) { tz_tela_imagem(t, rt, (TzRect){ 0, 0, 0, 0 }, f.x + 8, f.y + 8, 0); dx = rt->w + 8; }
+		char linhas[8][160];
+		int nl = tz_ui_fonte_quebrar(&u->skin->f12b, tx, f.w - 20 - dx, linhas, 6);
+		for (int i = 0; i < nl; ++i) texto(u, t, f.x + 10 + dx, f.y + 8 + i * 16, COR_BRANCO, "%s", linhas[i]);
+	}
+	texto_c(u, t, (TzRect){ j.x + 40, j.y + j.h - 40, 160, 24 }, COR_APAGADO, "%s %d/%d", tz_ui_txt(u->skin, "wnd_quests", "page", "Página"), u->jan.aba + 1, paginas);
+	btn(u, t, (TzRect){ j.x + 14, j.y + j.h - 40, 24, 24 }, TZ_W_ANTES, "<", u->jan.aba > 0);
+	btn(u, t, (TzRect){ j.x + 204, j.y + j.h - 40, 24, 24 }, TZ_W_SEGUINTE, ">", u->jan.aba + 1 < paginas);
+	btn(u, t, (TzRect){ j.x + j.w - 190, j.y + j.h - 42, 170, 28 }, TZ_W_FECHAR, tz_ui_txt(u->skin, "wnd_quests", "close", "Cerrar"), 1);
+}
+
 /* ------------------------------------------------------------------ dibujo y entrada comunes */
 void tz_ui_neg_desenhar(TzUi *u, TzTela *t, TzRect j)
 {
@@ -1039,6 +1071,7 @@ void tz_ui_neg_desenhar(TzUi *u, TzTela *t, TzRect j)
 	case TZ_UJ_RENDICION: rendicion(u, t, j); break;
 	case TZ_UJ_FABRICA: fabrica(u, t, j); break;
 	case TZ_UJ_MERCADO: mercado(u, t, j); break;
+	case TZ_UJ_MISSOES: missoes(u, t, j); break;
 	default: break;
 	}
 	if (t && u->jan.msg[0] && u->agora_ms < u->jan.msg_ate)
@@ -1069,6 +1102,7 @@ static void clique(TzUi *u, int id, int direita, int shift)
 		break;
 	case TZ_UJ_FABRICA: fabrica_clique(u, id, shift); break;
 	case TZ_UJ_MERCADO: mercado_clique(u, id); break;
+	case TZ_UJ_MISSOES: if (id == TZ_W_ANTES && u->jan.aba > 0) u->jan.aba--; else if (id == TZ_W_SEGUINTE) u->jan.aba++; break;
 	default: break;
 	}
 }
@@ -1106,6 +1140,7 @@ int tz_ui_neg_acao(TzUi *u, const char *acao, const char *chave, const char *sub
 		if (tz_ui_janela_abrir(u, TZ_UJ_MERCADO, u->sel.n ? u->sel.id[0] : TZ_NENHUM) == 0) u->jan.aba = !strcmp(submenu, "market_sell");
 		return 1;
 	}
+	if (!strcmp(acao, "view_quests")) { tz_ui_janela_abrir(u, TZ_UJ_MISSOES, TZ_NENHUM); return 1; }
 	if (!strcmp(chave, "preach_crusade")) { tz_ui_janela_abrir(u, TZ_UJ_CRUZADA, u->sel.n ? u->sel.id[0] : TZ_NENHUM); return 1; }
 	if (!strcmp(acao, "select_crusaders")) { tz_ui_neg_selecionar_cruzados(u); return 1; }
 	return 0;

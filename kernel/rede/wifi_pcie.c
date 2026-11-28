@@ -8,6 +8,7 @@
 #include "pci.h"
 #include "console.h"
 #include "wifi_pcie_logica.h"
+#include "wifi_iwlwifi.h"
 
 static const char *fam_texto(wpci_fam_t f)
 {
@@ -16,6 +17,7 @@ static const char *fam_texto(wpci_fam_t f)
     case WPCI_FAM_ATH_9003: return "Atheros AR9003 (ath9k, sin firmware)";
     case WPCI_FAM_BRCM_SMAC: return "Broadcom brcmsmac (con microcódigo)";
     case WPCI_FAM_RALINK_PCI: return "Ralink rt2800 PCI (con firmware)";
+    case WPCI_FAM_INTEL_IWL: return "Intel iwlwifi (AX201/AX210: driver experimental, D516)";
     default: return "?";
     }
 }
@@ -32,7 +34,14 @@ int wifi_pcie_identificar(void)
         klog("[WPCI] %s (%04x:%04x rev %02x, subsistema %04x:%04x) en %02x:%02x.%x: %s, %u cadena(s)%s, ROM: %s\n",
              c->nome, c->fabricante, c->modelo, rev, sub & 0xffff, sub >> 16, v[i].barramento, v[i].dispositivo, v[i].funcao,
              fam_texto(c->fam), c->cadeias, c->ghz5 ? ", 2,4 y 5 GHz" : ", 2,4 GHz", c->rom);
-        klog("[WPCI] experimental: reconocida pero sin driver todavia (firmware: %s); ver docs/wifi-pcie.md\n", c->firmware);
+        if (c->fam == WPCI_FAM_INTEL_IWL)   /* D516 */
+            klog("[WPCI] Intel: driver experimental (wifi_iwlwifi.c, firmware %s), solo con «iwlwifi 1» (arrancar) o «iwlwifi 2» "
+                 "(buscar) en wifi-desempenho.conf; ver docs/wifi-pcie.md\n", c->firmware);
+        else klog("[WPCI] experimental: reconocida pero sin driver todavia (firmware: %s); ver docs/wifi-pcie.md\n", c->firmware);
+        if (SAGUI_IWLWIFI_SONDA && c->fam == WPCI_FAM_INTEL_IWL) {   /* D516: apagado por omision */
+            const char *motivo = "";
+            if (wifi_iwlwifi_sondar(&v[i], &motivo) < 0) klog("[IWL] no se pudo leer la identificacion: %s\n", motivo);
+        }
         achadas++;
     }
     return achadas;

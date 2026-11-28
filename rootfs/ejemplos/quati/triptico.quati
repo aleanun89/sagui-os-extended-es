@@ -1,0 +1,41 @@
+{
+  "quati": 1,
+  "titulo": "Tríptico informativo",
+  "autor": "",
+  "hoja": { "ancho": 2970, "alto": 2100, "mt": 100, "mb": 100, "mi": 100, "md": 100, "doble": 0, "sangrado": 0, "sig_id": 11 },
+  "guias_v": [990, 1980],
+  "guias_h": [],
+  "estilos": [
+    { "fam": "DejaVu Sans", "est": 0, "sub": 0, "tam": 12, "color": "#000000" },
+    { "fam": "DejaVu Sans", "est": 0, "sub": 0, "tam": 14, "color": "#000000" },
+    { "fam": "DejaVu Sans", "est": 1, "sub": 0, "tam": 18, "color": "#ffffff" }
+  ],
+  "historias": [
+    { "alin": 0, "inter": 100, "texto": "Quién somos\nUna asociación de vecinos que cuida un huerto compartido desde hace diez años.", "estilos": "1*90" },
+    { "alin": 0, "inter": 100, "texto": "Contacto\nCalle del Olivo 12\ninfo@ejemplo.org\n600 000 000", "estilos": "1*56" },
+    { "alin": 1, "inter": 100, "texto": "Información para nuevos socios", "estilos": "2*30" },
+    { "alin": 0, "inter": 100, "texto": "Qué hacemos\nCultivamos hortalizas de temporada, organizamos talleres y repartimos la cosecha entre los socios.", "estilos": "1*110" },
+    { "alin": 0, "inter": 100, "texto": "Cuándo\nSábados de 10 a 13 h.\nEn verano también los martes por la tarde.", "estilos": "1*71" },
+    { "alin": 0, "inter": 100, "texto": "Cuota\nUna aportación anual de veinte euros que cubre agua y material.", "estilos": "1*69" }
+  ],
+  "recursos": [
+  ],
+  "maestras": [
+  ],
+  "paginas": [
+    { "nombre": "Exterior", "maestra": -1, "cuadros": [
+      { "id": 1, "tipo": "texto", "x": 100, "y": 150, "l": 790, "a": 1700, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 0, "sig": 0, "cols": 1, "canal": 40, "margen": 20 },
+      { "id": 2, "tipo": "texto", "x": 1090, "y": 150, "l": 790, "a": 1700, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 1, "sig": 0, "cols": 1, "canal": 40, "margen": 20 },
+      { "id": 3, "tipo": "forma", "x": 2080, "y": 0, "l": 890, "a": 2100, "rot": 0, "relleno": "#1f4e79", "linea": "#00000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "forma": "rect" },
+      { "id": 4, "tipo": "wordart", "x": 2130, "y": 790, "l": 790, "a": 220, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "texto": "Huerta", "estilo": 5, "fam": 0, "est": 1 },
+      { "id": 5, "tipo": "texto", "x": 2130, "y": 1200, "l": 790, "a": 400, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 2, "sig": 0, "cols": 1, "canal": 40, "margen": 20 }
+    ] },
+    { "nombre": "Interior", "maestra": -1, "cuadros": [
+      { "id": 6, "tipo": "texto", "x": 100, "y": 150, "l": 790, "a": 1800, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 3, "sig": 0, "cols": 1, "canal": 40, "margen": 20 },
+      { "id": 7, "tipo": "texto", "x": 1090, "y": 150, "l": 790, "a": 1800, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 4, "sig": 0, "cols": 1, "canal": 40, "margen": 20 },
+      { "id": 8, "tipo": "texto", "x": 2080, "y": 150, "l": 790, "a": 1800, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 5, "sig": 0, "cols": 1, "canal": 40, "margen": 20 },
+      { "id": 9, "tipo": "linea", "x": 990, "y": 100, "l": 0, "a": 1900, "rot": 0, "relleno": "#00000000", "linea": "#aaaaaa", "grosor": 5, "guiones": 0, "grupo": 0, "bloqueado": 0, "sube": 0, "flecha_ini": 0, "flecha_fin": 0 },
+      { "id": 10, "tipo": "linea", "x": 1980, "y": 100, "l": 0, "a": 1900, "rot": 0, "relleno": "#00000000", "linea": "#aaaaaa", "grosor": 5, "guiones": 0, "grupo": 0, "bloqueado": 0, "sube": 0, "flecha_ini": 0, "flecha_fin": 0 }
+    ] }
+  ]
+}

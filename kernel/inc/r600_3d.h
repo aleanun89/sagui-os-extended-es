@@ -327,4 +327,43 @@ void r63d_desenhar3(r6_lote_t *l, const r63d_vbuf_t *b, int nb, int prim, uint32
 /* SURFACE_SYNC de la caché de vértices (o de la de texturas en las que no la tienen) sobre un rango. */
 void r63d_sync_vertices(r6_lote_t *l, uint32_t mc, uint32_t bytes, bool sem_cache_vertices);
 
+/* ============================================================ gpu3d v4 (D491): sombreadores de SaguiGL 2.0
+ *
+ * Los programas los traduce la libsgl (sgl_r600.c) al formato de r600_v4.h; aquí, lo que el driver hace con ellos y
+ * con el estado de ES 2.0 de cada dibujo (r600_v4_pacotes.c). */
+#include "r600_v4.h"
+/* Comprueba un programa de la libsgl antes de darlo a la GPU (todo lo que no es flujo, ALU, lecturas o exportaciones a
+ * la pantalla se rechaza: ver r600_v4_pacotes.c). tipo 0 vértices, 1 fragmentos. */
+bool r6v4_validar(const void *blob, uint32_t bytes, uint32_t tipo, bool r7, char *motivo, int nm);
+/* La lectura de un atributo (4 palabras) con n floats (1 a 4). */
+void r6v4_vtx_formato(uint32_t *instr, int n);
+/* Disposición de una textura lineal alineada de 32 bits con niveles y caras (r600_texture_size de Linux). */
+typedef struct {
+    int      niveis, faces;
+    uint32_t larg[G3D4_NIVEIS], alt[G3D4_NIVEIS];       /* lo que se muestrea (max(1, l >> i)) */
+    uint32_t passo[G3D4_NIVEIS];                         /* texels por fila */
+    uint32_t off[G3D4_NIVEIS];                           /* bytes desde la base */
+    uint32_t face_bytes[G3D4_NIVEIS];
+    uint32_t total;
+} r6v4_tex_t;
+void r6v4_tex_disposicao(r6v4_tex_t *t, int larg, int alt, int niveis, int faces, int alin, uint32_t grupo);
+/* SURFACE_SYNC: 0 texturas, 1 vértices, 2 sombreadores, 3 color, 4 Z. */
+#define R6V4_SYNC_TC 0
+#define R6V4_SYNC_VC 1
+#define R6V4_SYNC_SH 2
+#define R6V4_SYNC_CB 3
+#define R6V4_SYNC_DB 4
+void r6v4_sync(r6_lote_t *l, int tipo, uint32_t mc, uint32_t bytes);
+void r6v4_programas(r6_lote_t *l, const r6v4_cab_t *vs, uint32_t mc_vs, const r6v4_cab_t *fs, uint32_t mc_fs);
+void r6v4_atrib(r6_lote_t *l, int k, uint32_t mc, uint32_t bytes, uint32_t passo);
+void r6v4_textura(r6_lote_t *l, bool vs, int u, uint32_t mc, const r6v4_tex_t *t, bool cubo, const gpu3d_v4_amostra_t *a);
+void r6v4_estado(r6_lote_t *l, const gpu3d_v4_estado_t *e, int larg, int alt, int zbits, bool estencil, bool r600_puro, bool kill);
+void r6v4_desenhar(r6_lote_t *l, uint32_t prim, uint32_t n, uint32_t tipo_ind, uint32_t mc_idx);
+void r6v4_sair(r6_lote_t *l);
+void r6v4_estado_limpar(r6_lote_t *l, int larg, int alt, bool cor, bool z, bool est, uint32_t ref);
+uint32_t r6v4_f_de_double(uint32_t lo, uint32_t hi);
+/* El par de programas de limpiar del driver (vértices en la pantalla, color = constante 0). Devuelven palabras (<= 16). */
+int r6v4_limpar_vs(uint32_t *p, r6v4_cab_t *c, bool r7);
+int r6v4_limpar_fs(uint32_t *p, r6v4_cab_t *c, bool r7);
+
 #endif

@@ -77,6 +77,14 @@ static Nodo *lista[MAXN]; static int lista_z[MAXN]; static int nlista;
 static char sel[MAXSEL][CAPI_RUTA_MAX]; static int nsel;
 static uint32_t *buf_vista; static size_t buf_cap;
 static bool avisar_carga;
+static int g_mods;            /* modificadores del último evento (1 Mayús, 2 Ctrl); Alt no llega con el ratón */
+static bool shift_inicio;     /* Mayús ya estaba pulsado al empezar el gesto (entonces no es «sin imán») */
+static bool gesto_dup;        /* el gesto en curso es un Ctrl+arrastre que duplica */
+/* vista previa fantasma de lo que se arrastra desde Recursos sobre el lienzo, y rectángulo de relleno de casillas */
+static bool gh_on; static int gh_x, gh_y, gh_w, gh_h, gh_centrado; static char gh_nom[40];
+static bool rel_on; static int rel_x0, rel_y0, rel_x1, rel_y1;     /* relleno: casillas (mundo) del rectángulo */
+static int dnd_arbol_fila = -1;     /* fila del árbol resaltada como destino de un recurso */
+static int dnd_ins_fila = -1;       /* fila del inspector (ventana) resaltada como destino de un recurso */
 
 /* ---------------------------------------------------------------------------------------------------- utilidades */
 static void u8_l1(char *dst, const char *src, size_t n) {   /* UTF-8 -> Latin-1 */
@@ -214,6 +222,17 @@ static void sel_unica(const char *ruta) { nsel = 0; if (ruta && *ruta) { snprint
 static void sel_agregar(const char *ruta) { if (nsel < MAXSEL && sel_indice(ruta) < 0) snprintf(sel[nsel++], sizeof sel[0], "%s", ruta); }
 static int sel_sec(void) { return nsel ? esc_buscar_ruta(doc, sel[0]) : -1; }
 static Nodo *sel_nodo(void) { return nsel ? nodo_vivo(sel[0]) : NULL; }
+/* ¿algún otro elegido es ascendiente de esta ruta? (mover o duplicar a los dos haría el gesto dos veces sobre el hijo) */
+static bool sel_tiene_ascendiente(const char *ruta) {
+	for (int i = 0; i < nsel; ++i) {
+		size_t l = strlen(sel[i]);
+		if (!strcmp(sel[i], ruta)) continue;
+		if (!strcmp(sel[i], ".")) return true;
+		if (!strncmp(ruta, sel[i], l) && ruta[l] == '/') return true;
+	}
+	return false;
+}
+static bool sin_iman(void) { return (g_mods & 1) && !shift_inicio; }   /* Mayús durante el arrastre: sin imán al vuelo */
 
 /* ---------------------------------------------------------------------------------------------------- geometría de nodos */
 static float cuadrado(float a) { return a * a; }
@@ -344,6 +363,13 @@ static void vista_dibujar(void *ctx, jan_t *j, edvista_t *v) {
 		for (int y = (h0 / g) * g; y <= h1; y += g) edvista_linha(j, v, w0, y, w1, y, col);
 	}
 	edvista_moldura(j, v, (int)floorf(fx), (int)floorf(fy), (int)floorf(fw), (int)floorf(fh), mod_tema.acento);
+	if (rel_on) edvista_moldura(j, v, rel_x0, rel_y0, rel_x1 - rel_x0, rel_y1 - rel_y0, 0xFFD040);   /* rectángulo de relleno de casillas */
+	if (gh_on) {   /* fantasma de lo que se está soltando: su caja y la cruz del punto de inserción */
+		int x0 = gh_centrado ? gh_x - gh_w / 2 : gh_x, y0 = gh_centrado ? gh_y - gh_h / 2 : gh_y;
+		if (gh_w > 0 && gh_h > 0) edvista_moldura(j, v, x0, y0, gh_w, gh_h, 0xFFD040);
+		edvista_linha(j, v, gh_x - 4000 / v->zoom, gh_y, gh_x + 4000 / v->zoom, gh_y, 0xFFD040); edvista_linha(j, v, gh_x, gh_y - 4000 / v->zoom, gh_x, gh_y + 4000 / v->zoom, 0xFFD040);
+		edvista_texto(j, v, gh_x + 5000 / v->zoom, gh_y + 3000 / v->zoom, gh_nom, 0xFFD040);
+	}
 	/* marcadores de lo que no se ve (nodos sin dibujo propio) y contorno de lo elegido */
 	for (int i = 0; i < nlista; ++i) {
 		Nodo *n = lista[i]; float cx, cy, bw, bh, r;
@@ -495,6 +521,7 @@ static void reconstruir_recursos(void) {
 		for (int i = 0; i < n; ++i) for (int q = 0; q < 3 && CAT[c].ext[q]; ++q) if (termina_en(fich[i], CAT[c].ext[q])) { rec_agregar(fich[i], 1, fich[i]); break; }
 	}
 	for (int i = 0; i < nrec; ++i) rec_txt[i] = rec_nom[i];
+	for (int i = 0; i < nrec && i < 40; ++i) registrar("capibara-editor: recfila %d %d %s\n", i, rec_niv[i], rec_ruta[i][0] ? rec_ruta[i] : "-");   /* para las pruebas */
 	rec.textos = rec_txt; rec.nivel = rec_niv; rec.aberto = rec_abr; rec.n = nrec;
 	if (rec.sel >= nrec) rec.sel = -1;
 }
@@ -948,7 +975,7 @@ static void tras_estructura(void) { recargar_vivo(); sincronizar_todo(); }
 
 static void centro_vista(int *wx, int *wy) { edvista_para_mundo(&vs, vs.x + vs.l / 2, vs.y + vs.a / 2, wx, wy); }
 
-static int snap_rejilla(int v) { return iman_on && vs.grade > 0 ? (v + (v < 0 ? -vs.grade / 2 : vs.grade / 2)) / vs.grade * vs.grade : v; }
+static int snap_rejilla(int v) { return iman_on && !sin_iman() && vs.grade > 0 ? (v + (v < 0 ? -vs.grade / 2 : vs.grade / 2)) / vs.grade * vs.grade : v; }
 
 static void anadir_nodo(int tipo) {
 	if (!doc) return;
@@ -988,16 +1015,50 @@ static void borrar_seleccion(void) {
 	registrar("capibara-editor: borrados %d\n", n);
 }
 
+/* Duplica los nodos elegidos (sin repetir los hijos de otro elegido); devuelve cuántos y deja sus rutas en nuevas */
+static int duplicar_nodos(char (*nuevas)[CAPI_RUTA_MAX]) {
+	char copia[MAXSEL][CAPI_RUTA_MAX]; int nc = 0, n = 0;
+	for (int i = 0; i < nsel; ++i) if (!sel_tiene_ascendiente(sel[i])) snprintf(copia[nc++], sizeof copia[0], "%s", sel[i]);
+	for (int i = 0; i < nc; ++i) {
+		int s = esc_buscar_ruta(doc, copia[i]); if (s < 0) continue;
+		int r = esc_nodo_duplicar(doc, s); if (r < 0) continue;
+		snprintf(nuevas[n++], CAPI_RUTA_MAX, "%s", doc->sec[r].ruta);
+	}
+	return n;
+}
+
 static void duplicar_seleccion(void) {
 	if (!doc || !nsel) return;
-	int s = sel_sec(); if (s < 0) return;
 	char *antes = snap();
-	int r = esc_nodo_duplicar(doc, s);
-	if (r < 0) { free(antes); return; }
-	char ruta[CAPI_RUTA_MAX]; snprintf(ruta, sizeof ruta, "%s", doc->sec[r].ruta);
-	commit(N_("Duplicar nodo"), antes, "");
-	sel_unica(ruta); tras_estructura();
-	registrar("capibara-editor: duplicado %s\n", ruta);
+	static char nuevas[MAXSEL][CAPI_RUTA_MAX];
+	int n = duplicar_nodos(nuevas);
+	if (!n) { free(antes); return; }
+	commit(n == 1 ? N_("Duplicar nodo") : N_("Duplicar nodos"), antes, "");
+	sel_limpiar();
+	for (int i = 0; i < n; ++i) sel_agregar(nuevas[i]);
+	tras_estructura();
+	for (int i = 0; i < n; ++i) registrar("capibara-editor: duplicado %s\n", nuevas[i]);
+}
+
+/* Flechas: mueven lo elegido 1 px (Mayús: una celda de la rejilla); las pulsaciones seguidas son un solo paso de deshacer */
+static void mover_con_flechas(int dx, int dy) {
+	if (!doc || !nsel) return;
+	char *antes = snap(); int n = 0; char primero[CAPI_RUTA_MAX] = "";
+	for (int i = 0; i < nsel; ++i) {
+		if (sel_tiene_ascendiente(sel[i])) continue;
+		Nodo *v = nodo_vivo(sel[i]); int s = esc_buscar_ruta(doc, sel[i]);
+		if (!v || s < 0 || !nodo_es2d(v)) continue;
+		char a[40], b[40], t[96]; fmt_n(a, sizeof a, v->x + (float)dx); fmt_n(b, sizeof b, v->y + (float)dy); snprintf(t, sizeof t, "%s %s", a, b);
+		aplicar_posicion_sin_xy(s); esc_prop_poner(doc, s, "posicion", t);
+		if (!n) snprintf(primero, sizeof primero, "%s", sel[i]);
+		++n;
+	}
+	if (!n) { free(antes); return; }
+	char clave[200]; snprintf(clave, sizeof clave, "flechas:%s:%d", sel[0], nsel);
+	commit(N_("Mover con flechas"), antes, clave);
+	recargar_vivo(); sincronizar_todo();
+	Nodo *v = nodo_vivo(primero);
+	if (v) { char a[40], b[40]; fmt_n(a, sizeof a, v->x); fmt_n(b, sizeof b, v->y); registrar("capibara-editor: flechas %s posicion %s %s (%d nodos)\n", primero, a, b, n); }
 }
 
 static void renombrar_seleccion(void) {
@@ -1220,9 +1281,10 @@ typedef struct { char ruta[CAPI_RUTA_MAX]; float x, y, rot, sx, sy, gx, gy, cx0,
 static Orig orig[MAXSEL]; static int norig;
 static bool gesto; static char *gesto_antes;
 
-static void gesto_iniciar(void) {
-	gesto = true; gesto_antes = snap(); norig = 0;
+static void gesto_iniciar(char *antes) {
+	gesto = true; gesto_antes = antes ? antes : snap(); norig = 0;
 	for (int i = 0; i < nsel && norig < MAXSEL; ++i) {
+		if (sel_tiene_ascendiente(sel[i])) continue;   /* el hijo de un elegido se mueve con su padre */
 		Nodo *n = nodo_vivo(sel[i]); if (!n || !nodo_es2d(n)) continue;
 		Orig *o = &orig[norig++];
 		snprintf(o->ruta, sizeof o->ruta, "%s", sel[i]);
@@ -1234,7 +1296,7 @@ static void gesto_iniciar(void) {
 	}
 }
 
-static float rej_f(float v) { return iman_on && vs.grade > 0 ? floorf(v / (float)vs.grade + 0.5f) * (float)vs.grade : v; }
+static float rej_f(float v) { return iman_on && !sin_iman() && vs.grade > 0 ? floorf(v / (float)vs.grade + 0.5f) * (float)vs.grade : v; }
 
 static void gesto_aplicar(int ev, int a, int b, int c, int d) {
 	if (norig < 1) return;
@@ -1264,6 +1326,7 @@ static void gesto_aplicar(int ev, int a, int b, int c, int d) {
 
 static void gesto_terminar(int ev) {
 	gesto = false;
+	bool dup = gesto_dup; gesto_dup = false;
 	char *antes = gesto_antes; gesto_antes = NULL;
 	if (!antes) return;
 	int cambios = 0;
@@ -1281,15 +1344,15 @@ static void gesto_terminar(int ev) {
 			esc_prop_poner(doc, s, "escala", t); ++cambios;
 		}
 	}
-	const char *nom = ev == EDVISTA_E_MOVER ? N_("Mover nodos") : ev == EDVISTA_E_ESCALAR ? N_("Escalar nodo") : N_("Girar nodo");
-	if (cambios) {
+	const char *nom = dup ? N_("Duplicar arrastrando") : ev == EDVISTA_E_MOVER ? N_("Mover nodos") : ev == EDVISTA_E_ESCALAR ? N_("Escalar nodo") : N_("Girar nodo");
+	if (cambios || dup) {
 		commit(nom, antes, "");
 		recargar_vivo();
 		Nodo *n = sel_nodo();
 		if (n) {
 			char a1[32], a2[32], a3[32], a4[32], a5[32];
 			fmt_n(a1, sizeof a1, n->x); fmt_n(a2, sizeof a2, n->y); fmt_n(a3, sizeof a3, n->rot); fmt_n(a4, sizeof a4, n->sx); fmt_n(a5, sizeof a5, n->sy);
-			registrar("capibara-editor: %s %s posicion %s %s rot %s escala %s %s\n", ev == EDVISTA_E_MOVER ? "movido" : ev == EDVISTA_E_ESCALAR ? "escalado" : "girado", sel[0], a1, a2, a3, a4, a5);
+			registrar("capibara-editor: %s %s posicion %s %s rot %s escala %s %s nsel %d\n", dup ? "duplicado-arrastrando" : ev == EDVISTA_E_MOVER ? "movido" : ev == EDVISTA_E_ESCALAR ? "escalado" : "girado", sel[0], a1, a2, a3, a4, a5, nsel);
 		}
 	} else free(antes);
 	sincronizar_todo();
@@ -1302,15 +1365,16 @@ static void vista_aviso(void *ctx, int ev, int a, int b, int c, int d, bool fim)
 		(void)b; (void)c;
 		if (a >= 0 && a < nlista) {
 			char r[CAPI_RUTA_MAX]; ruta_editable(lista[a], r, sizeof r);
-			if (d & 3) { int k = sel_indice(r); if (k >= 0) { memmove(sel[k], sel[k + 1], sizeof sel[0] * (size_t)(nsel - k - 1)); --nsel; } else sel_agregar(r); }
+			if (d & 1) { int k = sel_indice(r); if (k >= 0) { memmove(sel[k], sel[k + 1], sizeof sel[0] * (size_t)(nsel - k - 1)); --nsel; } else sel_agregar(r); }   /* Mayús: alterna */
+			else if (d & 2) sel_agregar(r);                                                                                                                         /* Ctrl: añade (y si ya estaba, se queda: Ctrl+arrastre duplica) */
 			else if (sel_indice(r) < 0) sel_unica(r);
 		} else if (!(d & 3)) sel_limpiar();
 		sincronizar_todo();
-		registrar("capibara-editor: sel %s\n", nsel ? sel[0] : "-");
+		registrar("capibara-editor: sel %s total %d\n", nsel ? sel[0] : "-", nsel);
 		break;
 	}
 	case EDVISTA_E_RET: {
-		sel_limpiar();
+		if (!(g_mods & 3)) sel_limpiar();   /* Mayús o Ctrl: el rectángulo añade a lo elegido */
 		for (int i = 0; i < nlista; ++i) {
 			Nodo *n = lista[i];
 			if (n == live || !nodo_es2d(n) || !(n->flags & F_VISIBLE)) continue;
@@ -1324,7 +1388,15 @@ static void vista_aviso(void *ctx, int ev, int a, int b, int c, int d, bool fim)
 	case EDVISTA_E_MOVER: case EDVISTA_E_ESCALAR: case EDVISTA_E_GIRAR: {
 		int esperado = ev == EDVISTA_E_MOVER ? HM_MOVER : ev == EDVISTA_E_ESCALAR ? HM_ESCALAR : HM_GIRAR;
 		if (modo != esperado || !nsel) { if (fim) sel_a_vista(); break; }
-		if (!gesto && !fim) gesto_iniciar();
+		if (!gesto && !fim) {
+			if (ev == EDVISTA_E_MOVER && (g_mods & 2)) {   /* Ctrl+arrastre: se arrastran copias y los originales se quedan */
+				char *antes = snap();
+				static char nuevas[MAXSEL][CAPI_RUTA_MAX];
+				int n = duplicar_nodos(nuevas);
+				if (n) { sel_limpiar(); for (int i = 0; i < n; ++i) sel_agregar(nuevas[i]); recargar_vivo(); gesto_dup = true; registrar("capibara-editor: duplicando-arrastrando %d\n", n); }
+				gesto_iniciar(antes);
+			} else gesto_iniciar(NULL);
+		}
 		if (gesto) gesto_aplicar(ev, a, b, c, d);
 		if (fim && gesto) gesto_terminar(ev);
 		break;
@@ -1354,16 +1426,54 @@ static void pintar_casilla(Nodo *m, int capa, int cs, int cx, int cy) {
 	}
 }
 
+/* casilla del mapa bajo un punto de la ventana (puede caer fuera del mapa); 0 si el mapa no se puede invertir */
+static int celda_en(Nodo *m, int sx, int sy, int *cx, int *cy) {
+	DMapa *d = m->d;
+	int wx, wy; edvista_para_mundo(&vs, sx, sy, &wx, &wy);
+	float mm[6]; nodo_matriz(m, mm);
+	float det = mm[0] * mm[3] - mm[1] * mm[2]; if (fabsf(det) < 1e-9f) return 0;
+	float dx = (float)wx - mm[4], dy = (float)wy - mm[5];
+	float lx = (mm[3] * dx - mm[2] * dy) / det, ly = (-mm[1] * dx + mm[0] * dy) / det;
+	*cx = (int)floorf(lx / (float)d->cw); *cy = (int)floorf(ly / (float)d->ch);
+	return 1;
+}
+
+static bool pint_rect;   /* Mayús+arrastre: rectángulo de relleno en vez de trazo */
+static int pint_rcx0, pint_rcy0;
+
+/* rectángulo de relleno en coordenadas del mundo (para dibujarlo en el lienzo) */
+static void relleno_actualizar(Nodo *m, int cx1, int cy1) {
+	DMapa *d = m->d; float mm[6]; nodo_matriz(m, mm);
+	int ax = pint_rcx0 < cx1 ? pint_rcx0 : cx1, bx = pint_rcx0 < cx1 ? cx1 : pint_rcx0, ay = pint_rcy0 < cy1 ? pint_rcy0 : cy1, by = pint_rcy0 < cy1 ? cy1 : pint_rcy0;
+	rel_x0 = (int)(mm[0] * (float)(ax * d->cw) + mm[4]); rel_y0 = (int)(mm[3] * (float)(ay * d->ch) + mm[5]);
+	rel_x1 = (int)(mm[0] * (float)((bx + 1) * d->cw) + mm[4]); rel_y1 = (int)(mm[3] * (float)((by + 1) * d->ch) + mm[5]);
+	rel_on = true;
+}
+static int pint_rcx1, pint_rcy1;
+
+/* rellena o borra el rectángulo de casillas; con la paleta de varias casillas el dibujo se repite como un mosaico */
+static void relleno_aplicar(Nodo *m, int capa, int cs) {
+	DMapa *d = m->d;
+	int ax = pint_rcx0 < pint_rcx1 ? pint_rcx0 : pint_rcx1, bx = pint_rcx0 < pint_rcx1 ? pint_rcx1 : pint_rcx0, ay = pint_rcy0 < pint_rcy1 ? pint_rcy0 : pint_rcy1, by = pint_rcy0 < pint_rcy1 ? pint_rcy1 : pint_rcy0;
+	int c0 = 0, f0 = 0, c1 = 0, f1 = 0;
+	if (!pint_borrar) edpaleta_selecao(&pal, &c0, &f0, &c1, &f1);
+	int pw = c1 - c0 + 1, ph = f1 - f0 + 1;
+	for (int y = ay; y <= by; ++y) for (int x = ax; x <= bx; ++x) {
+		if (x < 0 || y < 0 || x >= d->w || y >= d->h) continue;
+		int v = pint_borrar ? -1 : edpaleta_indice(&pal, c0 + (x - ax) % pw, f0 + (y - ay) % ph);
+		if (mapa_celda(m, capa, x, y) == v) continue;
+		esc_celda_poner(doc, cs, x, y, v, d->w, d->h);
+		mapa_poner(m, capa, x, y, v);
+		++pint_celdas;
+	}
+}
+
 static void pintar_en(int sx, int sy) {
 	Nodo *m = mapa_sel();
 	if (!m) return;
 	DMapa *d = m->d;
-	int wx, wy; edvista_para_mundo(&vs, sx, sy, &wx, &wy);
-	float mm[6]; nodo_matriz(m, mm);
-	float det = mm[0] * mm[3] - mm[1] * mm[2]; if (fabsf(det) < 1e-9f) return;
-	float dx = (float)wx - mm[4], dy = (float)wy - mm[5];
-	float lx = (mm[3] * dx - mm[2] * dy) / det, ly = (-mm[1] * dx + mm[0] * dy) / det;
-	int cx = (int)floorf(lx / (float)d->cw), cy = (int)floorf(ly / (float)d->ch);
+	int cx, cy; if (!celda_en(m, sx, sy, &cx, &cy)) return;
+	if (pint_rect) { pint_rcx1 = cx < 0 ? 0 : cx >= d->w ? d->w - 1 : cx; pint_rcy1 = cy < 0 ? 0 : cy >= d->h ? d->h - 1 : cy; relleno_actualizar(m, pint_rcx1, pint_rcy1); return; }
 	int capa = cur_capa < d->ncapas ? cur_capa : 0;
 	int ms = sel_sec(), cs[6];
 	if (ms < 0 || esc_capas(doc, ms, cs, 6) <= capa) return;
@@ -1386,17 +1496,29 @@ static bool pintar_empezar(const evento_t *e) {
 		recargar_vivo(); cur_capa = 0;
 	}
 	pintando = true; pint_borrar = modo == HM_BORRAR || (e->botoes & 2) != 0; pint_lcx = pint_lcy = -1000;
-	pintar_en(e->x, e->y);
+	pint_rect = (e->modificadores & 1) != 0;
+	if (pint_rect) {
+		m = mapa_sel(); if (!m) return true;   /* la escena se recargó si hubo que crear la primera capa: el nodo de antes ya no existe */
+		int cx, cy; DMapa *dm = m->d;
+		if (!celda_en(m, e->x, e->y, &cx, &cy)) cx = cy = 0;
+		pint_rcx0 = cx < 0 ? 0 : cx >= dm->w ? dm->w - 1 : cx; pint_rcy0 = cy < 0 ? 0 : cy >= dm->h ? dm->h - 1 : cy;
+		pint_rcx1 = pint_rcx0; pint_rcy1 = pint_rcy0; relleno_actualizar(m, pint_rcx1, pint_rcy1);
+	} else pintar_en(e->x, e->y);
 	return true;
 }
 
 static void pintar_terminar(void) {
-	pintando = false;
+	pintando = false; rel_on = false;
 	char *antes = pint_antes; pint_antes = NULL;
 	if (!antes) return;
-	commit(pint_borrar ? N_("Borrar casillas") : N_("Pintar casillas"), antes, "");
+	bool relleno = pint_rect; pint_rect = false;
+	if (relleno) {
+		Nodo *m = mapa_sel(); int ms = sel_sec(), cs[6];
+		if (m && ms >= 0) { DMapa *d = m->d; int capa = cur_capa < d->ncapas ? cur_capa : 0; if (esc_capas(doc, ms, cs, 6) > capa) { relleno_aplicar(m, capa, cs[capa]); nodo_moverse(m); } }
+	}
+	commit(relleno ? (pint_borrar ? N_("Borrar rectángulo de casillas") : N_("Rellenar casillas")) : pint_borrar ? N_("Borrar casillas") : N_("Pintar casillas"), antes, "");
 	if (pint_celdas) {
-		registrar("capibara-editor: %s %d casillas capa %d\n", pint_borrar ? "borradas" : "pintadas", pint_celdas, cur_capa);
+		registrar("capibara-editor: %s %d casillas capa %d\n", relleno ? (pint_borrar ? "borradas-rectangulo" : "rellenadas") : pint_borrar ? "borradas" : "pintadas", pint_celdas, cur_capa);
 		ce_con(CON_MSG, "%s: %d", pint_borrar ? _("Casillas borradas") : _("Casillas pintadas"), pint_celdas);
 	}
 }
@@ -1415,12 +1537,77 @@ static bool pincel_evento(const evento_t *e) {
 /* ---------------------------------------------------------------------------------------------------- arrastrar y soltar */
 static bool dnd_vista;
 
+enum { RC_NADA, RC_IMG, RC_SND, RC_ESC, RC_LUA };
+static int clase_recurso(const char *r) {
+	if (termina_en(r, ".png") || termina_en(r, ".bmp") || termina_en(r, ".jpg")) return RC_IMG;
+	if (termina_en(r, ".wav")) return RC_SND;
+	if (termina_en(r, ".esc")) return RC_ESC;
+	if (termina_en(r, ".lua")) return RC_LUA;
+	return RC_NADA;
+}
+
+/* el recurso que lleva el elemento arrastrado (rec_ruta), o NULL */
+static const char *recurso_de(const arrsol_item_t *it) {
+	if (it->tipo != TIPO_RECURSO) return NULL;
+	int k = it->dados[0] | (it->dados[1] << 8);
+	return k >= 0 && k < nrec ? rec_ruta[k] : NULL;
+}
+
+static void repintar_arbol(void) {
+	arvore_desenhar(jn, &arv);
+	if (dnd_arbol_fila >= 0) {
+		int vis = 0; for (int i = 0; i < dnd_arbol_fila; ++i) if (arvore_visivel(&arv, i)) ++vis;
+		int y = arv.y + 2 + (vis - arv.topo) * 20;
+		if (y >= arv.y && y + 20 <= arv.y + arv.a) g_moldura(jn, arv.x + 1, y, arv.l - 2, 20, mod_tema.acento);
+	}
+	jan_mostrar_area(jn, arv.x, arv.y, arv.l, arv.a);
+}
+
+/* Crea el nodo que corresponde a un recurso: imagen -> Sprite, sonido -> ReproductorAudio, escena -> instancia.
+ * lx, ly: posición local (solo si con_pos y no es un sonido). Devuelve la sección o -1; su ruta queda en out. */
+static int nodo_de_recurso(const char *ruta, const char *padre, bool con_pos, int lx, int ly, char *out, size_t no) {
+	int clase = clase_recurso(ruta);
+	const char *base = strrchr(ruta, '/'); base = base ? base + 1 : ruta;
+	char nom[CAPI_NOME_MAX]; snprintf(nom, sizeof nom, "%s", base); char *pt = strrchr(nom, '.'); if (pt) *pt = 0;
+	for (char *c = nom; *c; ++c) if (!isalnum((unsigned char)*c) && *c != '_') *c = '_';
+	if (!nom[0]) snprintf(nom, sizeof nom, "Nodo");
+	if (nom[0] >= 'a' && nom[0] <= 'z') nom[0] = (char)(nom[0] - 32);
+	int s = -1; char q[200];
+	if (clase == RC_IMG) { s = esc_nodo_nuevo(doc, CAPI_TIPOS[T_SPRITE], nom, padre, -1); if (s >= 0) { snprintf(q, sizeof q, "\"%s\"", ruta); esc_prop_poner(doc, s, "textura", q); } }
+	else if (clase == RC_SND) { s = esc_nodo_nuevo(doc, CAPI_TIPOS[T_AUDIO], nom, padre, -1); if (s >= 0) { snprintf(q, sizeof q, "\"%s\"", ruta); esc_prop_poner(doc, s, "sonido", q); } }
+	else if (clase == RC_ESC) { if (!strcmp(ruta, esc_rel)) return -1; s = esc_instancia_nueva(doc, ruta, nom, padre, -1); }
+	if (s < 0) return -1;
+	if (con_pos && clase != RC_SND) { char t[64]; snprintf(t, sizeof t, "%d %d", lx, ly); esc_prop_poner(doc, s, "posicion", t); }
+	snprintf(out, no, "%s", doc->sec[s].ruta);
+	return s;
+}
+
 static bool alvo_arbol(void *ctx, int fase, const arrsol_item_t *it, int x, int y) {
 	(void)ctx;
-	if (it->tipo != TIPO_NODO) return false;
+	const char *rec_r = recurso_de(it);
+	if (it->tipo != TIPO_NODO && !rec_r) return false;
+	int fila = arbol_fila_en(y);
+	if (rec_r) {   /* un recurso sobre un nodo: pasa a ser hijo suyo (las instancias no admiten hijos) */
+		int clase = clase_recurso(rec_r);
+		bool ok = (clase == RC_IMG || clase == RC_SND || clase == RC_ESC) && fila >= 0 && doc->sec[arv_sec[fila]].clase != ES_INSTANCIA;
+		if (fase == ARRSOL_SAI) { if (dnd_arbol_fila >= 0) { dnd_arbol_fila = -1; repintar_arbol(); } return false; }
+		if (fase != ARRSOL_SOLTA) {
+			int nueva = ok ? fila : -1;
+			if (nueva != dnd_arbol_fila) { dnd_arbol_fila = nueva; repintar_arbol(); }
+			return ok;
+		}
+		dnd_arbol_fila = -1;
+		if (!ok) return false;
+		const char *padre = doc->sec[arv_sec[fila]].ruta;
+		char *antes = snap(); char nueva[CAPI_RUTA_MAX];
+		if (nodo_de_recurso(rec_r, padre, false, 0, 0, nueva, sizeof nueva) < 0) { free(antes); return false; }
+		commit(clase == RC_IMG ? N_("Añadir sprite") : clase == RC_SND ? N_("Añadir sonido") : N_("Instanciar escena"), antes, "");
+		sel_unica(nueva); tras_estructura();
+		registrar("capibara-editor: soltado-arbol %s en %s como %s\n", rec_r, padre, nueva);
+		return true;
+	}
 	if (fase != ARRSOL_SOLTA) return true;
 	int from = it->dados[0] | (it->dados[1] << 8);
-	int fila = arbol_fila_en(y);
 	if (fila < 0 || from < 0 || from >= doc->nsec) return false;
 	int destino = arv_sec[fila];
 	if (destino == from) return false;
@@ -1447,34 +1634,77 @@ static bool alvo_arbol(void *ctx, int fase, const arrsol_item_t *it, int x, int 
 	return true;
 }
 
+/* tamaño en el mundo de lo que se suelta (para el fantasma): las imágenes, su tamaño; lo demás, solo un punto */
+static void fantasma_poner(const char *ruta, int wx, int wy) {
+	int clase = clase_recurso(ruta), w = 0, h = 0;
+	if (clase == RC_IMG) { Textura *t = rec_textura(ruta); if (t) { w = t->w; h = t->h; } }
+	const char *base = strrchr(ruta, '/'); base = base ? base + 1 : ruta;
+	char nom[40]; snprintf(nom, sizeof nom, "%s", base);
+	if (gh_on && gh_x == wx && gh_y == wy) return;
+	gh_on = true; gh_x = wx; gh_y = wy; gh_w = w; gh_h = h; gh_centrado = 1; u8_l1(gh_nom, nom, sizeof gh_nom);
+	registrar("capibara-editor: fantasma %s en %d %d tam %d %d\n", ruta, wx, wy, w, h);
+	edvista_desenhar(jn, &vs);
+}
+
 static bool alvo_vista(void *ctx, int fase, const arrsol_item_t *it, int x, int y) {
 	(void)ctx;
-	if (it->tipo != TIPO_RECURSO) return false;
-	int k = it->dados[0] | (it->dados[1] << 8);
-	if (k < 0 || k >= nrec) return false;
-	const char *ruta = rec_ruta[k];
-	int png = termina_en(ruta, ".png") || termina_en(ruta, ".bmp") || termina_en(ruta, ".jpg"), esc = termina_en(ruta, ".esc");
-	if (!png && !esc) return false;
-	if (fase == ARRSOL_SAI) { dnd_vista = false; return false; }
-	if (fase == ARRSOL_ENTRA) { dnd_vista = true; return true; }
-	if (fase == ARRSOL_MOVE) return true;
-	dnd_vista = false;
+	const char *ruta = recurso_de(it);
+	if (!ruta) return false;
+	int clase = clase_recurso(ruta);
+	if (clase != RC_IMG && clase != RC_SND && clase != RC_ESC) return false;
+	if (fase == ARRSOL_SAI) { dnd_vista = false; if (gh_on) { gh_on = false; edvista_desenhar(jn, &vs); } return false; }
 	int wx, wy; edvista_para_mundo(&vs, x, y, &wx, &wy);
-	char *antes = snap(); char t[64]; snprintf(t, sizeof t, "%d %d", snap_rejilla(wx), snap_rejilla(wy));
-	const char *base = strrchr(ruta, '/'); base = base ? base + 1 : ruta;
-	char nom[CAPI_NOME_MAX]; snprintf(nom, sizeof nom, "%s", base); char *pt = strrchr(nom, '.'); if (pt) *pt = 0;
-	for (char *c = nom; *c; ++c) if (!isalnum((unsigned char)*c) && *c != '_') *c = '_';
-	if (!nom[0]) snprintf(nom, sizeof nom, "Nodo");
-	if (nom[0] >= 'a' && nom[0] <= 'z') nom[0] = (char)(nom[0] - 32);
-	int s; const char *padre = nsel ? sel[0] : ".";
-	if (png) { s = esc_nodo_nuevo(doc, "Sprite", nom, padre, -1); if (s >= 0) { char q[200]; snprintf(q, sizeof q, "\"%s\"", ruta); esc_prop_poner(doc, s, "textura", q); } }
-	else { if (!strcmp(ruta, esc_rel)) { free(antes); return false; } s = esc_instancia_nueva(doc, ruta, nom, padre, -1); }
-	if (s < 0) { free(antes); return false; }
-	esc_prop_poner(doc, s, "posicion", t);
-	char nueva[CAPI_RUTA_MAX]; snprintf(nueva, sizeof nueva, "%s", doc->sec[s].ruta);
-	commit(png ? N_("Añadir sprite") : N_("Instanciar escena"), antes, "");
+	wx = snap_rejilla(wx); wy = snap_rejilla(wy);
+	if (fase == ARRSOL_ENTRA || fase == ARRSOL_MOVE) { dnd_vista = true; fantasma_poner(ruta, wx, wy); return true; }
+	dnd_vista = false; gh_on = false;
+	char *antes = snap();
+	/* padre: el nodo elegido si es un agrupador; si es otra cosa (un sprite recién soltado), su mismo padre; si no hay, la raíz */
+	char padre_b[CAPI_RUTA_MAX] = "."; const char *padre = padre_b;
+	if (nsel && sel_sec() >= 0) {
+		Nodo *pv = sel_nodo();
+		if (pv && (pv->tipo == T_NODO || pv->tipo == T_NODO2D) && doc->sec[sel_sec()].clase != ES_INSTANCIA) snprintf(padre_b, sizeof padre_b, "%s", sel[0]);
+		else if (doc->sec[sel_sec()].padre[0]) snprintf(padre_b, sizeof padre_b, "%s", doc->sec[sel_sec()].padre);
+	}
+	float gx = 0, gy = 0; Nodo *pn_ = strcmp(padre, ".") ? nodo_vivo(padre) : NULL; if (pn_) nodo_pos_global(pn_, &gx, &gy);
+	char nueva[CAPI_RUTA_MAX];
+	if (nodo_de_recurso(ruta, padre, true, wx - (int)gx, wy - (int)gy, nueva, sizeof nueva) < 0) { free(antes); return false; }
+	commit(clase == RC_IMG ? N_("Añadir sprite") : clase == RC_SND ? N_("Añadir sonido") : N_("Instanciar escena"), antes, "");
 	sel_unica(nueva); tras_estructura();
 	registrar("capibara-editor: soltado %s en %d %d como %s\n", ruta, wx, wy, nueva);
+	return true;
+}
+
+/* un recurso sobre una propiedad de ruta del inspector (textura, sonido, guion) la asigna */
+static int ins_fila_destino(const char *rec_r, int x, int y) {
+	int i = inspetor_prop_en(&ins, x, y), clase = clase_recurso(rec_r);
+	if (i < 0 || i >= nfilas || meta[i].clase != RK_PROP || meta[i].pi.tipo != PK_TEXT || props[i].desab) return -1;
+	int r = meta[i].pi.ruta;
+	return (r == 1 && clase == RC_IMG) || (r == 2 && clase == RC_SND) || (r == 3 && clase == RC_LUA) ? i : -1;
+}
+
+static void repintar_inspector(void) {
+	inspetor_desenhar(jn, &ins);
+	if (dnd_ins_fila >= 0) g_moldura(jn, ins.x + 1, dnd_ins_fila, ins.l - 2, INS_FILA, mod_tema.acento);
+	jan_mostrar_area(jn, ins.x, ins.y, ins.l, ins.a);
+}
+
+static bool alvo_inspetor(void *ctx, int fase, const arrsol_item_t *it, int x, int y) {
+	(void)ctx;
+	const char *r = recurso_de(it);
+	if (!r) return false;
+	if (fase == ARRSOL_SAI) { if (dnd_ins_fila >= 0) { dnd_ins_fila = -1; repintar_inspector(); } return false; }
+	int i = ins_fila_destino(r, x, y);
+	if (fase != ARRSOL_SOLTA) {
+		int fy = i >= 0 ? ins.y + 1 + ((y - ins.y - 1) / INS_FILA) * INS_FILA : -1;
+		if (fy != dnd_ins_fila) { dnd_ins_fila = fy; repintar_inspector(); }
+		return i >= 0;
+	}
+	dnd_ins_fila = -1;
+	if (i < 0) return false;
+	u8_l1(props[i].texto, r, sizeof props[i].texto);
+	registrar("capibara-editor: soltado-inspector %s en %s\n", r, props[i].nome);
+	ins_mudou(NULL, &ins, i);
+	cargar_inspetor();
 	return true;
 }
 
@@ -1482,6 +1712,7 @@ static void registrar_alvos(void) {
 	arrsol_alvos_limpar();
 	arrsol_alvo(arv.x, arv.y, arv.l, arv.a, alvo_arbol, NULL);
 	arrsol_alvo(vs.x, vs.y, vs.l, vs.a, alvo_vista, NULL);
+	arrsol_alvo(ins.x, ins.y, ins.l, ins.a, alvo_inspetor, NULL);
 }
 
 /* ---------------------------------------------------------------------------------------------------- menús */
@@ -1598,7 +1829,15 @@ static void redibujar(void) {
 	if (cod_cambiado()) strncat(t, " *", sizeof t - strlen(t) - 1);
 	titulo_panel(H_CODIGO, t);
 	int x, y, l, a;
-	if (paineis_rect(&pn, H_ARBOL, &x, &y, &l, &a)) arvore_desenhar(jn, &arv);
+	if (paineis_rect(&pn, H_ARBOL, &x, &y, &l, &a)) {
+		arvore_desenhar(jn, &arv);
+		if (nsel > 1) for (int i = 0; i < narv; ++i) {   /* la selección múltiple: una moldura por fila elegida */
+			if (sel_indice(doc->sec[arv_sec[i]].ruta) < 0 || !arvore_visivel(&arv, i)) continue;
+			int vis = 0; for (int q = 0; q < i; ++q) if (arvore_visivel(&arv, q)) ++vis;
+			int fy = arv.y + 2 + (vis - arv.topo) * 20;
+			if (fy >= arv.y && fy + 20 <= arv.y + arv.a) g_moldura(jn, arv.x + 1, fy, arv.l - 2, 20, mod_tema.acento);
+		}
+	}
 	if (paineis_rect(&pn, H_VISTA, &x, &y, &l, &a)) edvista_desenhar(jn, &vs);
 	if (paineis_rect(&pn, H_CODIGO, &x, &y, &l, &a) && l > 0 && a > TITULO_A) codigo_desenhar(jn, cod);
 	if (paineis_rect(&pn, H_INSPETOR, &x, &y, &l, &a)) inspetor_desenhar(jn, &ins);
@@ -1778,10 +2017,13 @@ int editor_principal(int argc, char **argv) {
 		if (jan_redimensionar(jn, &e)) { layout(); redibujar(); log_posiciones(); continue; }
 		if (e.tipo == EV_TEMA) { redibujar(); continue; }
 
+		g_mods = (int)(e.modificadores & 3);
+		if (e.tipo == EV_CLIQUE && (e.botoes & 1)) shift_inicio = (e.modificadores & 1) != 0;
+		if (e.tipo == EV_SOLTOU) ultimo_cmd = NULL;   /* cada arrastre (también el de un número del inspector) es un paso de deshacer */
 		registrar_alvos();
 		int dd = arrsol_tratar(jn, &e);
 		if (dd != ARRSOL_NADA) {
-			if (dd == ARRSOL_FIM || dd == ARRSOL_CANCELOU) { dnd_vista = false; redibujar(); }
+			if (dd == ARRSOL_FIM || dd == ARRSOL_CANCELOU) { dnd_vista = false; gh_on = false; dnd_arbol_fila = dnd_ins_fila = -1; redibujar(); }
 			continue;
 		}
 
@@ -1811,9 +2053,24 @@ int editor_principal(int argc, char **argv) {
 			else if (k == TECLA_DELETE && (foco == FO_ARBOL || foco == FO_VISTA)) a = A_BORRAR;
 			else if (k == TECLA_HOME && foco == FO_VISTA) a = A_RESTABLECER;
 			if (a != A_NADA) { ejecutar_accion(a); redibujar(); continue; }
+			if (foco == FO_VISTA && !ctrl && nsel && (k == TECLA_ESQUERDA || k == TECLA_DIREITA || k == TECLA_CIMA || k == TECLA_BAIXO)) {
+				int paso = (e.modificadores & 1) ? (vs.grade > 0 ? vs.grade : 16) : 1;
+				mover_con_flechas(k == TECLA_ESQUERDA ? -paso : k == TECLA_DIREITA ? paso : 0, k == TECLA_CIMA ? -paso : k == TECLA_BAIXO ? paso : 0);
+				redibujar(); continue;
+			}
 		}
 		if (e.tipo == EV_CLIQUE && (e.botoes & 1)) {
 			usar_foco(foco_en(e.x, e.y));
+			if (foco == FO_ARBOL && (e.modificadores & 3)) {   /* Mayús o Ctrl + clic: alterna el nodo en la selección múltiple */
+				int fila = arbol_fila_en(e.y);
+				if (fila >= 0 && e.x > arv.x + 22 && arv_sec[fila] != esc_buscar_ruta(doc, ".")) {
+					const char *r = doc->sec[arv_sec[fila]].ruta; int k = sel_indice(r);
+					if (k >= 0) { memmove(sel[k], sel[k + 1], sizeof sel[0] * (size_t)(nsel - k - 1)); --nsel; } else sel_agregar(r);
+					sincronizar_todo();
+					registrar("capibara-editor: arbol multi %s total %d\n", r, nsel);
+					redibujar(); continue;
+				}
+			}
 			if (foco == FO_ARBOL) {
 				int fila = arbol_fila_en(e.y);
 				if (fila >= 0 && e.x > arv.x + 22 && arv_sec[fila] != esc_buscar_ruta(doc, ".")) {

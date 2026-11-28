@@ -7,6 +7,7 @@
  * archivos y, por último, la terminal. Todo cabe en pocas líneas de pantalla: en
  * el G470 el mapa de memoria grande empujaba el saludo hacia afuera (error 1). */
 #include "rastro.h"
+#include "vigia.h"
 #include "kconf.h"
 #include "bootinfo.h"
 #include "acel2d.h"
@@ -46,6 +47,7 @@
 #include "rede.h"
 #include "wc.h"
 #include "modos_video.h"
+#include "video.h"
 #include "aleatorio.h"
 #include "msr.h"
 #include "versao.h"
@@ -241,7 +243,7 @@ void inicio_kernel(uint32_t magico, info_boot_t *bi)
     info_boot = *bi;
     /* D264: el cargador UEFI deja la cabecera en su zona y lo dice en cab_end; la etapa 2
      * por BIOS deja cab_end a cero y la cabecera en 0x7E00, como siempre. */
-    if (info_boot.versao < 2) { info_boot.firmware = FIRMWARE_BIOS; info_boot.cab_end = 0; info_boot.rsdp = 0; info_boot.smbios = 0; }
+    if (info_boot.versao < 2) { info_boot.firmware = FIRMWARE_BIOS; info_boot.cab_end = 0; info_boot.rsdp = 0; info_boot.smbios = 0; info_boot.vesa_fb_pag_alta = 0; }
     const uint8_t *cab = (const uint8_t *)CABECALHO_BOOT_END(&info_boot);
     imagem_bytes = *(const uint32_t *)(cab + 48) * 512;   /* CAB_IMG_SETORES, todavía en la memoria baja */
     /* D181: más las particiones del sistema (la de juegos), CAB_SIS_SETORES. Una imagen
@@ -273,6 +275,7 @@ void inicio_kernel(uint32_t magico, info_boot_t *bi)
     int_liga();
     hw_medir_tsc();       /* 100 ms: TSC contra el PIT (D041) */
     paginacao_escolher_modo();   /* D349: PAE o no y NX, antes de las zonas de memoria (la superior solo con PAE) */
+    video_fb_alto_preparar();    /* D510: el framebuffer del GOP por encima de 4 GB, si hay PAE */
     memfisica_iniciar();
     isa_dma_reservar();   /* D302: 128 KB bajo 16 MB para el DMA ISA, antes de que se gaste la memoria baja */
     paginacao_iniciar();
@@ -349,6 +352,7 @@ void inicio_kernel(uint32_t magico, info_boot_t *bi)
     }
     rastro_iniciar();   /* depuración: las marcas del arranque anterior (si hubo reinicio en caliente) y empieza */
     fpu_iniciar();
+    vigia_iniciar();   /* D493: la excepción 1 y los registros de depuración (vigía de la pila de los drivers v4) */
     aleatorio_iniciar();   /* después del TSC medido y antes de la red (ISN del TCP, D061) */
     rapido_iniciar();   /* rep movsd o SSE2 para los gráficos: mide y elige (D042) */
     /* D195: 2D por la GPU (copiar y rellenar rectángulos): elige el acelerador por

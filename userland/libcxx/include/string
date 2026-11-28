@@ -25,6 +25,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <stdexcept>
+#include <functional>
 
 namespace std {
 
@@ -615,6 +616,10 @@ inline double stod(const string &s, size_t *idx = nullptr)
     return v;
 }
 inline float stof(const string &s, size_t *idx = nullptr) { return (float)stod(s, idx); }
+
+template <> struct hash<string> {   // D520: para unordered_map<string, ...>
+    size_t operator()(const string &s) const noexcept { return detalhe_hash::bytes(s.data(), s.size()); }
+};
 
 } // namespace std
 

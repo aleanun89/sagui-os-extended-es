@@ -1421,7 +1421,7 @@ static int janela(const char *disco_part, bool part)
         /* título (24) y barra de tareas: se dejan 100 px de la pantalla */
         if (v.altura > 200 && alto > (int)v.altura - 100) alto = (int)v.altura - 100;
         if (alto < 300) alto = 300;
-        if (alto > 900) alto = 900;
+        if (alto > JANELA_ALT_MAX) alto = JANELA_ALT_MAX;   /* el kernel no da más (700): con 1080 de pantalla y muchas particiones fallaba (U7411) */
     }
     j = jan_abrir("Discos", part ? 900 : 700, part ? 600 : alto);
     if (!j) { imprimir("discos: no se pudo abrir la ventana (¿hay escritorio?)\n"); return 1; }

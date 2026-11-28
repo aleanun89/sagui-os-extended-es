@@ -956,23 +956,29 @@ static void entrar(TzMundo *m, TzId i)
 	tz_parar(m, i);
 }
 
+/* la unidad i sale del contenedor j (edificio o barco) a una casilla libre de su borde; 0 si no cabe */
+static int sair_de(TzMundo *m, TzId j, TzId i)
+{
+	TzObj *t = &m->obj[j], *q = &m->obj[i];
+	int r[4], x, y;
+	tz_obj_ret(m, t, r);
+	if (!tz_lugar_livre(m, tz_obj_capa(m, q) == TZ_CAPA_AR ? TZ_CAPA_AR : TZ_CAPA_TERRA, q->dono, r, &x, &y)) return 0;
+	q->flags &= ~(uint32_t)TZ_F_DENTRO;
+	q->dentro_de = TZ_NENHUM;
+	q->cx = (int16_t)x; q->cy = (int16_t)y;
+	q->px = x * TZ_SUB + TZ_SUB / 2; q->py = y * TZ_SUB + TZ_SUB / 2;
+	tz_marcar(m, i, 1);
+	if (t->ndentro) t->ndentro--;
+	tz_ev(m, TZ_EV_CRIADO, q->dono, i, j, x, y, q->classe, 0);
+	return 1;
+}
+
 static void descarregar(TzMundo *m, TzId j)
 {
-	TzObj *t = &m->obj[j];
-	int r[4];
-	tz_obj_ret(m, t, r);
 	for (int i = 0; i < m->nobj; ++i) {
-		TzObj *q = &m->obj[i];
-		if (q->dentro_de != j) continue;
-		int x, y;
-		if (!tz_lugar_livre(m, tz_obj_capa(m, q) == TZ_CAPA_AR ? TZ_CAPA_AR : TZ_CAPA_TERRA, q->dono, r, &x, &y)) break;
-		q->flags &= ~(uint32_t)TZ_F_DENTRO;
-		q->dentro_de = TZ_NENHUM;
-		q->cx = (int16_t)x; q->cy = (int16_t)y;
-		q->px = x * TZ_SUB + TZ_SUB / 2; q->py = y * TZ_SUB + TZ_SUB / 2;
-		tz_marcar(m, i, 1);
-		if (t->ndentro) t->ndentro--;
-		tz_ev(m, TZ_EV_CRIADO, q->dono, i, j, x, y, q->classe, 0);
+		const TzObj *q = &m->obj[i];
+		if (q->dentro_de != j || !(q->flags & TZ_F_DENTRO)) continue;
+		if (!sair_de(m, j, i)) break;
 	}
 }
 
@@ -1015,6 +1021,13 @@ void tz_ator_tic(TzMundo *m, TzId i)
 		if (o->classe == TZC_COW && o->mana < o->mana_max && m->tic % TZ_TICS_SEG == 0) o->mana++;
 		return;
 	case TZ_O_MOVER: case TZ_O_EXPLORAR: case TZ_O_FUGIR: {
+		/* clic derecho con Ctrl o Mayús: va atacando lo que vea por el camino (procurar_e_atacar guarda esta orden para retomarla) */
+		if (a->ordem.tipo == TZ_O_MOVER && (a->ordem.modo & TZ_MODO_CAMINHO) && o->ataque && o->classe != TZC_PEON && o->classe != TZC_TRADER &&
+		    ((m->tic + (uint32_t)i) & 7) == 0) {
+			int raio = o->visao ? o->visao : 5;
+			if (alcance_de(m, o) > raio) raio = alcance_de(m, o);
+			if (procurar_e_atacar(m, i, raio)) return;
+		}
 		int r = mover_cel(m, i, a->ordem.x, a->ordem.y, 0);
 		if (r != 0) proxima(m, i);
 		return;
@@ -1413,6 +1426,13 @@ void tz_aplicar_comando(TzMundo *m, const TzComando *c)
 	case TZ_C_RENDIR:
 		m->reino[k].rendido = 1;
 		return;
+	case TZ_C_SAIR: {
+		/* gameplay.rs leave_holder: la unidad valor sale del contenedor ids[0], que es de quien manda */
+		TzId h = c->nids ? c->ids[0] : TZ_NENHUM, q = c->valor;
+		if (!meu(m, c, h) || q < 0 || q >= m->nobj || m->obj[q].dentro_de != h || !(m->obj[q].flags & TZ_F_DENTRO)) return;
+		if (!sair_de(m, h, q)) tz_falha("no hay sitio para salir");
+		return;
+	}
 	case TZ_C_EMPRESTAR: case TZ_C_DEVOLVER: case TZ_C_TROCAR: case TZ_C_CONTRATAR: case TZ_C_CRUZADA: case TZ_C_CONVERTIR: case TZ_C_VENDER: case TZ_C_APOSTAR: case TZ_C_TRIBUTO: case TZ_C_ALMA: case TZ_C_FABRICAR: case TZ_C_COMPRAR:
 		tz_negocio_comando(m, c);
 		return;

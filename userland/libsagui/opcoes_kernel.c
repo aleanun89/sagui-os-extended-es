@@ -28,6 +28,7 @@ static const texto_op_t textos[] = {
     { "volcado_gpu", N_("Volcado a pantalla por la GPU"), N_("La tarjeta copia el escritorio de la RAM a la pantalla (Radeon X1000). Solo se usa si su autoprueba pasa; con «no», lo copia la CPU.") },
     { "gpu_energia", N_("Energía de la GPU al arrancar"), N_("BIOS (no tocar los relojes), bajo, alto o dinámico (bajo en reposo y alto con el 3D o el volcado trabajando). Automático: dinámico en tarjetas confirmadas, BIOS en las demás (Radeon X1000).") },
     { "vuelta_gpu", N_("Cuadro 3D a la RAM por la GPU"), N_("La tarjeta trae cada cuadro del 3D a la ventana del programa sin que la CPU lea la memoria de vídeo (Radeon X1000). Solo se usa si su autoprueba pasa; con «no», lo lee la CPU.") },
+    { "msi", N_("Interrupciones por mensaje (MSI)"), N_("El USB 3.0 y el sonido avisan con un mensaje al procesador, sin línea de interrupción (los portátiles UEFI recientes no les dan una). Cada uno solo lo usa si su autoprueba pasa; con «no», todo como antes (línea o sondeo).") },
 };
 
 static const texto_op_t *texto_de(const char *nome)

@@ -68,6 +68,9 @@ static const kconf_op_t ops[] = {
      * «auto» del gobernador); 0 (automático) = dinámico si la tarjeta está confirmada, si no bios. gpu_energia.c lo
      * lee con kconf_valor(); el modo rescate y Mayús al arrancar no lo aplican. */
     { "gpu_energia",        KC_GPU_ENERGIA,        KCONF_LISTA, 0, 0,                              0, 1, 4 },
+    /* v8.5.8 (D519): las interrupciones por mensaje (MSI/MSI-X) de los dispositivos PCI. msi.c lo lee con
+     * kconf_cab(CAB_IRQ_OPC). Encendido de serie: cada driver solo lo usa si su autoprueba pasa. */
+    { "msi",                KC_MSI,                KCONF_SINO,  CAB_IRQ_OPC,   CAB_IRQ_SIN_MSI,        0, 0, 1 },
 };
 #define N_OPS ((int)(sizeof ops / sizeof ops[0]))
 

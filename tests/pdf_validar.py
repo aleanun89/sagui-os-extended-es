@@ -65,7 +65,7 @@ def analizar(datos):
         datos_img = flujo
         if filtro == "FlateDecode":
             datos_img = zlib.decompress(flujo)
-            assert len(datos_img) == w * h * (1 if cs == "DeviceGray" else 3), "el flujo de la imagen no mide ancho x alto x componentes"
+            assert len(datos_img) == w * h * (1 if cs == "DeviceGray" else 4 if cs == "DeviceCMYK" else 3), "el flujo de la imagen no mide ancho x alto x componentes"
         else:
             assert flujo[:2] == b"\xff\xd8", "una imagen DCTDecode debe empezar por FFD8"
         imagenes.append(dict(obj=i, ancho=w, alto=h, filtro=filtro, espacio=cs, datos=datos_img, bruto=flujo))
@@ -169,3 +169,124 @@ def validar_externo(ruta):
         r = subprocess.run(["pdftotext", ruta, "-"], capture_output=True, text=True)
         res["pdftotext"] = (r.returncode, r.stdout)
     return res or None
+
+
+# ---------------------------------------------------------------- reglas básicas de PDF/X (D498)
+
+def _ref(cuerpo, clave):
+    m = re.search(rb"/" + clave + rb" (\d+) 0 R", cuerpo)
+    return int(m.group(1)) if m else None
+
+
+def analizar_icc(d):
+    """Cabecera, tabla de etiquetas y tablas lut8 de un perfil ICC v2: devuelve un diccionario y falla con AssertionError si está mal formado."""
+    import struct
+    assert len(d) >= 132, "perfil ICC demasiado corto"
+    tam, = struct.unpack(">I", d[:4])
+    assert tam == len(d), f"el tamaño de la cabecera ({tam}) no es el del perfil ({len(d)})"
+    assert d[36:40] == b"acsp", "falta la firma «acsp»"
+    ver = d[8]
+    assert ver in (2, 4), f"versión ICC {ver}"
+    n, = struct.unpack(">I", d[128:132])
+    assert 3 <= n <= 40, "número de etiquetas absurdo"
+    etiq = {}
+    for i in range(n):
+        f, off, tm = struct.unpack(">4sII", d[132 + 12 * i:144 + 12 * i])
+        assert off % 4 == 0 and off + tm <= len(d), f"la etiqueta {f} se sale del perfil"
+        etiq[f] = d[off:off + tm]
+    for obl in (b"desc", b"cprt", b"wtpt"):
+        assert obl in etiq, f"falta la etiqueta {obl}"
+    r = dict(clase=d[12:16], espacio=d[16:20], pcs=d[20:24], version=ver, etiquetas=sorted(etiq))
+    if d[12:16] == b"prtr":
+        assert b"A2B0" in etiq and b"B2A0" in etiq, "un perfil de salida lleva A2B0 y B2A0"
+        for nombre, entra, sale in ((b"A2B0", 4, 3), (b"B2A0", 3, 4)):
+            t = etiq[nombre]
+            assert t[:4] == b"mft1", "se esperaba lut8"
+            ec, sc, pts = t[8], t[9], t[10]
+            assert (ec, sc) == (entra, sale), f"{nombre}: {ec} entradas y {sc} salidas"
+            assert len(t) == 48 + 256 * ec + pts ** ec * sc + 256 * sc, f"{nombre}: tamaño de la tabla"
+    else:
+        for obl in (b"rXYZ", b"gXYZ", b"bXYZ", b"rTRC", b"gTRC", b"bTRC"):
+            assert obl in etiq, f"falta {obl}"
+    return r
+
+
+def validar_pdfx(datos, perfil):
+    """Comprueba lo que se puede verificar sin una herramienta oficial de PDF/X (no hay un validador libre): perfil «x4» o «x1a».
+    Devuelve un diccionario con lo hallado (versión, perfil ICC, imágenes, etc.)."""
+    import xml.etree.ElementTree as ET
+    info = analizar(datos)
+    obj = info["objetos"]
+    x1a = perfil == "x1a"
+    assert datos.startswith(b"%PDF-1.4\n" if x1a else b"%PDF-1.6\n"), "versión de PDF de la cabecera"
+    m = re.search(rb"/ID \[<([0-9A-Fa-f]{32})> <([0-9A-Fa-f]{32})>\]", datos)
+    assert m, "falta el /ID del trailer (16 bytes)"
+    ver = b"PDF/X-1a:2003" if x1a else b"PDF/X-4"
+    inf = obj[_ref(datos[datos.rindex(b"trailer"):], b"Info")]
+    for clave in (rb"/Title \(", rb"/CreationDate \(D:\d{14}Z\)", rb"/ModDate \(D:\d{14}Z\)", rb"/Trapped /False"):
+        assert re.search(clave, inf), f"Info sin {clave.decode()}"
+    assert b"/GTS_PDFXVersion (" + ver + b")" in inf, "Info: GTS_PDFXVersion"
+    assert (b"/GTS_PDFXConformance (" + ver + b")" in inf) == x1a, "GTS_PDFXConformance solo en X-1a"
+    cat = obj[1]
+    oi = obj[int(re.search(rb"/OutputIntents \[(\d+) 0 R\]", cat).group(1))]
+    assert b"/Type /OutputIntent" in oi and b"/S /GTS_PDFX" in oi, "OutputIntent de tipo GTS_PDFX"
+    cond = re.search(rb"/OutputConditionIdentifier \(([^)]+)\)", oi)
+    assert cond, "falta OutputConditionIdentifier"
+    icc_obj = obj[_ref(oi, b"DestOutputProfile")]
+    icc = _flujo(icc_obj)
+    assert b"/N 4" in icc_obj, "el perfil de salida es de cuatro componentes"
+    icc_info = analizar_icc(icc)
+    assert icc_info["espacio"] == b"CMYK", "el perfil de salida es CMYK"
+    meta = obj[_ref(cat, b"Metadata")]
+    assert b"/Type /Metadata" in meta and b"/Subtype /XML" in meta and b"/Filter" not in meta, "metadatos XMP sin filtro"
+    ini = meta.index(b"stream\n") + 7
+    ln = int(re.search(rb"/Length (\d+)", meta).group(1))
+    xmp = meta[ini:ini + ln]
+    cuerpo = re.sub(rb"<\?xpacket[^>]*\?>", b"", xmp)
+    raiz = ET.fromstring(cuerpo.decode("utf-8"))                     # XML bien formado
+    assert b"<pdfxid:GTS_PDFXVersion>" + ver + b"</pdfxid:GTS_PDFXVersion>" in xmp, "XMP: pdfxid:GTS_PDFXVersion"
+    assert b"<pdf:Trapped>False</pdf:Trapped>" in xmp and b"xmpMM:DocumentID" in xmp, "XMP: Trapped y DocumentID"
+    # fuentes de cada página: todas incrustadas; cajas de cada página
+    for i, cuerpo_p in obj.items():
+        if not re.search(rb"/Type /Page\b", cuerpo_p) or b"/Parent" not in cuerpo_p or b"/Pages" in cuerpo_p[:20]:
+            continue
+        mb = [float(v) for v in re.search(rb"/MediaBox \[([^\]]*)\]", cuerpo_p).group(1).split()]
+        tb = re.search(rb"/TrimBox \[([^\]]*)\]", cuerpo_p)
+        bb = re.search(rb"/BleedBox \[([^\]]*)\]", cuerpo_p)
+        assert tb and bb, f"la página {i} no lleva TrimBox y BleedBox"
+        tb, bb = [float(v) for v in tb.group(1).split()], [float(v) for v in bb.group(1).split()]
+        assert bb[0] >= mb[0] - 0.01 and bb[1] >= mb[1] - 0.01 and bb[2] <= mb[2] + 0.01 and bb[3] <= mb[3] + 0.01, "BleedBox dentro de MediaBox"
+        assert tb[0] >= bb[0] - 0.01 and tb[1] >= bb[1] - 0.01 and tb[2] <= bb[2] + 0.01 and tb[3] <= bb[3] + 0.01, "TrimBox dentro de BleedBox"
+        for fref in re.findall(rb"/F\d+ (\d+) 0 R", cuerpo_p):
+            fo = obj[int(fref)]
+            assert re.search(rb"/FontDescriptor \d+ 0 R", fo), f"la fuente {fref.decode()} de la página no está incrustada (sin FontDescriptor)"
+        if x1a:
+            assert b"/Group" not in cuerpo_p, "X-1a: la página no lleva grupo de transparencia"
+        else:
+            assert b"/Group << /Type /Group /S /Transparency" in cuerpo_p, "X-4: grupo de transparencia de la página"
+            assert b"/DefaultRGB [/ICCBased" in cuerpo_p, "X-4: DefaultRGB con un perfil ICC"
+    # prohibido en los dos
+    for malo in (rb"/Encrypt", rb"/JavaScript", rb"/JS ", rb"/Annots", rb"/Launch", rb"/EmbeddedFile", rb"/OPI", rb"/Alternates"):
+        assert not re.search(malo, datos), f"no debe aparecer {malo.decode()}"
+    exts = [c for c in obj.values() if b"/Type /ExtGState" in c]
+    for c in exts:
+        if x1a:
+            assert not re.search(rb"/(ca|CA|SMask)\b", c), "X-1a: ningún estado gráfico con transparencia"
+    if x1a:
+        assert b"/SMask" not in datos, "X-1a: sin máscaras suaves"
+        for im in info["imagenes"]:
+            assert im["espacio"] in ("DeviceCMYK", "DeviceGray"), f"X-1a: espacio de color de imagen {im['espacio']}"
+        for k, c in enumerate(info["contenidos"]):
+            assert not re.search(rb"\b(rg|RG)\b", c), f"X-1a: la página {k + 1} usa operadores RGB"
+            assert not re.search(rb"\b(sc|SC|scn|SCN|cs|CS)\b", c), f"X-1a: la página {k + 1} usa espacios de color indirectos"
+        assert b"/ICCBased" not in b"".join(c for i, c in obj.items() if re.search(rb"/Type /Page\b", c) and b"/Parent" in c), "X-1a: sin ICCBased en las páginas"
+    else:
+        rgb = obj[int(re.search(rb"/DefaultRGB \[/ICCBased (\d+) 0 R\]", datos).group(1))]
+        assert b"/N 3" in rgb, "el perfil del RGB por defecto es de tres componentes"
+        ri = analizar_icc(_flujo(rgb))
+        assert ri["espacio"] == b"RGB " and ri["clase"] == b"mntr", "perfil sRGB de monitor"
+    # todos los objetos citados existen
+    for m2 in re.finditer(rb"(\d+) 0 R", datos[:datos.rindex(b"xref")]):
+        assert int(m2.group(1)) in obj, f"objeto {m2.group(1).decode()} citado y ausente"
+    info.update(icc=icc_info, condicion=cond.group(1).decode("latin-1"), xmp=xmp, version=ver)
+    return info

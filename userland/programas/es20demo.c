@@ -16,6 +16,10 @@
  *   es20demo -n N       la ventana durante N cuadros por escena y los fps de cada una
  *   es20demo -m N       sin ventana: N cuadros de cada escena en el pbuffer y los ms por cuadro
  *   es20demo -d N       la escena N por la CPU y por la GPU (si hay gpu3d v4): píxeles que difieren (D480)
+ *   es20demo --informe  D490: todo lo de la GPU en una pasada (para el Amilo y las demás máquinas): estado de gpu3d v4 y
+ *                       formato, la autoprueba escena a escena, las cuatro escenas comparadas con la CPU y sus ms por cuadro
+ *                       por la GPU y por la CPU, y por qué hay programas que van por la CPU; cada línea va también al registro
+ *                       del kernel («[GPU3D] v4 (libsgl): ...», dmesg)
  *   --cpu (al final)    sin GPU, aunque haya gpu3d v4
  * En el anfitrión (-DSGL_ANFITRIAO): «-c N», «-m N» y «-p N fichero.ppm» (la imagen, para docs/capturas). */
 #include <GLES2/gl2.h>
@@ -28,6 +32,8 @@
 void sgl2_gpu_modo(int modo);
 int  sgl2_gpu_estado(void);
 void sgl2_gpu_contadores(unsigned *des, unsigned *lim, unsigned *cpu);
+int  sgl2_gpu_informe(char *s, int max);
+void sgl2_gpu_anotar(const char *t);
 
 /* ------------------------------------------------------------ utilidades (sin libm) */
 static float seno(float x)
@@ -489,8 +495,47 @@ static void gpu_resumo(void)
     imprimir("es20demo: gpu estado %d, %u dibujos y %u limpiezas por la GPU, %u devueltos a la CPU\n", sgl2_gpu_estado(), d, l, c);
 }
 
+/* D490: el informe de la GPU (ver arriba) */
+static int informe(void)
+{
+    static char buf[3072];
+    char l[160];
+    if (!egl_iniciar(0)) { imprimir("es20demo: sin EGL (%x)\n", eglGetError()); return 1; }
+    cenas[0](T_FIXO);   /* el primer dibujo abre la GPU (y su autoprueba) */
+    glFinish();
+    imprimir("es20demo informe: --- gpu3d v4 ---\n");
+    sgl2_gpu_informe(buf, sizeof buf);
+    imprimir("%s", buf);
+    for (int n = 0; n < N_CENAS; n++) {
+        int dist = 0, maxd = 0, g = comparar(n, &dist, &maxd);
+        unsigned ms[2];
+        for (int modo = 0; modo < 2; modo++) {
+            sgl2_gpu_modo(modo ? 0 : 1);
+            unsigned t0 = tempo_ms();
+            for (int i = 0; i < 10; i++) cenas[n](T_FIXO + (float)i * 0.03f);
+            glFinish();
+            ms[modo] = (tempo_ms() - t0) / 10u;
+        }
+        sgl2_gpu_modo(1);
+        formatar_texto(l, sizeof l, "es20demo informe: %s: %s, %d pixeles distintos de %d (max %d, silueta %d), GPU %u ms, CPU %u ms por cuadro",
+                       nomes[n], g ? "por la GPU" : "NO dibujo la GPU", dist, L * A, maxd, g_forma, ms[0], ms[1]);
+        imprimir("%s\n", l);
+        sgl2_gpu_anotar(l);
+    }
+    unsigned d = 0, li = 0, c = 0;
+    sgl2_gpu_contadores(&d, &li, &c);
+    formatar_texto(l, sizeof l, "es20demo informe: estado %d, %u dibujos y %u limpiezas por la GPU, %u a la CPU", sgl2_gpu_estado(), d, li, c);
+    imprimir("%s\n", l);
+    sgl2_gpu_anotar(l);
+    sgl2_gpu_informe(buf, sizeof buf);
+    imprimir("es20demo informe: --- al final ---\n%s", buf);
+    egl_fim();
+    return 0;
+}
+
 int principal(int argc, char **argv)
 {
+    if (argc > 1 && argv[1][0] == '-' && argv[1][1] == '-' && argv[1][2] == 'i') return tem_sse2() ? informe() : 1;   /* --informe */
     if (argc > 1 && argv[argc - 1][0] == '-' && argv[argc - 1][1] == '-' && argv[argc - 1][2] == 'c') { sgl2_gpu_modo(0); argc--; }   /* --cpu */
     if (!tem_sse2()) { imprimir("es20demo: SaguiGL pide SSE2\n"); return 1; }
     if (argc > 2 && argv[1][0] == '-' && argv[1][1] == 'c') {

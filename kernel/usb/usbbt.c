@@ -33,6 +33,9 @@
 #include "xhci.h"
 #include "../bluetooth/bt.h"
 #include "../bluetooth/bt_fw.h"
+#include "../bluetooth/bt_intel.h"   /* D516: Intel AX201/AX210 */
+#include "../bluetooth/bt_adapt.h"   /* D516: varios controladores a la vez */
+#include "portas.h"
 
 #define CONF_RAM   "/etc/bluetooth.conf"
 #define CONF_DISCO CONF_PONTO "/etc/bluetooth.conf"
@@ -44,7 +47,11 @@ _Static_assert(BT_D_CONECTADO == BTD_CONECTADO && BT_D_ERRO == BTD_ERRO && BT_T_
 _Static_assert(BT_T_BLE == BTT_BLE && BT_T_BLE_HID == BTT_BLE_HID, "ABI de dispositivos BLE");
 
 static usb_disp_t *dev;            /* el controlador atendido */
-static usb_disp_t *dev_novo;       /* recién enchufado: la tarea lo abre */
+static usb_disp_t *dev_novo;       /* el que la tarea tiene que abrir (el activo de «ads») */
+static bt_ads_t ads = { .ativo = -1 };   /* D516: todos los controladores enchufados; uno solo tiene la pila.
+                                         * ¡ativo = -1! A cero (sin iniciar) el primero se creía ya activo y nunca se abría. */
+static int usar_pend = -1;         /* D516: «bluetooth usar N» pendiente */
+static bool sem_hci;               /* D516: el firmware del activo falló: no se inicia el HCI */
 static bool retirado;              /* se retiró: la tarea limpia */
 static bool tarea_creada, gestor_listo;
 static bool ath_pend;              /* Atheros: firmware cargado, esperando la reenumeración */
@@ -52,6 +59,9 @@ static uint32_t ath_hasta;
 static int  int_h = -1, rx_h = -1;
 static uint32_t rx_buf;            /* buffer físico de recepción ACL (16 KB alineado a 16 KB) */
 static bool sin_acl;
+/* D499: en un compuesto con la interfaz del Wi-Fi como principal (el AIC8800), los endpoints ACL
+ * son de los «extra» (los de la interfaz 0); 0 = los principales, como siempre. */
+static uint8_t acl_in, acl_out;
 static const char canal = 0;
 
 static uint8_t ev_buf[272];
@@ -77,11 +87,17 @@ static int p_cmd(const uint8_t *p, int n)
     return usb_controle(dev, 0x20, 0, 0, 0, tx, (uint16_t)n) < 0 ? -1 : 0;
 }
 
+static int acl_enviar(int n)
+{
+    if (acl_out) return usb_bulk_ep(dev, acl_out, tx, (uint32_t)n, 0);
+    return usb_bulk(dev, false, tx, (uint32_t)n);
+}
+
 static int p_acl(const uint8_t *p, int n)
 {
     if (!dev || n > (int)sizeof tx) return -1;
     memcpy(tx, p, (size_t)n);
-    return usb_bulk(dev, false, tx, (uint32_t)n) < 0 ? -1 : 0;
+    return acl_enviar(n) < 0 ? -1 : 0;
 }
 
 static uint32_t p_ms(void) { return relogio_tiques() * (1000u / TIQUES_POR_SEGUNDO); }
@@ -138,6 +154,37 @@ static void p_soltar(int tipo) { hid_bt_soltar(tipo); }
 /* D411: firmware de los controladores que lo piden (Broadcom, Realtek, Atheros). Experimental. */
 #define FW_RUTA "/lib/firmware/"
 
+/* D516: la tarea «bluetooth» arranca al enumerar el USB, antes de que se monte la raíz: en las imágenes con
+ * particiones /lib/firmware está en SAGUI-RAIZ, no en el ramdisk (lo mismo que el AIC8800, D515). La primera vez que
+ * falta un fichero se espera (durmiendo, en esta tarea: no frena el arranque) a que haya raíz montada, hasta 60 s;
+ * después ya no se espera más (si sigue faltando, falta de verdad). Vale para Intel, Broadcom, Realtek y Atheros. */
+static bool fw_raiz_esperada;
+
+static void dormir_ms(uint32_t ms)
+{
+    uint32_t t = ms * TIQUES_POR_SEGUNDO / 1000;
+    processo_atual()->acordar_em = relogio_tiques() + (t ? t : 1);
+    int_desliga();
+    bloquear(&canal);
+    ceder();
+    int_liga();
+}
+
+static void firmware_esperar_raiz(const char *ruta)
+{
+    if (fw_raiz_esperada) return;
+    fw_raiz_esperada = true;
+    if (montagem_da_raiz()) return;
+    klog("[BT] %s aún no está (¿la raíz sin montar?): se espera hasta 60 s a que se monte\n", ruta);
+    uint32_t t0 = relogio_tiques();
+    for (int e = 0; e < 120 && !montagem_da_raiz() && !vfs_existe_arquivo(ruta); e++) {
+        dormir_ms(500);
+        if (!dev) return;   /* se retiró mientras tanto */
+    }
+    klog("[BT] espera del firmware: %u ms, raíz %s\n", (relogio_tiques() - t0) * (1000u / TIQUES_POR_SEGUNDO),
+         montagem_da_raiz() ? "montada" : "sin montar (imagen sin particiones)");
+}
+
 static int p_firmware(const char *nome, const uint8_t **d, int *n)
 {
     char ruta[96];
@@ -145,6 +192,7 @@ static int p_firmware(const char *nome, const uint8_t **d, int *n)
     uint32_t tam;
     if (txt_tamanho(nome) + sizeof FW_RUTA >= sizeof ruta) return -1;
     snformatar(ruta, sizeof ruta, FW_RUTA "%s", nome);
+    if (!vfs_existe_arquivo(ruta)) firmware_esperar_raiz(ruta);
     if (!vfs_existe_arquivo(ruta) || vfs_ler_inteiro(ruta, &buf, &tam) < 0 || !tam) return -1;
     *d = buf;
     *n = (int)tam;
@@ -166,7 +214,49 @@ static int p_usb_bulk(const void *d, int n)
 {
     if (!dev || n < 0 || n > (int)sizeof tx) return -1;
     memcpy(tx, d, (size_t)n);
-    return usb_bulk(dev, false, tx, (uint32_t)n) < 0 ? -1 : n;
+    return acl_enviar(n) < 0 ? -1 : n;
+}
+
+/* D516: Intel en modo cargador: un evento HCI entero del endpoint de interrupción (reensamblado) o del bulk de
+ * entrada (allí llega entero). Sondea con pausas cortas y cede la CPU; vuelve a los «ms» como mucho. */
+static uint8_t ee_buf[272];
+static int ee_n;
+static int ler_int(uint8_t *b, int max);
+
+static int p_evento_esperar(uint8_t *ev, int max, uint32_t ms)
+{
+    uint32_t fim = p_ms() + ms;
+    int erros = 0;
+    for (;;) {
+        if (!dev) return -1;
+        uint8_t b[64];
+        int n = ler_int(b, sizeof b);
+        if (n < 0 && ++erros > 100) return -1;
+        for (int i = 0; i < n; i++) {
+            if (ee_n >= (int)sizeof ee_buf) ee_n = 0;
+            ee_buf[ee_n++] = b[i];
+        }
+        if (ee_n >= 2 && ee_n >= 2 + ee_buf[1]) {
+            int t = 2 + ee_buf[1];
+            int k = t < max ? t : max;
+            memcpy(ev, ee_buf, (size_t)k);
+            memmove(ee_buf, ee_buf + t, (size_t)(ee_n - t));
+            ee_n -= t;
+            return k;
+        }
+        if (!sin_acl && rx_h >= 0) {
+            bool u = dev->tipo_ctl == USB_UHCI;
+            int m = acl_in ? usb_rx_ler_ep(dev, rx_h, acl_in, rx, sizeof rx) : u ? uhci_rx_ler(rx_h, rx, sizeof rx) : usb_rx_ler(dev, rx_h, rx, sizeof rx);
+            if (m >= 2 && 2 + rx[1] <= m) {
+                int k = 2 + rx[1] < max ? 2 + rx[1] : max;
+                memcpy(ev, rx, (size_t)k);
+                return k;
+            }
+        }
+        if ((int32_t)(p_ms() - fim) >= 0) return 0;
+        for (int i = 0; i < 64; i++) porta_pausa();   /* ~64 us */
+        ceder();
+    }
 }
 
 static bt_plat_t plat = {
@@ -175,6 +265,7 @@ static bt_plat_t plat = {
     .registro = p_registro,
     .firmware = p_firmware, .firmware_liberar = p_firmware_liberar,
     .usb_vendor = p_usb_vendor, .usb_bulk_salida = p_usb_bulk,
+    .evento_esperar = p_evento_esperar,
 };
 
 /* ------------------------------------------------------------ transporte */
@@ -240,13 +331,25 @@ static void abrir_dispositivo(usb_disp_t *d)
         if (int_h < 0) { klog("[BT] sin sitio en la lista periodica para los eventos\n"); return; }
     }
     sin_acl = false;
-    if (!d->ep_entrada || !d->ep_saida) { klog("[BT] sin endpoints bulk\n"); sin_acl = true; }
+    acl_in = acl_out = 0;
+    if (d->wifi && d->n_extra) {   /* D499: compuesto (AIC8800): los bulk de la interfaz que no es la del Wi-Fi */
+        for (int i = 0; i < d->n_extra && i < USB_MAX_EXTRA; i++) {
+            if (d->extra[i].interface == d->interface) continue;
+            if ((d->extra[i].ep & 0x80) && !acl_in) acl_in = d->extra[i].ep;
+            if (!(d->extra[i].ep & 0x80) && !acl_out) acl_out = d->extra[i].ep;
+        }
+        klog("[BT] compuesto: eventos por el endpoint %x, ACL por %x/%x\n", d->ep_int, acl_in, acl_out);
+        if (!acl_in || !acl_out) { klog("[BT] sin endpoints bulk en la interfaz del Bluetooth\n"); sin_acl = true; }
+    }
+    if (sin_acl) { }
+    else if (!acl_in && (!d->ep_entrada || !d->ep_saida)) { klog("[BT] sin endpoints bulk\n"); sin_acl = true; }
     else {
         if (!rx_buf) {
             uint32_t b = memfisica_alocar_seguidas(8);   /* dentro, 16 KB alineados a 16 KB: no cruzan 64 KB */
             if (b) rx_buf = (b + 0x3FFFu) & ~0x3FFFu;
         }
-        if (d->tipo_ctl == USB_UHCI) rx_h = uhci_rx_abrir(d, d->ep_entrada, d->mps_entrada);   /* D389 */
+        if (acl_in) rx_h = rx_buf ? usb_rx_abrir_ep(d, acl_in, rx_buf, RX_TAM) : USB_ERRO;   /* D499 */
+        else if (d->tipo_ctl == USB_UHCI) rx_h = uhci_rx_abrir(d, d->ep_entrada, d->mps_entrada);   /* D389 */
         else rx_h = rx_buf ? usb_rx_abrir(d, rx_buf, RX_TAM) : USB_ERRO;
         if (rx_h < 0) {
             sin_acl = true;
@@ -277,6 +380,22 @@ static void abrir_dispositivo(usb_disp_t *d)
         klog("[BT] Atheros: firmware cargado, esperando a que el dispositivo se reenumere\n");
         return;
     }
+    sem_hci = false;
+    ee_n = 0;
+    if (bt_intel_eh(plat.usb_vid, plat.usb_pid)) {   /* D516: el firmware de Intel antes del HCI (bloquea unos segundos) */
+        klog("[BT] Intel %04x:%04x: comprobando el firmware (D516, EXPERIMENTAL)\n", plat.usb_vid, plat.usb_pid);
+        int r = bt_intel_cargar(&plat);
+        if (r < 0) {
+            char m[96];
+            snformatar(m, sizeof m, "Intel: %s", bt_intel_estado());
+            klog("[BT] hci%d: sin firmware: %s\n", ads.ativo, m);
+            sem_hci = true;
+            bt_g_set_estado_adaptador(BT_FALHOU);
+            bt_g_erro(m);
+            return;
+        }
+        klog("[BT] Intel: %s\n", bt_intel_estado());
+    }
     bt_hci_iniciar(&plat);
 }
 
@@ -294,6 +413,7 @@ static void cerrar_dispositivo(void)
     }
     int_h = rx_h = -1;
     ath_pend = false;
+    sem_hci = false;
     dev = NULL;
     f_cnt = f_cab = 0;
 }
@@ -316,22 +436,67 @@ static void atender_pedidos(void)
     }
 }
 
+/* D516: hay otro controlador esperando la pila. */
+static bool hay_esperando(void)
+{
+    for (int i = 0; i < BT_MAX_ADAPT; i++) if (ads.v[i].estado == BTAD_ESPERA) return true;
+    return false;
+}
+
+/* D516: sin activo, el siguiente que espera pasa a serlo (la tarea lo abre). */
+static void ativar_proximo(void)
+{
+    bool i0 = int_salva_desliga();
+    int i = bt_ad_proximo(&ads);
+    if (i >= 0) {
+        bt_ad_ativar(&ads, i);
+        dev_novo = (usb_disp_t *)ads.v[i].chave;
+    }
+    int_restaura(i0);
+    if (i >= 0) klog("[BT] hci%d (%s) pasa a ser el controlador activo\n", i, ads.v[i].nome);
+}
+
 static void tarea_bt(void *arg)
 {
     (void)arg;
     for (;;) {
-        if (retirado) { retirado = false; cerrar_dispositivo(); }
+        if (retirado) { retirado = false; cerrar_dispositivo(); ativar_proximo(); }
+        if (usar_pend >= 0) {   /* D516: «bluetooth usar N» */
+            int i = usar_pend;
+            usar_pend = -1;
+            if (bt_ad_escolher(&ads, i) == 0) {
+                klog("[BT] se pasa a hci%d (%s) a peticion\n", i, ads.v[i].nome);
+                if (dev) cerrar_dispositivo();
+                bool i0 = int_salva_desliga();
+                bt_ad_ativar(&ads, i);
+                dev_novo = (usb_disp_t *)ads.v[i].chave;
+                int_restaura(i0);
+            }
+        }
         if (dev_novo) {
             usb_disp_t *d = dev_novo;
             dev_novo = NULL;
             if (d->usado) abrir_dispositivo(d);
+        }
+        if (dev && !ath_pend && hay_esperando()) {   /* D516: el activo falló y hay otro: se pasa al siguiente */
+            bt_info_t bi;
+            bt_g_info(&bi);
+            if (bi.estado == BT_FALHOU) {
+                klog("[BT] hci%d fallo (%s): se pasa al siguiente controlador\n", ads.ativo, bi.erro);
+                bool i0 = int_salva_desliga();
+                bt_ad_falhou(&ads, bi.erro);
+                int_restaura(i0);
+                cerrar_dispositivo();
+                ativar_proximo();
+                continue;
+            }
         }
         if (dev && ath_pend && (int32_t)(relogio_tiques() - ath_hasta) >= 0) {
             ath_pend = false;
             klog("[BT] Atheros: el dispositivo no se reenumero: se inicia el HCI\n");
             bt_hci_iniciar(&plat);
         }
-        if (dev && !ath_pend) {
+        if (dev && !ath_pend && !sem_hci) {
             uint8_t b[64];
             for (int k = 0; k < 8; k++) {
                 int n = ler_int(b, sizeof b);
@@ -343,7 +508,8 @@ static void tarea_bt(void *arg)
             if (!sin_acl) {
                 for (int k = 0; k < 8; k++) {
                     bool u = dev->tipo_ctl == USB_UHCI;
-                    int n = u ? uhci_rx_ler(rx_h, rx, sizeof rx) : usb_rx_ler(dev, rx_h, rx, sizeof rx);
+                    int n = acl_in ? usb_rx_ler_ep(dev, rx_h, acl_in, rx, sizeof rx) :
+                            u ? uhci_rx_ler(rx_h, rx, sizeof rx) : usb_rx_ler(dev, rx_h, rx, sizeof rx);
                     if (n < 0) { if (++errores_acl == 50) klog("[BT] el controlador no responde (ACL)\n"); break; }
                     if (n == 0) break;
                     errores_acl = 0;
@@ -372,25 +538,59 @@ static void tarea_bt(void *arg)
     }
 }
 
-bool bt_usb_reconhecer(usb_disp_t *d)
+/* D516: un controlador más en la lista (hciN). Si no hay activo, se activa; si no, espera (y no se toca: ni firmware
+ * ni HCI). Devuelve true si queda atendido aquí (también si ya estaba en la lista). */
+static bool registrar(usb_disp_t *d, bool composto)
 {
-    if (d->classe != 0xE0 || d->subclasse != 0x01 || d->protocolo != 0x01) return false;
-    klog("[BT] controlador Bluetooth USB: %s %s (%04x:%04x)\n", d->fabricante, d->produto, d->id_fabricante, d->id_produto);
-    if (dev || dev_novo) { klog("[BT] ya hay un controlador: este no se usa\n"); return true; }
-    dev_novo = d;
-    d->bt = true;
     if (!tarea_creada) { tarea_creada = true; tarefa_kernel("bluetooth", tarea_bt, NULL); }
+    char nome[40];
+    snformatar(nome, sizeof nome, "%s %s", d->fabricante, d->produto);
+    bool i0 = int_salva_desliga();
+    int i = bt_ad_juntar(&ads, d, d->id_fabricante, d->id_produto, composto, nome);
+    bool activar = i >= 0 && ads.ativo < 0 && !dev_novo;
+    if (activar) { bt_ad_ativar(&ads, i); dev_novo = d; }
+    int_restaura(i0);
+    if (i == -1) return true;   /* el mismo dispositivo otra vez: no se registra dos veces */
+    if (i == -2) { klog("[BT] ya hay %d controladores: %04x:%04x no se usa\n", BT_MAX_ADAPT, d->id_fabricante, d->id_produto); return true; }
+    d->bt = true;
+    const char *fw = bt_intel_eh(d->id_fabricante, d->id_produto) ? ", firmware Intel" :
+                     bt_ath_tipo(d->id_fabricante, d->id_produto) ? ", firmware Atheros" : "";
+    if (activar) klog("[BT] hci%d: %s (%04x:%04x)%s%s: es el activo\n", i, nome, d->id_fabricante, d->id_produto, composto ? ", compuesto" : "", fw);
+    else klog("[BT] hci%d: %s (%04x:%04x)%s%s: espera (activo hci%d; «bluetooth usar %d» para cambiar)\n", i, nome, d->id_fabricante,
+              d->id_produto, composto ? ", compuesto" : "", fw, ads.ativo, i);
     acordar(&canal);
     return true;
 }
 
+/* D499: el Bluetooth de un compuesto que ya tiene el Wi-Fi (el AIC8800): lo pide wifi.c. */
+bool bt_usb_reconhecer_composto(usb_disp_t *d)
+{
+    if (!d->ep_int) { klog("[BT] %04x:%04x sin endpoint de eventos: el Bluetooth no se usa\n", d->id_fabricante, d->id_produto); return false; }
+    klog("[BT] controlador Bluetooth USB (compuesto): %s %s (%04x:%04x)\n", d->fabricante, d->produto, d->id_fabricante, d->id_produto);
+    return registrar(d, true);
+}
+
+bool bt_usb_reconhecer(usb_disp_t *d)
+{
+    if (d->classe != 0xE0 || d->subclasse != 0x01 || d->protocolo != 0x01) return false;
+    klog("[BT] controlador Bluetooth USB: %s %s (%04x:%04x)\n", d->fabricante, d->produto, d->id_fabricante, d->id_produto);
+    return registrar(d, false);
+}
+
 void bt_usb_retirado(usb_disp_t *d)
 {
-    if (d == dev_novo) { dev_novo = NULL; return; }
+    bool i0 = int_salva_desliga();
+    int i = bt_ad_achar(&ads, d);
+    if (i >= 0) bt_ad_retirar(&ads, d);
+    bool era_novo = d == dev_novo;
+    if (era_novo) dev_novo = NULL;
+    int_restaura(i0);
+    if (i >= 0) klog("[BT] hci%d retirado\n", i);
+    if (era_novo) { ativar_proximo(); acordar(&canal); return; }
     if (d != dev) return;
     klog("[BT] controlador retirado\n");
     retirado = true;
-    dev = NULL;   /* nada más toca el USB; la tarea limpia el resto */
+    dev = NULL;   /* nada más toca el USB; la tarea limpia el resto (y activa el siguiente) */
     acordar(&canal);
 }
 
@@ -493,6 +693,34 @@ int32_t sis_bluetooth(uint32_t op, uint32_t a, uint32_t b, uint32_t c, uint32_t 
         int_restaura(i0);
         return (int32_t)k;
     }
+    case BT_ADAPTADORES: {   /* D516 */
+        uint32_t n = b > BT_MAX_ADAPT ? BT_MAX_ADAPT : b;
+        if (!usuario_ok((void *)a, n * sizeof(adapt_bt_t), true)) return ERRO_ENDERECO;
+        static adapt_bt_t va[BT_MAX_ADAPT];
+        bool i0 = int_salva_desliga();
+        uint32_t k = 0;
+        for (int j = 0; j < BT_MAX_ADAPT && k < n; j++) {
+            const bt_ad_t *x = &ads.v[j];
+            if (x->estado == BTAD_LIVRE) continue;
+            adapt_bt_t *o = &va[k++];
+            memset(o, 0, sizeof *o);
+            o->numero = (unsigned char)j;
+            o->estado = x->estado;
+            o->composto = x->composto;
+            o->vid = x->vid;
+            o->pid = x->pid;
+            bt_copia(o->nome, x->nome, sizeof o->nome);
+            bt_copia(o->motivo, x->motivo, sizeof o->motivo);
+        }
+        memcpy((void *)a, va, k * sizeof(adapt_bt_t));
+        int_restaura(i0);
+        return (int32_t)k;
+    }
+    case BT_USAR:   /* D516: la tarea cierra el activo y abre ese */
+        if (bt_ad_escolher(&ads, (int)a) < 0) return ERRO_INVALIDO;
+        usar_pend = (int)a;
+        acordar(&canal);
+        return 0;
     case BT_BUSCAR: case BT_EMPAREJAR: case BT_CONECTAR: case BT_DESCONECTAR: case BT_OLVIDAR: case BT_CONFIRMAR: case BT_ENERGIA:
         break;
     default:

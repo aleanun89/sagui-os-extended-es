@@ -828,6 +828,8 @@ testes_eli/  fotos dos testes do Eli no G470
 | [`docs/terceros.md`](docs/terceros.md) | El código de terceros: qué es, de dónde viene, con qué licencia y en qué decisión se aceptó |
 | [`docs/guia-kernel.md`](docs/guia-kernel.md) | Guía para aprender el kernel: arranque, cada bloque, la tabla de todos sus ficheros y una llamada al sistema paso a paso |
 | [`docs/guia-aplicaciones.md`](docs/guia-aplicaciones.md) | Guía de las aplicaciones por categorías del menú Inicio, órdenes, bibliotecas y ports, con la ruta de su código |
+| [`docs/forma-de-trabajar.md`](docs/forma-de-trabajar.md) | Cómo se trabaja en SaguiOS: ramas y copias, decisiones, mejoras, roadmap, pruebas en máquinas reales, agentes y publicación |
+| [`docs/pruebas.md`](docs/pruebas.md) | La batería de pruebas: cómo se lanza cada prueba y la batería, qué cubre cada área y sus cuidados |
 | [`docs/historias/`](docs/historias/) | Una página por historia |
 | [`status.md`](status.md) y [`dashboard/`](dashboard/index.html) | Estado de cada fase e historia |
 

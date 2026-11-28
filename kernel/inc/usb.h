@@ -9,6 +9,7 @@
 #define USB_MAX_CONTROLADORES 4
 #define USB_MAX_PORTAS        16
 #define USB_MAX_DISP          16
+#define USB_MAX_EXTRA         6     /* D499: endpoints bulk de más de un dispositivo compuesto */
 
 /* Errores internos de las transferencias. */
 #define USB_ERRO_PAROU  -100   /* el dispositivo respondió STALL */
@@ -118,6 +119,14 @@ typedef struct usb_disp {
     bool      bt;                              /* controlador Bluetooth atendido por kernel/usb/usbbt.c (D279) */
     bool      camara;                          /* cámara UVC registrada (D277) */
     bool      ure;                             /* adaptador Ethernet USB Realtek atendido por kernel/rede/ure.c (D433) */
+    /* D499: endpoints bulk de más. Solo los dispositivos compuestos que lo piden en
+     * usb_interface_vendor_primeiro (el AIC8800 ya con firmware: Bluetooth en las
+     * interfaces 0-1 y Wi-Fi ff/ff/ff en la 2) eligen como principal la interfaz del
+     * fabricante; el resto de sus endpoints bulk (los de mensajes del Wi-Fi y los ACL del
+     * Bluetooth) van aquí, y xhci_configurar también los prepara. «ep» lleva el bit 0x80
+     * si es de entrada. */
+    uint8_t   n_extra;
+    struct { uint8_t ep, interface; uint16_t mps; uint8_t alterna, burst; } extra[USB_MAX_EXTRA];
     /* D468: almacenamiento. Sectores por orden READ/WRITE(10) (baja sola si el pendrive falla con
      * trozos grandes) y contadores de órdenes (las cifras salen con «sync -v»). */
     uint16_t  armaz_trozo;
@@ -190,6 +199,8 @@ int  ehci_controle(usb_disp_t *d, const void *setup, void *dados, uint16_t tam, 
 int  ehci_bulk(usb_disp_t *d, uint8_t ep, uint16_t mps, bool entrada, uint8_t *alterna, void *dados, uint32_t tam);
 /* D468: usb_bulk_cadeia por el EHCI y el tamaño máximo de una transferencia bulk. */
 int  ehci_bulk_cadeia(usb_disp_t *d, uint8_t ep, uint16_t mps, bool entrada, uint8_t *alterna, usb_parte_t *p, int n);
+int  ehci_bulk_plazo(usb_disp_t *d, uint8_t ep, uint16_t mps, bool entrada, uint8_t *alterna, void *dados, uint32_t tam,
+                     uint32_t plazo_ms);   /* D499 */
 uint32_t ehci_bulk_max(void);
 /* Endpoints de interrupción (HID, D214) en la lista periódica: se abren, se
  * consultan sin esperar (>0 bytes recibidos, 0 nada nuevo, <0 error) y se cierran. */
@@ -304,6 +315,18 @@ int  usb_tx_fila(usb_disp_t *d, const void *dados, uint32_t n);   /* n puesto, 0
 void usb_tx_fechar_fila(usb_disp_t *d);
 bool usb_fila_info(usb_disp_t *d, int h, bool entrada, uint32_t *emvoo, uint32_t *completadas, uint32_t *perdidas);
 void usb_avisar_fila(const void *canal);
+/* D499: por un endpoint bulk cualquiera del dispositivo («ep» con 0x80 si es de entrada: el
+ * principal o uno de usb_disp_t.extra), con plazo en ms (0 = el de siempre). Bytes o USB_ERRO_*. */
+int  usb_bulk_ep(usb_disp_t *d, uint8_t ep, void *dados, uint32_t tam, uint32_t plazo_ms);
+/* D499: lectura armada (xHCI) en un endpoint bulk de entrada cualquiera: como usb_rx_abrir y
+ * usb_rx_ler, pero sin la cola y en el endpoint dado. Con el EHCI solo hay una recepción
+ * continua por controlador: usb_rx_abrir_ep la abre si está libre y si no, USB_ERRO (quien
+ * llama sigue con usb_bulk_ep y un plazo corto). */
+int  usb_rx_abrir_ep(usb_disp_t *d, uint8_t ep, uint32_t buffer_fis, uint32_t tam);
+int  usb_rx_ler_ep(usb_disp_t *d, int h, uint8_t ep, uint8_t *dados, int max);
+/* D499: true si el dispositivo es de los que eligen la interfaz del fabricante (ff/ff/ff)
+ * como principal (lo decide el driver del Wi-Fi por VID:PID). */
+bool usb_interface_vendor_primeiro(uint16_t vid, uint16_t pid);
 const char *usb_nome_velocidade(int v);
 const char *usb_nome_ctl(uint8_t tipo);       /* "EHCI", "xHCI", "UHCI" u "OHCI" */
 usb_disp_t *usb_disp(int i);
@@ -387,6 +410,7 @@ int  usbaudio_relatorio(char *s, int max);
 bool uvc_conectar(usb_disp_t *d);          /* ¿es una cámara UVC que se pueda usar? */
 void uvc_desconectar(usb_disp_t *d);
 void uvc_tique(void);                      /* del reloj: recoge paquetes y monta cuadros */
+void uvc_tarefa(void);                     /* D519: de la tarea usb: cierra la captura de un proceso muerto */
 int  uvc_relatorio(char *s, int max);
 
 /* ---- armazenamento.c ---- */
@@ -407,6 +431,7 @@ bool bt_usb_reconhecer(usb_disp_t *d);       /* true = es un controlador Bluetoo
 bool ure_usb_reconhecer(usb_disp_t *d);
 void ure_usb_retirado(usb_disp_t *d);
 void bt_usb_retirado(usb_disp_t *d);
+bool bt_usb_reconhecer_composto(usb_disp_t *d);   /* D499: el Bluetooth del AIC8800 (interfaz 0 de un compuesto) */
 int  bt_relatorio(char *s, int max);
 
 /* La entrada de los dispositivos HID Bluetooth sigue el mismo camino que la de los USB (hid.c). */

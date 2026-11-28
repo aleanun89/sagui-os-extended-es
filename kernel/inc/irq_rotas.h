@@ -48,5 +48,6 @@ int32_t irq_rotas_info(uint32_t ptr, uint32_t n);   /* INFO_IRQ_VIAS */
 #define IRQ_PRUEBA_PRT_ERRADA 1   /* el _PRT da a los dispositivos con sonda una GSI sin nada conectado */
 #define IRQ_PRUEBA_TORMENTA   4   /* D244: simula una tormenta en la IRQ 11 a los 2 s (se enmascara y se reintenta) */
 #define IRQ_PRUEBA_ISA_ERRADA 2   /* la entrada ISA de sus líneas no entrega (como en el Amilo) */
+#define IRQ_PRUEBA_MSI_MUDA   8   /* D519: la autoprueba del MSI no ve llegar la interrupción (vuelta a INTx o sondeo) */
 
 #endif

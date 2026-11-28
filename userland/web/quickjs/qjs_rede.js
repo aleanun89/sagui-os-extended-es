@@ -520,8 +520,7 @@
       if (self.readyState !== 0) return;
       var id = N.wsAbrir(r, pl);
       if (typeof id === 'string') { cerrarWS(self, 1006, '', false, true); return; }
-      self.__id = id; self.readyState = 1; self.protocol = N.wsProto(id) || '';
-      emit(self, 'open');
+      self.__id = id;   /* D522: el apretón de manos sigue en un hilo; __sagui_ws_poll avisa de open */
     }, 0);
   };
   W.prototype = Object.create(ET.prototype);
@@ -555,6 +554,14 @@
   g.__sagui_ws_poll = function () {
     vivos.slice().forEach(function (w) {
       if (w.__id < 0) return;
+      if (w.readyState === 0) {   /* D522: la conexión se hace en un hilo; aquí se ve cómo acabó */
+        var e = N.wsEstado(w.__id);
+        if (e === 0) return;
+        if (e !== 1) { cerrarWS(w, 1006, '', false, true); return; }
+        w.readyState = 1; w.protocol = N.wsProto(w.__id) || '';
+        emit(w, 'open');
+        if (w.readyState !== 1) return;
+      }
       for (var k = 0; k < 32; k++) {
         var m = N.wsRecibir(w.__id);
         if (m === null) break;

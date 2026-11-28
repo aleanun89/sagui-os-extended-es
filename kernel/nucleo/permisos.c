@@ -226,7 +226,7 @@ static bool operacao_livre(uint32_t n, uint32_t a, uint32_t b, const processo_t 
         return a == WIFI_ESTADO || a == WIFI_REDES || a == WIFI_BUSCAR ||
                ((a == WIFI_CONECTAR || a == WIFI_DESCONECTAR) && !eu->de_servico);
     case SIS_BLUETOOTH:
-        return a == BT_ESTADO || a == BT_DISPOSITIVOS || a == BT_BUSCAR;
+        return a == BT_ESTADO || a == BT_DISPOSITIVOS || a == BT_BUSCAR || a == BT_ADAPTADORES;   /* D516: la lista, libre */
     case SIS_PORTATIL:
         /* D403: el brillo y las acciones (volumen, radio) son como las teclas: de la sesión, no de un
          * servicio; simular avisos del firmware y leer las tablas ACPI, solo root. */

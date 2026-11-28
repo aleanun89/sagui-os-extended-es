@@ -196,6 +196,13 @@ def pc():
     # 9. fuego amigo (D447) viaja con la partida
     cs, _ = partida(exe, 2, 1, 40, extras=["fuego=1"])
     comparar(cs, descripcion="con fuego amigo", minimo=20)
+    # 10. 12 jugadores (D530): 10 personas (nueve clientes: más que los 8 enlaces de antes) + 2 de la máquina, en un mapa de islas con bancos de perlas
+    cs, _ = partida(exe, 10, 2, 60, extras=["mapa=0", "tam=100"], tempo=420)
+    verificar(all(c.p.returncode == 0 for c in cs), "12 jugadores (10 personas + 2 máquinas): todas terminan bien (%s)" % [c.p.returncode for c in cs])
+    comparar(cs, descripcion="12 jugadores (10 personas + 2 máquinas)", minimo=40)
+    f = [c.fin() for c in cs]
+    verificar(all(f) and len({x["suma"] for x in f}) == 1 and all(x["turno"] == 60 for x in f), "12 jugadores: la misma suma final en las diez y el turno 60")
+    verificar(all("[AOEN] DESINCRONIZACION" not in c.err for c in cs), "12 jugadores: sin desincronización (el mapa lleva bancos de perlas)")
     print("    PC: sumas iguales en todos los casos")
 
 

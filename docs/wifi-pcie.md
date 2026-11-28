@@ -1,6 +1,6 @@
 # Más Wi-Fi integradas PCIe (D410, experimental)
 
-Estado: **reconocimiento y lógica pura**; solo el Atheros AR9485 (`docs/wifi-ar9485.md`) tiene driver. Lo demás está
+Estado: **reconocimiento y lógica pura**; el Atheros AR9485 (`docs/wifi-ar9485.md`) tiene driver y el **AR9285** uno experimental (D511, `kernel/rede/ar5008.c`, sin probar en hardware). Lo demás está
 marcado como experimental, **sin probar en hardware**.
 
 ## Qué hace hoy
@@ -19,8 +19,8 @@ Solo lee el espacio de configuración PCI; no toca la tarjeta. Sirve para saber 
 
 | Chip | PCI | Familia | Cadenas | ROM | Firmware |
 | --- | --- | --- | --- | --- | --- |
-| AR9285 | 168c:002b | AR5008 | 1 (2,4 GHz) | EEPROM «4K» (64 palabras, 376 bytes) | ninguno |
-| AR2427 | 168c:002c | AR5008 (como AR9285) | 1 | 4K | ninguno |
+| **AR9285** | 168c:002b | AR5008 | 1 (2,4 GHz) | EEPROM «4K» (64 palabras, 376 bytes) | ninguno (**driver experimental D511**) |
+| AR2427 | 168c:002c | AR5008 (como AR9285) | 1 | 4K | ninguno (driver D511) |
 | AR9287 / AR9227 | 168c:002e / 002d | AR5008 | 2 | AR9287 (128 palabras, 727 bytes) | ninguno |
 | AR9280/AR9281 | 168c:002a | AR5008 | 2, dos bandas | AR5416 (256 palabras, 3256 bytes) | ninguno |
 | AR9380/AR9382/AR9580 | 168c:0030 / 0033 | AR9003 | 2-3 | AR9300 (bloques) | ninguno |
@@ -44,7 +44,22 @@ Solo lee el espacio de configuración PCI; no toca la tarjeta. Sirve para saber 
   `rt2800_logica.h` que use también la variante PCIe, y aquí solo se añade el acceso por MMIO y los anillos de DMA.
   Firmware `rt2860.bin` (v40), licencia `LICENCE.ralink-firmware.txt` (redistribuible).
 
-## Qué falta para el driver AR9285/AR9287 (los más probables)
+## Driver AR5008/AR9002 (D511, experimental)
+
+Hecho para el **AR9285/AR2427**: SREV antes de escribir, ROM 4K, tablas 1.2 y ganancia de TX, sintetizador, espurias, PDADC y
+potencias, calibraciones (fuga de portadora, offset del PA, ruido, IQ), DMA AR5008, mismo `wifi buscar/conectar` que el AR9485.
+AR9280/AR9287/AR9227/AR5416/AR9160: reconocidos (`[AR5008] ... familia reconocida, sin driver aún`), rechazados sin tocarlos.
+
+### Probar en el HP dv7
+
+1. Con el portátil apagado, encender la radio (botón táctil de Wi-Fi en blanco/azul, o «Wireless» activado en la BIOS F10) y
+   arrancar SaguiOS. Si la radio se enciende con SaguiOS ya en marcha, la tarjeta no aparece (D405): reiniciar.
+2. `dmesg | grep -e AR5008 -e WIFI -e WPCI` : debe salir `tarjeta Atheros AR9285 (168c:002b ...)`, `SREV ...: versión de MAC c0`,
+   `ROM 14.x, MAC ...` y `chip listo, canal 1`. Si falla, la línea `no arranca en el paso N: motivo` dice dónde.
+3. `wifi estado`, `wifi buscar` (lista de redes con señal), `wifi conectar SSID clave`, `ping 1.1.1.1`.
+4. Traer: `dmesg > /home/ar5008.txt` (con la línea `[AR5008] SREV ... rx ... tx ...`) y la salida de `wifi buscar`.
+
+## Qué faltaba para el driver AR9285/AR9287 (antes de D511)
 
 1. Sustituir las macros `AR_SREV_*` (hoy fijas al 9485 en `ar9485.c`) por la versión leída (`wpci_ath_srev`).
 2. DMA del AR5008 (descriptores `ar_tx_desc`/`ar_rx_desc` de 20 palabras), distinto del de 128 bytes del AR9003.
@@ -57,3 +72,90 @@ Solo lee el espacio de configuración PCI; no toca la tarjeta. Sirve para saber 
 
 Los portátiles pueden estar apagados: las órdenes están en `/home/aanun/SO/private/wifi-pcie/<máquina>/ORDENES.txt`
 junto a un kernel de prueba.
+
+## Intel iwlwifi: AX201 y familia (D516, ficha y plan)
+
+Estado: **solo reconocimiento** (`wifi compatibles 8086:a0f0` y `[WPCI]` en el registro). Sin driver, sin tocar la tarjeta
+salvo la fase 3 (experimental y apagada). Tarjeta de referencia: el Wi-Fi integrado del Lenovo Tiger Lake del mantenedor,
+`00:14.3 8086:a0f0` (rev 20).
+
+### Qué es
+
+- **AX201 en CNVi** (Intel Wireless Connectivity integrado): la parte MAC va **en el chipset** (el PCH, en 00:14.3) y la radio
+  en un módulo aparte (CRF). Por eso el identificador PCI es el del chipset y no hay ranura M.2 que mirar.
+- Es casi **FullMAC**: el firmware de la tarjeta hace la pila 802.11 (MVM, escaneo, asociación, cifrado, ahorro de energía).
+  El driver carga el firmware, le manda comandos por colas DMA y recibe eventos. Un driver completo son decenas de miles de
+  líneas; aquí solo se planifica.
+- Linux lo lleva en `iwlwifi` (familia «22000»: `iwl_qu_*` para AX201, `iwl_ax200_*` para la PCIe 2723 y `iwl_so_*`/`iwl_ax210`
+  para las siguientes). Fuente de los identificadores: `drivers/net/wireless/intel/iwlwifi/pcie/drv.c` (torvalds/linux, master).
+
+### Identificadores PCI (tabla de `iwlwifi`, comprobada en el código fuente)
+
+| Chip | PCI | Bus | Familia (Linux) | Firmware (linux-firmware) | Cadenas | 5 GHz |
+| --- | --- | --- | --- | --- | --- | --- |
+| **AX201** (Tiger Lake) | **8086:a0f0** | CNVi | Qu (`iwl_qu_long_latency`) | `intel/iwlwifi/iwlwifi-QuZ-a0-hr-b0-NN.ucode` o `iwlwifi-Qu-c0-hr-b0-NN.ucode` | 2 | sí |
+| AX201 (Ice Lake) | 8086:34f0 | CNVi | Qu (`medium_latency`) | igual | 2 | sí |
+| AX201 (Comet Lake) | 8086:02f0 / 06f0 | CNVi | Qu | igual | 2 | sí |
+| AX201 (Jasper Lake) | 8086:4df0 | CNVi | Qu (`medium_latency`) | igual | 2 | sí |
+| AX201 (otras) | 8086:3df0, 43f0 | CNVi | Qu | igual | 2 | sí |
+| **AX200** | **8086:2723** | PCIe (M.2) | Qu/HR (`iwl_ax200_mac_cfg`) | por confirmar en `cfg/` (familia Qu/HR) | 2 | sí |
+| AX210 | 8086:2725 | PCIe (M.2) | Ty/GF (`iwl_ty_mac_cfg`) | por confirmar en `cfg/ax210.c` | 2 | sí (y 6 GHz) |
+| familia So (Alder Lake CNVi, p. ej. AX211) | 8086:51f0 / 7af0 | CNVi | So | por confirmar en `cfg/` | 2 | sí (y 6 GHz) |
+
+NN = versión de la API del firmware (50 a 77 en el commit fijado, ver abajo). El driver de Linux toma la más alta que
+entiende; SaguiOS fijará una sola.
+
+**Nota (corrección del plan inicial):** en Linux, 8086:51f0 y 8086:7af0 son la familia **So** (Alder Lake), no AX201.
+En la ficha del catálogo (`kernel/rede/wifi_pcie_logica.h`) se reconocen como «Intel familia So», no como AX201.
+
+### Firmware y licencia
+
+- Fuente: **linux-firmware**, commit fijo `66a9a75560fcb9fa1db6615e7ea3922ce0dbefea` (HEAD del 2026-11-28).
+- **Desde la fase A se usa la API 77** (la de iwx): `iwlwifi-QuZ-a0-hr-b0-77.ucode`, `iwlwifi-Qu-c0-hr-b0-77.ucode`,
+  `iwlwifi-Qu-b0-hr-b0-77.ucode`, `iwlwifi-ty-a0-gf-a0-77.ucode` y `iwlwifi-ty-a0-gf-a0.pnvm`, y la licencia
+  `LICENSES/LICENCE.iwlwifi_firmware` (está en `LICENSES/`, por eso no aparecía). SHA-256 en `tools/iwlwifi_firmware.sh`.
+- Ficheros de la primera ficha (ya no se usan): `iwlwifi-QuZ-a0-hr-b0-59.ucode`
+  (SHA-256 `d63d13b6091ad023bb12d89f325b00a45c7ebbe5ee55fd71815b746b14db182a`, 1 299 660 bytes) e
+  `iwlwifi-Qu-c0-hr-b0-59.ucode` (SHA-256 `52c3182d37d9c6c9d0fc0acf8faecefb99bbc2055eb1ae5243309e28597e1272`, 1 300 780 bytes).
+- Licencia: WHENCE la declara «Redistributable. See LICENCE.iwlwifi_firmware». **El texto de esa licencia no se ha podido
+  bajar todavía** (las URL de kernel.org y GitLab que probé devuelven una página de «no encontrado»): antes de meter el
+  firmware en `firmware/` con su licencia (D073), hay que traerla y comprobar su SHA-256. Hasta entonces, el firmware no va en git:
+  `tools/iwlwifi_firmware.sh` lo baja a `input_share/firmware/iwlwifi/` (fase 3).
+- Los datos de versión (`59.601f3a66.0`) salen de WHENCE; el firmware más nuevo (77) no se ha probado con ningún cálculo.
+
+### Fase A (driver, 2026-11-28): arrancar, firmware y NVM
+
+`kernel/rede/wifi_iwlwifi.c` (lógica pura en `wifi_iwlwifi_logica.h`), un solo driver para la AX201 (CNVi, 22000) y la AX210
+(PCIe, gen3). Ver la ampliación de D516. **Apagado salvo que se pida**: línea `iwlwifi 1` (fase A) o `iwlwifi 2` (fase B, buscar) en
+`/etc/wifi-desempenho.conf` cuando la configuración del sistema va aparte (D371, lo normal: así en el U7411) o, si no,
+en `/home/.config/wifi-desempenho.conf`, y reiniciar. La línea `[WIFI] Intel iwlwifi: ... apagado` dice qué fichero mira. En el registro (`dmesg`), líneas `[IWL]`:
+
+| Línea | Qué dice |
+| --- | --- |
+| `[IWL] 8086:a0f0 BAR0 ...: CSR_HW_REV ... CSR_HW_RF_ID ...` | identificación (antes de escribir nada) |
+| `[IWL] variante: ...; firmware ...` | la variante y el fichero que pide |
+| `[IWL] firmware 77.... : N secciones (LMAC, UMAC, paginación), IML, ALIVE vN, NVM vN` | el fichero se entiende |
+| `[IWL] hardware listo (GP_CNTRL ..., HW_IF_CONFIG ...); interruptor de radio ...` | `start_hw` bien |
+| `[IWL] ALIVE en N ms (v6): LMAC ..., UMAC ..., SKU ...` | el firmware arrancó |
+| `[IWL] INIT_COMPLETE` y `[IWL] NVM v...: MAC ..., bandas, antenas, LAR, N canales` | fase A completa |
+| `[IWL] fase A: FALLO en «paso»: motivo` (+ `CSR_INT`, tabla de error de la UMAC) | dónde se quedó |
+
+`wifi` muestra lo mismo en una línea (estado «falló» con «fase A bien: firmware ..., MAC ...» mientras no haya búsqueda).
+
+### Plan por fases
+
+1. **Reconocimiento (hecho, D516):** catálogo con los IDs de arriba; `[WPCI] Intel AX201 (iwlwifi), sin soporte todavia`.
+2. **Lectura de identificación (apagada por defecto):** mapear BAR0 (64 bits, sin escribir la tarjeta), con el «MAC access
+   request» (`CSR_GP_CNTRL` bit 3, en `iwl-csr.h`) y leer `CSR_HW_REV` (0x028, tipo en bits 4-15, paso 2-3, guion 0-1)
+   y `CSR_HW_RF_ID` (0x09c). Se deja en el registro. Compilado detrás de `SAGUI_IWLWIFI_SONDA` (0 por defecto).
+3. **Firmware y carga (sin hacer):** `tools/iwlwifi_firmware.sh` a `input_share/`; leer el `ucode` (TLV: instrucciones, datos,
+   versión de la API), cargar en SRAM por DMA (FH), esperar `ALIVE` y la calibración.
+4. **Comandos y red (sin hacer):** `ADD_STA`, `SCAN`, `TX/RX` en las colas, eventos; después el mismo `wifi buscar/conectar` que el AR9485.
+
+Fuera de este plan: Bluetooth (en la misma tarjeta CNVi, otro driver: `btintel`) y el 6 GHz.
+
+### Referencias y licencias
+
+- `iwlwifi` de Linux: `iwl-csr.h`, `iwl-prph.h` e `iwl-fh.h` son **GPL-2.0 OR BSD-3-Clause** (cabecera SPDX): se pueden citar.
+- `iwx(4)` de OpenBSD (ISC): `if_iwx.c`, `if_iwxreg.h`, más pequeño y legible. Solo como referencia de lectura, sin copiar código.
+- Citas en `docs/terceros.md` (D516).

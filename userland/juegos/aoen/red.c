@@ -24,7 +24,7 @@
 #define MSG_MAX 1100            /* bytes de un mensaje del canal */
 #define VENTANA 256             /* mensajes sin confirmar por enlace */
 #define RX_VENT 64
-#define NENL 8
+#define NENL MAX_PLAYERS   /* enlaces del anfitrión: hasta 11 clientes (D530; con 8 los puestos 9 a 12 no podían unirse) */
 #define RING 64                 /* turnos que se recuerdan */
 #define TURNO_MAX (MAX_PLAYERS * (MSG_MAX + 4) + 400)
 #define PARTE 1000
@@ -427,7 +427,7 @@ static int leer_sala(const u8 *m, int n, Setup *cfg, Plaza *pl, int *plaza_dest,
 	for (int p = 0; p < MAX_PLAYERS; ++p) {
 		pl[p].tipo = (int)r8(&l); pl[p].civ = (int)r8(&l); pl[p].color = (int)r8(&l); pl[p].equipo = (int)r8(&l); pl[p].dif = (int)r8(&l); pl[p].listo = (int)r8(&l);
 		rb(&l, pl[p].nombre, 16); pl[p].nombre[15] = 0;
-		if (pl[p].tipo > PL_CERRADA || pl[p].civ >= NUM_CIVS || pl[p].color > 8 || pl[p].equipo > 4 || pl[p].dif > 3) l.mal = 1;
+		if (pl[p].tipo > PL_CERRADA || pl[p].civ >= NUM_CIVS || pl[p].color > MAX_PLAYERS || pl[p].equipo > 4 || pl[p].dif > 3) l.mal = 1;
 	}
 	*plaza_dest = (int)r8(&l);
 	int tk = (int)r8(&l), sc = (int)r8(&l);
@@ -479,7 +479,7 @@ void red_chat(const char *texto) {
 void red_elegir(int civ, int color, int equipo, int listo) {
 	if (R.anf) {
 		Plaza *p = &red_plaza[0];
-		p->civ = CLAMP(civ, 0, NUM_CIVS - 1); p->color = CLAMP(color, 1, 8); p->equipo = CLAMP(equipo, 0, 4); p->listo = listo ? 1 : 0;
+		p->civ = CLAMP(civ, 0, NUM_CIVS - 1); p->color = CLAMP(color, 1, MAX_PLAYERS); p->equipo = CLAMP(equipo, 0, 4); p->listo = listo ? 1 : 0;
 		red_sala_cambiada();
 		return;
 	}
@@ -836,7 +836,7 @@ static void procesar_msg(Enlace *e, const u8 *m, int n) {
 		if (R.anf && R.estado == RED_SALA_ANF) {
 			int civ = (int)r8(&l), col = (int)r8(&l), eq = (int)r8(&l), listo = (int)r8(&l);
 			Plaza *p = &red_plaza[e->plaza];
-			if (!l.mal && civ < NUM_CIVS && col >= 1 && col <= 8 && eq <= 4) {
+			if (!l.mal && civ < NUM_CIVS && col >= 1 && col <= MAX_PLAYERS && eq <= 4) {
 				p->civ = civ; p->equipo = eq; p->listo = listo ? 1 : 0;
 				for (int q = 0; q < MAX_PLAYERS; ++q) if (q != e->plaza && red_plaza[q].tipo != PL_LIBRE && red_plaza[q].tipo != PL_CERRADA && red_plaza[q].color == col) { col = 0; break; }
 				if (col) p->color = col;

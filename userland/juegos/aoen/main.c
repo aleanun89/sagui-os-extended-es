@@ -61,10 +61,10 @@ void apply_fullscreen(void) {
 			w = dm.w; h = dm.h;
 			/* resolución de dibujo (v8.5.5.3): al 75 % o al 50 % el búfer es más pequeño y la SDL del sistema lo amplía a la
 			 * pantalla (al 50 %, x2 exacto); nunca por debajo de 640x480 */
-			int pct = app.escala_dibujo > 0 && app.escala_dibujo < 100 ? app.escala_dibujo : 100;
-			int ew = (dm.w * pct / 100) & ~1, eh = (dm.h * pct / 100) & ~1;
-			if (pct < 100 && ew >= 640 && eh >= 480) { w = ew; h = eh; }
-			AOEN_LOG("[AOEN] pantalla completa: escritorio %dx%d, dibujo al %d%% (%dx%d)", dm.w, dm.h, w == dm.w ? 100 : pct, w, h);
+			int dw = dm.w, dh = dm.h;
+			dibujo_tam(dw, dh, app.escala_dibujo, &w, &h);
+			if (app.escala_dibujo == ESCALA_ALTO_768) AOEN_LOG("[AOEN] pantalla completa: escritorio %dx%d, dibujo a alto 768 (%dx%d)", dw, dh, w, h);
+			else AOEN_LOG("[AOEN] pantalla completa: escritorio %dx%d, dibujo al %d%% (%dx%d)", dm.w, dm.h, w == dm.w ? 100 : (app.escala_dibujo > 0 && app.escala_dibujo < 100 ? app.escala_dibujo : 100), w, h);
 		}
 	}
 	SDL_SetWindowSize(win, w, h);
@@ -385,7 +385,7 @@ int main(int argc, char **argv) {
 		float cx = 0, cy = 0;
 		for (int i = 0; i < W.nents; ++i) if (W.ents[i].alive && W.ents[i].type == E_TOWN_CENTER) { cx = W.ents[i].x; cy = W.ents[i].y; W.ents[i].alive = 0; }
 		int n = 0;
-		for (EntType t = E_TOWN_CENTER; t <= E_WONDER; ++t) {
+		for (EntType t = E_TOWN_CENTER; t <= E_ULTIMO_EDIFICIO; ++t) {
 			int col = n % 5, row = n / 5;
 			float x = cx - 14 + col * 6.5f, y = cy - 14 + row * 6.5f;
 			if (t == E_WONDER) { x += 1; }
@@ -788,7 +788,7 @@ int main(int argc, char **argv) {
 			break;
 		}
 		tip_dibujar();
-		if (app.screen == SC_GAME && W.nents && !app.paused && !W.over) hud_rotulo_raton();
+		if (app.screen == SC_GAME && W.nents && !app.paused && !W.over) { hud_rotulo_raton(); hud_rotulo_muro(); }
 		solape_fin_cuadro();
 		gfx_ui_end();
 

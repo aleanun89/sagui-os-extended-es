@@ -101,7 +101,10 @@ int tz_ui_sel_clique(TzMundo *m, TzUiSel *s, int jogador, int px, int py, int so
 		if (!somar) s->n = 0;
 		for (int k = 0; k < m->nobj; ++k) {
 			const TzObj *q = &m->obj[k];
-			if (!propio(m, q, jogador) || q->classe != o->classe || !tz_obj_unidade(q)) continue;
+			if (!propio(m, q, jogador) || !tz_obj_unidade(q)) continue;
+			if (s->mods & TZ_MOD_ALT) { if (!q->ataque || q->classe == TZC_PEON || q->classe == TZC_TRADER) continue; }   /* Alt+doble clic: todos los militares */
+			else if (s->mods & TZ_MOD_CTRL) { if (!q->ator || !o->ator || q->ator->ordem.tipo != o->ator->ordem.tipo) continue; }   /* Ctrl+doble clic: el mismo trabajo */
+			else if (q->classe != o->classe) continue;
 			int x, y;
 			tz_obj_pixel(q, &x, &y);
 			if (tz_rect_dentro(vista, x, y)) anadir(s, k);
@@ -249,14 +252,53 @@ int tz_ui_ordem_direita(TzUi *u, int px, int py, int enfileirar)
 	TzId alvo = tz_ui_pick(u->m, px, py);
 	TzOrdem o = tz_mundo_ordem_padrao(u->m, u->m->jogador, ids, n, cx, cy, alvo);
 	if (o.tipo == TZ_O_NADA) return 0;
+	if (o.tipo == TZ_O_PEGAR_ITEM) {   /* nadie con sitio: la orden se perdería sin decir nada */
+		int sitio = 0;
+		for (int i = 0; i < n; ++i) sitio |= u->m->obj[ids[i]].ator && u->m->obj[ids[i]].ator->nitens < tz_mundo_capacidade_itens(u->m, ids[i]);
+		if (!sitio) { tz_ui_aviso(u, "No pueden llevar más objetos"); return 0; }
+	}
+	/* variantes del manual («Teclas y controles»): Ctrl y Mayús, ir atacando por el camino; Alt, solo atacar si lo atacan */
+	if (o.tipo == TZ_O_MOVER && (u->mods_ev & (TZ_MOD_CTRL | TZ_MOD_SHIFT))) o.modo |= TZ_MODO_CAMINHO;
 	c.tipo = TZ_C_ORDEM; c.ordem = o;
 	c.flags = enfileirar ? TZ_CMD_FILA : 0;
 	ordem_ack(u, &o);
-	return mandar(u, &c, ids, n);
+	if (o.tipo == TZ_O_MOVER && (u->mods_ev & TZ_MOD_ALT)) {
+		TzComando cq;
+		memset(&cq, 0, sizeof cq);
+		cq.tipo = TZ_C_MODO; cq.reino = (uint8_t)u->m->jogador; cq.arg = TZ_MODO_QUIETO;
+		mandar(u, &cq, ids, n);
+	}
+	int r = mandar(u, &c, ids, n);
+	if (r && o.tipo == TZ_O_PEGAR_ITEM && (u->mods_ev & TZ_MOD_CTRL)) {   /* Ctrl+clic derecho: «coger y usar el objeto» (manual, Teclas y controles) */
+		TzOrdem us;
+		memset(&us, 0, sizeof us);
+		us.tipo = TZ_O_USAR_ITEM; us.alvo = o.alvo; us.x2 = us.y2 = -1;
+		TzComando c2;
+		memset(&c2, 0, sizeof c2);
+		c2.tipo = TZ_C_ORDEM; c2.reino = (uint8_t)u->m->jogador; c2.ordem = us; c2.flags = TZ_CMD_FILA;
+		mandar(u, &c2, ids, n);
+	}
+	return r;
 }
 
 int tz_ui_ordem_alvo(TzUi *u, int px, int py, int enfileirar)
 {
+	if (u->item_alvo != TZ_NENHUM) {   /* v8.5.8: «usar» o «soltar» un objeto del ojito: lo manda quien lo lleva, con el objetivo en el mapa */
+		TzId it = u->item_alvo, dono = u->item_dono;
+		u->item_alvo = TZ_NENHUM;
+		int cx = px / TZ_CASILLA, cy = py / TZ_CASILLA;
+		if (px < 0 || py < 0 || cx >= u->m->lado || cy >= u->m->lado || dono < 0 || dono >= u->m->nobj || it < 0 || it >= u->m->nobj ||
+		    !tz_obj_vivo(&u->m->obj[dono])) return 0;
+		TzId pk = tz_ui_pick(u->m, px, py);   /* la unidad se pulsa por el cuerpo, no por la casilla de los pies */
+		if (pk >= 0 && tz_obj_unidade(&u->m->obj[pk])) { cx = u->m->obj[pk].cx; cy = u->m->obj[pk].cy; }
+		TzOrdem o;
+		memset(&o, 0, sizeof o);
+		o.tipo = (uint8_t)u->tipo_alvo; o.alvo = it; o.arg = 1; o.x = (int16_t)cx; o.y = (int16_t)cy; o.x2 = o.y2 = -1;
+		TzComando c;
+		memset(&c, 0, sizeof c);
+		c.tipo = TZ_C_ORDEM; c.reino = (uint8_t)u->m->jogador; c.ordem = o;
+		return mandar(u, &c, &dono, 1);
+	}
 	TzId ids[TZ_SEL_MAX];
 	int n = mandables(u, ids, TZ_SEL_MAX, NULL);
 	if (!n || u->tipo_alvo == TZ_O_NADA) return 0;

@@ -372,14 +372,14 @@ static void poner(uint32_t *p, uint32_t c, int alfa)
 
 /* ------------------------------------------------------------ render */
 
-bool wordart_renderizar(const char *texto, int estilo, int fam, int est, int l, int a, imagem_t *out)
+bool wordart_renderizar_fondo(const char *texto, int estilo, int fam, int est, int l, int a, uint32_t fondo, imagem_t *out)
 {
     const estilo_t *E = &TAB[estilo >= 0 && estilo < WORDART_ESTILOS ? estilo : 0];
     if (l < 8) l = 8;
     if (a < 8) a = 8;
     if (l > 2400) l = 2400;
     if (a > 1600) a = 1600;
-    if (!imagem_criar(out, l, a, 0xFFFFFF)) return false;
+    if (!imagem_criar(out, l, a, fondo)) return false;
     int ow = E->cont_w ? E->cont_w * (1 + a / 70) : 0;
     int dep = E->prof3d ? E->prof3d * a / 13 + 1 : 0;
     int sh = E->sombra ? a / 18 + 2 : 0;
@@ -457,5 +457,40 @@ bool wordart_renderizar(const char *texto, int estilo, int fam, int est, int l, 
             if (c) poner(&px32[y * l + x], relleno_en(E, x - ix, y - iy, iw, ih), c);
         }
     libera(cov); libera(dil);
+    return true;
+}
+
+bool wordart_renderizar(const char *texto, int estilo, int fam, int est, int l, int a, imagem_t *out)
+{
+    return wordart_renderizar_fondo(texto, estilo, fam, est, l, a, 0xFFFFFF, out);
+}
+
+/* Con transparencia (D496): se dibuja sobre blanco y sobre negro; como todo es mezcla lineal con el fondo, de la diferencia
+ * sale el alfa de cada píxel (a = 255 - (blanco - negro)) y el color sin fondo (negro / alfa). */
+bool wordart_renderizar_rgba(const char *texto, int estilo, int fam, int est, int l, int a, imagem_t *out, uint8_t **alfa)
+{
+    imagem_t n;
+    if (!wordart_renderizar_fondo(texto, estilo, fam, est, l, a, 0xFFFFFF, out)) return false;
+    if (!wordart_renderizar_fondo(texto, estilo, fam, est, l, a, 0x000000, &n)) { imagem_liberar(out); return false; }
+    int total = out->larg * out->alt;
+    uint8_t *al = aloca((size_t)total);
+    if (!al) { imagem_liberar(out); imagem_liberar(&n); return false; }
+    for (int i = 0; i < total; i++) {
+        uint32_t w = out->px[i], k = n.px[i];
+        int dr = (int)((w >> 16) & 255) - (int)((k >> 16) & 255), dg = (int)((w >> 8) & 255) - (int)((k >> 8) & 255), db = (int)(w & 255) - (int)(k & 255);
+        int d = (dr + dg + db) / 3;
+        int av = 255 - d;
+        if (av < 0) av = 0;
+        if (av > 255) av = 255;
+        al[i] = (uint8_t)av;
+        if (av == 0) { out->px[i] = 0; continue; }
+        int r = (int)((k >> 16) & 255) * 255 / av, g = (int)((k >> 8) & 255) * 255 / av, b = (int)(k & 255) * 255 / av;
+        if (r > 255) r = 255;
+        if (g > 255) g = 255;
+        if (b > 255) b = 255;
+        out->px[i] = (uint32_t)((r << 16) | (g << 8) | b);
+    }
+    imagem_liberar(&n);
+    *alfa = al;
     return true;
 }

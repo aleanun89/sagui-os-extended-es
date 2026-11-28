@@ -65,6 +65,7 @@ static int cmd_desc(const char *arq)
     const uvc_formato_t *f; const uvc_quadro_t *q;
     if (uvc_buscar(i, UVC_FMT_MJPEG, 1280, 720, &f, &q)) printf("buscar mjpeg 1280x720 -> %ux%u\n", q->larg, q->alt);
     if (uvc_buscar(i, UVC_FMT_YUY2, 1000, 600, &f, &q)) printf("buscar yuy2 1000x600 -> %ux%u\n", q->larg, q->alt);
+    printf("video %d\n", uvc_tem_video(b, (int)n) ? 1 : 0);   /* D519 */
     free(i); free(b);
     return 0;
 }

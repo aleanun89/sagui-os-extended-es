@@ -23,12 +23,11 @@ __pycache__/
 # La entrega que genera el guion gerar_versao.sh (regenerable; las versiones
 # congeladas de entrega/vX/ sí están en el repositorio)
 /entrega/latest/
-# De cada versión congelada (entrega/vX/) solo se guardan en git la imagen
+# De cada versión congelada (entrega/vX/) solo se guardan en git las sumas y VERSION.txt (desde el 2026-11-26 ninguna
+# imagen: pesaban demasiado en cada copia; las públicas están en las Releases). Antes se guardaba la imagen
 # normal, la multinúcleo y las hojas de sumas y de datos (v7.0b, D182): el
 # resto se regenera con «make variantes DESTINO=entrega/vX» desde su etiqueta.
 /entrega/v*/*
-!/entrega/v*/saguios.img
-!/entrega/v*/saguios-smp.img
 !/entrega/v*/SHA256SUMS.txt
 !/entrega/v*/VERSION.txt
 
@@ -98,3 +97,9 @@ Windows_*.wav
 /userland/terceros/valkey/fuentes
 # Fuentes de glmark2 (D481): las baja tools/glmark2_fuentes.sh; no van en git
 /userland/terceros/glmark2/fuentes
+
+# Ninguna imagen de entrega en git (2026-11-26): ni de las fases antiguas
+/entrega/**/*.img
+/entrega/**/*.vdi
+/entrega/**/*.iso
+/entrega/**/*.xz

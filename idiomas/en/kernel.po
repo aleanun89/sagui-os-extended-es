@@ -1111,6 +1111,10 @@ msgstr "Stopping services..."
 msgid "Arara (diagramas)"
 msgstr "Arara (diagrams)"
 
+#: kernel/gui/barra.c:1250
+msgid "Quati (maquetación)"
+msgstr "Quati (page layout)"
+
 #: D483
 msgid "Siguiente fondo"
 msgstr "Next background"

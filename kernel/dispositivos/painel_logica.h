@@ -33,7 +33,7 @@
 #define PNL_DIR   2
 #define PNL_MEIO  4
 
-enum { PAINEL_NENHUM, PAINEL_SYNAPTICS, PAINEL_ALPS, PAINEL_ELANTECH };
+enum { PAINEL_NENHUM, PAINEL_SYNAPTICS, PAINEL_ALPS, PAINEL_ELANTECH, PAINEL_I2C /* D514: I2C-HID */ };
 
 /* ------------------------------------------------------------ el modelo reconocido */
 

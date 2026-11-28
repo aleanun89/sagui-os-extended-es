@@ -1,0 +1,37 @@
+{
+  "quati": 1,
+  "titulo": "Diploma",
+  "autor": "",
+  "hoja": { "ancho": 2970, "alto": 2100, "mt": 100, "mb": 100, "mi": 100, "md": 100, "doble": 0, "sangrado": 0, "sig_id": 10 },
+  "guias_v": [],
+  "guias_h": [],
+  "estilos": [
+    { "fam": "DejaVu Sans", "est": 0, "sub": 0, "tam": 12, "color": "#000000" },
+    { "fam": "DejaVu Sans", "est": 0, "sub": 0, "tam": 16, "color": "#555555" },
+    { "fam": "DejaVu Sans", "est": 3, "sub": 0, "tam": 40, "color": "#1f4e79" },
+    { "fam": "DejaVu Sans", "est": 0, "sub": 0, "tam": 10, "color": "#555555" }
+  ],
+  "historias": [
+    { "alin": 1, "inter": 100, "texto": "Se otorga el presente reconocimiento a", "estilos": "1*38" },
+    { "alin": 1, "inter": 100, "texto": "{{nombre}}", "estilos": "2*10" },
+    { "alin": 1, "inter": 100, "texto": "por su participación y constancia durante el curso", "estilos": "1*50" },
+    { "alin": 1, "inter": 100, "texto": "La dirección", "estilos": "3*12" }
+  ],
+  "recursos": [
+  ],
+  "maestras": [
+  ],
+  "paginas": [
+    { "nombre": "Diploma", "maestra": -1, "cuadros": [
+      { "id": 1, "tipo": "forma", "x": 150, "y": 150, "l": 2670, "a": 1800, "rot": 0, "relleno": "#00000000", "linea": "#b8860b", "grosor": 40, "guiones": 0, "grupo": 0, "bloqueado": 0, "forma": "rect" },
+      { "id": 2, "tipo": "forma", "x": 230, "y": 230, "l": 2510, "a": 1640, "rot": 0, "relleno": "#00000000", "linea": "#b8860b", "grosor": 10, "guiones": 0, "grupo": 0, "bloqueado": 0, "forma": "rect" },
+      { "id": 3, "tipo": "wordart", "x": 736, "y": 330, "l": 1497, "a": 420, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "texto": "Diploma", "estilo": 9, "fam": 0, "est": 1 },
+      { "id": 4, "tipo": "texto", "x": 300, "y": 850, "l": 2370, "a": 180, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 0, "sig": 0, "cols": 1, "canal": 40, "margen": 20 },
+      { "id": 5, "tipo": "texto", "x": 300, "y": 1050, "l": 2370, "a": 300, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 1, "sig": 0, "cols": 1, "canal": 40, "margen": 20 },
+      { "id": 6, "tipo": "texto", "x": 300, "y": 1400, "l": 2370, "a": 250, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 2, "sig": 0, "cols": 1, "canal": 40, "margen": 20 },
+      { "id": 7, "tipo": "linea", "x": 1000, "y": 1750, "l": 970, "a": 0, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 4, "guiones": 0, "grupo": 0, "bloqueado": 0, "sube": 0, "flecha_ini": 0, "flecha_fin": 0 },
+      { "id": 8, "tipo": "texto", "x": 1000, "y": 1760, "l": 970, "a": 100, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 3, "sig": 0, "cols": 1, "canal": 40, "margen": 20 },
+      { "id": 9, "tipo": "forma", "x": 2350, "y": 1380, "l": 380, "a": 380, "rot": 0, "relleno": "#ffd54f", "linea": "#b8860b", "grosor": 10, "guiones": 0, "grupo": 0, "bloqueado": 0, "forma": "estrella" }
+    ] }
+  ]
+}

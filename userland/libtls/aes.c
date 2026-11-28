@@ -173,7 +173,8 @@ bool aes_chave(aes_t *a, const uint8_t *chave, unsigned n)
 
 void aesni_cifrar(const uint8_t (*rk)[16], int rodadas, const uint8_t *entrada, uint8_t *saida, int blocos);
 
-static int hardware = -1;   /* -1: ainda não perguntou ao CPUID */
+static volatile int hardware = -1;   /* -1: ainda não perguntou ao CPUID. Dos hilos pueden preguntar a la vez:
+                                     * escriben el mismo valor con un solo almacenamiento (carrera benigna, D522) */
 
 bool aes_hardware(void)
 {

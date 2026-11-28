@@ -61,7 +61,7 @@ typedef struct __attribute__((packed)) {
     UINT32 cab_end;    /* dónde está la copia de la cabecera (0 = 0x7E00, la de la BIOS) */
     UINT32 rsdp;       /* RSDP de ACPI dado por el firmware (0 = buscarlo en la memoria de la BIOS) */
     UINT32 smbios;     /* punto de entrada "_SM_" o "_SM3_" (0 = buscarlo) */
-    UINT32 reservado2;
+    UINT32 vesa_fb_pag_alta;   /* D510: framebuffer por encima de 4 GB, >> 12 (0 = por debajo); ver bootinfo.h */
 } info_boot_t;
 
 _Static_assert(sizeof(info_boot_t) == 192, "boot_info: BOOTINFO_TAM");
@@ -96,6 +96,8 @@ typedef struct __attribute__((packed)) {
 #define CAB_RES_ALT    130
 #define CAB_BPP_PREF   132
 #define CAB_MOTOR      134
+#define CAB_VIDEO_OPC  168        /* D510: bit 0 = --fb-alto-prueba (solo pruebas, QEMU con -device ramfb) */
+#define CAB_VIDEO_FB_ALTO_PRUEBA 1
 #define OPC_SGL_SOFTWARE 32
 #define OPC_RESCATE      0x4000
 #define OPC_ACEL_SEGURA  0x10000   /* D323: Mayús al arrancar */
@@ -740,6 +742,76 @@ static void escolher_video(video_t *v, const UINT8 *cab, modo_vbe_t *modos, UINT
     }
 }
 
+/* ------------------------------------------------------------ D510: prueba del framebuffer alto */
+
+/* Solo para las pruebas (CAB_VIDEO_OPC bit 0, mkimagem.py --fb-alto-prueba): QEMU no tiene ninguna
+ * tarjeta con el framebuffer en una BAR de 64 bits, así que para ver el camino de un portátil con la
+ * apertura de la GPU por encima de 4 GB se usa el ramfb de QEMU (-device ramfb, el GOP de OVMF):
+ * su framebuffer es RAM que el invitado elige por fw_cfg («etc/ramfb»), con dirección de 64 bits. Se
+ * reservan unas páginas por encima de 4 GB (EfiReservedMemoryType: el kernel no las cuenta como RAM),
+ * se le dice al ramfb que muestre esas y se pasa esa dirección al kernel como si fuera la del GOP. Sin
+ * fw_cfg con DMA, sin «etc/ramfb» o sin memoria arriba, no se toca nada (devuelve fb tal cual). */
+static inline void es_out16(UINT16 p, UINT16 v) { __asm__ volatile("outw %0, %1" : : "a"(v), "Nd"(p)); }
+static inline void es_out32(UINT16 p, UINT32 v) { __asm__ volatile("outl %0, %1" : : "a"(v), "Nd"(p)); }
+static inline UINT8 es_in8(UINT16 p) { UINT8 v; __asm__ volatile("inb %1, %0" : "=a"(v) : "Nd"(p)); return v; }
+static UINT32 be32(UINT32 v) { return v >> 24 | (v >> 8 & 0xFF00u) | (v << 8 & 0xFF0000u) | v << 24; }
+
+#define FWCFG_SEL  0x510
+#define FWCFG_DADO 0x511
+#define FWCFG_DMA  0x514
+
+static void fwcfg_ler(UINT16 sel, void *d, UINTN n)
+{
+    es_out16(FWCFG_SEL, sel);
+    for (UINTN i = 0; i < n; i++) ((UINT8 *)d)[i] = es_in8(FWCFG_DADO);
+}
+
+static UINT64 ramfb_alto(UINT64 fb, UINT32 largura, UINT32 altura, UINT32 pitch)
+{
+    UINT8 sig[4];
+    UINT32 feat = 0;
+    fwcfg_ler(0x0000, sig, 4);
+    if (memcmp(sig, "QEMU", 4) != 0) { escrever(L"      prueba fb alto: no hay fw_cfg de QEMU\r\n"); return fb; }
+    fwcfg_ler(0x0001, &feat, 4);
+    if (!(feat & 2)) { escrever(L"      prueba fb alto: fw_cfg sin DMA\r\n"); return fb; }
+    UINT32 n = 0;
+    fwcfg_ler(0x0019, &n, 4);   /* el directorio: la cuenta (big-endian) y las entradas, seguidas */
+    n = be32(n);
+    UINT16 sel = 0;
+    for (UINT32 i = 0; i < n && i < 1024; i++) {
+        UINT8 e[64];
+        for (int k = 0; k < 64; k++) e[k] = es_in8(FWCFG_DADO);
+        if (memcmp(e + 8, "etc/ramfb", 10) == 0) sel = (UINT16)(e[4] << 8 | e[5]);
+    }
+    if (!sel) { escrever(L"      prueba fb alto: no hay -device ramfb\r\n"); return fb; }
+    UINTN paginas = ((UINTN)pitch * altura + 4095) / 4096;
+    EFI_PHYSICAL_ADDRESS a = 0;
+    int ok = 0;
+    for (UINT64 cand = 0x100000000ull; cand < 0x400000000ull && !ok; cand += 0x1000000ull) {
+        a = cand;
+        ok = !EFI_ERROR(BS->AllocatePages(AllocateAddress, EfiReservedMemoryType, paginas, &a));
+    }
+    if (!ok) { escrever(L"      prueba fb alto: sin memoria por encima de 4 GB (-m 5G)\r\n"); return fb; }
+    /* La configuración del ramfb (big-endian): dirección u64, fourcc XRGB8888, banderas, ancho, alto, pitch. */
+    static volatile UINT32 cfg[7] __attribute__((aligned(16)));
+    static volatile UINT32 dma[4] __attribute__((aligned(16)));
+    cfg[0] = be32((UINT32)(a >> 32)); cfg[1] = be32((UINT32)a);
+    cfg[2] = be32(0x34325258u); cfg[3] = 0;
+    cfg[4] = be32(largura); cfg[5] = be32(altura); cfg[6] = be32(pitch);
+    memset((void *)(UINTN)a, 0, paginas * 4096);
+    UINT64 c = (UINTN)cfg;
+    dma[0] = be32((UINT32)sel << 16 | 0x08 | 0x10);   /* elegir la entrada y escribir */
+    dma[1] = be32(28);
+    dma[2] = be32((UINT32)(c >> 32)); dma[3] = be32((UINT32)c);
+    UINT64 d = (UINTN)dma;
+    es_out32(FWCFG_DMA, be32((UINT32)(d >> 32)));
+    es_out32(FWCFG_DMA + 4, be32((UINT32)d));   /* escribir la mitad baja lanza la transferencia */
+    for (int k = 0; k < 1000000 && (be32(dma[0]) & ~1u); k++) __asm__ volatile("pause");
+    if (be32(dma[0]) & 1) { escrever(L"      prueba fb alto: el ramfb no acepto la configuracion\r\n"); return fb; }
+    escrever(L"      prueba fb alto: el ramfb muestra "); escrever_hex(a); escrever(L"\r\n");
+    return a;
+}
+
 /* ------------------------------------------------------------ mapa de memoria */
 
 /* Tipo E820 (ACPI) de cada tipo de memoria UEFI, como dice la especificación de ACPI. */
@@ -1151,21 +1223,34 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE img, EFI_SYSTEM_TABLE *st)
             v.pitch = v.gop->Mode->Info->PixelsPerScanLine * 4;
         }
         fb = v.gop->Mode->FrameBufferBase;
-        if (fb >= 0x100000000ull) {
+        if (cab[CAB_VIDEO_OPC] & CAB_VIDEO_FB_ALTO_PRUEBA) fb = ramfb_alto(fb, v.largura, v.altura, v.pitch);   /* D510: solo pruebas */
+        /* D510: una BAR de 64 bits que el firmware dejó por encima de 4 GB (portátiles con «Above 4G
+         * Decoding» fijo, sin opción en el menú). El kernel la mapea con PAE (las entradas de 8 bytes
+         * llegan a la anchura física de la CPU, y toda CPU con UEFI x64 tiene PAE); aquí solo se pasa la
+         * página (>> 12, cabe en 32 bits hasta 16 TB) en vesa_fb_pag_alta. */
+        if (fb >= 0x100000000ull && ((fb & 0xFFF) || (fb >> 44))) {
             escrever(L"AVISO: el framebuffer esta por encima de 4 GB ("); escrever_hex(fb);
-            escrever(L"): el kernel de 32 bits no llega. Desactiva \"Above 4G Decoding\" y \"Resizable BAR\".\r\n");
+            escrever(L") y no esta alineado a 4 KB: sigue sin video.\r\n");
             v.ok = 0;
+        } else if (fb >= 0x100000000ull) {
+            escrever(L"      framebuffer por encima de 4 GB ("); escrever_hex(fb);
+            escrever(L"): el kernel lo mapea con PAE\r\n");
         }
     }
     if (v.ok) {
-        bi->vesa_ok = 1;
-        bi->vesa_ativo = 1;
+        /* D510: con el framebuffer alto, vesa_ok, vesa_ativo y vesa_fb se quedan a cero: un kernel anterior
+         * (el último bueno de la ranura, D392) arranca sin vídeo como antes en vez de pintar en la dirección
+         * truncada a 32 bits, que sería RAM. El kernel de ahora los pone al ver vesa_fb_pag_alta. */
+        int alto = fb >= 0x100000000ull;
+        bi->vesa_ok = alto ? 0 : 1;
+        bi->vesa_ativo = alto ? 0 : 1;
+        bi->vesa_fb_pag_alta = alto ? (UINT32)(fb >> 12) : 0;
         bi->vesa_modo = v.modo;
         bi->vesa_largura = v.largura;
         bi->vesa_altura = v.altura;
         bi->vesa_pitch = v.pitch;
         bi->vesa_bpp = 32;
-        bi->vesa_fb = (UINT32)fb;
+        bi->vesa_fb = alto ? 0 : (UINT32)fb;
         bi->verm_tam = v.cor[0]; bi->verm_pos = v.cor[1];
         bi->verde_tam = v.cor[2]; bi->verde_pos = v.cor[3];
         bi->azul_tam = v.cor[4]; bi->azul_pos = v.cor[5];

@@ -183,11 +183,28 @@ static inline v4 modificar(v4 a, int mod)
     if (mod & RI_NEG) a = -a;
     return a;
 }
+#ifdef SGL_ANFITRIAO
+/* D518 (solo en el PC): cuántas veces un índice dinámico sobre temporales salió de su array (la CPU lo sujeta al fichero
+ * entero y una GPU que indexa solo el array da otra cosa: GLSL no lo define). Los simuladores descartan esas pruebas. */
+int ri_exec_fora_array;
+static void conferir_array(const ri_exec_t *e, int ind, int reg)
+{
+    const ri_prog_t *p = e->p;
+    if (p->tarr_nl <= 0 || p->tarr_nl > RI_MAX_TARR) return;
+    int mel = -1;   /* el más grande que contiene ind, como sgl_intel.c */
+    for (int q = 0; q < p->tarr_nl; q++)
+        if (ind >= p->tarr_lb[q] && ind < p->tarr_lb[q] + p->tarr_ln[q] && (mel < 0 || p->tarr_ln[q] > p->tarr_ln[mel])) mel = q;
+    if (mel >= 0 && (reg < p->tarr_lb[mel] || reg >= p->tarr_lb[mel] + p->tarr_ln[mel])) ri_exec_fora_array++;
+}
+#endif
 static v4 ler_rel(const ri_exec_t *e, const xins_t *X, int k, int c)
 {
     v4 r;
     for (int v = 0; v < 4; v++) {
         int reg = X->f[k] + e->a0[v];
+#ifdef SGL_ANFITRIAO
+        if (X->base_f[k] == 0) conferir_array(e, X->f[k], reg);
+#endif
         if (reg < X->base_f[k]) reg = X->base_f[k];
         if (reg >= X->lim_f[k]) reg = X->lim_f[k] - 1;
         r[v] = e->banco[reg * 4 + X->sw[k][c]][v];
@@ -214,6 +231,9 @@ static void gravar(ri_exec_t *e, const xins_t *X, const v4 *r, int em)
             for (int v = 0; v < 4; v++) {
                 if (!(em & (1 << v))) continue;
                 int reg = X->d + e->a0[v];
+#ifdef SGL_ANFITRIAO
+                if (X->base_d == 0) conferir_array(e, X->d, reg);
+#endif
                 if (reg < X->base_d || reg >= X->lim_d) continue;
                 e->banco[reg * 4 + c][v] = val[v];
             }

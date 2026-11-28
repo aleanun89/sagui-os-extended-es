@@ -89,6 +89,15 @@ int inspetor_linhas(const inspetor_t *s)
     return v;
 }
 
+static int fila_prop(const inspetor_t *s, int f);
+
+/* Propiedad bajo el punto (x, y) de la ventana, o -1 (para soltar cosas sobre una fila: arrastrar y soltar). */
+int inspetor_prop_en(const inspetor_t *s, int x, int y)
+{
+    if (x < s->x || y < s->y || x >= s->x + s->l || y >= s->y + s->a) return -1;
+    return fila_prop(s, s->topo + (y - s->y - 1) / INS_FILA);
+}
+
 static int fila_prop(const inspetor_t *s, int f)   /* propiedad de la fila visible f, o -1 */
 {
     int v = 0;

@@ -513,4 +513,5 @@ const acel_driver_t acel_s3 = {
     s3_detalle,
     true,          /* D308: también 24 bits (ViRGE) y RGB565 */
     NULL,    /* D387: sin volcado por la GPU */
+    false,   /* D531: sin pantalla por encima de 4 GB (driver de 32 bits) */
 };

@@ -52,7 +52,9 @@ static bool formato_direto;    /* 32 bits con R en 16, G en 8, B en 0: copia sin
 static uint8_t tam_r, tam_g, tam_b;   /* bits de cada color en la tarjeta */
 static int conv16;             /* 0 = genérico; 1 = RGB565 por defecto; 2 = RGB555 por defecto (rapido_converter16) */
 static int suj_x0, suj_y0, suj_x1, suj_y1;   /* rectángulo alterado; vacío si x0 >= x1 */
-static uint32_t fb_fisico, fb_mapeado;        /* framebuffer: dirección física y bytes en la ventana del kernel */
+static fis_t fb_fisico;        /* framebuffer: dirección física (D510: puede estar por encima de 4 GB, con PAE) */
+static uint32_t fb_mapeado;    /* bytes del framebuffer en la ventana del kernel */
+static fis_t fb_alto;          /* D510: el framebuffer del GOP por encima de 4 GB (0 = no) */
 
 /* Cursor del mouse (H19): flecha 12x19, '#' contorno, '.' interior. Dibujado aquí. */
 static int cur_x, cur_y, cur_ant_x, cur_ant_y;
@@ -150,9 +152,41 @@ static bool iniciar_virtio_gpu(void)
     memset(tras, 0, larg * alt * 4);
     ativo = true;
     suj_x0 = suj_y0 = 0; suj_x1 = (int)larg; suj_y1 = (int)alt;
-    klog("[VIDEO] virtio-gpu: %ux%u, %u bits, pitch %u, respaldo %x\n", larg, alt, bpp, pitch, fb_fisico);
+    klog("[VIDEO] virtio-gpu: %ux%u, %u bits, pitch %u, respaldo %x\n", larg, alt, bpp, pitch, (uint32_t)fb_fisico);
     return true;
 }
+
+/* D510: el cargador UEFI encontró el framebuffer del GOP por encima de 4 GB (el firmware dejó ahí la BAR
+ * de 64 bits de la GPU: «Above 4G Decoding» fijo en muchos portátiles, como el Tiger Lake del
+ * mantenedor). Lo dejó en vesa_fb_pag_alta con vesa_ativo a cero; aquí, sabido ya si hay PAE
+ * (paginacao_escolher_modo), se activa el modo si una entrada de la tabla de páginas llega a esa
+ * dirección. No se toca el hardware (la BAR se queda donde está: ver D510 por qué no se recoloca).
+ * Sin PAE (--sem-pae o «kconfig pae=no») se sigue sin vídeo, como antes, y se dice en el log. Lo que
+ * solo sabe de direcciones de 32 bits (info_boot.vesa_fb, el 2D por la GPU, el infopc) ve un cero: el
+ * 2D lo hace la CPU (acel2d.c). */
+void video_fb_alto_preparar(void)
+{
+    if (!info_boot.vesa_fb_pag_alta || info_boot.vesa_ativo) return;
+    fis_t fb = (fis_t)info_boot.vesa_fb_pag_alta << 12;
+    fis_t fim = fb + (fis_t)info_boot.vesa_pitch * info_boot.vesa_altura;
+    uint32_t p = info_boot.vesa_bpp;
+    if (!info_boot.vesa_largura || !info_boot.vesa_altura || !info_boot.vesa_pitch || (p != 32 && p != 24 && p != 16 && p != 15)) {
+        klog("[VIDEO] framebuffer por encima de 4 GB (%x:%08x) sin un modo valido: sin video\n", (uint32_t)(fb >> 32), (uint32_t)fb);
+        return;
+    }
+    if (!paginacao_com_pae || fim > paginacao_limite_endereco()) {
+        klog("[VIDEO] framebuffer por encima de 4 GB (%x:%08x): %s; sin video (D510)\n", (uint32_t)(fb >> 32), (uint32_t)fb,
+             paginacao_com_pae ? "pasa de la anchura fisica de la CPU" : "hace falta la paginacion PAE (kconfig pae=si)");
+        return;
+    }
+    fb_alto = fb;
+    info_boot.vesa_ok = 1;
+    info_boot.vesa_ativo = 1;
+    hw_video_atualizar(info_boot.vesa_modo);
+    klog("[VIDEO] framebuffer por encima de 4 GB (%x:%08x): se mapea con PAE (D510)\n", (uint32_t)(fb >> 32), (uint32_t)fb);
+}
+
+uint64_t video_fb_alto(void) { return fb_alto; }
 
 bool video_iniciar(void)
 {
@@ -168,7 +202,7 @@ bool video_iniciar(void)
     if (!larg || !alt || pitch < larg * bytes_px) return false;
     /* Con la tarjeta de Bochs/QEMU, la ventana cubre toda la memoria de vídeo:
      * cambiar de modo después no necesita remapear (ni rehacer el WC). */
-    fb_fisico = info_boot.vesa_fb;
+    fb_fisico = fb_alto ? fb_alto : info_boot.vesa_fb;
     fb_mapeado = pitch * alt;
     if (bga_detectar(hw_video_memoria_kb() * 1024) && bga_memoria() > fb_mapeado) fb_mapeado = bga_memoria();
     tela = (uint8_t *)wc_mapear(fb_fisico, fb_mapeado);
@@ -177,8 +211,8 @@ bool video_iniciar(void)
     memset(tras, 0, larg * alt * 4);
     ativo = true;
     suj_x0 = suj_y0 = 0; suj_x1 = (int)larg; suj_y1 = (int)alt;
-    klog("[VIDEO] %ux%u, %u bits, pitch %u, framebuffer %x, cores R%u:%u G%u:%u B%u:%u\n",
-         larg, alt, bpp, pitch, info_boot.vesa_fb, tam_r, pos_r, tam_g, pos_g, tam_b, pos_b);
+    klog("[VIDEO] %ux%u, %u bits, pitch %u, framebuffer %x%s, cores R%u:%u G%u:%u B%u:%u\n",
+         larg, alt, bpp, pitch, (uint32_t)fb_fisico, fb_alto ? " (+ 4 GB x la parte alta, D510)" : "", tam_r, pos_r, tam_g, pos_g, tam_b, pos_b);
     return true;
 }
 

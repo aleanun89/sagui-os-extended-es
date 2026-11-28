@@ -45,7 +45,7 @@ SONDAS = ("e1000", "HDA", "EHCI")
 
 
 def imagem(*opcoes):
-    return imagem_de_teste("", ["--vesa", "--console", "--smp", "--ioapic", *opcoes])
+    return imagem_de_teste("", ["--vesa", "--console", "--smp", "--ioapic", "--sin-msi", *opcoes])   # D519: aquí se prueban las líneas
 
 
 def maquina(nome, img, q35=True):

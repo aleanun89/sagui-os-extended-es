@@ -552,7 +552,8 @@ al 100 % el cuello pasa a ser rellenar los píxeles (y en ventana, traer el cuad
 
 **Banderas** (`/sistema/conf/gpu3d-r600.conf`, `inicio 28ffc N`, se suman; `28ffc` no es un registro y no se escribe): `1` sin v3;
 `2` v3 en una tarjeta sin confirmar; `4` cada dibujo v3 se espera y se dice (`r600 v3 sinc`); `8` el descarte al revés; `10` sin
-índices; `20` los búferes sin write-combining. `gpu3d probar --detalle` añade la línea `r600 detalle (...): v3 (D457): ...`
+índices; `20` los búferes sin write-combining; desde la D491, `40` pide gpu3d v4 (OpenGL ES 2.0 por la GPU), `80` lo quita y `100` espera y
+anota cada dibujo v4 (`r600 v4 sinc`). `gpu3d probar --detalle` añade la línea `r600 detalle (...): v3 (D457): ...`
 (dibujos, transformaciones, subidas, montón, sombreadores generados).
 
 **Medido en el HP dv7** (HD 4530, RV710; kernel de esta rama con `arranque probar`, 2026-11-22):
@@ -902,8 +903,8 @@ secuencias; código propio (`docs/terceros.md`). Nada del driver i915 de Linux c
 sombreadores, las órdenes de una tanda y los workarounds: lógica pura, probada en el PC con `tests/intel9_3d_unidad.c`) + la imagen del
 contexto del RCS en `acel_intel_logica.h` (la de i915). **Probado en el Dell con UHD 620 (`8086:3ea0`, 2026-11-21): las 8 pruebas
 BIEN, 330.943 triángulos/s, 1951 puntos, `sgldemo -g` BIEN en las 7 escenas** (D438, «Resultado en hardware»). Solo arranca en **Gen9** (la lista exacta de D434: Skylake,
-Kaby Lake, Coffee, Whiskey, Amber y Comet Lake; la UHD 620 `8086:3ea0` del portátil de pruebas). Ice Lake (Gen11) y Tiger/Alder Lake (Gen12)
-contestan «todavía no»: el codificador ya sabe sus formatos, faltan sus workarounds (D438).
+Kaby Lake, Coffee, Whiskey, Amber y Comet Lake; la UHD 620 `8086:3ea0` del portátil de pruebas) y, **EXPERIMENTAL y sin probar en
+hardware, en Gen12** (Tiger, Rocket y Alder Lake; D500, sección «Intel Gen12 (Xe-LP)» más abajo). Ice Lake (Gen11) contesta «todavía no».
 
 - **No se enciende sola**, como las Radeon: `gpu3d` la muestra «apagado»; `gpu3d probar` o `gpu3d encender` la ponen en marcha con la
   autoprueba; `--gpu3d=intel` al grabar la imagen la deja «sin probar» (se prueba con el primer programa que abra el motor).
@@ -928,7 +929,8 @@ vienen la autoprueba común (0 a 7) y la medida.
 
 | Etapa / línea | Qué significa | Qué mirar |
 | --- | --- | --- |
-| `etapa 0 (sonda de solo lectura)`: `el modelo ... no esta en la lista` / `Gen11/12 todavia no` | no es una Gen9 de la lista | el id PCI |
+| `etapa 0 (sonda de solo lectura)`: `el modelo ... no esta en la lista` / `Gen11 todavia no` | no es una Gen9 ni una Gen12 de la lista | el id PCI |
+| `etapa 0`: `BAR por encima de 4 GB (...) y no se puede mapear (D510: sin PAE o fuera de MAXPHYADDR)` | las BAR están arriba (el portátil i5-1135G7: `0x40_0000_0000`) y el kernel no puede mapearlas | `dmesg \| grep -i pae`: la paginación tiene que ser PAE (`kconfig pae=si`) |
 | `etapa 0`: `GTT de la pantalla: ...`, `no caben 4 MB de zona 3D en la memoria robada` | el GOP no dejó la pantalla en páginas seguidas, o la memoria robada (DVMT) es pequeña | las líneas `memoria robada ... MB`, `reservada`; subir la DVMT en la BIOS |
 | `etapa 0`: `el plano N del pipe X ... usa la memoria de la zona 3D` | otra superficie del firmware está donde iría la zona | la línea del motivo |
 | `etapa 1 (zona y GTT)`: `no quedo mapeada` / `no guarda lo escrito` | las entradas del GTT nuevas no valen o la apertura no llega a esa memoria | `zona 3D de N KB en la grafica ... (fisica ...)` |
@@ -996,9 +998,50 @@ Se anuncia solo lo que pasa las pruebas comunes en la máquina (`g3d_v2_provas.c
 de un patrón con su (x, y) de la disposición, para ver en el log de la prueba 15 dónde lee la GPU.
 No hace todavía: cubos, anisótropo, DXT, coordenadas proyectivas ni dibujar en una textura (SaguiGL los hace por software).
 
+### Intel Gen12 (Xe-LP): Tiger, Rocket y Alder Lake — D500, EXPERIMENTAL, probado en el i5-1135G7
+
+El mismo driver, con lo que cambia en Gen12 (D500: instrucciones con SWSB, `L3ALLOC`, Z y esténcil, cierre en dos `PIPE_CONTROL`,
+envío por ELSQ, MOCS globales, PAT por índice, workarounds de Tiger Lake). `gpu3d` dice `Intel Gen12 8086:xxxx: 3D EXPERIMENTAL (D500)
+apagado`. Validado en el PC contra Mesa (`tests/h500_gpu3d_intel12.py`) y **probado en el portátil i5-1135G7 (Iris Xe `8086:9a49`) el
+2026-11-28**: `gpu3d probar --detalle` BIEN (8 de 8, 35 265 puntos, 4,58 M triángulos/s; el Dell Gen9 da 27 069), `es11demo -n 300`
+lightmap 3333 fps, partículas 2727, sombra 3750, reflejo 103, mundo 1500. Hacía falta leer el puntero de escritura del CSB de la página
+de estado (palabra 0x2F), como i915: el del MMIO va por detrás en Tiger Lake (D500). gpu3d v1, v2 y v3; sin v4 (OpenGL ES 2.0 sigue
+por la CPU). Si `detalle` repite «al agotarse el plazo: ...», es el resumen guardado del fallo (CSB, punteros, acuses).
+
+**BAR por encima de 4 GB (D510):** el driver las lee como 64 bits y las mapea con PAE; la etapa 0 dice `MMIO 40xxxxxxxx, apertura
+4000000000 ... BAR por encima de 4 GB, mapeadas con PAE (D510)`. `gpu3d` solo ve la tarjeta si antes `dmesg` trae `[ACEL2D] pantalla
+alta (...): es de la tarjeta 8086:9a49 (de la tabla...)`; el 2D sigue en la CPU (`acel2d` dice «la pantalla esta por encima de 4 GB»).
+
+**Qué ejecutar en el portátil i5-1135G7 (Iris Xe `8086:9a49`), por SSH, en este orden.** Cada paso deja su rastro en `dmesg`; si uno
+falla, parar ahí y traer el fichero.
+
+1. `gpu3d` y `acel2d` — qué tarjeta ve y cómo está el 2D (D434, tampoco probado en Gen12). Esperado: `Intel Gen12 8086:9a49: 3D
+   EXPERIMENTAL (D500) apagado`.
+2. `gpu3d probar --detalle; dmesg > /home/xe1.txt` — el encendido por etapas (0 a 6), la autoprueba común (8 pruebas) y la medida.
+   Esperado: `[GPU3D] intel9: etapa 6: el RCS acepta el estado 3D` y las 8 pruebas BIEN. Si se para: la línea `etapa N (nombre): motivo`
+   y, detrás, `tras el plazo` / `tras el error` (registros del motor) y `anillo: HEAD ...` (las órdenes alrededor de donde se quedó).
+3. `gpu3d` — debe decir activo, con v2 y v3. `gpu3d probar --ver 5` enseña cada escena de la autoprueba 5 s (una foto si algo se ve mal).
+4. `sgldemo -g` (las 7 escenas, BIEN/MAL por escena) y `sgldemo -m` (medida); `es11demo -n 300` (v2 y v3: lightmap, partículas, sombra,
+   mundo). `dmesg > /home/xe2.txt`.
+5. Si algo falla, repetir tras reiniciar con una bandera en `/sistema/conf/gpu3d-intel9.conf` (línea `inicio fff0 N`, en hexadecimal;
+   se suman): `40` un lote por dibujo, `80` sin WC, `100` destino en la zona (por la apertura), `200` vaciar la caché de la CPU antes de
+   leer, `1` / `4` sin workarounds del motor / de contexto, `20` sin MOCS, `8000` sin L3ALLOC, `1000` sin pedir frecuencia,
+   `10000` sin v2, `100000` sin v3, `10` las 16 primeras tandas al log.
+
+| Dónde se para | Sospecha (D500) | Qué probar |
+| --- | --- | --- |
+| etapa 2 (forcewake) | otro registro de acuse en este modelo | los acuses del motivo |
+| etapa 3 (`el RCS ya esta en uso`) | el firmware dejó el RCS con algo | `EXECLIST_STATUS`, `RING_CTL` del log |
+| etapa 5, `tanda de MI (sin cauce 3D)` no termina | con «marca N de N»: la tanda se ejecutó y falta el fin en el CSB (puntero de la página de estado, ya arreglado); sin marca: imagen del contexto, ELSQ, descriptor | `tras el plazo`: CSB en memoria y MMIO, `contexto: CTRL ...`, `GFX_MODE` |
+| etapa 5, `tanda vacia` no termina (la de MI sí) | `PIPE_CONTROL` con escritura: el cauce de render no arranca (forcewake de render, L3, energía) | `INSTDONE`, `IPEHR`, forcewake en `detalle` |
+| etapa 6 (estado 3D) | una orden de Gen12 mal (`IPEHR` dice cuál; `anillo:` enseña sus palabras) | banderas 4, 20, 8000 |
+| autoprueba: todo negro o cuadro viejo | el vaciado no llega a la RAM (caché de mosaicos, PAT 4) | banderas 100 y 200 |
+| autoprueba: falla solo con Z o esténcil | `3DSTATE_DEPTH_BUFFER` / `STENCIL_BUFFER` de Gen12 | `gpu3d probar --ver` y foto |
+| colores erróneos o cuelgue con textura | SWSB (testigo del muestreador) | `ROW` y `SAMPLER` INSTDONE del log |
+
 ### Qué no hace todavía
 
-Cubos, anisótropo, DXT, coordenadas proyectivas y destino en textura de gpu3d v2 (D453); Gen11 y Gen12; destinos y
+Cubos, anisótropo, DXT, coordenadas proyectivas y destino en textura de gpu3d v2 (D453); Gen11; gpu3d v4 (OpenGL ES 2.0, D500 «Fase siguiente»); destinos y
 texturas de más de 2048x2048; filtro de mipmaps; el destino en mosaico Y (más relleno, pero habría que deshacer el mosaico al leer); un
 gobernador de frecuencia común con el 2D y RC6.
 

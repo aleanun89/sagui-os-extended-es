@@ -1418,7 +1418,8 @@ static int barra_cli(int argc, char **argv)
 /* configuracion panel [mostrar] | restablecer | CLAVE=N ... (D407). -1 = nada que guardar, > 0 = error. */
 static const char *panel_tipo_texto(unsigned t)
 {
-    return t == PAINEL_TIPO_SYNAPTICS ? "Synaptics" : t == PAINEL_TIPO_ALPS ? "ALPS" : t == PAINEL_TIPO_ELANTECH ? "Elantech" : "ninguno";
+    return t == PAINEL_TIPO_SYNAPTICS ? "Synaptics" : t == PAINEL_TIPO_ALPS ? "ALPS" : t == PAINEL_TIPO_ELANTECH ? "Elantech"
+         : t == PAINEL_TIPO_I2C ? "I2C-HID" : "ninguno";
 }
 
 static int panel_cli(int argc, char **argv)
@@ -1428,7 +1429,8 @@ static int panel_cli(int argc, char **argv)
     if (argc < 3 || compara_texto(argv[2], "mostrar") == 0) {
         if (ip.reconhecido)
             imprimir("Panel táctil: %s (%s), en uso como %s%s\n", ip.nome, panel_tipo_texto(ip.reconhecido),
-                     ip.tipo ? "panel (modo absoluto, con gestos)" : "ratón PS/2 (sin gestos)",
+                     ip.tipo ? "panel (modo absoluto, con gestos)"
+                     : ip.reconhecido == PAINEL_TIPO_I2C ? "ratón (modo ratón del panel I2C, sin gestos)" : "ratón PS/2 (sin gestos)",
                      ip.desligado ? "; ahora no hace caso (ratón USB o paquetes fuera de formato)" : "");
         else
             imprimir("Panel táctil: no se ha reconocido ninguno (%s); el ratón PS/2 funciona como siempre\n", ip.nome);

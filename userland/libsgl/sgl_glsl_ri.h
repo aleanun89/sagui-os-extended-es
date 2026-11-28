@@ -341,9 +341,27 @@ static lval glval(comp *c, no *n)
             /* registro = reg + i*passo (+ el índice que ya tuviera) */
             val total = iv;
             if (passo != 1) total = op2(c, RI_MUL, iv, k1(c, (float)passo), 1);
+            int ja_idx = b.tem_idx;   /* D518: un índice dentro de otro (a[i].k[j]): el array que cuenta es el de fuera */
             if (b.tem_idx) total = op2(c, RI_ADD, total, b.idx, 1);
             b.tem_idx = 1; b.idx = total; b.t = n->t;
-            if (b.arq == RI_TEMP && c->ri->tarr_n == 0) { /* se marca abajo, en la declaración */ }
+            if (b.arq == RI_TEMP && !ja_idx) {
+                /* D518: los temporales a los que puede ir el índice (la unión de los arrays con índice dinámico; los
+                 * traductores de las GPU que indexan con cadenas, sgl_intel.c, solo recorren estos) */
+                int ini = b.reg, fim = b.reg + cont * passo;
+                if (c->ri->tarr_n) {
+                    int f0 = c->ri->tarr_base + c->ri->tarr_n;
+                    if (c->ri->tarr_base < ini) ini = c->ri->tarr_base;
+                    if (f0 > fim) fim = f0;
+                }
+                c->ri->tarr_base = ini; c->ri->tarr_n = fim - ini;
+                int ja = 0, a0 = b.reg, n0 = cont * passo;
+                for (int q = 0; q < c->ri->tarr_nl && q < RI_MAX_TARR; q++)
+                    if (c->ri->tarr_lb[q] == a0) { ja = 1; if (c->ri->tarr_ln[q] < n0) c->ri->tarr_ln[q] = (uint16_t)n0; }
+                if (!ja) {
+                    if (c->ri->tarr_nl < RI_MAX_TARR) { c->ri->tarr_lb[c->ri->tarr_nl] = (uint16_t)a0; c->ri->tarr_ln[c->ri->tarr_nl] = (uint16_t)n0; }
+                    c->ri->tarr_nl++;
+                }
+            }
             return b;
         }
         /* componente de un vector */

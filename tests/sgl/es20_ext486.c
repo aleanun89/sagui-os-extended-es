@@ -29,6 +29,7 @@ static int strcmp(const char *a, const char *b) { while (*a && *a == *b) { a++; 
 void sgl2_gpu_modo(int modo);
 int  sgl2_gpu_estado(void);
 void sgl2_gpu_contadores(unsigned *des, unsigned *lim, unsigned *cpu);
+int  sgl2_gpu_motivos(char *s, int max);
 
 #define W 64
 #define H 64
@@ -597,6 +598,11 @@ static int rodar_gpu(int cpu)
     unsigned d = 0, l = 0, c = 0;
     sgl2_gpu_contadores(&d, &l, &c);
     IMPRIMIR("gpu: estado %d, %u dibujos y %u limpiezas por la GPU, %u dibujos que la GPU devolvio a la CPU\n", sgl2_gpu_estado(), d, l, c);
+    {   /* por qué volvió cada uno, una línea por motivo */
+        static char m[1024];
+        sgl2_gpu_motivos(m, (int)sizeof m);
+        for (char *q = m, *f; *q; q = f + 1) { f = q; while (*f && *f != '\n') f++; if (!*f) break; *f = 0; IMPRIMIR("%s\n", q); }
+    }
     return r;
 }
 

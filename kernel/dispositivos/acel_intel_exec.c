@@ -24,7 +24,12 @@
  * zona reservada; si no, la CPU.
  *
  * El log va por pasos («paso N»): con una foto del dmesg se sabe dónde se paró (docs/gpus.md,
- * «Qué probar en el mini PC i3-1220P»). Más detalle: docs/decisoes.md, D434. */
+ * «Qué probar en el mini PC i3-1220P»). Más detalle: docs/decisoes.md, D434.
+ *
+ * D531 (Gen12 del U7411): las BAR y la pantalla pueden estar por encima de 4 GB (se mapean con PAE, D510;
+ * la GPU sigue viendo la pantalla en la GGTT por su desplazamiento en la apertura) y, en Gen11+, el puntero
+ * de escritura del CSB se toma de la página de estado (palabra 0x2F) cuando el MMIO va por detrás, como el
+ * 3D de D500 (intel_csb_escrita, común). */
 #include "acel2d.h"
 #include "acel_intel_logica.h"
 #include "console.h"
@@ -58,20 +63,22 @@ _Static_assert(EX_AREA_MAX <= INTEL_EXEC_ZONA2D_MAX, "la zona del 3D (D438) va d
 
 /* Estado del driver (una sola tarjeta). */
 static volatile uint8_t *mmio;
-static uint32_t mmio_fis;
+static uint64_t mmio_fis;           /* D531: las BAR pueden estar por encima de 4 GB (Tiger Lake del U7411: 0x40_0000_0000) */
 static volatile uint32_t *area;     /* CPU: página 0 del contexto; la página 1 es area + 1024 palabras (UC, hasta el anillo) */
 /* D434 (2D asíncrono, 2026-11-22): el anillo en una ventana aparte, en WC si la PAT lo permite (la CPU solo lo escribe;
  * nunca la misma página con dos tipos), y la PPGTT en otra sin caché. */
 static volatile uint32_t *anel_w, *pp_w;
 static bool anel_wc, rps;
 static uint32_t n_flush_postos, n_flush_poupados, n_ordens;
-static uint32_t area_fis, area_gfx, area_bytes; /* la zona en la apertura y en la GGTT (inicio del contexto) */
+static uint64_t area_fis;           /* la zona vista por la CPU en la apertura (D531: puede estar por encima de 4 GB) */
+static uint32_t area_gfx, area_bytes; /* la zona en la GGTT (inicio del contexto) y su tamaño */
 static uint32_t fb_gfx, pitch, ring_off, n_pt;
 static uint64_t fis_tela;           /* la página física (memoria robada) de la primera de la pantalla */
 static int gen, var;
-static bool ligado, acordada, elsq, motor_nosso, avisou_marca, avisou_mmio;
+static bool ligado, acordada, elsq, motor_nosso, avisou_marca, avisou_mmio, avisou_csbw;
 static volatile uint32_t *gtt;      /* ventana del GTT (BAR 0 + 8 MB) para las entradas de la zona */
-static uint32_t gtt_fis, gtt_tam;
+static uint64_t gtt_fis;
+static uint32_t gtt_tam;
 static uint32_t csb_lido;           /* última entrada del CSB que ya se consumió */
 static uint32_t envios, marca;
 static int plano_tela = -1;
@@ -171,12 +178,12 @@ static bool superficies_livres(uint32_t ini, uint32_t fim, char *m, int nm)
  * contiguas (como acel_intel.c); las de la zona, válidas y contiguas o, si faltan, se escriben.
  * Todo (pantalla, zona de prueba y zona del driver) tiene que estar en la memoria robada y fuera
  * de la zona reservada. Deja en «fis_tela» la física de la primera página. */
-static bool gtt_preparar(const pci_disp_t *d, uint32_t bar0, const acel_tela_t *t, uint32_t fim, char *m, int nm)
+static bool gtt_preparar(const pci_disp_t *d, uint64_t bar0, const acel_tela_t *t, uint32_t fim, char *m, int nm)
 {
     uint32_t n_tela = (pitch * (uint32_t)t->alt + 0xFFFu) >> 12;
     uint32_t n = (fim + 0xFFFu) >> 12;
     uint32_t ini = intel_gtt_desloc(INTEL_VAR_BDW) + (fb_gfx >> 12) * intel_pte_bytes(INTEL_VAR_BDW);
-    uint32_t fis = bar0 + (ini & ~0xFFFu);
+    uint64_t fis = bar0 + (ini & ~0xFFFu);
     uint32_t tam = (ini & 0xFFFu) + n * intel_pte_bytes(INTEL_VAR_BDW);
     if (!gtt || gtt_fis != fis || gtt_tam < tam) {
         gtt = (volatile uint32_t *)janela_mapear_tipo(fis, tam, PG_PCD | PG_PWT);
@@ -264,9 +271,17 @@ static bool gtt_preparar(const pci_disp_t *d, uint32_t bar0, const acel_tela_t *
  * en i915) se espera y, pasado «mmio_ok», se toma la copia de los registros del motor. */
 static bool csb_consumir(bool mmio_ok)
 {
-    uint32_t w, rl, tam = intel_csb_tam(gen);
-    bool livre = false;
-    intel_csb_ptrs(rd(EX_BCS_BASE + EX_RING_CSB_PTR), gen, &w, &rl);
+    uint32_t tam = intel_csb_tam(gen), reg = rd(EX_BCS_BASE + EX_RING_CSB_PTR);
+    bool livre = false, da_hws = false;
+    /* D531: en Gen11+ el puntero de escritura se toma de la página de estado si el MMIO va por detrás (lo que
+     * paraba el 3D en el U7411, D500; común con gpu3d_intel9.c). */
+    uint32_t w = intel_csb_escrita(reg, hws()[INTEL_HWS_CSB_ESCRITA], csb_lido, gen, &da_hws);
+    if (da_hws && !avisou_csbw) {
+        uint32_t wm, rl;
+        intel_csb_ptrs(reg, gen, &wm, &rl);
+        klog("[ACEL2D] intel exec: el puntero del CSB avanza en la pagina de estado (%u) y no en el MMIO (%u)\n", w, wm);
+        avisou_csbw = true;
+    }
     for (uint32_t v = 0; v < tam && intel_csb_novas(w, csb_lido, gen); v++) {   /* como mucho, el CSB entero */
         uint32_t j = (csb_lido + 1) % tam;
         volatile uint32_t *c = hws() + EX_CSB_DWORD + 2 * j;
@@ -345,10 +360,10 @@ static bool ex_aguardar(uint32_t ms)
     for (;;) {
         if (ex_sondear()) return true;
         if (acel_prazo_esgotado(&p)) {
-            klog("[ACEL2D] intel exec: tiempo agotado (%u ms) en la tanda %u: marca %x (espera %x), libre %d, CSB %x, "
-                 "STAT %x, HEAD %x, TAIL %x (cola %x)\n", ms, envios, hws()[EX_MARCA_DWORD], marca, t_livre,
-                 rd(EX_BCS_BASE + EX_RING_CSB_PTR), rd(EX_BCS_BASE + EX_RING_EXEC_STAT), rd(EX_BCS_BASE + EX_RING_HEAD),
-                 rd(EX_BCS_BASE + EX_RING_TAIL), cola_tanda);
+            klog("[ACEL2D] intel exec: tiempo agotado (%u ms) en la tanda %u: marca %x (espera %x), fin %d, libre %d, CSB %x "
+                 "(pagina de estado %x, leido %u), STAT %x, HEAD %x, TAIL %x (cola %x)\n", ms, envios, hws()[EX_MARCA_DWORD], marca,
+                 t_fim, t_livre, rd(EX_BCS_BASE + EX_RING_CSB_PTR), hws()[INTEL_HWS_CSB_ESCRITA], csb_lido,
+                 rd(EX_BCS_BASE + EX_RING_EXEC_STAT), rd(EX_BCS_BASE + EX_RING_HEAD), rd(EX_BCS_BASE + EX_RING_TAIL), cola_tanda);
             for (uint32_t j = 0; j < intel_csb_tam(gen); j++)
                 klog("[ACEL2D] intel exec: CSB[%u] memoria %08x %08x, MMIO %08x %08x\n", j,
                      hws()[EX_CSB_DWORD + 2 * j], hws()[EX_CSB_DWORD + 2 * j + 1], rd(EX_BCS_BASE + intel_csb_mmio(j)),
@@ -680,22 +695,31 @@ static bool in_iniciar(const pci_disp_t *d, int geracao, const acel_tela_t *t, c
     }
     gen = geracao;
     elsq = gen >= 11;
-    uint32_t bar0 = pci_le32(d, 0x10), gmadr = pci_le32(d, 0x18);
-    if ((((bar0 >> 1) & 3) == 2 && pci_le32(d, 0x14)) || (((gmadr >> 1) & 3) == 2 && pci_le32(d, 0x1C))) {
-        snformatar(m, (size_t)nm, "paso 1: BAR por encima de 4 GB (MMIO %x%08x, apertura %x%08x)", pci_le32(d, 0x14), bar0,
-                   pci_le32(d, 0x1C), gmadr);
+    /* D531: las BAR de 64 bits enteras (GTTMMADR en 0x10/0x14, GMADR en 0x18/0x1C) y la pantalla con su dirección
+     * completa (fb_fis64): en el U7411 (Tiger Lake) todo está en 0x40_0000_0000. Se mapean con PAE (D510), como el 3D
+     * (D500); sin PAE o fuera de MAXPHYADDR, la CPU con el motivo. */
+    uint32_t b0 = pci_le32(d, 0x10), b2 = pci_le32(d, 0x18);
+    uint64_t bar0 = intel_bar64(b0, pci_le32(d, 0x14)), gmadr = intel_bar64(b2, pci_le32(d, 0x1C));
+    uint64_t fb = t->fb_fis64 ? t->fb_fis64 : t->fb_fisico, lim = paginacao_limite_endereco();
+    bool alta = ((bar0 | gmadr | fb) >> 32) != 0;
+    klog("[ACEL2D] intel exec: paso 1: %s (%04x), Gen%d, MMIO %x%08x, apertura %x%08x, pantalla %x%08x %dx%d pitch %u, %u KB del "
+         "VBE/GOP%s\n", nome ? nome : "?", d->modelo, gen, (uint32_t)(bar0 >> 32), (uint32_t)bar0, (uint32_t)(gmadr >> 32),
+         (uint32_t)gmadr, (uint32_t)(fb >> 32), (uint32_t)fb, t->larg, t->alt, t->pitch, t->memoria >> 10,
+         alta ? "; por encima de 4 GB, mapeadas con PAE (D510)" : "");
+    if (!bar0 || !gmadr) { snformatar(m, (size_t)nm, "paso 1: BAR sin asignar (MMIO %x, apertura %x)", b0, b2); return false; }
+    if (bar0 + (16u << 20) > lim || gmadr + EX_LIMITE_APERTURA > lim) {
+        snformatar(m, (size_t)nm, "paso 1: Gen%d: BAR por encima de 4 GB (MMIO %x%08x, apertura %x%08x) y no se pueden mapear "
+                   "(D510: sin PAE o fuera de MAXPHYADDR)", gen, (uint32_t)(bar0 >> 32), (uint32_t)bar0, (uint32_t)(gmadr >> 32),
+                   (uint32_t)gmadr);
         return false;
     }
-    bar0 &= ~0xFu; gmadr &= ~0xFu;
-    klog("[ACEL2D] intel exec: paso 1: %s (%04x), Gen%d, MMIO %x, apertura %x, pantalla %x %dx%d pitch %u, %u KB del VBE/GOP\n",
-         nome ? nome : "?", d->modelo, gen, bar0, gmadr, t->fb_fisico, t->larg, t->alt, t->pitch, t->memoria >> 10);
-    if (!bar0 || !gmadr) { snformatar(m, (size_t)nm, "paso 1: BAR sin asignar (MMIO %x, apertura %x)", bar0, gmadr); return false; }
-    if (t->fb_fisico < gmadr || t->fb_fisico - gmadr >= EX_LIMITE_APERTURA) {
-        snformatar(m, (size_t)nm, "paso 1: la pantalla (%x) no esta en la apertura (%x)", t->fb_fisico, gmadr);
+    if (fb < gmadr || fb - gmadr >= EX_LIMITE_APERTURA) {
+        snformatar(m, (size_t)nm, "paso 1: la pantalla (%x%08x) no esta en la apertura (%x%08x)", (uint32_t)(fb >> 32), (uint32_t)fb,
+                   (uint32_t)(gmadr >> 32), (uint32_t)gmadr);
         return false;
     }
     if (t->bytes_px != 4) { snformatar(m, (size_t)nm, "paso 1: la pantalla no es de 32 bits"); return false; }
-    fb_gfx = t->fb_fisico - gmadr;
+    fb_gfx = (uint32_t)(fb - gmadr);
     pitch = t->pitch;
     if (fb_gfx & 0xFFFu) { snformatar(m, (size_t)nm, "paso 1: la pantalla no empieza en una pagina (grafica %x)", fb_gfx); return false; }
     if (pitch & 63 || pitch >= 32768 || pitch < (uint32_t)t->larg * 4) {
@@ -727,10 +751,10 @@ static bool in_iniciar(const pci_disp_t *d, int geracao, const acel_tela_t *t, c
     /* A partir de aquí se escribe: bus maestro (la GPU lee la zona) y forcewake. */
     uint32_t cmd = pci_le32(d, 0x04);
     if ((cmd & 0x06) != 0x06) pci_escreve32(d, 0x04, (cmd & 0xFFFFu) | 0x06);
-    if (!area || area_fis != t->fb_fisico + ring_off) {
+    if (!area || area_fis != fb + ring_off) {
         /* Tres ventanas sin solaparse: contexto y página de estado sin caché (la CPU los lee), el anillo en WC si
          * la PAT lo permite (wc.c; la CPU solo lo escribe) y la PPGTT sin caché. */
-        uint32_t f = t->fb_fisico + ring_off;
+        uint64_t f = fb + ring_off;
         anel_wc = txt_compara(wc_via(), "PAT") == 0;
         area = (volatile uint32_t *)janela_mapear_tipo(f, EX_OFF_RING, PG_PCD | PG_PWT);
         anel_w = (volatile uint32_t *)janela_mapear_tipo(f + EX_OFF_RING, EX_RING_BYTES, anel_wc ? PG_PWT : (PG_PCD | PG_PWT));
@@ -777,6 +801,7 @@ static bool in_iniciar(const pci_disp_t *d, int geracao, const acel_tela_t *t, c
     wr(EX_BCS_BASE + EX_RING_CSB_PTR, intel_csb_reiniciar(gen));
     (void)rd(EX_BCS_BASE + EX_RING_CSB_PTR);
     for (uint32_t i = 0; i < 2u * intel_csb_tam(gen); i++) hws()[EX_CSB_DWORD + i] = EX_CSB_VAZIA;
+    hws()[INTEL_HWS_CSB_ESCRITA] = intel_csb_tam(gen) - 1u;   /* D531: como reset_csb_pointers (*csb_write = reset_value) */
     wr(EX_BCS_BASE + EX_RING_CSB_PTR, intel_csb_reiniciar(gen));
     csb_lido = intel_csb_tam(gen) - 1u;
     motor_nosso = true;
@@ -810,8 +835,9 @@ static bool in_iniciar(const pci_disp_t *d, int geracao, const acel_tela_t *t, c
     klog("[ACEL2D] intel exec: paso 7: el blitter ejecuta tandas (marca %x, CSB %x, STAT %x); sigue la autoprueba (paso 8)\n",
          hws()[EX_MARCA_DWORD], rd(EX_BCS_BASE + EX_RING_CSB_PTR), rd(EX_BCS_BASE + EX_RING_EXEC_STAT));
     /* D434: sin i915 la GPU se queda en la frecuencia del firmware (100 MHz en la UHD 620): el gobernador común con el 3D
-     * pide RP0 mientras hay trabajo (solo Gen9: los registros de Gen11/12 no se han comprobado). */
-    rps = gen == 9 && intel_rps_ligar(mmio, INTEL_RPS_2D);
+     * pide RP0 mientras hay trabajo. Gen9 y, D531, Gen12 (el 3D de D500 lo usa en el U7411: 200 MHz en reposo, RP0 1300
+     * MHz); Gen11 no (sin comprobar). */
+    rps = (gen == 9 || gen == 12) && intel_rps_ligar(mmio, INTEL_RPS_2D);
     n_flush_postos = n_flush_poupados = n_ordens = 0;
     klog("[ACEL2D] intel exec: paso 7: anillo %s; frecuencia %s\n", anel_wc ? "en WC" : "sin cache (UC)",
          rps ? "con RP0 al trabajar (intel_rps.c)" : "sin tocar");
@@ -825,9 +851,11 @@ static void in_detalle(const char *fase)
     klog("[ACEL2D] intel exec detalle (%s): Gen%d CTL %x HEAD %x TAIL %x START %x MI_MODE %x GFX_MODE %x\n", fase, gen,
          rd(EX_BCS_BASE + EX_RING_CTL), rd(EX_BCS_BASE + EX_RING_HEAD), rd(EX_BCS_BASE + EX_RING_TAIL),
          rd(EX_BCS_BASE + EX_RING_START), rd(EX_BCS_BASE + EX_RING_MI_MODE), rd(EX_BCS_BASE + EX_RING_MODE));
-    klog("[ACEL2D] intel exec detalle (%s): EXECLIST_STATUS %x, CSB ptr %x, envios %u, marca %x de %x, zona %x (grafica %x)\n",
-         fase, rd(EX_BCS_BASE + EX_RING_EXEC_STAT), rd(EX_BCS_BASE + EX_RING_CSB_PTR), envios,
-         area ? hws()[EX_MARCA_DWORD] : 0, marca, area_fis, area_gfx);
+    klog("[ACEL2D] intel exec detalle (%s): EXECLIST_STATUS %x, CSB ptr %x (en la pagina de estado %x, leido %u), envios %u, "
+         "marca %x de %x, zona %x%08x (grafica %x), MMIO %x%08x\n", fase, rd(EX_BCS_BASE + EX_RING_EXEC_STAT),
+         rd(EX_BCS_BASE + EX_RING_CSB_PTR), area ? hws()[INTEL_HWS_CSB_ESCRITA] : 0, csb_lido, envios,
+         area ? hws()[EX_MARCA_DWORD] : 0, marca, (uint32_t)(area_fis >> 32), (uint32_t)area_fis, area_gfx,
+         (uint32_t)(mmio_fis >> 32), (uint32_t)mmio_fis);
     klog("[ACEL2D] intel exec detalle (%s): forcewake GT %x = %x, acuse %x = %x, PAT %x = %x\n", fase, EX_FW_GT,
          rd(EX_FW_GT), EX_FW_GT_ACK, rd(EX_FW_GT_ACK), intel_pat3_reg(gen), rd(intel_pat3_reg(gen)));
     {
@@ -851,4 +879,5 @@ const acel_driver_t acel_intel_exec = {
     in_detalle,
     false,   /* solo 32 bits */
     &intel_volcado,   /* D434: volcado del búfer de atrás por el blitter (solo Gen9; la capa lo prueba antes de usarlo) */
+    true,    /* D531: pantalla y BAR por encima de 4 GB (Tiger Lake del U7411), con PAE */
 };

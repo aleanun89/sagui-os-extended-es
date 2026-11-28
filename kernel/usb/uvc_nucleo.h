@@ -67,6 +67,9 @@ typedef struct {
 /* Recorre el descriptor de configuración completo. Devuelve el número de formatos útiles
  * (YUY2 o MJPEG con algún tamaño); 0 si no es una cámara UVC que se pueda usar. */
 int uvc_analizar(const uint8_t *b, int n, uvc_info_t *o);
+/* D519: ¿el descriptor de configuración tiene alguna interfaz de vídeo (clase 0x0E)? La clase 0xEF/2/1 del
+ * dispositivo solo dice «compuesto con IAD»: la llevan también módems (Sierra EM7421) y pinchos Wi-Fi. */
+bool uvc_tem_video(const uint8_t *b, int n);
 
 /* Bloque PROBE/COMMIT (apartado 4.3.1.1 de UVC 1.1). */
 typedef struct {

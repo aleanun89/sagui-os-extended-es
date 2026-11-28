@@ -96,11 +96,11 @@ static void sacerdote(void) {
 	world_free();
 }
 
-/* D447: la opción se guarda con la partida; las de formato 5 (Setup sin fuego_amigo) se cargan con ella apagada */
+/* D447: la opción se guarda con la partida; las de formatos anteriores (8 jugadores) se rechazan (D530) */
 typedef struct { char magic[8]; int version; long long stamp; int sizeof_setup, sizeof_player, sizeof_entity; int w, h, nents, capents; float time; int over, human; unsigned rng; } CabGuardado;   /* copia de SaveHeader */
 
 static void guardado(void) {
-	const char *ruta = "/tmp/aoen_area_d447.sav", *vieja = "/tmp/aoen_area_d447_v5.sav";
+	const char *ruta = "/tmp/aoen_area_d447.sav", *vieja = "/tmp/aoen_area_d447_v8.sav";
 	mundo(1);
 	COMPROBAR(world_save(ruta, 7), "no se pudo guardar la partida con fuego amigo");
 	world_free();
@@ -112,7 +112,7 @@ static void guardado(void) {
 	fuego_amigo = 1;
 	COMPROBAR(world_load(ruta) && W.setup.fuego_amigo == 0 && fuego_amigo == 0, "la partida guardada sin fuego amigo lo trae activado");
 	world_free();
-	/* una partida de formato 5: misma cabecera con version 5 y sizeof_setup SETUP_TAM_V5, y el Setup sin el último campo */
+	/* una partida de un formato anterior (8): misma cabecera con otra versión; se rechaza y la partida en marcha se conserva */
 	FILE *f = fopen(ruta, "rb");
 	COMPROBAR(f != NULL, "no se pudo reabrir el guardado");
 	if (f) {
@@ -120,20 +120,17 @@ static void guardado(void) {
 		unsigned char *b = malloc(n);
 		COMPROBAR(fread(b, 1, n, f) == (size_t)n, "lectura del guardado");
 		fclose(f);
-		long hdr = sizeof(CabGuardado);
 		CabGuardado *c = (CabGuardado *)b;
-		COMPROBAR(c->version == 6 && c->sizeof_setup == (int)sizeof(Setup), "el guardado nuevo debería ser de formato 6");
-		c->version = 5; c->sizeof_setup = SETUP_TAM_V5;
-		FILE *o = fopen(vieja, "wb");
-		COMPROBAR((long)sizeof(Setup) > SETUP_TAM_V5, "Setup no creció");
-		fwrite(b, 1, hdr + SETUP_TAM_V5, o);
-		fwrite(b + hdr + sizeof(Setup), 1, n - hdr - sizeof(Setup), o);
-		fclose(o); free(b);
-		fuego_amigo = 1;
-		SaveInfo si;
-		COMPROBAR(save_info(vieja, &si) && si.stamp == 8, "save_info no lee la partida de formato 5");
-		COMPROBAR(world_load(vieja) && W.setup.fuego_amigo == 0 && fuego_amigo == 0 && W.setup.players == 2, "la partida de formato 5 no carga con fuego amigo apagado");
-		world_free();
+		COMPROBAR(c->version == 9 && c->sizeof_setup == (int)sizeof(Setup), "el guardado nuevo debería ser del formato 9");
+		for (int v = 5; v <= 8; ++v) {
+			c->version = v;
+			FILE *o = fopen(vieja, "wb");
+			fwrite(b, 1, n, o); fclose(o);
+			SaveInfo si;
+			COMPROBAR(!save_info(vieja, &si), "save_info no rechaza una partida de formato anterior");
+			COMPROBAR(!world_load(vieja), "world_load no rechaza una partida de formato anterior");
+		}
+		free(b);
 		remove(vieja);
 	}
 	remove(ruta);
@@ -166,8 +163,88 @@ static void carro(void) {
 	printf("carro mercante: %d píxeles a escala 1 (%d de oro), %d a media escala\n", a, oro1, b);
 }
 
+/* D530/D494/D495: los 12 colores de jugador no se confunden (distancia CIELAB) y las rampas de los 4 nuevos caben en la paleta, sin pisarse */
+extern const int col_base[8][3], col_extra[4][3];
+static void lab_de(const int *c, float f, float *o) {
+	float v[3];
+	for (int k = 0; k < 3; ++k) { float u = c[k] * f / 255.0f; v[k] = u <= 0.04045f ? u / 12.92f : powf((u + 0.055f) / 1.055f, 2.4f); }
+	float X = (0.4124f * v[0] + 0.3576f * v[1] + 0.1805f * v[2]) / 0.95047f, Y = 0.2126f * v[0] + 0.7152f * v[1] + 0.0722f * v[2], Z = (0.0193f * v[0] + 0.1192f * v[1] + 0.9505f * v[2]) / 1.089f;
+	float t[3] = { X, Y, Z };
+	for (int k = 0; k < 3; ++k) t[k] = t[k] > 0.008856f ? cbrtf(t[k]) : 7.787f * t[k] + 16.0f / 116.0f;
+	o[0] = 116.0f * t[1] - 16.0f; o[1] = 500.0f * (t[0] - t[1]); o[2] = 200.0f * (t[1] - t[2]);
+}
+static void colores(void) {
+	int c[MAX_PLAYERS][3];
+	for (int i = 0; i < 8; ++i) memcpy(c[i], col_base[i], sizeof c[i]);
+	for (int i = 0; i < 4; ++i) memcpy(c[8 + i], col_extra[i], sizeof c[0]);
+	float peor_pleno = 1e9f, peor_medio = 1e9f;
+	for (int i = 0; i < MAX_PLAYERS; ++i) for (int j = i + 1; j < MAX_PLAYERS; ++j)
+		for (int m = 0; m < 2; ++m) {
+			float a[3], b[3], f = m ? 0.6f : 1.0f;
+			lab_de(c[i], f, a); lab_de(c[j], f, b);
+			float d = sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+			if (m) peor_medio = fminf(peor_medio, d); else peor_pleno = fminf(peor_pleno, d);
+		}
+	COMPROBAR(peor_pleno >= 30.0f && peor_medio >= 20.0f, "dos colores de jugador se parecen demasiado (peor par: %.1f a pleno brillo, %.1f a tono medio)", peor_pleno, peor_medio);
+	for (int i = 0; i < MAX_PLAYERS; ++i) {
+		int o = poff_color(i);
+		COMPROBAR(o >= 16 && o + 16 <= PAL_N, "el color %d desborda la paleta (desplazamiento %d)", i, o);
+		for (int j = i + 1; j < MAX_PLAYERS; ++j) COMPROBAR(poff_color(j) >= o + 16 || poff_color(j) + 16 <= o, "las rampas de los colores %d y %d se pisan", i, j);
+	}
+	printf("colores de jugador: peor par %.1f (pleno) y %.1f (tono medio) de distancia CIELAB\n", peor_pleno, peor_medio);
+}
+
+/* D494/D495: el arte libre del Castillo, la Torre de bombardeo y el Galeón (y, por el mismo camino, los sprites de AoE II, cuyo color de jugador pasa a la
+ * rampa de AoEN al cargarlos) se ve de un color distinto para cada uno de los 12 jugadores */
+void rampas_extra(void);
+static void arte_colores(void) {
+	fb.pal[0] = 0xff000000u;
+	for (int i = 1; i < 16; ++i) fb.pal[i] = 0xff000000u | (u32)((40 + i * 12) * 0x010101);
+	for (int i = 16; i < 256; ++i) fb.pal[i] = 0xff000000u | (u32)((i * 7 & 255) << 16 | (i * 13 & 255) << 8 | (i * 29 & 255));
+	for (int j = 0; j < 8; ++j) for (int i = 0; i < 16; ++i) {   /* las 8 rampas de los datos originales: la del color j escalada con el brillo i */
+		int l = 30 + i * 14;
+		fb.pal[16 * (j + 1) + i] = 0xff000000u | (u32)(col_base[j][0] * l / 255 << 16 | col_base[j][1] * l / 255 << 8 | col_base[j][2] * l / 255);
+	}
+	rampas_extra();
+	arte_iniciar();
+	Slp *sl[3] = { arte_castillo(), arte_bombarda(), arte_galeon() };
+	static const char *nom[3] = { "castillo", "bombarda", "galeon" };
+	for (int k = 0; k < 3; ++k) {
+		COMPROBAR(sl[k] && sl[k]->nframes > 0, "falta el arte del %s", nom[k]);
+		if (!sl[k] || sl[k]->nframes <= 0) continue;
+		float med[MAX_PLAYERS][3] = { { 0 } };
+		int n = 0;
+		for (int f = 0; f < sl[k]->nframes; ++f) {
+			Sprite *sp = slp_frame(sl[k], f);
+			if (!sp) continue;
+			for (int i = 0; i < sp->w * sp->h; ++i) {
+				if (!sp->pc[i]) continue;
+				++n;
+				for (int j = 0; j < MAX_PLAYERS; ++j) {
+					u32 c = fb.pal[sp->px[i] + poff_color(j)];
+					med[j][0] += (c >> 16) & 255; med[j][1] += (c >> 8) & 255; med[j][2] += c & 255;
+				}
+			}
+		}
+		COMPROBAR(n > 20, "el %s no tiene píxeles del color del jugador (%d)", nom[k], n);
+		if (n <= 0) continue;
+		float peor = 1e9f;
+		for (int i = 0; i < MAX_PLAYERS; ++i) for (int j = i + 1; j < MAX_PLAYERS; ++j) {
+			int a8[3], b8[3];
+			for (int q = 0; q < 3; ++q) { a8[q] = (int)(med[i][q] / n); b8[q] = (int)(med[j][q] / n); }
+			float la[3], lb[3]; lab_de(a8, 1.0f, la); lab_de(b8, 1.0f, lb);
+			float d = sqrtf((la[0] - lb[0]) * (la[0] - lb[0]) + (la[1] - lb[1]) * (la[1] - lb[1]) + (la[2] - lb[2]) * (la[2] - lb[2]));
+			peor = fminf(peor, d);
+		}
+		COMPROBAR(peor >= 15.0f, "el color de jugador medio del %s se confunde entre dos jugadores (distancia %.1f)", nom[k], peor);
+		printf("arte %s: %d píxeles de color de jugador; los 12 colores medios se distinguen (peor par %.1f)\n", nom[k], n, peor);
+	}
+}
+
 int main(void) {
 	hilos_iniciar();
+	colores();
+	arte_colores();
 	area(0);
 	area(1);
 	sacerdote();

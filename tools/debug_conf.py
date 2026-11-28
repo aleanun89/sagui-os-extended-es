@@ -107,6 +107,9 @@ def principal():
              "# Imagen de depuración (D418): sshd y ntp arrancan solos.\nsshd=si\nntp=si\n", 0o644)
     escribir(os.path.join(s, "etc/zona"),
              f"# Zona horaria (imagen de depuración, D418)\nzona=Europe/Madrid\ntz={TZ_MADRID}\nformato=24\n", 0o644)
+    # D493: la depuración del 3D (vigía de la pila de los drivers v4, volcados) encendida en cada «gpu3d encender»
+    escribir(os.path.join(s, "gpu3d.conf"),
+             "# Imagen de depuración (D493): la depuración del 3D, encendida («gpu3d depurar no» la apaga al momento).\ndepurar=si\n", 0o644)
     print(f"debug_conf: huella del servidor: {huella(pub)}")
     print(f"debug_conf: known_hosts listo en {os.path.join(a.privado, 'known_hosts')}")
 

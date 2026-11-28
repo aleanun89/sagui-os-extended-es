@@ -28,6 +28,7 @@
 #include "uacpi_sagui.h"
 #include "prt.h"
 #include "abi.h"
+#include "msi.h"
 #include <uacpi/uacpi.h>
 #include <uacpi/utilities.h>
 
@@ -457,6 +458,18 @@ int32_t irq_rotas_info(uint32_t ptr, uint32_t n)
         if (f->sonda >= 0) {
             txt_copia_n(e->nome, sondas[f->sonda].nome, sizeof e->nome);
             e->prova = resultado[f->sonda];
+        }
+        int h = msi_da_funcao(f->bus, f->disp, f->fun);
+        if (h >= 0) {
+            /* D519: la función usa MSI/MSI-X (su autoprueba pasó): la línea no cuenta. */
+            e->via = msi_tipo(h) == MSI_MSIX ? IRQ_VIA_MSIX : IRQ_VIA_MSI;
+            e->gsi = msi_vetor(h);
+            e->apic = msi_apic();
+            if (!e->nome[0]) txt_copia_n(e->nome, msi_nome(h), sizeof e->nome);
+            e->atendidas = msi_contagem(h);
+            e->por_segundo = msi_por_segundo(h);
+            e->prova = IRQ_PROVA_OK;
+            continue;
         }
         if (f->linha == SEM_LINHA) continue;
         com_pci |= (uint16_t)(1u << f->linha);

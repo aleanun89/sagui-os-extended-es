@@ -534,8 +534,8 @@ void espaco_chamada_fim(void)
  *   - listo, y que no lo tenga otra CPU (na_cpu);
  *   - las tareas del kernel solo en la CPU 0: hablan con dispositivos cuyas
  *     IRQ llegan a la CPU 0 y algunas esperan con las interrupciones puestas;
- *   - un programa, en las CPU de su máscara (D174), también si quedó parado
- *     dentro del kernel: la CPU que lo retoma tiene el cerrojo. */
+ *   - un programa, en las CPU de su máscara (D174); si quedó parado dentro
+ *     del kernel (marco del anillo 0), solo en la CPU donde paró (D493). */
 
 /* Elige el proceso siguiente de esta CPU. Siempre con el cerrojo general
  * (D165): dos CPUs no eligen el mismo proceso. */
@@ -663,8 +663,10 @@ quadro_t *escalonador_tique(quadro_t *q)
     sinais_tique(agora);          /* D401: las alarmas (SIGALRM) */
 
     /* Cambia cuando se acaba la rebanada, o al instante si el ocioso está corriendo y
-     * alguien quedó listo, o si el planificador lo pidió (D174). */
-    if (atual->estado != P_EXECUTANDO || --d->fatia <= 0 || atual->pid == 0 ||
+     * alguien quedó listo, o si el planificador lo pidió (D174). La rebanada no tiene signo
+     * (D517): nunca se resta de cero, o daría la vuelta y el proceso no la agotaría jamás. */
+    if (d->fatia) d->fatia--;
+    if (atual->estado != P_EXECUTANDO || d->fatia == 0 || atual->pid == 0 ||
         planificador_troca_pendente(cpu))
         return escalonar(q);   /* bloqueado (ej.: tarea del kernel durmiendo), fin de la rebanada, u ocioso */
     return q;
@@ -673,9 +675,12 @@ quadro_t *escalonador_tique(quadro_t *q)
 /* El tic de un procesador secundario (D165), sin el cerrojo general: casi
  * siempre solo cuenta el tiempo, que es de esta CPU. Solo si hay que
  * planificar (se acabó la rebanada, el proceso ya no corre o la CPU está
- * ociosa) intenta tomarlo; si otra CPU lo tiene, se vuelve a intentar en el
- * tic siguiente en vez de parar aquí. Los dormidos los despierta el tic de
- * la CPU 0. */
+ * ociosa y hay algún programa listo) intenta tomarlo; si otra CPU lo tiene, se
+ * vuelve a intentar en el tic siguiente en vez de parar aquí (hasta
+ * TICS_SEM_TRAVA_MAX seguidos: luego lo espera, D517). Los dormidos los
+ * despierta el tic de la CPU 0. */
+#define TICS_SEM_TRAVA_MAX 3   /* D517: tics seguidos sin el cerrojo antes de esperarlo */
+
 quadro_t *escalonador_tique_secundaria(quadro_t *q)
 {
     cpu_dados_t *d = cpu_dados(cpu_atual());
@@ -686,11 +691,33 @@ quadro_t *escalonador_tique_secundaria(quadro_t *q)
     if (atual->pid == 0)
         d->tiques_ociosos++;
     bool planificar = atual->pid == 0 || atual->estado != P_EXECUTANDO;
-    if (d->fatia > 0) d->fatia--;
-    if (d->fatia <= 0) planificar = true;
-    if (planificador_troca_pendente(cpu_atual())) planificar = true;   /* D174 */
-    if (!planificar || !trava_geral_tentar())
-        return q;
+    if (d->fatia) d->fatia--;
+    if (d->fatia == 0) planificar = true;
+    bool pedido = planificador_troca_pendente(cpu_atual());   /* D174 */
+    if (pedido) planificar = true;
+    if (!planificar) return q;
+    /* D517: una CPU ociosa no toma el cerrojo general en cada tic para no encontrar nada. Antes
+     * mira la tabla sin él, solo leyendo: si no hay ningún programa listo que nadie tenga, sigue
+     * ociosa. Mirar sin el cerrojo puede fallar por poco en los dos sentidos: de más, se planifica
+     * como antes; de menos, lo ve el tic siguiente o la IPI de quien lo despertó (acordar_ociosa).
+     * Las tareas del kernel solo corren en la CPU 0 (D165) y los zombis los recogen la CPU 0 y
+     * la que deja el proceso. */
+    if (atual->pid == 0 && !pedido && !trava_geral_minha()) {
+        bool hay = false;
+        for (int i = 1; i < MAX_PROCESSOS && !hay; i++)
+            hay = tabela[i].estado == P_PRONTO && tabela[i].usuario && !tabela[i].na_cpu;
+        if (!hay) return q;
+    }
+    /* D517: si el cerrojo está ocupado se deja para el tic siguiente, pero no para siempre: con
+     * las demás CPU en llamadas al sistema casi nunca se ve libre, y el proceso de esta CPU se
+     * quedaba con ella mucho más que su rebanada (y el que esperaba, sin correr). Al tercer tic
+     * seguido se espera el turno de verdad. Se puede: este tic solo interrumpe modo usuario, el
+     * "hlt" de la espera (sin cerrojo) o kernel que ya lo tiene, como la entrada de una llamada. */
+    if (!trava_geral_tentar()) {
+        if (++d->tics_sem_trava < TICS_SEM_TRAVA_MAX) return q;
+        trava_geral_pegar();
+    }
+    d->tics_sem_trava = 0;
     return escalonar(q);
 }
 

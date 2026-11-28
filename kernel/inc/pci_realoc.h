@@ -10,6 +10,7 @@
 uint32_t pci_realoc_bar_baixo(const pci_disp_t *d, int indice, const char *quem);
 
 /* Algoritmo puro (para la autoprueba): "ocup" es un vector de n pares {ini, fim} de uint64_t. */
+uint32_t pci_realoc_bar_atribuir(const pci_disp_t *d, int indice, const char *quem);   /* D514: BAR sin dirección */
 uint32_t pci_realoc_hueco(const void *ocup, int n, uint64_t tam, uint64_t tope, uint64_t piso);
 
 #endif

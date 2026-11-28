@@ -103,6 +103,7 @@ bool     paginacao_nx_cpu(void);      /* la CPU anuncia NX */
 bool     paginacao_nx(void);          /* NX activo (solo con PAE) */
 bool     paginacao_xd_liberado(void); /* la principal quitó XD_DISABLE de IA32_MISC_ENABLE (Intel) */
 uint64_t paginacao_limite_fisico(void);   /* hasta dónde puede llegar la RAM usada (4 GB sin PAE) */
+uint64_t paginacao_limite_endereco(void); /* D510: hasta dónde llega una entrada (4 GB sin PAE; con PAE, MAXPHYADDR): los BAR altos */
 void     paginacao_iniciar(void);
 uint32_t paginacao_fim_mapa(void);   /* hasta dónde ve el kernel la RAM 1:1 */
 bool     paginacao_pse(void);        /* mapa del kernel en páginas grandes (4 MB, o 2 MB con PAE) */
@@ -164,8 +165,8 @@ pte_t    pte_esvaziar(void *p);              /* la pone a 0 de forma atómica y 
 
 /* Mapea una franja física alta (vídeo, USB) en la ventana del kernel; devuelve la
  * dirección virtual. */
-uint32_t janela_mapear(uint32_t fis, uint32_t bytes);
-uint32_t janela_mapear_tipo(uint32_t fis, uint32_t bytes, uint32_t tipo);   /* tipo = PG_PWT/PCD/PAT */
+uint32_t janela_mapear(fis_t fis, uint32_t bytes);
+uint32_t janela_mapear_tipo(fis_t fis, uint32_t bytes, uint32_t tipo);   /* tipo = PG_PWT/PCD/PAT */
 /* D192: franja de ventanas sin mapear (devuelve la dirección virtual, 0 si no
  * cabe) y páginas sueltas dentro de ella, para quien mapea y desmapea a menudo. */
 uint32_t janela_reservar(uint32_t bytes);

@@ -564,3 +564,27 @@ msgstr "Exportar"
 msgid "Hay cambios sin guardar. ¿Salir sin guardar?"
 msgstr "Há alterações não salvas. Sair sem salvar?"
 
+
+#: userland/capibara/editor/editor.c
+msgid "Duplicar nodos"
+msgstr "Duplicar nós"
+
+#: userland/capibara/editor/editor.c
+msgid "Mover con flechas"
+msgstr "Mover com as setas"
+
+#: userland/capibara/editor/editor.c
+msgid "Duplicar arrastrando"
+msgstr "Duplicar arrastando"
+
+#: userland/capibara/editor/editor.c
+msgid "Borrar rectángulo de casillas"
+msgstr "Apagar retângulo de casas"
+
+#: userland/capibara/editor/editor.c
+msgid "Rellenar casillas"
+msgstr "Preencher casas"
+
+#: userland/capibara/editor/editor.c
+msgid "Añadir sonido"
+msgstr "Adicionar som"

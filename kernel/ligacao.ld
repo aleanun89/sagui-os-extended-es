@@ -13,6 +13,7 @@ SECTIONS
     _kernel_inicio = .;
 
     .text : { *(.entrada) *(.text .text.*) }
+    _texto_fim = .;   /* D493: fin del código (gpu3d.c comprueba que las funciones de los drivers caen dentro) */
     .aptramp : { *(.aptramp) }   /* trampolín dos processadores secundários (D157) */
     .rodata : { *(.rodata .rodata.*) }
     .data : { *(.data .data.*) }

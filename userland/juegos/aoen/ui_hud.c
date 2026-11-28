@@ -15,6 +15,9 @@
 
 int top_h = 32, bottom_h = 150;
 EntType placing = E_TYPE_COUNT;
+/* D530: muro arrastrado: casilla donde se pulsó y si se está arrastrando; al soltar se traza la línea (cmd_muro) */
+static int muro_arr, muro_x0, muro_y0, muro_n_ok, muro_coste;
+static void muro_casilla_raton(int *tx, int *ty) { float wx, wy; screen_to_world(in.mx, in.my, &wx, &wy); *tx = (int)floorf(wx); *ty = (int)floorf(wy); }
 int selecting, sel_x0, sel_y0;
 
 typedef struct {
@@ -275,7 +278,7 @@ void avisos_actualizar(float dt) {
 	}
 	if (pl->techs != vig.techs) {
 		for (int t = 0; t < T_COUNT; ++t)
-			if ((pl->techs >> t & 1u) && !(vig.techs >> t & 1u)) { snprintf(b, sizeof b, "Mejora terminada: %s", tech_def[t].name); aviso(IC_MEJORA, b, COL_OK, -1, -1); }
+			if ((pl->techs >> t & 1u) && !(vig.techs >> t & 1u)) { snprintf(b, sizeof b, "Mejora terminada: %s", tech_def[t].name); aviso(t == T_FISH_NETS ? IC_REDES : t == T_FISH_HULLS ? IC_CASCOS : IC_MEJORA, b, COL_OK, -1, -1); }
 		vig.techs = pl->techs;
 	}
 	int lleno = pl->pop >= pl->popcap && pl->popcap > 0;
@@ -527,10 +530,15 @@ static void orden_construir(EntType t) {
 		"Entrena hoplitas, falanges y centuriones.", "Mejoras de gobierno: arquitectura, ingeniería, balística y logística.", "Dispara a los enemigos cercanos.",
 		"Compra y vende recursos, envía tributo, entrena carros mercantes; la Rueda y la Astronomía.", "Construye máquinas de asedio.", "Corta el paso. Se construyen tramos de 1x1.",
 		"En la orilla: barcos de pesca, mercantes, de transporte y trirremes; recoge el pescado.", "Si resiste 10 minutos terminada, ganas la partida.",
+		"Fortaleza: dispara flechas a tres enemigos a la vez, con más alcance que una torre. Aquí se investiga la Pólvora.",
+		"Cañón de largo alcance: bala explosiva con mucho daño, mejor contra barcos y edificios. Dispara cada 4 s y no alcanza lo que tiene pegado.",
 	};
 	snprintf(o->tip.desc, sizeof o->tip.desc, "%s", desc[t - E_TOWN_CENTER]);
 	snprintf(o->tip.extra, sizeof o->tip.extra, "Tamaño %dx%d, %d puntos de vida.", d->size, d->size, d->hp);
+	if (t == E_CASTLE) snprintf(o->tip.extra, sizeof o->tip.extra, "Tamaño %dx%d, %d puntos de vida. Flechas: alcance 10, daño 9, cada 1,5 s.", d->size, d->size, d->hp);
+	if (t == E_BOMBARD) snprintf(o->tip.extra, sizeof o->tip.extra, "Tamaño %dx%d, %d puntos de vida. Cañón: alcance 3-11, daño 28 (70 a edificios, x1,5 a barcos).", d->size, d->size, d->hp);
 	if (pl->age < d->age) { o->ok = 0; snprintf(o->tip.motivo, sizeof o->tip.motivo, "Necesitas la %s", nombre_edad_corto(d->age)); }
+	else if (bld_tech_req(t) >= 0 && !has_tech(W.human, bld_tech_req(t))) { o->ok = 0; snprintf(o->tip.motivo, sizeof o->tip.motivo, "Necesitas la mejora %s (en el Castillo)", tech_def[bld_tech_req(t)].name); }
 	else if (motivo_coste(o->tip.coste, o->tip.motivo, sizeof o->tip.motivo)) o->ok = 0;
 }
 
@@ -546,9 +554,10 @@ static void orden_entrenar(EntType t, const Entity *b) {
 	o->tip.con_coste = 1; o->tip.tiempo = u->train_time * civ_def[pl->civ].train_time;
 	if (u->dmg > 0) snprintf(o->tip.desc, sizeof o->tip.desc, "Vida %d, ataque %d%s, armadura %d/%d, alcance %.0f, velocidad %.1f.", u->hp, (int)eff_attack(W.human, t, 0),
 		u->dmg_bld > u->dmg ? " (mucho contra edificios)" : "", eff_armor(W.human, t, 0), eff_armor(W.human, t, 1), eff_range(W.human, t), u->speed);
-	else snprintf(o->tip.desc, sizeof o->tip.desc, "Vida %d, velocidad %.1f.%s", u->hp, u->speed, t == E_VILLAGER ? " Recoge recursos y construye." : t == E_PRIEST ? " Convierte enemigos y cura." : t == E_TRANSPORT ? " Lleva 5 unidades de tierra." : t == E_FISHBOAT ? " Pesca en los bancos de peces." : "");
+	else snprintf(o->tip.desc, sizeof o->tip.desc, "Vida %d, velocidad %.1f.%s", u->hp, u->speed, t == E_VILLAGER ? " Recoge recursos y construye." : t == E_PRIEST ? " Convierte enemigos y cura." : t == E_TRANSPORT ? " Lleva 5 unidades de tierra." : t == E_FISHBOAT ? " Pesca en los bancos de peces y recoge oro de los de perlas." : "");
 	if (unit_min_range(t) > 0) snprintf(o->tip.extra, sizeof o->tip.extra, "Alcance mínimo %.1f: no dispara a lo que tiene pegado. Daño en área.", unit_min_range(t));
 	else if (is_siege(t)) snprintf(o->tip.extra, sizeof o->tip.extra, "Máquina de asedio: mucho daño contra edificios.");
+	else if (es_cannon(t)) snprintf(o->tip.extra, sizeof o->tip.extra, "Cañones: daño en área, x1,5 contra barcos, mucho contra edificios. Hace falta la Pólvora.");
 	o->tip.extra[0] ? (void)0 : (void)snprintf(o->tip.extra, sizeof o->tip.extra, "Mayús+clic: entrena 5.");
 	int req = unit_tech_req(t);
 	if (pl->age < u->age) { o->ok = 0; snprintf(o->tip.motivo, sizeof o->tip.motivo, "Necesitas la %s", nombre_edad_corto(u->age)); }
@@ -615,7 +624,7 @@ static void construir_ordenes(void) {
 		if (RS.aldeanos) {
 			titulo_ordenes = "Construir";
 			static const EntType bl[] = { E_HOUSE, E_FARM, E_GRANARY, E_STORAGE, E_BARRACKS, E_DOCK, E_TOWER, E_WALL, E_ARCHERY, E_STABLE,
-				E_MARKET, E_TEMPLE, E_ACADEMY, E_GOVERNMENT, E_SIEGE, E_TOWN_CENTER, E_WONDER };
+				E_MARKET, E_TEMPLE, E_ACADEMY, E_GOVERNMENT, E_SIEGE, E_CASTLE, E_BOMBARD, E_TOWN_CENTER, E_WONDER };
 			for (int k = 0; k < ARRAY_LEN(bl); ++k) orden_construir(bl[k]);
 		} else {
 			titulo_ordenes = "Órdenes";
@@ -787,6 +796,8 @@ static void icono_orden(const Orden *o, int x, int y, int sz) {
 	int ic = por_tipo[o->tipo];
 	if (o->tipo == OR_POSTURA) ic = o->arg == STANCE_AGGRESSIVE ? IC_AGRESIVA : o->arg == STANCE_DEFENSIVE ? IC_DEFENSIVA : o->arg == STANCE_STAND ? IC_QUIETA : IC_PASIVA;
 	if (o->tipo == OR_ENTRENAR && o->arg == E_VILLAGER) ic = IC_ALDEANO;
+	if (o->tipo == OR_INVESTIGAR && o->arg == T_FISH_NETS) ic = IC_REDES;
+	if (o->tipo == OR_INVESTIGAR && o->arg == T_FISH_HULLS) ic = IC_CASCOS;
 	if (o->tipo == OR_VENDER || o->tipo == OR_COMPRAR) {
 		icono_rec(o->arg, x + 4, y + 6, sz / 2);
 		int ax = x + sz - 14, ay = y + sz - 16;
@@ -881,7 +892,7 @@ static void retrato(const Entity *e, int x, int y, int sz) {
 		gfx_sprite(s, x + sz / 2 - s->w * sc / 512 + s->hx * sc / 256, y + sz / 2 - s->h * sc / 512 + s->hy * sc / 256, sc, color, 256, 0);
 		gfx_clip_reset();
 	} else {
-		int ic = e->type == E_VILLAGER ? IC_ALDEANO : is_unit(e->type) ? IC_SOLDADO : e->type == E_GOLD ? IC_ORO : e->type == E_STONE ? IC_PIEDRA : e->type == E_TREE ? IC_MADERA : e->type == E_BERRIES || e->type == E_FISH ? IC_COMIDA : IC_CONSTRUIR;
+		int ic = e->type == E_VILLAGER ? IC_ALDEANO : is_unit(e->type) ? IC_SOLDADO : e->type == E_GOLD || e->type == E_PEARL ? IC_ORO : e->type == E_STONE ? IC_PIEDRA : e->type == E_TREE ? IC_MADERA : e->type == E_BERRIES || e->type == E_FISH ? IC_COMIDA : IC_CONSTRUIR;
 		icono(ic, x + 4, y + 4, sz - 8);
 	}
 	bevel(x, y, sz, sz, e->owner >= 0 ? col_player[color] : COL_GOLD);
@@ -1103,13 +1114,20 @@ static void ficha_seleccion(void) {
 	Entity *e = &W.ents[RS.primero[0]];
 	int ps = r.h >= 120 ? 54 : 46;
 	retrato(e, r.x + 6, r.y + 6, ps);
-	const char *name = is_building(e->type) ? bld_def[e->type].name : is_unit(e->type) ? unit_def[e->type - E_VILLAGER].name : e->type == E_TREE ? "Árbol" : e->type == E_GOLD ? "Mina de oro" : e->type == E_STONE ? "Cantera" : e->type == E_BERRIES ? "Bayas" : e->type == E_FISH ? "Banco de peces" : e->type == E_RELIC ? "Reliquia" : e->type == E_CARCASS ? "Carne" : "Recurso";
+	const char *name = is_building(e->type) ? bld_def[e->type].name : is_unit(e->type) ? unit_def[e->type - E_VILLAGER].name : e->type == E_TREE ? "Árbol" : e->type == E_GOLD ? "Mina de oro" : e->type == E_STONE ? "Cantera" : e->type == E_BERRIES ? "Bayas" : e->type == E_FISH ? "Banco de peces" : e->type == E_PEARL ? "Banco de perlas" : e->type == E_RELIC ? "Reliquia" : e->type == E_CARCASS ? "Carne" : "Recurso";
 	int tx = r.x + ps + 14, tw = r.x + r.w - 6 - tx;
 	gfx_ts(tx, r.y + 6, name, COL_GOLD, 1);
 	if (e->owner >= 0) {
 		snprintf(b, sizeof b, "%s · %s", e->owner == W.human ? "Tú" : dipl_name(W.pl[W.human].dipl[e->owner]), civ_def[W.pl[e->owner].civ].name);
 		gfx_fill(tx, r.y + 26, 10, 10, col_player[pcolor(e->owner)]);
 		gfx_text(tx + 14, r.y + 28, b, COL_DIM, 1);
+	} else if (e->type == E_PEARL) {
+		/* D494: el oro que queda, con el icono de oro; solo los barcos de pesca lo recogen */
+		snprintf(b, sizeof b, "%d", (int)ceilf(e->amount));
+		icono_rec(RES_GOLD, tx, r.y + 24, 16);
+		gfx_ts(tx + 26, r.y + 24, b, COL_CREAM, 1);
+		gfx_ts(tx + 26 + gfx_t_w(b, 1) + 6, r.y + 24, "de oro", COL_DIM, 1);
+		if (hit(tx, r.y + 24, tw, 16)) tip_simple((Rect){ tx, r.y + 24, tw, 16 }, "Banco de perlas", "Oro para los barcos de pesca (a un 80 % de la velocidad con que pescan). Como mucho 4 barcos a la vez en cada banco.");
 	} else if (is_resource(e->type)) {
 		snprintf(b, sizeof b, "Quedan %d", (int)e->amount);
 		gfx_ts(tx, r.y + 24, b, COL_CREAM, 1);
@@ -1159,7 +1177,7 @@ static void minimapa(void) {
 	if (hit_r(L.inactivo_ald) && in.mclick) { in.bloqueo = 1; siguiente_inactivo(0); }
 	boton_esquina(L.inactivo_mil, IC_SOLDADO, nm, 0, "Soldado inactivo (,)", "Elige el siguiente soldado parado.", 1);
 	if (hit_r(L.inactivo_mil) && in.mclick) { in.bloqueo = 1; siguiente_inactivo(1); }
-	boton_esquina(L.filtro_rec, IC_RECURSOS, 0, mm_filtro & MM_RECURSOS, "Minimapa: recursos", "Muestra el oro, la piedra, las bayas y los peces.", 0);
+	boton_esquina(L.filtro_rec, IC_RECURSOS, 0, mm_filtro & MM_RECURSOS, "Minimapa: recursos", "Muestra el oro, la piedra, las bayas, los peces y las perlas.", 0);
 	if (hit_r(L.filtro_rec) && in.mclick) { in.bloqueo = 1; mm_filtro ^= MM_RECURSOS; }
 	boton_esquina(L.filtro_mil, IC_MILITAR, 0, mm_filtro & MM_MILITAR, "Minimapa: solo ejércitos", "Oculta aldeanos y barcos; los edificios, apagados.", 0);
 	if (hit_r(L.filtro_mil) && in.mclick) { in.bloqueo = 1; mm_filtro ^= MM_MILITAR; }
@@ -1203,6 +1221,7 @@ void draw_hud(void) {
 		case MODO_EMBARCAR: h = "Embarcar: clic en un transporte"; break;
 		case MODO_PROTEGER: h = "Proteger: clic en un aliado"; break;
 		}
+		if (!h && placing == E_WALL) { snprintf(b, sizeof b, "Construir muro: pulsa y arrastra para trazar la línea; suelta para construir (Mayús: varios)"); h = b; }
 		if (!h && placing != E_TYPE_COUNT) { snprintf(b, sizeof b, "Construir %s: clic en el mapa (Mayús: varios)", bld_def[placing].name); h = b; }
 		if (h) {
 			int mx = in.mx / app.us + 18, my = in.my / app.us + 14, tw = gfx_t_w(h, 1) + 10;
@@ -1273,7 +1292,7 @@ static const char *nombre_ent(const Entity *e) {
 	if (is_unit(e->type)) return unit_def[e->type - E_VILLAGER].name;
 	switch (e->type) {
 	case E_TREE: return "Árbol"; case E_GOLD: return "Mina de oro"; case E_STONE: return "Cantera de piedra";
-	case E_BERRIES: return "Arbustos de bayas"; case E_FISH: return "Banco de peces"; case E_CARCASS: return "Presa";
+	case E_BERRIES: return "Arbustos de bayas"; case E_FISH: return "Banco de peces"; case E_PEARL: return "Banco de perlas"; case E_CARCASS: return "Presa";
 	case E_RELIC: return "Reliquia";
 	default: return "?";
 	}
@@ -1292,7 +1311,8 @@ void hud_rotulo_raton(void) {
 		snprintf(l2, sizeof l2, "%s · %d/%d", e->owner == W.human ? "Tú" : nombre_jugador(e->owner, nb, sizeof nb), (int)ceilf(e->hp), (int)e->maxhp);
 		c1 = e->owner == W.human ? COL_CREAM : same_team(e->owner, W.human) ? COL_OK : COL_MAL;
 		if (is_building(e->type) && e->progress < 1) snprintf(l2, sizeof l2, "En obras: %d%%", (int)(e->progress * 100));
-	} else if (is_resource(e->type) && e->type != E_RELIC) snprintf(l2, sizeof l2, "Quedan %d", (int)ceilf(e->amount));
+	} else if (e->type == E_PEARL) snprintf(l2, sizeof l2, "Oro: %d", (int)ceilf(e->amount));
+	else if (is_resource(e->type) && e->type != E_RELIC) snprintf(l2, sizeof l2, "Quedan %d", (int)ceilf(e->amount));
 	else if (es_animal(e->type)) { snprintf(l2, sizeof l2, "Salvaje · %d/%d", (int)ceilf(e->hp), (int)e->maxhp); c1 = COL_AVISO; }
 	int w = MAX(gfx_t_w(l1, 1), gfx_t_w(l2, 1)) + 12, h = l2[0] ? 40 : 22;
 	int x = in.mx / app.us + 16, y = in.my / app.us + 20;
@@ -1302,6 +1322,20 @@ void hud_rotulo_raton(void) {
 	bevel(x, y, w, h, gfx_rgb(120, 92, 52));
 	gfx_ts(x + 6, y + 3, l1, c1, 1);
 	if (l2[0]) gfx_ts(x + 6, y + 21, l2, COL_DIM, 1);
+}
+
+/* D530: junto al ratón, los tramos del muro que se está trazando y su coste en piedra (en rojo si no hay piedra bastante) */
+void hud_rotulo_muro(void) {
+	if (placing != E_WALL || app.paused || en_interfaz()) return;
+	char b[96];
+	snprintf(b, sizeof b, muro_n_ok == 1 ? "%d tramo · %d de piedra" : "%d tramos · %d de piedra", muro_n_ok, muro_coste);
+	int w = gfx_t_w(b, 1) + 12, h = 22, x = in.mx / app.us + 18, y = in.my / app.us + 22;
+	if (x + w > fb.w - 4) x = in.mx / app.us - w - 10;
+	if (y + h > L.inf.y - 2) y = in.my / app.us - h - 10;
+	int falta = muro_coste > W.pl[W.human].res[RES_STONE] || muro_n_ok == 0;
+	gfx_fill_a(x, y, w, h, gfx_rgb(16, 11, 7), 205);
+	bevel(x, y, w, h, falta ? gfx_rgb(200, 70, 60) : gfx_rgb(120, 92, 52));
+	gfx_ts(x + 6, y + 3, b, falta ? COL_MAL : COL_CREAM, 1);
 }
 
 void hud_mundo(void) {
@@ -1319,7 +1353,12 @@ void hud_mundo(void) {
 		aro_elipse(sx, sy + 1, rx, ry, gfx_rgb(10, 8, 6), g + 1);
 		aro_elipse(sx, sy, rx, ry, col, g);
 	}
-	if (placing != E_TYPE_COUNT && !app.paused) {
+	if (placing == E_WALL && !app.paused) {
+		int cx, cy;
+		muro_casilla_raton(&cx, &cy);
+		if (!muro_arr) { muro_x0 = cx; muro_y0 = cy; }
+		muro_n_ok = render_placement_muro(muro_x0, muro_y0, cx, cy, &muro_coste);
+	} else if (placing != E_TYPE_COUNT && !app.paused) {
 		float wx, wy;
 		screen_to_world(in.mx, in.my, &wx, &wy);
 		int s = bld_def[placing].size;
@@ -1480,6 +1519,29 @@ void game_input(float dt) {
 	}
 
 	/* colocación de edificios */
+	if (placing == E_WALL) {
+		/* D530: pulsar fija el principio del muro; arrastrar traza la línea (vista previa con el coste); soltar la construye */
+		if (in.rclick) { placing = E_TYPE_COUNT; muro_arr = 0; }
+		else {
+			if (in.mpressed && !fuera) { muro_casilla_raton(&muro_x0, &muro_y0); muro_arr = 1; }
+			if (in.mclick && muro_arr) {
+				muro_arr = 0;
+				int cx, cy, built = 0;
+				muro_casilla_raton(&cx, &cy);
+				if (!fuera) {
+					Ref trab[ORD_REFS]; int nt = 0;
+					for (int i = 0; i < W.nents && nt < ORD_REFS; ++i) {
+						Entity *u = &W.ents[i];
+						if (u->alive && u->sel && u->type == E_VILLAGER && u->owner == W.human) trab[nt++] = ent_ref(i);
+					}
+					if (nt) built = cmd_muro(W.human, trab, nt, muro_x0, muro_y0, cx, cy);
+				}
+				if (built) snd_ui(SND_PLACE);
+				if (built && !mayus()) placing = E_TYPE_COUNT;
+			}
+		}
+		return;
+	}
 	if (placing != E_TYPE_COUNT) {
 		if (in.rclick) placing = E_TYPE_COUNT;
 		else if (in.mclick && !fuera) {
@@ -1576,6 +1638,11 @@ void game_input(float dt) {
 }
 
 /* ---------- ayudas para las pruebas ---------- */
+int hud_orden_de(const char *titulo) {
+	for (int k = 0; k < nord; ++k) if (!strcmp(ord[k].tip.titulo, titulo)) return k;
+	return -1;
+}
+
 int hud_orden_pos(int k, int *x, int *y) {
 	if (k < 0 || k >= L.cols * L.filas) return 0;
 	int c = k % L.cols, f = k / L.cols;

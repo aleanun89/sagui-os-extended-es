@@ -112,6 +112,24 @@ void rt28_chave(r88e_t *r, int entrada, const uint8_t chave[16], const uint8_t *
 void rt28_limpar_chaves(r88e_t *r);
 void rt28_ht(r88e_t *r, bool ht, bool sgi, uint8_t mcs_ap);
 
+/* ---- aic8800.c (D499): Aicsemi AIC8800D80, FullMAC (el firmware hace la MLME) ---- */
+bool aic8800_trocar_cd(usb_disp_t *d);   /* 1111:1111: true si era el AIC8800 (y se mandó FD..F2) */
+/* 1 = firmware cargado (el pincho vuelve como a69c:8d81), 0 = FullMAC listo, -1 = fallo (*motivo). */
+int  aic8800_iniciar(r88e_t *r, const char **motivo);
+typedef void (*aic8800_eth_t)(const uint8_t *eth, uint32_t n, int rssi, bool eapol);
+typedef void (*aic8800_ind_t)(uint16_t id, const uint8_t *par, uint16_t npar);
+int  aic8800_receber(r88e_t *r, aic8800_eth_t eth, aic8800_ind_t ind);
+int  aic8800_enviar_eth(r88e_t *r, const uint8_t *eth, uint32_t n);
+int  aic8800_buscar(r88e_t *r, const uint8_t *ssid, uint8_t nssid);   /* manda SCANU_START (los resultados, por «ind») */
+int  aic8800_conectar(r88e_t *r, const uint8_t *ssid, uint8_t nssid, const uint8_t bssid[6], uint8_t canal, bool wpa,
+                      const uint8_t *ies, uint16_t nies);                /* manda SM_CONNECT (el fin, SM_CONNECT_IND) */
+void aic8800_desconectar(r88e_t *r);
+int  aic8800_chave(r88e_t *r, bool de_par, uint8_t idx, const uint8_t *k, uint8_t nk, bool tkip);
+int  aic8800_porta(r88e_t *r, bool aberta);
+uint8_t aic8800_sta_ap(void);
+void aic8800_contadores(uint32_t *dados, uint32_t *msg, uint32_t *desc);
+void aic8800_retirado(void);
+
 /* ---- wifi.c ---- */
 int32_t sis_wifi(uint32_t op, uint32_t ptr, uint32_t n, uint32_t d, uint32_t e);
 /* Para la bandeja e infopc sin pasar por la llamada al sistema. */

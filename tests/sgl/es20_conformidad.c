@@ -238,7 +238,8 @@ static const calc_t CALC[] = {
     { "vec4((mat2(1.0, 2.0, 3.0, 4.0) * mat2(0.5, 0.0, 0.0, 0.25))[0] * 0.5, (mat2(1.0, 2.0, 3.0, 4.0) * mat2(0.5, 0.0, 0.0, 0.25))[1] * 0.5)", 0.25f, 0.5f, 0.375f, 0.5f, 1 },
     { "vec4(mat4(mat2(0.5, 0.25, 0.75, 1.0))[0].xy, mat4(mat2(0.5))[2].zw)", 0.5f, 0.25f, 1.0f, 0.0f, 1 },
     { "vec4(matrixCompMult(mat2(0.5, 0.5, 0.5, 0.5), mat2(0.2, 0.4, 0.6, 0.8))[1], 0.0, 1.0)", 0.3f, 0.4f, 0.0f, 1.0f, 1 },
-    { "vec4(float(7 / 2) / 4.0, float(-7 / 2) / -4.0, float(int(2.9)) / 4.0, float(49 / 7) / 8.0)", 0.75f, 0.75f, 0.5f, 0.875f, 0 },
+    /* D493: tolerancia 1: 0,5 da 127 en la X1400 (la salida a 8 bits se trunca); un entero mal daría 64 de diferencia */
+    { "vec4(float(7 / 2) / 4.0, float(-7 / 2) / -4.0, float(int(2.9)) / 4.0, float(49 / 7) / 8.0)", 0.75f, 0.75f, 0.5f, 0.875f, 1 },
     { "vec4(vec3(lessThan(vec3(1.0, 2.0, 3.0), vec3(2.0))), float(any(lessThan(vec3(1.0, 2.0, 3.0), vec3(2.0)))))", 1.0f, 0.0f, 0.0f, 1.0f, 0 },
     { "vec4(vec3(not(lessThan(vec3(1.0, 2.0, 3.0), vec3(2.0)))), float(all(lessThan(vec3(1.0), vec3(2.0)))))", 0.0f, 1.0f, 1.0f, 1.0f, 0 },
     { "vec4(vec3(1.0, 2.0, 3.0) == vec3(1.0, 2.0, 3.0) ? 0.25 : 0.75, vec2(1.0) != vec2(1.0, 2.0) ? 1.0 : 0.0, true ^^ true ? 1.0 : 0.0, 1.0)", 0.25f, 1.0f, 0.0f, 1.0f, 0 },
@@ -406,10 +407,11 @@ static void t_basico(void)
     glClearColor(0, 0, 1, 1); glClear(GL_COLOR_BUFFER_BIT);
     glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     quad_cor(-1, -1, 1, 1, 0, 1, 0, 0, 0.5f);
-    ler_quadro(); verpx(10, 10, 128, 0, 128, 1, "mezcla SRC_ALPHA, ONE_MINUS_SRC_ALPHA");
+    /* D493: tolerancia 2: la R5xx trunca el alfa y el resultado a 8 bits (126 por 128); la siguiente parte de este resultado */
+    ler_quadro(); verpx(10, 10, 128, 0, 128, 2, "mezcla SRC_ALPHA, ONE_MINUS_SRC_ALPHA");
     glBlendEquation(GL_FUNC_REVERSE_SUBTRACT); glBlendFunc(GL_ONE, GL_ONE);
     quad_cor(-1, -1, 1, 1, 0, 0.25f, 0, 0.25f, 1);
-    ler_quadro(); verpx(10, 10, 128 - 64, 0, 128 - 64, 1, "mezcla FUNC_REVERSE_SUBTRACT");
+    ler_quadro(); verpx(10, 10, 128 - 64, 0, 128 - 64, 2, "mezcla FUNC_REVERSE_SUBTRACT");
     glBlendEquation(GL_FUNC_ADD); glBlendColor(0.5f, 0.5f, 0.5f, 0.5f); glBlendFunc(GL_CONSTANT_COLOR, GL_ZERO);
     quad_cor(-1, -1, 1, 1, 0, 1, 1, 1, 1);
     ler_quadro(); verpx(10, 10, 128, 128, 128, 1, "mezcla con color constante");
@@ -495,7 +497,8 @@ static void t_texturas(void)
     glDeleteTextures(1, &t);
     t = textura_2x2(GL_LINEAR);
     quad(p); ler_quadro();
-    verpx(32, 32, 128, 131, 131, 1, "textura LINEAR: pesos bilineales junto al centro");
+    /* D493: la X1400 da 128 128 131: los pesos del filtro de la R5xx tienen pocos bits (ES 2.0 no fija su precisión) */
+    verpx(32, 32, 128, 131, 131, 3, "textura LINEAR: pesos bilineales junto al centro");
     verpx(0, 0, 255, 0, 0, 2, "textura LINEAR con CLAMP_TO_EDGE: la esquina");
     glDeleteTextures(1, &t);
     /* mipmaps: cada nivel de un color, NEAREST_MIPMAP_NEAREST */
@@ -783,6 +786,7 @@ static int rodar(void)
 void sgl2_gpu_modo(int modo);
 int  sgl2_gpu_estado(void);
 void sgl2_gpu_contadores(unsigned *des, unsigned *lim, unsigned *cpu);
+int  sgl2_gpu_motivos(char *s, int max);
 static int rodar_gpu(int solo_cpu)
 {
     if (solo_cpu) sgl2_gpu_modo(0);
@@ -790,6 +794,11 @@ static int rodar_gpu(int solo_cpu)
     unsigned d = 0, l = 0, c = 0;
     sgl2_gpu_contadores(&d, &l, &c);
     IMPRIMIR("gpu: estado %d, %u dibujos y %u limpiezas por la GPU, %u dibujos que la GPU devolvio a la CPU\n", sgl2_gpu_estado(), d, l, c);
+    {   /* por qué volvió cada uno, una línea por motivo */
+        static char m[1024];
+        sgl2_gpu_motivos(m, (int)sizeof m);
+        for (char *q = m, *f; *q; q = f + 1) { f = q; while (*f && *f != '\n') f++; if (!*f) break; *f = 0; IMPRIMIR("%s\n", q); }
+    }
     return r;
 }
 

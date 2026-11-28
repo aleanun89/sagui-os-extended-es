@@ -492,7 +492,7 @@ def dados_simulacao(data):
             ["Academy", "academy", "300w", "60", "6", "400", "1200", "*", "*"]]
     data.append(("DATA\\COMM UNITS.TXT", "\r\n".join(t.join(f) for f in unid).encode() + b"\r\n"))
     data.append(("DATA\\COMM BUILDINGS.TXT", "\r\n".join(t.join(f) for f in edif).encode() + b"\r\n"))
-    data.append(("DATA\\OBJECTS\\CASTLE.INI", b"[general]\nclass=castle\ntype=building\n[euro]\nimage=castle\nmenu=e_castle\npop_count=20\n"))
+    data.append(("DATA\\OBJECTS\\CASTLE.INI", b"[general]\nclass=castle\ntype=building\n[euro]\nimage=castle\nmenu=e_castle\npop_count=20\nmax_obj_in_holder=8\n"))
     data.append(("DATA\\OBJECTS\\BARRACK.INI", b"[general]\nclass=barrack\n[comm]\nmenu=e_barrack\n[euro]\nimage=barrack\nmenu=e_barrack\n"))
     data.append(("DATA\\OBJECTS\\MAGE.INI", b"[general]\nclass=mage\n[comm]\nmax_manna=100\nmax_obj_in_holder=4\n"))
     data.append(("DATA\\OBJECTS\\CRUSADE_ANCHOR.INI", b"[general]\nclass=crusadeanchor\n[euro]\ncost=100g\n"))
@@ -522,6 +522,19 @@ CLASSNAME = archer
 [te_goldplus]
 ACTION = TECHNOLOGY
 CLASSNAME = te_goldplus
+[view_heroes]
+ACTION = GET heroes
+SUBMENU = HEROES
+[view_items]
+ACTION = GET items
+SUBMENU = ITEMS
+[view_spys]
+ACTION = GET spys
+SUBMENU = SPYS
+[nextidle]
+ACTION = next_idle_peon
+[view_quests]
+ACTION = view_quests
 """ + b"[spell_firerain]\nACTION = spell spell_firerain\nCLASSNAME = spell_firerain\n\n[spell_lightning]\nACTION = spell spell_lightning\nCLASSNAME = spell_lightning\n\n[spell_heal]\nACTION = spell spell_heal\nCLASSNAME = spell_heal\n\n[spell_spawncarpet]\nACTION = spell spell_spawncarpet\nCLASSNAME = spell_spawncarpet\n\n[spell_spawnbat]\nACTION = spell spell_spawnbat\nCLASSNAME = spell_spawnbat\n\n[spell_bless]\nACTION = spell spell_bless\nCLASSNAME = spell_bless\n\n[spell_freeze]\nACTION = spell spell_freeze\nCLASSNAME = spell_freeze\n\n[spell_berserk]\nACTION = spell spell_berserk\nCLASSNAME = spell_berserk\n\n[spell_cloak]\nACTION = spell spell_cloak\nCLASSNAME = spell_cloak\n\n[spell_spawnstonegolem]\nACTION = spell spell_spawnstonegolem\nCLASSNAME = spell_spawnstonegolem\n\n[spell_magicvision]\nACTION = spell spell_magicvision\nCLASSNAME = spell_magicvision\n\n[spell_raisedead]\nACTION = spell spell_raisedead\nCLASSNAME = spell_raisedead\n\n[spell_hypnotize]\nACTION = spell spell_hypnotize\nCLASSNAME = spell_hypnotize\n\n[spell_turntostone]\nACTION = spell spell_turntostone\nCLASSNAME = spell_turntostone\n\n[spell_whirlpool]\nACTION = spell spell_whirlpool\nCLASSNAME = spell_whirlpool\n\n[spell_spawndragon]\nACTION = spell spell_spawndragon\nCLASSNAME = spell_spawndragon\n\n[spell_flamebolt]\nACTION = spell spell_flamebolt\nCLASSNAME = spell_flamebolt\n\n[spell_raiseexp]\nACTION = spell spell_raiseexp\nCLASSNAME = spell_raiseexp\n\n[spell_spawnjin]\nACTION = spell spell_spawnjin\nCLASSNAME = spell_spawnjin\n\n[spell_curse]\nACTION = spell spell_curse\nCLASSNAME = spell_curse\n\n[spell_soulbind]\nACTION = spell spell_soulbind\nCLASSNAME = spell_soulbind\n"))
     data.append(("DATA\\MENU.INI", b"""[e_peon]
 move = M
@@ -535,6 +548,12 @@ te_goldplus = G
 [e_barrack]
 e_footman = F
 e_archer = A
+[ownership]
+view_heroes = H
+view_spys = S
+view_items = I
+view_quests = Q
+nextidle = N
 """))
     data.append(("DATA\\TECHNOLOGIES.INI", b"[te_goldplus]\ndisplayname = Mas oro\ntime = 20000\ngold = 100\n" +
                  b"".join(b"[%s]\ndisplayname = %s\ntime = 10000\ngold = 10\n" % (t, t) for t in

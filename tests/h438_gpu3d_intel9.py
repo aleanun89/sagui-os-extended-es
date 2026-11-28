@@ -80,8 +80,8 @@ def fuentes():
     # Orden del encendido: modelo exacto y solo Gen9 antes de leer la tarjeta.
     ini9 = funcion(drv, "static int i9_iniciar(")
     verificar(ini9.index("intel_variante_exec(d->modelo") < ini9.index("pci_le32(d, 0x10)") and
-              ini9.index("geracao != 9") < ini9.index("pci_le32(d, 0x10)"),
-              "mira la lista exacta de IDs y que sea Gen9 antes de leer los BAR")
+              ini9.index("geracao != 9 && geracao != 12") < ini9.index("pci_le32(d, 0x10)"),
+              "mira la lista exacta de IDs y que sea Gen9 (o Gen12, D500) antes de leer los BAR")
     for f in ("static bool superficies_livres(", "static bool sondar_gtt("):
         cuerpo = funcion(drv, f)
         verificar(" wr(" not in cuerpo and "e[2 * k] =" not in cuerpo and "e[2 * k + 1] =" not in cuerpo,

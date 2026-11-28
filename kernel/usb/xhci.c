@@ -33,8 +33,9 @@
  *   - el evento de fin se reconoce por la dirección del TRB: si cae dentro del
  *     TD en curso es suyo; si no, es viejo y se ignora;
  *   - la espera mira el anillo de eventos con un plazo medido por el TSC; con
- *     el planificador en marcha cede la CPU y, si la IRQ del controlador llega
- *     (INTx, con la autoprueba de la D211), duerme hasta ella;
+ *     el planificador en marcha cede la CPU y, si la interrupción del controlador
+ *     llega (MSI-X/MSI desde la D519, o INTx, cada uno con su autoprueba), duerme
+ *     hasta ella;
  *   - un endpoint parado por un error (STALL, error de transacción) se
  *     recupera con Reset Endpoint + Set TR Dequeue Pointer; una transferencia
  *     que no termina a tiempo se cancela con Stop Endpoint;
@@ -48,6 +49,7 @@
 #include "cpu.h"
 #include "irq_rotas.h"
 #include "memoria.h"
+#include "msi.h"
 #include "paginacao.h"
 #include "pci.h"
 #include "portas.h"
@@ -261,6 +263,10 @@ struct xhci {
     bool     ok, morto;
     uint8_t  irq;
     bool     irq_usavel, intx;
+    int      msi;                  /* D519: descriptor de msi.c (-1 = sin MSI) */
+    volatile bool ehb;             /* D519: llegó una interrupción: ERDP con EHB aunque no haya eventos nuevos */
+    uint32_t ev_n;                 /* D519: TRB del anillo de eventos (256 o 1024) */
+    uint32_t ev_pico, ev_cheio, ev_total;   /* D519: más eventos en una pasada, «Event Ring Full», total */
     int      esperas_sem_irq;
     volatile uint32_t irqs;
     volatile bool prova;
@@ -454,7 +460,8 @@ static void iso_evento(struct xiso *is, uint32_t ptr, uint32_t cod, uint32_t res
 static void processar(xhci_t *c)
 {
     bool algum = false;
-    for (uint32_t n = 0; n < NTRB; n++) {
+    uint32_t n;
+    for (n = 0; n < c->ev_n; n++) {
         volatile trb_t *e = &c->ev[c->ev_deq];
         uint32_t ctl = e->controle;
         if ((ctl & 1) != c->ev_ciclo) break;
@@ -502,15 +509,24 @@ static void processar(xhci_t *c)
                 c->cmd_feito = true;
             }
         } else if (tipo == EV_CONTROLADOR) {
-            klog("[XHCI] evento del controlador: %s (%u)\n", nome_codigo(cod), cod);
+            /* D519: «Event Ring Full» (21) con la cámara: se cuenta y se avisa la primera vez y cada 100. */
+            if (cod == 21) { if (!(c->ev_cheio++ % 100)) klog("[XHCI] anillo de eventos lleno (%u veces): se consumen tarde\n", c->ev_cheio); }
+            else klog("[XHCI] evento del controlador: %s (%u)\n", nome_codigo(cod), cod);
         }
         /* EV_PORTA: la tarea USB mira los puertos por su cuenta (bits de cambio);
          * D227: se la despierta para que no espere a su próxima vuelta. */
         else if (tipo == EV_PORTA && canal_usb) acordar(canal_usb);
         algum = true;
-        if (++c->ev_deq == NTRB) { c->ev_deq = 0; c->ev_ciclo ^= 1; }
+        if (++c->ev_deq == c->ev_n) { c->ev_deq = 0; c->ev_ciclo ^= 1; }
     }
-    if (algum) escreve64_rt(c, RT_ERDP, (c->ev_fis + c->ev_deq * 16u) | ERDP_EHB);
+    if (n > c->ev_pico) c->ev_pico = n;
+    c->ev_total += n;
+    /* D519: tras una interrupción el controlador deja EHB puesto hasta que se escribe ERDP con EHB;
+     * si los eventos ya los consumió otra pasada, sin esto no volvería a avisar. */
+    if (algum || c->ehb) {
+        c->ehb = false;
+        escreve64_rt(c, RT_ERDP, (c->ev_fis + c->ev_deq * 16u) | ERDP_EHB);
+    }
 }
 
 void xhci_processar_todos(void)
@@ -559,7 +575,8 @@ static bool esperar(xhci_t *c, volatile bool *feito, uint32_t ms)
         if (c->irqs != irqs0) c->esperas_sem_irq = 0;
         else if (++c->esperas_sem_irq >= ESPERAS_SEM_IRQ) {
             c->irq_usavel = false;
-            klog("[XHCI] la IRQ %u no llega: se espera cediendo la CPU\n", c->irq);
+            if (c->msi >= 0) klog("[XHCI] el %s no llega: se espera cediendo la CPU\n", msi_nome_tipo(c->msi));
+            else klog("[XHCI] la IRQ %u no llega: se espera cediendo la CPU\n", c->irq);
         }
     }
     return *feito;
@@ -831,6 +848,12 @@ int xhci_configurar(usb_disp_t *d)
         for (int i = 0; i < d->n_hid; i++)
             ok = ok && ep_preparar(c, s, d->hid[i].ep * 2u + 1, 7, d->hid[i].mps, 0,
                                    intervalo_xhci(d->velocidade, d->hid[i].intervalo), &max_dci);
+        for (int i = 0; i < d->n_extra && i < USB_MAX_EXTRA; i++) {   /* D499: los de más (compuestos) */
+            uint8_t ep = d->extra[i].ep & 0x0F;
+            bool in = (d->extra[i].ep & 0x80) != 0;
+            if (!ep || (in && ep == d->ep_entrada) || (!in && ep == d->ep_saida)) continue;
+            ok = ok && ep_preparar(c, s, ep * 2u + (in ? 1u : 0u), in ? 6 : 2, d->extra[i].mps, d->extra[i].burst, 0, &max_dci);
+        }
         if (d->ep_int)   /* D279: eventos HCI de un controlador Bluetooth */
             ok = ok && ep_preparar(c, s, d->ep_int * 2u + 1, 7, d->mps_int, 0, intervalo_xhci(d->velocidade, d->int_intervalo), &max_dci);
         volatile uint32_t *sl = ctx_entrada(c, s, 1), *so = ctx_saida(c, s, 0);
@@ -949,7 +972,7 @@ static uint32_t trbs_bulk(xhci_t *c, uint32_t end, uint32_t tam, uint16_t mps, t
     return feito < tam ? 0 : n;
 }
 
-int xhci_bulk_cadeia(usb_disp_t *d, bool entrada, usb_parte_t *p, int n)
+static int bulk_cadeia_ep(usb_disp_t *d, uint8_t ep, uint16_t mps, bool entrada, usb_parte_t *p, int n, uint32_t plazo_ms)
 {
     if (n < 1 || n > USB_CADEIA_MAX) return USB_ERRO;
     int grandes = 0;
@@ -965,12 +988,10 @@ int xhci_bulk_cadeia(usb_disp_t *d, bool entrada, usb_parte_t *p, int n)
     bool i0 = int_salva_desliga();
     int r = USB_ERRO;
     xslot_t *s = slot_de(d);
-    uint8_t ep = entrada ? d->ep_entrada : d->ep_saida;
     xhci_t *c = d->xctl;
     uint32_t dci = ep * 2u + (entrada ? 1 : 0);
     if (s && ep && s->ep[dci].ativo && !c->morto) {
         xep_t *e = &s->ep[dci];
-        uint16_t mps = entrada ? d->mps_entrada : d->mps_saida;
         if (!mps) mps = 512;
         uint32_t fis[USB_CADEIA_MAX];
         for (int k = 0; k < n; k++) {
@@ -1003,7 +1024,7 @@ int xhci_bulk_cadeia(usb_disp_t *d, bool entrada, usb_parte_t *p, int n)
             barreira();
             c->db[s->id] = dci;                         /* un solo timbre para toda la cadena */
             c->transferencias++;
-            bool chegou = esperar(c, &e->feito, 5000u + total / 256u);
+            bool chegou = esperar(c, &e->feito, plazo_ms ? plazo_ms : 5000u + total / 256u);
             e->pendente = false;
             bool recuperar = false;
             if (!chegou && !c->morto) { cancelar_ep(c, s, dci); }
@@ -1039,6 +1060,19 @@ int xhci_bulk_cadeia(usb_disp_t *d, bool entrada, usb_parte_t *p, int n)
     int_restaura(i0);
     trava_soltar(&trava_xhci);
     return r;
+}
+
+int xhci_bulk_cadeia(usb_disp_t *d, bool entrada, usb_parte_t *p, int n)
+{
+    return bulk_cadeia_ep(d, entrada ? d->ep_entrada : d->ep_saida, entrada ? d->mps_entrada : d->mps_saida, entrada, p, n, 0);
+}
+
+/* D499: por un endpoint dado (sin el bit 0x80) y con plazo propio (0 = el de siempre). */
+int xhci_bulk_ep(usb_disp_t *d, uint8_t ep, uint16_t mps, bool entrada, void *dados, uint32_t tam, uint32_t plazo_ms)
+{
+    usb_parte_t p = { dados, tam, USB_NAO_FEITA };
+    int r = bulk_cadeia_ep(d, ep, mps, entrada, &p, 1, plazo_ms);
+    return r < 0 ? r : p.r;
 }
 
 /* D468: Reset Endpoint solo pone a cero la alternancia de un endpoint "halted". Para uno que se paró
@@ -1120,18 +1154,24 @@ int xhci_int_armar(usb_disp_t *d, uint8_t ep, uint16_t tam)
  * xhci_int_ler, que la vuelve a armar. */
 int xhci_rx_abrir(usb_disp_t *d, uint32_t buffer_fis, uint16_t tam)
 {
-    if (!d->ep_entrada || !buffer_fis || ((buffer_fis & 0xFFFFu) + tam) > 0x10000u) return USB_ERRO;
+    return xhci_rx_abrir_ep(d, d->ep_entrada, buffer_fis, tam);
+}
+
+/* D499: la misma lectura armada en un endpoint bulk de entrada cualquiera (sin el bit 0x80). */
+int xhci_rx_abrir_ep(usb_disp_t *d, uint8_t ep_n, uint32_t buffer_fis, uint16_t tam)
+{
+    if (!ep_n || !buffer_fis || ((buffer_fis & 0xFFFFu) + tam) > 0x10000u) return USB_ERRO;
     trava_pegar(&trava_xhci);
     bool i0 = int_salva_desliga();
     xslot_t *s = slot_de(d);
     int r = USB_ERRO;
     if (s) {
-        xep_t *e = &s->ep[d->ep_entrada * 2u + 1];
+        xep_t *e = &s->ep[ep_n * 2u + 1];
         if (e->ativo && e->int_grande && e->int_buf == buffer_fis) r = 0;   /* ya estaba armada (se reabre) */
         else if (e->ativo && !e->pendente) {
             e->int_buf = buffer_fis;
             e->int_grande = true;
-            r = int_armar_sem_trava(d->xctl, s, d->ep_entrada * 2u + 1, tam);
+            r = int_armar_sem_trava(d->xctl, s, ep_n * 2u + 1, tam);
         }
     }
     int_restaura(i0);
@@ -1757,7 +1797,21 @@ int xhci_porta_resetar(xhci_t *c, int p)
 
 /* ------------------------------------------------------------ interrupciones */
 
-/* Línea PCI (quizá compartida): confirma el aviso y despierta a quien espera. */
+/* Confirma el aviso del controlador y despierta a quien espera (INTx o MSI). */
+static void avisado(xhci_t *c, uint32_t st)
+{
+    escreve_op(c, OP_USBSTS, STS_EINT | (st & STS_PCD));   /* solo esos bits (los demás también se borran con 1) */
+    if ((st & STS_PCD) && canal_usb) acordar(canal_usb);   /* D227: un puerto ha cambiado */
+    escreve_rt(c, RT_IMAN, le_rt(c, RT_IMAN) | IMAN_IP | IMAN_IE);
+    c->ehb = true;
+    c->irqs++;
+    if (c->prova) c->provas++;
+    acordar(c);
+    if (canal_hid) acordar(canal_hid);
+    if (canal_fila) acordar(canal_fila);   /* D238: el Wi-Fi lee sus colas sin esperar al tic */
+}
+
+/* Línea PCI (quizá compartida): solo si el aviso es de un controlador nuestro. */
 static bool atender(void)
 {
     bool meu = false;
@@ -1766,17 +1820,24 @@ static bool atender(void)
         if (!c->ok || !c->intx) continue;
         uint32_t st = le_op(c, OP_USBSTS);
         if (st == 0xFFFFFFFFu || !(st & STS_EINT)) continue;
-        escreve_op(c, OP_USBSTS, STS_EINT | (st & STS_PCD));   /* solo esos bits (los demás también se borran con 1) */
-        if ((st & STS_PCD) && canal_usb) acordar(canal_usb);   /* D227: un puerto ha cambiado */
-        escreve_rt(c, RT_IMAN, le_rt(c, RT_IMAN) | IMAN_IP | IMAN_IE);
-        c->irqs++;
-        if (c->prova) c->provas++;
-        acordar(c);
-        if (canal_hid) acordar(canal_hid);
-        if (canal_fila) acordar(canal_fila);   /* D238: el Wi-Fi lee sus colas sin esperar al tic */
+        avisado(c, st);
         meu = true;
     }
     return meu;
+}
+
+/* D519: el MSI/MSI-X es solo de este controlador. Con MSI el controlador borra IMAN.IP solo; EINT
+ * se borra igual. Los eventos se consumen aquí mismo (como en el tic de la cámara): con la cámara
+ * abierta, el anillo de eventos no espera a que despierte quien esperaba. */
+static bool atender_msi(void *ctx)
+{
+    xhci_t *c = ctx;
+    if (!c->ok || c->msi < 0) return true;
+    uint32_t st = le_op(c, OP_USBSTS);
+    if (st == 0xFFFFFFFFu) return true;
+    avisado(c, st);
+    if (!c->morto) processar(c);
+    return true;
 }
 
 /* D211: la autoprueba de la IRQ con una orden No-Op: su evento de fin pide
@@ -1807,7 +1868,7 @@ static void sonda_terminar(void *ctx, bool chegou)
     bool i0 = int_salva_desliga();
     esperar(c, &c->cmd_feito, 100);
     c->prova = false;
-    if (chegou && c->irq) { c->irq_usavel = true; c->esperas_sem_irq = 0; }
+    if (chegou && (c->irq || c->msi >= 0)) { c->irq_usavel = true; c->esperas_sem_irq = 0; }
     int_restaura(i0);
     trava_soltar(&trava_xhci);
 }
@@ -1850,12 +1911,47 @@ int xhci_parar_todos(void)
     return paradas;
 }
 
+/* D519: primero el MSI-X (o el MSI), con su autoprueba (una orden No-Op). Si no se puede o no
+ * llega, todo queda como antes: INTx si la BIOS dio una línea, si no, sondeo. */
+static bool ligar_msi(xhci_t *c, int i)
+{
+    const char *motivo = "";
+    if (!msi_disponivel(&motivo)) return false;
+    int h = msi_ligar(&c->pci, "xHCI", atender_msi, c, 0);
+    if (h < 0) return false;
+    bool i0 = int_salva_desliga();
+    c->msi = h;
+    c->intx = false;
+    c->irq = 0;
+    c->irq_usavel = false;
+    escreve_rt(c, RT_IMAN, IMAN_IP | IMAN_IE);
+    escreve_op(c, OP_USBCMD, le_op(c, OP_USBCMD) | CMD_INTE);
+    int_restaura(i0);
+    irq_sonda_t s = { "xHCI", c->pci, 0, sonda_provocar, sonda_contador, sonda_terminar, c };
+    if (msi_provar(h, &s)) {
+        c->irq_usavel = true;
+        c->esperas_sem_irq = 0;
+        klog("[XHCI] %d: espera por interrupcion (%s, vector %x)\n", i, msi_nome_tipo(h), msi_vetor(h));
+        return true;
+    }
+    /* msi_provar ya apagó el MSI: el controlador, sin interrupciones, como antes de esto. */
+    i0 = int_salva_desliga();
+    c->msi = -1;
+    c->irq_usavel = false;
+    escreve_op(c, OP_USBCMD, le_op(c, OP_USBCMD) & ~CMD_INTE);
+    escreve_rt(c, RT_IMAN, IMAN_IP);
+    int_restaura(i0);
+    return false;
+}
+
 void xhci_modo_assincrono(bool ligado)
 {
     if (ligado) {
         for (int i = 0; i < qtd_ctls; i++) {
             xhci_t *c = &ctls[i];
             if (!c->ok) continue;
+            if (c->msi >= 0) continue;          /* ya está con MSI */
+            if (ligar_msi(c, i)) continue;
             uint32_t l = pci_le32(&c->pci, 0x3C) & 0xFF;
             c->irq = (l >= 1 && l < 16 && l != 2) ? (uint8_t)l : 0;
             c->irq_usavel = c->irq != 0;
@@ -2030,7 +2126,12 @@ static bool iniciar(xhci_t *c)
     intel_portas_para_xhci(c);
 
     /* Memoria: DCBAA, scratchpad, anillos de órdenes y eventos, ERST. */
-    if (!alocar_pagina_zero(&c->dcbaa) || !anel_novo(&c->cmd) || !alocar_pagina_zero(&c->ev_fis) ||
+    /* D519: el anillo de eventos, de 1024 TRB (4 páginas seguidas) si hay memoria: la cámara deja un
+     * evento por microcuadro (8 por ms) y con 256 se llenaba en 32 ms. Si no, una página como antes. */
+    c->ev_n = NTRB;
+    c->ev_fis = memfisica_alocar_seguidas(4);
+    if (c->ev_fis) { memset((void *)c->ev_fis, 0, 4 * PAGINA); c->ev_n = 4 * NTRB; }
+    if (!alocar_pagina_zero(&c->dcbaa) || !anel_novo(&c->cmd) || (!c->ev_fis && !alocar_pagina_zero(&c->ev_fis)) ||
         !alocar_pagina_zero(&c->erst)) {
         klog("[XHCI] falta memoria para los anillos\n");
         return false;
@@ -2055,7 +2156,7 @@ static bool iniciar(xhci_t *c)
     volatile uint32_t *erst = (volatile uint32_t *)c->erst;
     erst[0] = c->ev_fis;
     erst[1] = 0;
-    erst[2] = NTRB;
+    erst[2] = c->ev_n;
     erst[3] = 0;
 
     escreve_op(c, OP_CONFIG, (le_op(c, OP_CONFIG) & ~0xFFu) | (uint32_t)c->slots_en);
@@ -2128,6 +2229,7 @@ int xhci_iniciar_todos(void)
         xhci_t *c = &ctls[qtd_ctls];
         memset(c, 0, sizeof *c);
         c->pci = achados[i];
+        c->msi = -1;
         if (iniciar(c)) qtd_ctls++;
         else klog("[XHCI] controlador %02x:%02x.%x (%04x:%04x) sin usar\n", achados[i].barramento,
                   achados[i].dispositivo, achados[i].funcao, achados[i].fabricante, achados[i].modelo);
@@ -2151,9 +2253,16 @@ int xhci_relatorio(char *s, int max)
                         i, c->pci.barramento, c->pci.dispositivo, c->pci.funcao, c->pci.fabricante, c->pci.modelo,
                         c->versao >> 8, c->versao & 0xFF, c->portas, c->slots_max, c->tam_ctx, bios[c->bios + 1],
                         c->morto ? ", PARADO" : "");
-        k += snformatar(s + k, (size_t)(max - k), "  espera de transferencias: %s (IRQ %u, %u interrupciones); %u transferencias, %u errores\n",
-                        c->irq_usavel ? "durmiendo hasta la IRQ" : c->irq ? "cediendo la CPU (la IRQ no llega)" : "cediendo la CPU (sin IRQ)",
-                        c->irq, c->irqs, c->transferencias, c->erros);
+        if (c->msi >= 0)
+            k += snformatar(s + k, (size_t)(max - k), "  espera de transferencias: %s (%s, vector %x, %u interrupciones, %u/s); %u transferencias, %u errores\n",
+                            c->irq_usavel ? "durmiendo hasta la IRQ" : "cediendo la CPU (la interrupcion no llega)",
+                            msi_nome_tipo(c->msi), msi_vetor(c->msi), c->irqs, msi_por_segundo(c->msi), c->transferencias, c->erros);
+        else
+            k += snformatar(s + k, (size_t)(max - k), "  espera de transferencias: %s (IRQ %u, %u interrupciones); %u transferencias, %u errores\n",
+                            c->irq_usavel ? "durmiendo hasta la IRQ" : c->irq ? "cediendo la CPU (la IRQ no llega)" : "cediendo la CPU (sin IRQ)",
+                            c->irq, c->irqs, c->transferencias, c->erros);
+        k += snformatar(s + k, (size_t)(max - k), "  anillo de eventos: %u TRB, %u eventos, como mucho %u en una pasada, lleno %u veces\n",
+                        c->ev_n, c->ev_total, c->ev_pico, c->ev_cheio);
         for (int p = 0; p < c->portas && k < max; p++) {
             uint32_t v = le_porta(c, p);
             if (!(v & P_CCS)) continue;

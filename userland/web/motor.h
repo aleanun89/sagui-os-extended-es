@@ -71,6 +71,10 @@ void     motor_ler(motor_t *m, const char *html, int n, const char *url);
 /* Baixa as imagens que faltam; devolve quantas chegaram (chamar de novo até 0). */
 int      motor_imagens(motor_t *m, int max);
 int      motor_urls_pendentes(motor_t *m, const char **urls, int max);   /* lo que motor_imagens bajará luego (D373) */
+/* D522: entrega fuera de orden lo que bajó un hilo (d y px pasan al motor; d NULL = falló) y las data: aparte. */
+int      motor_entregar(motor_t *m, const char *url, uint8_t *d, unsigned n, uint32_t *px, int l, int a);
+int      motor_imagens_locais(motor_t *m);
+void     motor_juntar_url(const char *base, const char *rel, char *s, int max);
 /* Faz o layout para a largura dada; devolve a altura da página. */
 int      motor_layout(motor_t *m, int largura, int altura_tela);
 /* Pinta a faixa [y, y + a) da página em px (larg x a, passo = larg). */

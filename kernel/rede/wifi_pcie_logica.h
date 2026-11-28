@@ -29,7 +29,8 @@ typedef enum {
     WPCI_FAM_ATH_5008,      /* Atheros AR5008/AR9002: AR9285, AR9287, AR9280... (DMA de 20 palabras, ROM por palabras) */
     WPCI_FAM_ATH_9003,      /* Atheros AR9003: AR9380, AR9485, AR9462, AR9565 (el de ar9485.c) */
     WPCI_FAM_BRCM_SMAC,     /* Broadcom 802.11n «softmac» (brcmsmac): BCM4313, BCM43224... con microcódigo */
-    WPCI_FAM_RALINK_PCI     /* Ralink/MediaTek RT2860/RT3090 PCI(e): rt2800 con firmware rt2860.bin */
+    WPCI_FAM_RALINK_PCI,    /* Ralink/MediaTek RT2860/RT3090 PCI(e): rt2800 con firmware rt2860.bin */
+    WPCI_FAM_INTEL_IWL      /* Intel iwlwifi (familia 22000: AX200/AX201 y las siguientes); firmware, sin driver (D516) */
 } wpci_fam_t;
 
 typedef enum {
@@ -52,6 +53,7 @@ typedef struct {
 #define WPCI_V_ATHEROS   0x168c
 #define WPCI_V_BROADCOM  0x14e4
 #define WPCI_V_RALINK    0x1814
+#define WPCI_V_INTEL     0x8086
 
 static const wpci_chip_t wpci_catalogo[] = {
     { 0x168c, 0x002a, "Atheros AR9280/AR9281", WPCI_FAM_ATH_5008, 2, true,  WPCI_ESTADO_IDENTIFICADA, "EEPROM AR5416", "ninguno", "portatiles 2008-2010 de doble banda" },
@@ -71,6 +73,18 @@ static const wpci_chip_t wpci_catalogo[] = {
     { 0x1814, 0x3090, "Ralink RT3090",         WPCI_FAM_RALINK_PCI, 1, false, WPCI_ESTADO_IDENTIFICADA, "EEPROM 93C66/eFuse", "firmware/ralink/rt2860.bin (por poner)", "portatiles 2009-2011" },
     { 0x1814, 0x3060, "Ralink RT3060",         WPCI_FAM_RALINK_PCI, 1, false, WPCI_ESTADO_IDENTIFICADA, "EEPROM 93C66/eFuse", "firmware/ralink/rt2860.bin (por poner)", "portatiles 2009-2011" },
     { 0x1814, 0x3062, "Ralink RT3062",         WPCI_FAM_RALINK_PCI, 2, false, WPCI_ESTADO_IDENTIFICADA, "EEPROM 93C66/eFuse", "firmware/ralink/rt2860.bin (por poner)", "portatiles 2009-2011" },
+    /* Intel iwlwifi (D516): CNVi (AX201, el MAC va en el chipset) y PCIe (AX200/AX210). Driver experimental
+     * (wifi_iwlwifi.c) para las AX201 y la AX210, solo si se pide con «iwlwifi 1|2» en wifi-desempenho.conf. Los IDs,
+     * de la tabla pci_device de iwlwifi (pcie/drv.c). 51f0 y 7af0 son la familia So (Alder Lake), no AX201. */
+    { 0x8086, 0xa0f0, "Intel AX201 (iwlwifi)",  WPCI_FAM_INTEL_IWL, 2, true,  WPCI_ESTADO_IDENTIFICADA, "OTP del chipset y del modulo CRF", "intel/iwlwifi/iwlwifi-QuZ-a0-hr-b0-77.ucode", "Lenovo Tiger Lake (mantenedor)" },
+    { 0x8086, 0x34f0, "Intel AX201 (iwlwifi)",  WPCI_FAM_INTEL_IWL, 2, true,  WPCI_ESTADO_IDENTIFICADA, "OTP del chipset y del modulo CRF", "intel/iwlwifi/iwlwifi-QuZ-a0-hr-b0-77.ucode", "portatiles Ice Lake" },
+    { 0x8086, 0x02f0, "Intel AX201 (iwlwifi)",  WPCI_FAM_INTEL_IWL, 2, true,  WPCI_ESTADO_IDENTIFICADA, "OTP del chipset y del modulo CRF", "intel/iwlwifi/iwlwifi-Qu-c0-hr-b0-77.ucode (o Qu-b0)", "portatiles Comet Lake" },
+    { 0x8086, 0x06f0, "Intel AX201 (iwlwifi)",  WPCI_FAM_INTEL_IWL, 2, true,  WPCI_ESTADO_IDENTIFICADA, "OTP del chipset y del modulo CRF", "intel/iwlwifi/iwlwifi-Qu-c0-hr-b0-77.ucode (o Qu-b0)", "portatiles Comet Lake" },
+    { 0x8086, 0x4df0, "Intel AX201 (iwlwifi)",  WPCI_FAM_INTEL_IWL, 2, true,  WPCI_ESTADO_IDENTIFICADA, "OTP del chipset y del modulo CRF", "intel/iwlwifi/iwlwifi-QuZ-a0-hr-b0-77.ucode", "portatiles Jasper Lake" },
+    { 0x8086, 0x2723, "Intel AX200 (iwlwifi)",  WPCI_FAM_INTEL_IWL, 2, true,  WPCI_ESTADO_IDENTIFICADA, "OTP de la tarjeta", "intel/iwlwifi/iwlwifi-cc-a0-*.ucode (sin driver)", "tarjetas M.2 PCIe 2019-2021" },
+    { 0x8086, 0x2725, "Intel AX210 (iwlwifi)",  WPCI_FAM_INTEL_IWL, 2, true,  WPCI_ESTADO_IDENTIFICADA, "OTP de la tarjeta", "intel/iwlwifi/iwlwifi-ty-a0-gf-a0-77.ucode + .pnvm", "tarjetas M.2 PCIe 2021 (y 6 GHz)" },
+    { 0x8086, 0x51f0, "Intel familia So (iwlwifi, Alder Lake)", WPCI_FAM_INTEL_IWL, 2, true, WPCI_ESTADO_IDENTIFICADA, "OTP del chipset", "intel/iwlwifi/iwlwifi-so-a0-*.ucode (sin driver)", "portatiles Alder Lake" },
+    { 0x8086, 0x7af0, "Intel familia So (iwlwifi, Alder Lake)", WPCI_FAM_INTEL_IWL, 2, true, WPCI_ESTADO_IDENTIFICADA, "OTP del chipset", "intel/iwlwifi/iwlwifi-so-a0-*.ucode (sin driver)", "portatiles Alder Lake" },
 };
 #define WPCI_N_CATALOGO ((int)(sizeof wpci_catalogo / sizeof wpci_catalogo[0]))
 

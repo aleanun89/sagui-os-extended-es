@@ -22,7 +22,7 @@ int main(int argc, char **argv) {
 	Setup s;
 	memset(&s, 0, sizeof s);
 	s.width = s.height = 48; s.seed = 5; s.players = 2; s.map_kind = 1; s.popcap = 50; s.villagers = 4;
-	for (int i = 0; i < MAX_PLAYERS; ++i) { s.ai_diff[i] = 1; s.civ[i] = i; s.team[i] = i + 1; }
+	for (int i = 0; i < MAX_PLAYERS; ++i) { s.ai_diff[i] = 1; s.civ[i] = i % NUM_CIVS; s.team[i] = i + 1; }
 	world_new(&s);
 	/* dos transportes, para las mutaciones de la carga (los barcos se colocan donde sea: solo se guardan) */
 	int tr1 = dev_place(E_TRANSPORT, 0, 10.5f, 10.5f), tr2 = dev_place(E_TRANSPORT, 0, 12.5f, 10.5f), ald = -1;

@@ -53,6 +53,7 @@
  * el estado del CP, los punteros de la cola, los apuntes y la zona.
  *
  * Qué hay que comprobar en el hardware: docs/gpu3d.md. */
+#include "vigia.h"
 #include "gpu3d.h"
 #include "console.h"
 #include "memoria.h"
@@ -63,6 +64,7 @@
 #include "video.h"
 #include "wc.h"
 #include "r500_pacotes.h"
+#include "r500_v4.h"
 #include "vram_zona_logica.h"
 #include "radeon2d_ordens.h"
 #include "g3d_v2_provas.h"
@@ -305,6 +307,11 @@ static void pll_escrever(uint32_t reg, uint32_t v)
     *(volatile uint8_t *)(mmio + CLOCK_CNTL_INDEX) = (uint8_t)(reg & 0x3F);
 }
 
+/* D490: lo que dejó gpu3d v4 (definido abajo) se deshace antes del primer dibujo v1/v2/v3. */
+static bool v4_posto;
+static void v4_sair(g3d_fila_t *f);
+static void v4_reiniciar(void);
+static void r5v4_detalle(const char *fase);
 static void r5_detalle(const char *fase)
 {
     klog("[GPU3D] r500 %s: opciones de la espera %x, escritura de vuelta %s; en la VRAM: apuntes prueba %x valla %x, RPTR %x; "
@@ -332,6 +339,7 @@ static void r5_detalle(const char *fase)
          "%u copias, %u sin retrazado a tiempo; texturas subidas con write-combining %u, sin cache %u\n", fase, mc_tela, tela_passo_px,
          tela_l, tela_a, tela_bytes_px, tela_ctl ? 2 : 1, mc_tela && tela_bytes_px == 4 ? "se puede" : "no se puede", apres_n,
          apres_vblank_fora, tex_wc_n, tex_uc_n);
+    r5v4_detalle(fase);   /* D490 */
     /* D390: lo que hay en el destino (sentinelas, colores, Z) y los ajustes del fichero los cuenta
      * la capa común para todos los drivers (gpu3d_diag.h). */
 }
@@ -940,6 +948,7 @@ static int r5_iniciar_etapas(const pci_disp_t *d, int geracao, const acel_tela_t
     memset(tex_fmt, 0, sizeof tex_fmt); memset(&b_zdest, 0, sizeof b_zdest); memset(fp_cache, 0, sizeof fp_cache);
     cur_cor = &b_cor; dest_vaga = -1; ntc_posto = 1; v2_sujo = false; fp_posto = -1; v2_ultimo = false;
     memset(&b_vb, 0, sizeof b_vb); memset(&vbm, 0, sizeof vbm); v3_posto = false; v3_dibujos = v3_estados = v3_subidas = v3_montes = 0;
+    v4_reiniciar();   /* D490: la arena es nueva: nada de v4 sigue valiendo */
     pronto = true;
     return G3D_OK;
 }
@@ -1053,6 +1062,7 @@ static int desenhar_int(const gpu3d_estado_t *e, const r5_tex_t *t, const gpu3d_
         g3d_fila_t f;
         g3d_fila_iniciar(&f, prep, PREP_PAL);
         if (i == 0) {
+            v4_sair(&f);   /* D490 */
             if ((v2_sujo || ntc_posto != 1) && (r5_dep & R5D_SYNC)) {
                 r5_reg(&f, R5_WAIT_UNTIL, R5_WAIT_3D_LIMPO);
                 int rr = emitir(&f);
@@ -1301,6 +1311,7 @@ static int desenhar2_int(const gpu3d_estado2_t *e, const gpu3d_vert2_t *v, int n
         g3d_fila_t f;
         g3d_fila_iniciar(&f, prep, PREP_PAL);
         if (i == 0) {
+            v4_sair(&f);   /* D490 */
             bool sy = (r5_dep & R5D_SYNC) != 0;
             /* D451: lo mismo al pasar de v1 a v2 y al cambiar de programa o de formato de vértices en v2. */
             if (!(r5_dep & R5D_SEM_BARREIRA) && (!v2_ultimo || fp_posto != pi || fp->ntc != ntc_posto || (r5_dep & R5D_BARREIRA_TODAS)))
@@ -1594,6 +1605,7 @@ static int r5_desenhar3(const g3d_desenho3_t *d, g3d_vala_t *vala)
     }
     g3d_fila_t f;
     g3d_fila_iniciar(&f, prep, PREP_PAL);
+    v4_sair(&f);   /* D490 */
     bool muda = !v3_posto || memcmp(&vs, &vs_posto, sizeof vs) != 0;
     if (muda) {
         r5_estado_vertices3(&f, &vs);   /* con su vaciado y su espera delante (D451) */
@@ -1735,10 +1747,481 @@ static void r5_capacidades(gpu3d_capas_t *c)
     else klog("[GPU3D] r500 v3 (D457): sin anunciar (%s)\n", (r5_dep & R5D_SEM_V3) ? "\"inicio 4ff0 4000\" en /sistema/conf/gpu3d-r500.conf" : "sin v2");
 }
 
+/* ============================================================ gpu3d v4 (D490): OpenGL ES 2.0 por la GPU
+ *
+ * Los programas llegan ya en el código de la R500 (G3D4_FMT_R500: la libsgl traduce la RI, sgl_r500.c) y se comprueban
+ * enteros (r500_v4.h) antes de guardarlos: sin control de flujo, sin direccionamiento relativo, registros dentro de lo
+ * declarado; un programa raro no llega nunca al PVS ni al US. Recursos (texturas 2D con niveles, cubos, destinos de
+ * color, Z/esténcil) en un montón de la zona 3D, con la disposición de Mesa para texturas lineales. Un dibujo: el estado
+ * (programa si cambia, con el vaciado y la espera delante como en D451; constantes; destino; texturas; fragmentos; vista)
+ * y los vértices dentro de las órdenes (3D_DRAW_IMMD_2, como v1/v2: cada atributo como 4 floats, los índices y las tiras
+ * deshechos en una lista de triángulos por la CPU). Lo que no se puede hacer devuelve G3D_NAO y la libsgl lo dibuja por
+ * la CPU; v4 NO se anuncia si «inicio 4ff0 8000» está en gpu3d-r500.conf. Sin probar en hardware: lo decide la autoprueba
+ * v4 de la libsgl contra la CPU (sgl2_gpu.c), que manda su resultado al registro. */
+#define R5D_SEM_V4      0x8000u   /* D490: sin gpu3d v4 (ES 2.0 por la CPU) */
+#define R5D_V4_BARREIRA 0x10000u  /* D490 (diagnóstico): vaciado y espera delante de cada dibujo v4 */
+#define V4_PREP_PAL     40000u    /* el estado de un dibujo (programas enteros: ~15000 palabras) */
+#define V4_MONTE_MAX    (96u << 20)
+
+typedef struct { bool usado; gpu3d_r5_prog_t hv, hf; uint32_t *pv, *pf; } v4_prog_t;
+typedef struct { bool usado; uint32_t tipo, larg, alt, niveis, zbits, est, off, zpasso; r5v4_disp_t d; } v4_rec_t;
+static v4_prog_t v4p[G3D4_PROGRAMAS], v4_limpo;
+static v4_rec_t *v4r;
+static r5v4_monte_t *v4m;
+static g3d_buffer_t b_v4;
+static uint32_t *v4prep, *v4_kvs;          /* las órdenes de un dibujo; las constantes de vértices que tiene el PVS */
+static uint32_t v4_nkvs;
+static bool v4_posto;
+static int v4_prog_posto = -1;
+static uint32_t v4_cor_posto, v4_z_posto;
+static uint32_t v4_dibujos, v4_programas, v4_rec_n, v4_recusas, v4_cargas, v4_vert;
+static char v4_ult_recusa[96];
+
+/* D493: copias (negadas) de los punteros, lejos de ellos, y la comprobación de todo al entrar en cada función v4: si algo
+ * escribió encima, se dice en el registro con lo que hay (para saber quién: texto, punteros...) y v4 se apaga en ese
+ * arranque (la libsgl sigue por la CPU); nunca se lee fuera. */
+static uint32_t v4_sombra[2];
+static bool v4_morto;
+static void v4_volcar(const char *que, const void *p)
+{
+    uint32_t a = (uint32_t)p & ~15u;
+    if (a < 0x100000u || a >= paginacao_fim_mapa() - 64u) { klog("[GPU3D] r500 v4:   %s en %x (fuera del mapa 1:1)\n", que, (uint32_t)p); return; }
+    const uint8_t *b = (const uint8_t *)a;
+    for (int l = 0; l < 4; l++) {
+        char t[17];
+        for (int i = 0; i < 16; i++) t[i] = b[l * 16 + i] >= ' ' && b[l * 16 + i] < 127 ? (char)b[l * 16 + i] : '.';
+        t[16] = 0;
+        klog("[GPU3D] r500 v4:   %s %x: %x %x %x %x  %s\n", que, a + l * 16, ((const uint32_t *)b)[l * 4], ((const uint32_t *)b)[l * 4 + 1],
+             ((const uint32_t *)b)[l * 4 + 2], ((const uint32_t *)b)[l * 4 + 3], t);
+    }
+}
+static bool v4_mem_ok(const char *quem)
+{
+    if (v4_morto) return false;
+    if (!v4r && !v4m) return true;
+    const char *mal = NULL;
+    /* siempre: las marcas y n del montón (tres comparaciones); con la depuración, también las copias de los punteros */
+    if (v4m && !r5v4_monte_ok(v4m)) mal = "el monton (marcas o n)";
+    else if (gpu3d_depurar && (v4_sombra[0] != ~(uint32_t)v4r || v4_sombra[1] != ~(uint32_t)v4m)) mal = "los punteros v4r/v4m cambiaron";
+    if (!mal) return true;
+    v4_morto = true;
+    klog("[GPU3D] r500 v4 (D493): %s: %s; v4 apagado en este arranque. v4r %x (copia %x), v4m %x (copia %x)\n", quem, mal,
+         (uint32_t)v4r, ~v4_sombra[0], (uint32_t)v4m, ~v4_sombra[1]);
+    if (gpu3d_depurar) {
+        v4_volcar("punteros", &v4m);
+        if (v4m) { v4_volcar("monton", v4m); v4_volcar("monton fin", &v4m->fim); }
+    }
+    return false;
+}
+
+static void v4_recusa(const char *por)
+{
+    v4_recusas++;
+    if (v4_recusas <= 8) klog("[GPU3D] r500 v4: un dibujo va por la CPU: %s\n", por);
+    snformatar(v4_ult_recusa, sizeof v4_ult_recusa, "%s", por);
+}
+
+static uint64_t v4_gpu(const v4_rec_t *r) { return b_v4.gpu + r->off; }
+
+/* lo que v4 dejó en el motor, antes de un dibujo v1/v2/v3 o al soltar */
+static void v4_sair(g3d_fila_t *f)
+{
+    if (!v4_posto) return;
+    r5v4_estado_fim(f, fpus_familia[familia]);
+    v4_posto = false; v4_prog_posto = -1; v4_cor_posto = v4_z_posto = 0;
+    ntc_posto = -1; v2_sujo = true; fp_posto = -1; v3_posto = false; v2_ultimo = false;
+}
+
+static int r5v4_caps(gpu3d_v4_caps_t *c)
+{
+    VIGIA_MARCO();   /* D493 */
+    if (!v4_mem_ok(__func__)) return G3D_NAO;
+    if (!pronto) return G3D_FALHA;
+    if (r5_dep & R5D_SEM_V4) return G3D_NAO;
+    c->bits |= G3D4_C_ESTENCIL | G3D4_C_CUBO;
+    c->formato = G3D4_FMT_R500;
+    c->max_lado = GPU3D_MAX_LADO;
+    c->max_programas = G3D4_PROGRAMAS;
+    /* D493 (Amilo, es20conf sin es20demo antes: pantalla roja en r5v4_monte_soltar con n = 0x20202020): kmalloc no pone a
+     * cero, y v4r y el montón se usaban antes de la primera limpieza (la de soltar_tudo llega antes de que existan): un
+     * hueco «usado» con basura soltaba un sitio de un montón con basura. Ahora a cero y el montón con sus marcas. */
+    if (!v4r) v4r = kcalloc(sizeof(v4_rec_t) * G3D4_RECURSOS);
+    if (!v4m) { v4m = kcalloc(sizeof *v4m); if (v4m) r5v4_monte_iniciar(v4m, 0); }
+    v4_sombra[0] = ~(uint32_t)v4r; v4_sombra[1] = ~(uint32_t)v4m;
+    if (!v4prep) v4prep = kmalloc(V4_PREP_PAL * 4u);
+    if (!v4_kvs) v4_kvs = kmalloc(G3D4_R5_CONSTS * 16u);
+    if (!v4r || !v4m || !v4prep || !v4_kvs) { klog("[GPU3D] r500 v4: sin memoria del kernel\n"); return G3D_NAO; }
+    static bool dicho;
+    if (!dicho) {
+        dicho = true;
+        klog("[GPU3D] r500 v4 (D490): sombreadores de ES 2.0 en el PVS y el US, formato R500; lo confirma la autoprueba v4 de la libsgl\n");
+    }
+    return G3D_OK;
+}
+
+static void v4_prog_soltar(v4_prog_t *p)
+{
+    if (p->pv) kfree(p->pv);
+    if (p->pf) kfree(p->pf);
+    memset(p, 0, sizeof *p);
+}
+
+static int r5v4_programa(unsigned id, const char *vs, unsigned nvs, const char *fs, unsigned nfs)
+{
+    VIGIA_MARCO();   /* D493 */
+    if (!v4_mem_ok(__func__)) return G3D_NAO;
+    if (!pronto) return G3D_FALHA;
+    if (id >= G3D4_PROGRAMAS) return G3D_NAO;
+    /* un dibujo pendiente puede estar usando las palabras de este hueco: se copian a la cola, no se leen después; y si es el
+     * programa cargado, el siguiente dibujo lo vuelve a cargar */
+    if ((int)id == v4_prog_posto) v4_prog_posto = -1;
+    v4_prog_soltar(&v4p[id]);
+    if (!vs) return G3D_OK;
+    v4_prog_t p;
+    memset(&p, 0, sizeof p);
+    char m[64];
+    if (!r5v4_validar_vs((const uint8_t *)vs, nvs, &p.hv, m, sizeof m) || !r5v4_validar_fs((const uint8_t *)fs, nfs, &p.hf, m, sizeof m) ||
+        p.hv.ntc != p.hf.ntc) {
+        if (p.hv.ntc != p.hf.ntc && !m[0]) snformatar(m, sizeof m, "coordenadas distintas");
+        static uint32_t rechazados;   /* D493: en el camino de cada programa: las 8 primeras (todas con la depuración) */
+        if (++rechazados <= 8 || gpu3d_depurar) klog("[GPU3D] r500 v4: programa %u rechazado: %s\n", id, m[0] ? m : "VS y FS no casan");
+        return G3D_NAO;
+    }
+    p.pv = kmalloc(p.hv.n * 16u);
+    p.pf = kmalloc(p.hf.n * 24u);
+    if (!p.pv || !p.pf) { v4_prog_soltar(&p); return G3D_NAO; }
+    memcpy(p.pv, vs + sizeof(gpu3d_r5_prog_t), p.hv.n * 16u);
+    memcpy(p.pf, fs + sizeof(gpu3d_r5_prog_t), p.hf.n * 24u);
+    p.usado = true;
+    v4p[id] = p;
+    if (!v4_programas++)
+        klog("[GPU3D] r500 v4: primer programa: VS %u instrucciones %u temporales %u constantes %u atributos; FS %u instrucciones "
+             "%u registros %u constantes, %u coordenadas, texturas %x\n", p.hv.n, p.hv.temps, p.hv.consts, p.hv.nent, p.hf.n, p.hf.temps,
+             p.hf.consts, p.hf.ntc, p.hf.amost);
+    return G3D_OK;
+}
+
+static void v4_soltar_recursos(void)
+{
+    if (v4r) memset(v4r, 0, sizeof(v4_rec_t) * G3D4_RECURSOS);
+    if (b_v4.usado) g3d_buffer_soltar(&arena, &b_v4);
+    memset(&b_v4, 0, sizeof b_v4);
+}
+
+static int r5v4_recurso(const gpu3d_v4_rec_t *r)
+{
+    VIGIA_MARCO();   /* D493 */
+    if (!v4_mem_ok(__func__)) return G3D_NAO;
+    if (!pronto || !v4r || !v4m) return G3D_FALHA;
+    if (r->id >= G3D4_RECURSOS) return G3D_NAO;
+    v4_rec_t *x = &v4r[r->id];
+    if (x->usado && (x->off >= v4m->total || !b_v4.usado)) {
+        klog("[GPU3D] r500 v4 (D493): el recurso %u dice estar usado con un sitio imposible (%x de %x): se olvida\n", r->id, x->off, v4m->total);
+        memset(x, 0, sizeof *x);
+    }
+    if (x->usado) {
+        /* un dibujo pendiente puede leerlo o escribirlo */
+        if (r5_esperar(0, GPU3D_PRAZO_MS) != G3D_OK) return G3D_FALHA;
+        r5v4_monte_soltar(v4m, x->off);
+        /* D493: los «postos» guardan la dirección de la GPU + 1 (no el desplazamiento en el montón): con el
+         * desplazamiento no casaba nunca y un recurso nuevo en el mismo sitio, con otro paso, heredaba el destino puesto */
+        uint32_t ga = (uint32_t)v4_gpu(x) + 1u;
+        if (v4_cor_posto == ga || v4_z_posto == ga) v4_cor_posto = v4_z_posto = 0;
+        memset(x, 0, sizeof *x);
+        v4_rec_n--;
+    }
+    if (!r->larg) return G3D_OK;
+    v4_rec_t n;
+    memset(&n, 0, sizeof n);
+    n.tipo = r->tipo; n.larg = r->larg; n.alt = r->alt; n.niveis = r->niveis; n.zbits = r->zbits; n.est = r->estencil;
+    uint32_t bytes;
+    if (r->tipo == G3D4_R_ZE) {
+        n.zpasso = (r->larg + 15u) & ~15u;
+        n.zbits = r->zbits == 16 && !r->estencil ? 16u : 24u;
+        bytes = n.zpasso * r->alt * (n.zbits == 16 ? 2u : 4u);
+    } else {
+        if (!r5v4_dispor(&n.d, r->larg, r->alt, r->niveis, r->tipo == G3D4_R_CUBO)) return G3D_NAO;   /* NPOT con mipmaps: la CPU */
+        bytes = n.d.bytes;
+    }
+    if (!b_v4.usado) {
+        uint64_t livre = g3d_arena_livre(&arena);
+        uint32_t t = livre > (uint64_t)V4_MONTE_MAX + (8u << 20) ? V4_MONTE_MAX : livre > (16u << 20) ? (uint32_t)(livre - (8u << 20)) & ~0xFFFFFu : 0;
+        for (; t >= (4u << 20); t = (t / 2) & ~0xFFFFFu) if (r5_criar(&b_v4, G3D_BUF_TEXTURA, t)) break;
+        if (t < (4u << 20)) { klog("[GPU3D] r500 v4: sin sitio en la zona 3D para los recursos\n"); return G3D_NAO; }
+        r5v4_monte_iniciar(v4m, t);
+        klog("[GPU3D] r500 v4: monton de recursos de %u KB en la VRAM (MC %x)\n", t >> 10, (uint32_t)b_v4.gpu);
+    }
+    uint32_t off = r5v4_monte_criar(v4m, bytes);
+    if (off == 0xFFFFFFFFu) return G3D_NAO;
+    n.off = off; n.usado = true;
+    *x = n;
+    v4_rec_n++;
+    return G3D_OK;
+}
+
+static int r5v4_subir(const gpu3d_v4_subir_t *s)
+{
+    VIGIA_MARCO();   /* D493 */
+    if (!v4_mem_ok(__func__)) return G3D_NAO;
+    if (!pronto || !v4r) return G3D_FALHA;
+    v4_rec_t *x = &v4r[s->id];
+    if (!x->usado || x->tipo == G3D4_R_ZE || s->nivel >= x->d.niveis || s->face >= x->d.faces) return G3D_NAO;
+    uint32_t w = x->larg >> s->nivel ? x->larg >> s->nivel : 1u, h = x->alt >> s->nivel ? x->alt >> s->nivel : 1u;
+    if (s->x + s->larg > w || s->y + s->alt > h) return G3D_NAO;
+    if (r5_esperar(0, GPU3D_PRAZO_MS) != G3D_OK) return G3D_FALHA;
+    uint32_t passo = x->d.passo_px[s->nivel] * 4u;
+    uint64_t base = v4_gpu(x) + x->d.off[s->nivel] + (uint64_t)s->face * x->d.face_bytes[s->nivel];
+    const uint8_t *o = (const uint8_t *)(uintptr_t)s->dados;
+    for (uint32_t j = 0; j < s->alt; j++) {
+        uint32_t fila = s->y + (s->invertir ? s->alt - 1u - j : j);
+        if (!r5_escrever(base + (uint64_t)fila * passo + s->x * 4u, o + (size_t)j * s->passo, s->larg * 4u)) return G3D_NAO;
+        if (!(j & 31)) gpu3d_respirar();
+    }
+    return G3D_OK;
+}
+
+static int r5v4_ler(const gpu3d_v4_ler_t *l)
+{
+    VIGIA_MARCO();   /* D493 */
+    if (!v4_mem_ok(__func__)) return G3D_NAO;
+    if (!pronto || !v4r) return G3D_FALHA;
+    v4_rec_t *x = &v4r[l->rec];
+    if (!x->usado || x->tipo == G3D4_R_ZE || x->tipo == G3D4_R_CUBO || l->x + l->larg > x->larg || l->y + l->alt > x->alt) return G3D_NAO;
+    /* lo dibujado, a la VRAM, y el motor parado */
+    uint32_t b[16];
+    g3d_fila_t f;
+    g3d_fila_iniciar(&f, b, 16);
+    r5_vaciar(&f);
+    if (emitir(&f) != G3D_OK || r5_esperar(0, GPU3D_PRAZO_MS) != G3D_OK) return G3D_FALHA;
+    uint32_t passo = x->d.passo_px[0] * 4u;
+    for (uint32_t j = 0; j < l->alt;) {
+        uint32_t n = (JANELA_BYTES - 4096u) / passo;
+        if (n < 1) n = 1;
+        if (n > l->alt - j) n = l->alt - j;
+        const volatile uint8_t *base = r5_janela(v4_gpu(x) + (uint64_t)(l->y + j) * passo + l->x * 4u, (n - 1u) * passo + l->larg * 4u);
+        if (!base) return G3D_FALHA;
+        for (uint32_t k = 0; k < n; k++, j++) {
+            const volatile uint32_t *src = (const volatile uint32_t *)(base + (size_t)k * passo);
+            uint32_t *d = (uint32_t *)(uintptr_t)(l->dest + (uint32_t)((int32_t)j * l->passo));
+            for (uint32_t i = 0; i < l->larg; i++) d[i] = src[i];
+            if (!(k & 15)) gpu3d_respirar();
+        }
+    }
+    return G3D_OK;
+}
+
+/* el dibujo, con el programa P (de un hueco o el de la limpieza) */
+static int v4_desenhar_com(v4_prog_t *P, int slot, const gpu3d_v4_des_t *d)
+{
+    if (!P->usado) { v4_recusa("programa sin cargar"); return G3D_NAO; }
+    const gpu3d_r5_prog_t *hv = &P->hv, *hf = &P->hf;
+    uint32_t ne = hv->nent ? hv->nent : 1u;
+    if (d->natrib != hv->nent || d->nunif[0] < hv->consts || d->nunif[1] < hf->consts) { v4_recusa("atributos o constantes"); return G3D_NAO; }
+    if (d->alvo_cor >= G3D4_RECURSOS || d->alvo_ze >= G3D4_RECURSOS) return G3D_NAO;
+    v4_rec_t *rc = &v4r[d->alvo_cor], *rz = d->alvo_ze ? &v4r[d->alvo_ze] : NULL;
+    if (!rc->usado || rc->tipo == G3D4_R_ZE || rc->tipo == G3D4_R_CUBO) { v4_recusa("destino"); return G3D_NAO; }
+    if (rc->d.passo_px[0] & 15u) { v4_recusa("destino estrecho (paso de menos de 16)"); return G3D_NAO; }
+    if (rz && (!rz->usado || rz->tipo != G3D4_R_ZE || rz->larg < rc->larg || rz->alt < rc->alt)) { v4_recusa("Z del destino"); return G3D_NAO; }
+    /* texturas */
+    r5v4_tex_t tx[G3D4_AMOSTRAS];
+    for (uint32_t u = 0; u < G3D4_AMOSTRAS; u++) {
+        if (!((hf->amost >> u) & 1u)) continue;
+        if (u >= d->namostras[1]) { v4_recusa("sampler"); return G3D_NAO; }
+        const gpu3d_v4_amostra_t *a = &d->am[1][u];
+        if (!a->rec || a->rec >= G3D4_RECURSOS || a->rec == d->alvo_cor) { v4_recusa("textura (o la textura es el destino)"); return G3D_NAO; }
+        v4_rec_t *t = &v4r[a->rec];
+        int cubo = (hf->cubo >> u) & 1u;
+        if (!t->usado || t->tipo == G3D4_R_ZE || cubo != (t->tipo == G3D4_R_CUBO)) { v4_recusa("textura"); return G3D_NAO; }
+        tx[u] = (r5v4_tex_t){ (uint32_t)v4_gpu(t), t->larg, t->alt, t->d.niveis, t->d.passo_px[0], cubo, t->d.passo_proprio,
+                              a->min_img, a->min_mip, a->mag_img, a->wrap_s, a->wrap_t };
+        if (!r5v4_tex_valida(&tx[u])) { v4_recusa("textura NPOT con repeticion o mipmaps"); return G3D_NAO; }
+    }
+    uint32_t ntri = r5v4_ntri(d->modo, d->n);
+    if (!ntri) return G3D_OK;
+    if (d->modo != G3D4_PRIM_TRIANGULOS && d->modo != G3D4_PRIM_TIRA && d->modo != G3D4_PRIM_LEQUE) { v4_recusa("primitiva"); return G3D_NAO; }
+    /* los índices, todos dentro de los vértices antes de mandar nada */
+    if (d->tipo_ind) {
+        for (uint32_t i = 0; i < d->n; i++) {
+            uint32_t k = d->tipo_ind == 2 ? ((const uint16_t *)(uintptr_t)d->indices)[i] : ((const uint32_t *)(uintptr_t)d->indices)[i];
+            if (k >= d->nverts) { v4_recusa("indice fuera"); return G3D_NAO; }
+        }
+    } else if (d->n > d->nverts) { v4_recusa("mas vertices que datos"); return G3D_NAO; }
+    /* 1. el estado */
+    g3d_fila_t f;
+    g3d_fila_iniciar(&f, v4prep, V4_PREP_PAL);
+    uint32_t cor = (uint32_t)v4_gpu(rc), z = rz ? (uint32_t)v4_gpu(rz) : 0;
+    bool muda_prog = !v4_posto || v4_prog_posto != slot, muda_alvo = !v4_posto || v4_cor_posto != cor + 1u || v4_z_posto != z + 1u;
+    if (!v4_posto) {
+        if (v3_posto) { r5_estado_v3_fim(&f); v3_posto = false; }
+        r5_vaciar(&f);
+        r5_reg(&f, R5_VAP_VF_MAX_VTX_INDX, 0x00FFFFFFu);
+        r5_reg(&f, R5_VAP_VF_MAX_VTX_INDX + 4, 0);
+        r5_reg(&f, R5_US_CONFIG, R5_US_ZERO_POR_ALGO);
+        r5_reg(&f, R5_US_W_FMT, 0);
+        r5_reg(&f, R5_FG_DEPTH_SRC, 0);
+        r5_reg(&f, R5_US_OUT_FMT_0, R5_US_SAIDA_ARGB);
+        /* D493: RB3D_DITHER_CTL se queda a 0 (truncar, como v1-v3 y Mesa). Con ROUND (bits 0 y 2) la X1400 da 254 por 1,0
+         * (es20conf 124/32 en el Amilo, 2026-11-26): no es el redondeo al más cercano. */
+        ntc_posto = -1; fp_posto = -1; v2_sujo = true; v2_ultimo = false;
+    } else if (muda_alvo || muda_prog || (r5_dep & R5D_V4_BARREIRA)) r5_vaciar(&f);
+    if (muda_prog) { r5v4_estado_programa(&f, hv, P->pv, hf, P->pf, fpus_familia[familia]); v4_cargas++; }
+    const uint32_t *kv = (const uint32_t *)(uintptr_t)d->unif[0], *kf = (const uint32_t *)(uintptr_t)d->unif[1];
+    if (muda_prog || hv->consts != v4_nkvs || (hv->consts && memcmp(kv, v4_kvs, hv->consts * 16u))) {
+        r5v4_constantes_vs(&f, kv, hv->consts);
+        if (hv->consts) memcpy(v4_kvs, kv, hv->consts * 16u);
+        v4_nkvs = hv->consts;
+    }
+    r5v4_constantes_fs(&f, kf, hf->consts);
+    r5v4_estado_alvo(&f, cor, rc->d.passo_px[0], z, rz ? rz->zpasso : 0, rz ? (int)rz->zbits : 24);
+    for (uint32_t u = 0; u < G3D4_AMOSTRAS; u++) if ((hf->amost >> u) & 1u) r5v4_estado_unidade(&f, u, &tx[u]);
+    r5_reg(&f, R5_TX_INVALTAGS, 0);
+    r5_reg(&f, R5_TX_ENABLE, hf->amost);
+    int fr = r5v4_estado_frag(&f, &d->e, (int)rc->larg, (int)rc->alt, rz != NULL, rz && rz->est);
+    if (fr == 0) { v4_recusa(d->e.off_on ? "polygon offset" : d->e.est_on ? "estencil sin Z/estencil" : "mezcla con color constante o vista rara"); return G3D_NAO; }
+    if (fr < 0) return G3D_OK;   /* tijera vacía */
+    r5_ajustes_por(&f, &gpu3d_ajustes, G3D_AJ_DIBUJO);
+    if (f.transbordou) { v4_recusa("estado demasiado grande"); return G3D_NAO; }
+    int r = emitir(&f);
+    if (r != G3D_OK) { v4_posto = false; return r; }
+    v4_posto = true; v4_prog_posto = slot; v4_cor_posto = cor + 1u; v4_z_posto = z + 1u;
+    /* 2. los vértices, de lista de triángulos en lista de triángulos */
+    uint32_t vsz = ne * 4u, por = (4080u / vsz) / 3u * 3u, total = ntri * 3u;
+    for (uint32_t j0 = 0; j0 < total;) {
+        uint32_t q = total - j0 < por ? total - j0 : por;
+        g3d_fila_iniciar(&f, v4prep, V4_PREP_PAL);
+        g3d_por(&f, R5_P3_DRAW_IMMD_2 | ((q * vsz) << 16));
+        g3d_por(&f, R5_PRIM_TRIANGULOS | R5_PRIM_NO_ANEL | (q << 16));
+        for (uint32_t j = j0; j < j0 + q; j++) {
+            uint32_t p = r5v4_pos(d->modo, j);
+            uint32_t vi = d->tipo_ind == 2 ? ((const uint16_t *)(uintptr_t)d->indices)[p] : d->tipo_ind == 4 ? ((const uint32_t *)(uintptr_t)d->indices)[p] : p;
+            for (uint32_t a = 0; a < ne; a++) {
+                const gpu3d_v4_atrib_t *at = a < d->natrib ? &d->at[a] : NULL;
+                if (!at || !at->ativo) {
+                    for (int c = 0; c < 4; c++) g3d_por(&f, at ? at->cte[c] : (c == 3 ? 0x3F800000u : 0u));
+                    continue;
+                }
+                const uint32_t *v = (const uint32_t *)(uintptr_t)(at->dados + vi * at->passo);
+                for (uint32_t c = 0; c < 4; c++) g3d_por(&f, c < at->comps ? v[c] : (c == 3 ? 0x3F800000u : 0u));
+            }
+        }
+        r = emitir(&f);
+        if (r != G3D_OK) { v4_posto = false; return r; }
+        j0 += q;
+    }
+    v4_vert += total;
+    if (!v4_dibujos++)
+        klog("[GPU3D] r500 v4: primer dibujo: %u triangulos, %u atributos, programa %d (VS %u, FS %u instrucciones), destino %ux%u, "
+             "texturas %x, Z %s\n", ntri, ne, slot, hv->n, hf->n, rc->larg, rc->alt, hf->amost, rz ? (rz->est ? "24+8" : "si") : "no");
+    if (r5_dep & R5D_SYNC) {
+        r = sincronizar(500);
+        klog("[GPU3D] r500 v4 sinc: dibujo de %u triangulos: %s\n", ntri, r == G3D_OK ? "bien" : "CUELGA");
+        if (r != G3D_OK) { v4_posto = false; r5_detalle("al dibujar (v4)"); return G3D_FALHA; }
+    }
+    return G3D_OK;
+}
+
+static int r5v4_desenhar(const gpu3d_v4_des_t *d)
+{
+    VIGIA_MARCO();   /* D493 */
+    if (!v4_mem_ok(__func__)) return G3D_NAO;
+    if (!pronto || !v4r || !v4prep) return G3D_FALHA;
+    if (d->programa >= G3D4_PROGRAMAS) return G3D_NAO;
+    int r = v4_desenhar_com(&v4p[d->programa], (int)d->programa, d);
+    if (r == G3D_FALHA) r5_detalle("al dibujar (v4)");
+    return r;
+}
+
+/* limpiar: un rectángulo con los dos programas propios (r5v4_prog_limpar), el Z por la vista (escala 0) */
+static int r5v4_limpar(const gpu3d_v4_limpar_t *l)
+{
+    VIGIA_MARCO();   /* D493 */
+    if (!v4_mem_ok(__func__)) return G3D_NAO;
+    if (!pronto || !v4r || !v4prep) return G3D_FALHA;
+    if (!v4_limpo.usado) {
+        static uint32_t pv[12], pf[6];
+        r5v4_prog_limpar(&v4_limpo.hv, pv, &v4_limpo.hf, pf);
+        v4_limpo.pv = pv; v4_limpo.pf = pf; v4_limpo.usado = true;
+    }
+    if (!l->alvo_cor || !v4r[l->alvo_cor].usado) return G3D_NAO;
+    static const uint32_t quad[6][4] = {
+        { 0xBF800000u, 0xBF800000u, 0, 0x3F800000u }, { 0x3F800000u, 0xBF800000u, 0, 0x3F800000u }, { 0x3F800000u, 0x3F800000u, 0, 0x3F800000u },
+        { 0xBF800000u, 0xBF800000u, 0, 0x3F800000u }, { 0x3F800000u, 0x3F800000u, 0, 0x3F800000u }, { 0xBF800000u, 0x3F800000u, 0, 0x3F800000u },
+    };
+    static gpu3d_v4_des_t d;
+    memset(&d, 0, sizeof d);
+    d.modo = G3D4_PRIM_TRIANGULOS; d.nverts = 6; d.n = 6; d.natrib = 1;
+    d.at[0].ativo = 1; d.at[0].comps = 4; d.at[0].passo = 16; d.at[0].dados = (uint32_t)(uintptr_t)quad;
+    d.unif[1] = (uint32_t)(uintptr_t)l->cor; d.nunif[1] = 1;
+    d.alvo_cor = l->alvo_cor; d.alvo_ze = l->alvo_ze;
+    const v4_rec_t *rc = &v4r[l->alvo_cor];
+    gpu3d_v4_estado_t *e = &d.e;
+    e->masc_cor = (l->mascara & 1u) ? 15u : 0u;
+    if (l->alvo_ze && (l->mascara & 2u)) { e->z_on = 1; e->z_func = 7; e->z_escrita = 1; }
+    if (l->alvo_ze && (l->mascara & 4u) && v4r[l->alvo_ze].est) {
+        e->est_on = 1;
+        for (int i = 0; i < 2; i++) { e->est[i].func = 7; e->est[i].ref = l->est & 255u; e->est[i].masc_v = 255; e->est[i].masc_e = 255; e->est[i].zpassa = 2; e->est[i].falha = e->est[i].zfalha = 2; }
+    }
+    if (!e->masc_cor && !e->z_on && !e->est_on) return G3D_OK;
+    e->vp[0] = 0; e->vp[1] = 0; e->vp[2] = (int)rc->larg; e->vp[3] = (int)rc->alt;
+    e->z_escala = 0; e->z_trasl = r5v4_double_float(l->z_lo, l->z_hi);
+    e->frente_ccw = 1;
+    return v4_desenhar_com(&v4_limpo, -2, &d);
+}
+
+static void r5v4_soltar_tudo(void)
+{
+    VIGIA_MARCO();   /* D493 */
+    if (pronto && v4_posto) {
+        uint32_t b[160];
+        g3d_fila_t f;
+        g3d_fila_iniciar(&f, b, 160);
+        v4_sair(&f);
+        if (emitir(&f) != G3D_OK || sincronizar(GPU3D_PRAZO_MS) != G3D_OK) klog("[GPU3D] r500 v4: el motor no paro al soltar v4\n");
+    } else if (pronto) (void)sincronizar(GPU3D_PRAZO_MS);
+    if (v4_dibujos || v4_recusas)
+        klog("[GPU3D] r500 v4: %u dibujos (%u vertices), %u cargas de programa, %u por la CPU (ultimo: %s), %u recursos al soltar\n",
+             v4_dibujos, v4_vert, v4_cargas, v4_recusas, v4_ult_recusa[0] ? v4_ult_recusa : "-", v4_rec_n);
+    for (int i = 0; i < G3D4_PROGRAMAS; i++) v4_prog_soltar(&v4p[i]);
+    v4_soltar_recursos();
+    if (v4m) r5v4_monte_iniciar(v4m, 0);
+    v4_posto = false; v4_prog_posto = -1; v4_cor_posto = v4_z_posto = 0; v4_nkvs = 0;
+    v4_dibujos = v4_programas = v4_rec_n = v4_recusas = v4_cargas = v4_vert = 0;
+    v4_ult_recusa[0] = 0;
+}
+
+static void r5v4_detalle(const char *fase)
+{
+    klog("[GPU3D] r500 %s: v4 (D490): %s; %u dibujos (%u vertices), %u programas, %u cargas, %u recursos (monton %u KB, %u huecos), "
+         "%u por la CPU (ultimo: %s)%s\n", fase, (r5_dep & R5D_SEM_V4) ? "apagado por gpu3d-r500.conf" : "formato R500", v4_dibujos,
+         v4_vert, v4_programas, v4_cargas, v4_rec_n, b_v4.usado && v4m ? v4m->total >> 10 : 0, v4m ? v4m->n : 0, v4_recusas,
+         v4_ult_recusa[0] ? v4_ult_recusa : "-", v4_posto ? "; el motor tiene puesto el estado v4" : "");
+}
+
+static void v4_reiniciar(void)
+{
+    for (int i = 0; i < G3D4_PROGRAMAS; i++) v4_prog_soltar(&v4p[i]);
+    if (v4r) memset(v4r, 0, sizeof(v4_rec_t) * G3D4_RECURSOS);
+    memset(&b_v4, 0, sizeof b_v4);
+    if (v4m) r5v4_monte_iniciar(v4m, 0);
+    v4_posto = false; v4_prog_posto = -1; v4_cor_posto = v4_z_posto = 0; v4_nkvs = 0;
+}
+
+static const gpu3d_v4_driver_t r5_v4 = {   /* D493: con nombre, nunca por posición */
+    .caps = r5v4_caps,
+    .programa = r5v4_programa,
+    .recurso = r5v4_recurso,
+    .subir = r5v4_subir,
+    .desenhar = r5v4_desenhar,
+    .limpar = r5v4_limpar,
+    .ler = r5v4_ler,
+    .soltar_tudo = r5v4_soltar_tudo,
+};
+
 const gpu3d_driver_t gpu3d_r500 = {
     "radeon-r500", r5_iniciar, r5_alvo, r5_limpar, r5_textura, r5_desenhar, r5_esperar, r5_ler, r5_desligar, r5_detalle, r5_memoria,
     "r500", r5_faixas_ajustes, R5_N_FAIXAS_AJUSTES, r5_vistas,
     r5_capacidades, r5_desenhar2, r5_textura2, r5_limpar2, r5_destino,
     r5_apresentar,
     r5_vbuf, r5_desenhar3,
+    &r5_v4,
 };

@@ -15,6 +15,13 @@ static void esc32(uint8_t *p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = (
 
 /* ------------------------------------------------------------ descriptores */
 
+bool uvc_tem_video(const uint8_t *b, int n)
+{
+    for (int i = 0; i + 1 < n && b[i] >= 2 && i + b[i] <= n; i += b[i])
+        if (b[i + 1] == 4 && b[i] >= 9 && b[i + 5] == 14) return true;
+    return false;
+}
+
 int uvc_analizar(const uint8_t *b, int n, uvc_info_t *o)
 {
     memset(o, 0, sizeof *o);

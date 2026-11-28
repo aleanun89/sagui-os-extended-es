@@ -245,13 +245,14 @@ static int estado(void)
     }
     if (v.estado == WIFI_CONECTADO) {
         /* D238: la tasa con decimales y, con 802.11n, el MCS */
-        if (v.mcs != 255)
+        if (v.fullmac) imprimir("Tasa:      la elige el firmware (FullMAC)\n");
+        else if (v.mcs != 255)
             imprimir("Tasa:      MCS %u, %u,%u Mb/s (802.11n, 20 MHz%s)\n", v.mcs, v.taxa_dec / 10, v.taxa_dec % 10,
                      v.sgi ? ", GI corto" : "");
         else if (v.taxa_dec % 10)
             imprimir("Tasa:      %u,%u Mb/s (%s)\n", v.taxa_dec / 10, v.taxa_dec % 10, v.ht == 2 ? "b/g; la red es 802.11n" : "b/g");
         else imprimir("Tasa:      %u Mb/s (%s)\n", v.taxa_dec / 10, v.ht == 2 ? "b/g; la red es 802.11n" : "b/g");
-        if (v.taxa_rx_dec) {
+        if (v.taxa_rx_dec && !v.fullmac) {
             if (v.mcs_rx != 255) imprimir("Recibe a:  MCS %u (%u,%u Mb/s)\n", v.mcs_rx, v.taxa_rx_dec / 10, v.taxa_rx_dec % 10);
             else imprimir("Recibe a:  %u,%u Mb/s\n", v.taxa_rx_dec / 10, v.taxa_rx_dec % 10);
         }
@@ -260,8 +261,12 @@ static int estado(void)
         char ip[16];
         if (config_rede(REDE_CONSULTAR, &c) == 0 && c.ip) imprimir("IP:        %s (wlan0)\n", ip_para_texto(c.ip, ip));
     }
-    imprimir("Tramas:    %u recibidas, %u enviadas, %u balizas de la red, %u respuestas a nuestros sondeos\n",
-             v.rx_quadros, v.tx_quadros, v.balizas, v.respostas_sondeo);
+    if (v.fullmac)
+        imprimir("Tramas:    %u recibidas, %u enviadas (balizas y sondeos: los lleva el firmware; %u avisos suyos ignorados)\n",
+                 v.rx_quadros, v.tx_quadros, v.ind_ignoradas);
+    else
+        imprimir("Tramas:    %u recibidas, %u enviadas, %u balizas de la red, %u respuestas a nuestros sondeos\n",
+                 v.rx_quadros, v.tx_quadros, v.balizas, v.respostas_sondeo);
     /* D238: para medir el rendimiento (también en el registro serie, [WIFI] cada 10 s con tráfico) */
     imprimir("Datos:     %u KB recibidos, %u KB enviados\n", v.rx_bytes / 1024, v.tx_bytes / 1024);
     imprimir("USB:       %u lecturas (cola de %u, %u en vuelo, hasta %u tramas por lectura), "
@@ -484,6 +489,7 @@ static int olvidar(const char *ssid)
 
 #include "wifi_ventana.h"
 #include "../../kernel/rede/wifi_usb_logica.h"   /* D409: qué pinchos reconoce el kernel (por VID:PID) */
+#include "../../kernel/rede/wifi_pcie_logica.h"   /* D410/D516: Wi-Fi integradas PCIe reconocidas (catálogo por VID:PID) */
 
 /* D409: «wifi compatibles [VID:PID]». */
 static int hex4(const char *t, unsigned *v, const char **fin)
@@ -513,8 +519,14 @@ static int compatibles(int argc, char **argv)
             imprimir_em(ERROS, "uso: wifi compatibles [VID:PID]   (por ejemplo 148f:3070)\n");
             return 2;
         }
+        const wpci_chip_t *pc = wpci_buscar((uint16_t)vid, (uint16_t)pid);
+        if (pc) {   /* D516: una Wi-Fi integrada PCIe del catálogo (sin driver salvo la AR9485 y la AR5008) */
+            imprimir("%04x:%04x: %s (PCI, %s)\n", vid, pid, pc->nome,
+                     pc->estado == WPCI_ESTADO_ACTIVO ? "con driver" : "sin soporte todavia");
+            return 0;
+        }
         int fam = wusb_familia((uint16_t)vid, (uint16_t)pid);
-        if (fam == WUSB_NINGUNO) { imprimir("%04x:%04x: no es un pincho Wi-Fi USB reconocido\n", vid, pid); return 1; }
+        if (fam == WUSB_NINGUNO) { imprimir("%04x:%04x: no es un pincho Wi-Fi USB reconocido ni una Wi-Fi PCIe del catálogo\n", vid, pid); return 1; }
         imprimir("%04x:%04x: %s%s\n", vid, pid, wusb_nome_familia(fam),
                  fam == WUSB_AR9271 ? " (reconocido, todavía sin driver)" :
                  wusb_experimental(fam) ? " (experimental, sin probar en hardware)" : " (probado)");
@@ -525,6 +537,12 @@ static int compatibles(int argc, char **argv)
     imprimir("  %-30s %3d  experimental, sin probar en hardware\n", wusb_nome_familia(WUSB_RTL8192CU), WUSB_N(wusb_ids_rtl8192cu));
     imprimir("  %-30s %3d  experimental, sin probar en hardware\n", wusb_nome_familia(WUSB_RT2870), WUSB_N(wusb_ids_rt2870));
     imprimir("  %-30s %3d  reconocido, todavía sin driver\n", wusb_nome_familia(WUSB_AR9271), WUSB_N(wusb_ids_ar9271));
+    imprimir("  %-30s %3d  experimental: carga del firmware probada, Wi-Fi y Bluetooth sin probar (D499)\n",
+             wusb_nome_familia(WUSB_AIC8800), 5);
+    int intel = 0;
+    for (int i = 0; i < WPCI_N_CATALOGO; i++) if (wpci_catalogo[i].fabricante == WPCI_V_INTEL) intel++;
+    imprimir("  %-30s %3d  Intel iwlwifi (AX201/AX200/AX210 y familia So): reconocidas por PCI, sin soporte todavia (D516)\n",
+             "Wi-Fi PCIe (Intel)", intel);
     imprimir("Un solo adaptador Wi-Fi a la vez. Comprueba el tuyo con: wifi compatibles VID:PID (el VID:PID lo ves con el programa usb).\n");
     return 0;
 }

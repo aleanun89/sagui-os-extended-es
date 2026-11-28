@@ -303,7 +303,7 @@ def negocio():
         if l.startswith("FALLO"):
             print("   ", l)
     oks = len(re.findall(r"^OK ", r.stdout, re.M))
-    verificar(r.returncode == 0 and "0 fallos" in r.stdout and oks >= 40,
+    verificar(r.returncode == 0 and "0 fallos" in r.stdout and oks >= 99,
               "ventanas de negocio con la simulación real: %d comprobaciones bien%s" % (oks, "" if r.returncode == 0 else "\n" + r.stdout[-2500:] + r.stderr[-2500:]))
 
 
@@ -499,7 +499,7 @@ def saguios():
 
 def janelas_saguios():
     """Las ventanas de negocio de la v8.5.6 dentro de SaguiOS (QEMU): el juego crea la taberna, el mercado, la catedral, la fábrica mágica,
-    un mercader y un infante (TZAR_PRUEBA_JANELAS), abre las once ventanas una a una y las dibuja con la SDL del sistema; todas salen."""
+    un mercader y un infante (TZAR_PRUEBA_JANELAS), abre las doce ventanas una a una y las dibuja con la SDL del sistema; todas salen."""
     from qemu import Maquina, imagem_de_teste, verificar, APPS_RAIZ
     from h60_barra_tareas import esperar
     import h136_opentyrian as h136
@@ -517,7 +517,7 @@ def janelas_saguios():
         m.digitar("TZAR_SEM_INTRO=1 TZAR_SEM_IA=1 TZAR_AUTO=escaramuza TZAR_PRUEBA_JANELAS=1 TZAR_FRAMES=100 TZAR_W=800 TZAR_H=600 /apps/bin/tzar", 0.04)
         m.tecla("ret")
         g = esperar(m, r"\[TZAR\] prueba ventanas: (\d+) abiertas de (\d+), (\d+) dibujadas", 400, desde=marca)
-        verificar(g[0] == "11" and g[1] == "11" and g[2] == "11", "en SaguiOS se abren y se dibujan las 11 ventanas de negocio (%s abiertas, %s dibujadas)" % (g[0], g[2]))
+        verificar(g[0] == "12" and g[1] == "12" and g[2] == "12", "en SaguiOS se abren y se dibujan las 12 ventanas de negocio (%s abiertas, %s dibujadas)" % (g[0], g[2]))
 
 
 def compilar_ia():

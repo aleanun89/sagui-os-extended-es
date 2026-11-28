@@ -692,6 +692,13 @@ void tz_som_eventos(TzSom *s, const TzMundo *m)
 					}
 				break;
 			}
+			case TZ_EV_ITEM:
+				/* v8.5.8: la instalación no trae clips de objetos y ReTzar no nombra ninguno: recoger suena con el aviso de mejora y
+				 * beber o leer con el «blop» de efectos; soltar y vender, sin sonido */
+				if (!meu || !o) break;
+				if (e->valor == 1) tz_som_tocar(s, "SOUND/NOTIFY/UPGRDONE.WAV", TZ_CAT_UNIDADE_PRONTA, TZ_CANAL_UNIDADE, -1, -1);
+				else if (e->valor == 3 && visivel(m, o->cx, o->cy)) tz_som_tocar(s, "SOUND/EFFECTS/WATER BLOP.WAV", TZ_CAT_OBJ_MAPA, TZ_CANAL_EFEITO, o->cx, o->cy);
+				break;
 			case TZ_EV_ESGOTADO:
 				if (o && o->classe == TZC_RES_GOLD && visivel(m, o->cx, o->cy)) tz_som_tocar(s, "SOUND/EFFECTS/DESTROY MINE.WAV", TZ_CAT_DESABA, TZ_CANAL_EFEITO, o->cx, o->cy);
 				break;

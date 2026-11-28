@@ -1,0 +1,459 @@
+// <__hash> - la tabla hash común de <unordered_map> y <unordered_set> (D520).
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Encadenamiento simple: un vector de cabezas de cadena (de tamaño primo) y nodos con su hash
+// guardado. Una tabla vacía no reserva nada. En las variantes «multi» las claves iguales quedan
+// juntas dentro de su cadena, de modo que equal_range es un tramo contiguo.
+#ifndef SAGUI_CXX_HASH
+#define SAGUI_CXX_HASH
+#pragma GCC system_header
+
+#include <stddef.h>
+#include <new>
+#include <utility>
+#include <initializer_list>
+#include <iterator>
+#include <functional>
+#include <type_traits>
+#include <stdexcept>
+
+namespace std {
+namespace detalhe_hash {
+
+// Tamaños de tabla (primos, aproximadamente el doble cada vez).
+inline size_t primo_desde(size_t minimo)
+{
+    static const size_t P[] = {11, 23, 53, 97, 193, 389, 769, 1543, 3079, 6151, 12289, 24593, 49157, 98317,
+                               196613, 393241, 786433, 1572869, 3145739, 6291469, 12582917, 25165843,
+                               50331653, 100663319, 201326611, 402653189, 805306457, 1610612741};
+    for (size_t i = 0; i < sizeof P / sizeof P[0]; i++)
+        if (P[i] >= minimo) return P[i];
+    return P[sizeof P / sizeof P[0] - 1];
+}
+
+template <class V> struct no {
+    no *prox;
+    size_t h;
+    alignas(V) unsigned char buf[sizeof(V)];
+    V &val() { return *reinterpret_cast<V *>(buf); }
+    const V &val() const { return *reinterpret_cast<const V *>(buf); }
+};
+
+template <class V, bool C> class iter {
+public:
+    typedef no<V> no_t;
+    no_t *p;
+    no_t *const *b;   // cabezas de cadena y su número, para saltar al siguiente cubo
+    size_t nb;
+    iter(no_t *x, no_t *const *bb, size_t n) : p(x), b(bb), nb(n) {}   // interno: lo crea la tabla
+    typedef forward_iterator_tag iterator_category;
+    typedef V value_type;
+    typedef ptrdiff_t difference_type;
+    typedef typename conditional<C, const V, V>::type *pointer;
+    typedef typename conditional<C, const V, V>::type &reference;
+    iter() : p(nullptr), b(nullptr), nb(0) {}
+    template <bool D, class = typename enable_if<C && !D>::type> iter(const iter<V, D> &o) : p(o.p), b(o.b), nb(o.nb) {}
+    reference operator*() const { return p->val(); }
+    pointer operator->() const { return &p->val(); }
+    iter &operator++()
+    {
+        size_t i = p->h % nb + 1;
+        p = p->prox;
+        while (!p && i < nb) p = b[i++];
+        return *this;
+    }
+    iter operator++(int) { iter t = *this; ++*this; return t; }
+    template <bool D> bool operator==(const iter<V, D> &o) const { return p == o.p; }
+    template <bool D> bool operator!=(const iter<V, D> &o) const { return p != o.p; }
+};
+
+// Iterador de un solo cubo.
+template <class V, bool C> class iter_local {
+public:
+    typedef no<V> no_t;
+    no_t *p;
+    size_t nb, cubo;
+    iter_local(no_t *x, size_t n, size_t c) : p(x), nb(n), cubo(c) {}
+    typedef forward_iterator_tag iterator_category;
+    typedef V value_type;
+    typedef ptrdiff_t difference_type;
+    typedef typename conditional<C, const V, V>::type *pointer;
+    typedef typename conditional<C, const V, V>::type &reference;
+    iter_local() : p(nullptr), nb(0), cubo(0) {}
+    template <bool D, class = typename enable_if<C && !D>::type> iter_local(const iter_local<V, D> &o) : p(o.p), nb(o.nb), cubo(o.cubo) {}
+    reference operator*() const { return p->val(); }
+    pointer operator->() const { return &p->val(); }
+    iter_local &operator++()
+    {
+        p = p->prox;
+        if (p && p->h % nb != cubo) p = nullptr;
+        return *this;
+    }
+    iter_local operator++(int) { iter_local t = *this; ++*this; return t; }
+    template <bool D> bool operator==(const iter_local<V, D> &o) const { return p == o.p; }
+    template <bool D> bool operator!=(const iter_local<V, D> &o) const { return p != o.p; }
+};
+
+// V: tipo guardado; K: tipo de clave; ClaveDe: extrae la clave de un V; M: claves repetidas;
+// Const: si iterator es de solo lectura (conjuntos).
+template <class V, class K, class ClaveDe, class H, class E, bool M, bool Const> class tabela {
+public:
+    typedef no<V> no_t;
+    typedef iter<V, Const> iterator;
+    typedef iter<V, true> const_iterator;
+    typedef iter_local<V, Const> local_iterator;
+    typedef iter_local<V, true> const_local_iterator;
+
+    no_t **b;      // cabezas de cadena (nullptr mientras no haya elementos)
+    size_t nb, n;  // número de cubos y de elementos
+    float ml;      // factor de carga máximo
+    H hf;
+    E eq;
+
+    tabela() : b(nullptr), nb(0), n(0), ml(1.0f), hf(), eq() {}
+    tabela(const H &h, const E &e) : b(nullptr), nb(0), n(0), ml(1.0f), hf(h), eq(e) {}
+    tabela(tabela &&o) noexcept : b(o.b), nb(o.nb), n(o.n), ml(o.ml), hf(std::move(o.hf)), eq(std::move(o.eq))
+    {
+        o.b = nullptr; o.nb = o.n = 0;
+    }
+    ~tabela() { limpiar(); ::operator delete(b); }
+
+    static void destruir(no_t *x) { x->val().~V(); ::operator delete(x); }
+    template <class... A> static no_t *novo(A &&...a)
+    {
+        no_t *x = static_cast<no_t *>(::operator new(sizeof(no_t)));
+        x->prox = nullptr;
+        x->h = 0;
+        try { new (x->buf) V(std::forward<A>(a)...); } catch (...) { ::operator delete(x); throw; }
+        return x;
+    }
+    size_t hash_de(const K &k) const { return hf(k); }
+
+    iterator mk(no_t *x) const { return iterator(x, b, nb); }
+    const_iterator cmk(no_t *x) const { return const_iterator(x, b, nb); }
+    iterator inicio() const
+    {
+        for (size_t i = 0; i < nb; i++) if (b[i]) return mk(b[i]);
+        return mk(nullptr);
+    }
+
+    no_t *achar(const K &k, size_t h) const
+    {
+        if (!nb) return nullptr;
+        for (no_t *p = b[h % nb]; p; p = p->prox)
+            if (p->h == h && eq(ClaveDe()(p->val()), k)) return p;
+        return nullptr;
+    }
+
+    void limpiar()
+    {
+        for (size_t i = 0; i < nb; i++) {
+            no_t *p = b[i];
+            b[i] = nullptr;
+            while (p) { no_t *t = p->prox; destruir(p); p = t; }
+        }
+        n = 0;
+    }
+
+    void rehash(size_t cuantos)
+    {
+        size_t min = static_cast<size_t>(static_cast<float>(n) / ml) + 1;
+        if (cuantos < min) cuantos = min;
+        size_t novo_nb = primo_desde(cuantos);
+        if (novo_nb == nb) return;
+        no_t **nb_arr = static_cast<no_t **>(::operator new(novo_nb * sizeof(no_t *)));
+        for (size_t i = 0; i < novo_nb; i++) nb_arr[i] = nullptr;
+        for (size_t i = 0; i < nb; i++) {
+            no_t *p = b[i];
+            while (p) {
+                no_t *t = p->prox;
+                size_t j = p->h % novo_nb;
+                p->prox = nb_arr[j];
+                nb_arr[j] = p;
+                p = t;
+            }
+        }
+        ::operator delete(b);
+        b = nb_arr;
+        nb = novo_nb;
+    }
+    void reserve(size_t cuantos) { rehash(static_cast<size_t>(static_cast<float>(cuantos) / ml) + 1); }
+
+    // Engancha un nodo con su h ya puesto (en las únicas, el llamador ya comprobó que no está).
+    void ligar(no_t *x)
+    {
+        if (!nb || static_cast<float>(n + 1) > static_cast<float>(nb) * ml) rehash(nb ? nb * 2 : 1);
+        no_t **cab = &b[x->h % nb];
+        if (M) {
+            for (no_t *p = *cab; p; p = p->prox)
+                if (p->h == x->h && eq(ClaveDe()(p->val()), ClaveDe()(x->val()))) {
+                    x->prox = p->prox;
+                    p->prox = x;
+                    n++;
+                    return;
+                }
+        }
+        x->prox = *cab;
+        *cab = x;
+        n++;
+    }
+
+    // Siguiente nodo en el orden de iteración.
+    no_t *sigue(no_t *p) const
+    {
+        size_t i = p->h % nb + 1;
+        p = p->prox;
+        while (!p && i < nb) p = b[i++];
+        return p;
+    }
+    // Quita un nodo (devuelve el siguiente).
+    no_t *quitar(no_t *x)
+    {
+        no_t *s = sigue(x);
+        no_t **pp = &b[x->h % nb];
+        while (*pp != x) pp = &(*pp)->prox;
+        *pp = x->prox;
+        destruir(x);
+        n--;
+        return s;
+    }
+    size_t quitar_clave(const K &k)
+    {
+        if (!nb) return 0;
+        size_t h = hf(k), c = 0;
+        no_t **pp = &b[h % nb];
+        while (*pp) {
+            no_t *p = *pp;
+            if (p->h == h && eq(ClaveDe()(p->val()), k)) {
+                *pp = p->prox;
+                destruir(p);
+                n--;
+                c++;
+                if (!M) break;
+            } else if (c) break;
+            else pp = &p->prox;
+        }
+        return c;
+    }
+    void trocar(tabela &o)
+    {
+        std::swap(b, o.b); std::swap(nb, o.nb); std::swap(n, o.n); std::swap(ml, o.ml);
+        std::swap(hf, o.hf); std::swap(eq, o.eq);
+    }
+};
+
+template <class I> I iter_de(const I &i) { return i; }
+template <class I> I iter_de(const pair<I, bool> &p) { return p.first; }
+
+// La interfaz común de unordered_{map,set,multimap,multiset}.
+template <class V, class K, class ClaveDe, class H, class E, bool M, bool Const> class desordenada {
+protected:
+    typedef tabela<V, K, ClaveDe, H, E, M, Const> tab;
+    typedef typename tab::no_t no_t;
+    tab t;
+
+public:
+    typedef K key_type;
+    typedef V value_type;
+    typedef H hasher;
+    typedef E key_equal;
+    typedef size_t size_type;
+    typedef ptrdiff_t difference_type;
+    typedef V &reference;
+    typedef const V &const_reference;
+    typedef V *pointer;
+    typedef const V *const_pointer;
+    typedef typename tab::iterator iterator;
+    typedef typename tab::const_iterator const_iterator;
+    typedef typename tab::local_iterator local_iterator;
+    typedef typename tab::const_local_iterator const_local_iterator;
+    typedef typename conditional<M, iterator, pair<iterator, bool>>::type retorno_ins;
+
+private:
+    static retorno_ins ret(iterator i, bool ok, true_type) { (void)ok; return i; }
+    static retorno_ins ret(iterator i, bool ok, false_type) { return retorno_ins(i, ok); }
+    retorno_ins ret(iterator i, bool ok) const { return ret(i, ok, integral_constant<bool, M>()); }
+
+public:
+    desordenada() {}
+    explicit desordenada(size_t n, const H &h = H(), const E &e = E()) : t(h, e) { if (n) t.rehash(n); }
+    template <class I> desordenada(I a, I z, size_t n = 0, const H &h = H(), const E &e = E()) : t(h, e)
+    {
+        if (n) t.rehash(n);
+        insert(a, z);
+    }
+    desordenada(initializer_list<V> l, size_t n = 0, const H &h = H(), const E &e = E()) : t(h, e)
+    {
+        t.reserve(l.size() > n ? l.size() : n);
+        insert(l.begin(), l.end());
+    }
+    desordenada(const desordenada &o) : t(o.t.hf, o.t.eq)
+    {
+        t.ml = o.t.ml;
+        t.reserve(o.t.n);
+        for (const_iterator i = o.begin(); i != o.end(); ++i) emplace(*i);
+    }
+    desordenada(desordenada &&o) noexcept : t(std::move(o.t)) {}
+    desordenada &operator=(const desordenada &o)
+    {
+        if (this != &o) {
+            desordenada c(o);
+            t.trocar(c.t);
+        }
+        return *this;
+    }
+    desordenada &operator=(desordenada &&o) noexcept
+    {
+        if (this != &o) {
+            desordenada c(std::move(o));
+            t.trocar(c.t);
+        }
+        return *this;
+    }
+    desordenada &operator=(initializer_list<V> l)
+    {
+        clear();
+        insert(l.begin(), l.end());
+        return *this;
+    }
+
+    bool empty() const noexcept { return t.n == 0; }
+    size_t size() const noexcept { return t.n; }
+    size_t max_size() const noexcept { return static_cast<size_t>(-1) / sizeof(no_t); }
+
+    iterator begin() noexcept { return t.inicio(); }
+    iterator end() noexcept { return t.mk(nullptr); }
+    const_iterator begin() const noexcept { return const_iterator(t.inicio()); }
+    const_iterator end() const noexcept { return t.cmk(nullptr); }
+    const_iterator cbegin() const noexcept { return begin(); }
+    const_iterator cend() const noexcept { return end(); }
+
+    void clear() noexcept { t.limpiar(); }
+
+    template <class... A> retorno_ins emplace(A &&...a)
+    {
+        no_t *x = tab::novo(std::forward<A>(a)...);
+        x->h = t.hash_de(ClaveDe()(x->val()));
+        if (!M) {
+            if (no_t *e = t.achar(ClaveDe()(x->val()), x->h)) {
+                tab::destruir(x);
+                return ret(t.mk(e), false);
+            }
+        }
+        t.ligar(x);
+        return ret(t.mk(x), true);
+    }
+    template <class... A> iterator emplace_hint(const_iterator, A &&...a) { return iter_de(emplace(std::forward<A>(a)...)); }
+    retorno_ins insert(const V &v)
+    {
+        if (!M && t.achar(ClaveDe()(v), t.hash_de(ClaveDe()(v)))) return ret(find(ClaveDe()(v)), false);
+        return emplace(v);
+    }
+    retorno_ins insert(V &&v)
+    {
+        if (!M && t.achar(ClaveDe()(v), t.hash_de(ClaveDe()(v)))) return ret(find(ClaveDe()(v)), false);
+        return emplace(std::move(v));
+    }
+    template <class P, class = typename enable_if<!is_same<typename remove_cv<typename remove_reference<P>::type>::type, V>::value>::type>
+    retorno_ins insert(P &&p) { return emplace(std::forward<P>(p)); }
+    iterator insert(const_iterator, const V &v) { return iter_de(insert(v)); }
+    iterator insert(const_iterator, V &&v) { return iter_de(insert(std::move(v))); }
+    template <class I> void insert(I a, I z) { for (; a != z; ++a) emplace(*a); }
+    void insert(initializer_list<V> l) { insert(l.begin(), l.end()); }
+
+    iterator erase(const_iterator i)
+    {
+        no_t *s = t.quitar(i.p);
+        return t.mk(s);
+    }
+    iterator erase(const_iterator a, const_iterator z)
+    {
+        no_t *p = a.p;
+        while (p != z.p) p = t.quitar(p);
+        return t.mk(p);
+    }
+    size_t erase(const K &k) { return t.quitar_clave(k); }
+
+    iterator find(const K &k) { return t.mk(t.achar(k, t.hash_de(k))); }
+    const_iterator find(const K &k) const { return t.cmk(t.achar(k, t.hash_de(k))); }
+    size_t count(const K &k) const
+    {
+        size_t c = 0;
+        no_t *p = t.achar(k, t.hash_de(k));
+        for (; p && t.eq(ClaveDe()(p->val()), k); p = p->prox) { c++; if (!M) break; }
+        return c;
+    }
+    bool contains(const K &k) const { return t.achar(k, t.hash_de(k)) != nullptr; }
+    pair<iterator, iterator> equal_range(const K &k)
+    {
+        no_t *p = t.achar(k, t.hash_de(k)), *u = p;
+        if (!p) return pair<iterator, iterator>(end(), end());
+        while (M && u->prox && t.eq(ClaveDe()(u->prox->val()), k)) u = u->prox;
+        return pair<iterator, iterator>(t.mk(p), t.mk(t.sigue(u)));
+    }
+    pair<const_iterator, const_iterator> equal_range(const K &k) const
+    {
+        no_t *p = t.achar(k, t.hash_de(k)), *u = p;
+        if (!p) return pair<const_iterator, const_iterator>(end(), end());
+        while (M && u->prox && t.eq(ClaveDe()(u->prox->val()), k)) u = u->prox;
+        return pair<const_iterator, const_iterator>(t.cmk(p), t.cmk(t.sigue(u)));
+    }
+
+    size_t bucket_count() const noexcept { return t.nb; }
+    size_t max_bucket_count() const noexcept { return 1610612741u; }
+    size_t bucket_size(size_t i) const
+    {
+        size_t c = 0;
+        if (i < t.nb) for (no_t *p = t.b[i]; p; p = p->prox) c++;
+        return c;
+    }
+    size_t bucket(const K &k) const { return t.nb ? t.hash_de(k) % t.nb : 0; }
+    local_iterator begin(size_t i) { return local_iterator(i < t.nb ? t.b[i] : nullptr, t.nb, i); }
+    local_iterator end(size_t i) { return local_iterator(nullptr, t.nb, i); }
+    const_local_iterator begin(size_t i) const { return const_local_iterator(i < t.nb ? t.b[i] : nullptr, t.nb, i); }
+    const_local_iterator end(size_t i) const { return const_local_iterator(nullptr, t.nb, i); }
+    const_local_iterator cbegin(size_t i) const { return begin(i); }
+    const_local_iterator cend(size_t i) const { return end(i); }
+    float load_factor() const noexcept { return t.nb ? static_cast<float>(t.n) / static_cast<float>(t.nb) : 0.0f; }
+    float max_load_factor() const noexcept { return t.ml; }
+    void max_load_factor(float f) { if (f > 0) t.ml = f; }
+    void rehash(size_t n) { t.rehash(n); }
+    void reserve(size_t n) { t.reserve(n); }
+
+    void swap(desordenada &o) noexcept { t.trocar(o.t); }
+    H hash_function() const { return t.hf; }
+    E key_eq() const { return t.eq; }
+
+    bool operator==(const desordenada &o) const
+    {
+        if (t.n != o.t.n) return false;
+        for (const_iterator i = begin(); i != end(); ++i) {
+            const K &k = ClaveDe()(*i);
+            size_t a = 0, c = 0;
+            bool hay = false;
+            if (!M) {
+                const_iterator j = o.find(k);
+                if (j == o.end() || !(*j == *i)) return false;
+                continue;
+            }
+            pair<const_iterator, const_iterator> ra = equal_range(k), rb = o.equal_range(k);
+            for (const_iterator j = ra.first; j != ra.second; ++j) if (*j == *i) a++;
+            for (const_iterator j = rb.first; j != rb.second; ++j) if (*j == *i) { c++; hay = true; }
+            if (!hay || a != c) return false;
+        }
+        return true;
+    }
+    bool operator!=(const desordenada &o) const { return !(*this == o); }
+};
+
+struct identidade {
+    template <class T> const T &operator()(const T &v) const { return v; }
+};
+struct primeiro {
+    template <class A, class B> const A &operator()(const pair<A, B> &p) const { return p.first; }
+};
+
+}  // namespace detalhe_hash
+}  // namespace std
+
+#endif

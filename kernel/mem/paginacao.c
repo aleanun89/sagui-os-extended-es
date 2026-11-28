@@ -71,6 +71,11 @@ static bool     com_pse, com_pge, cpu_pae, cpu_nx, cpu_intel, xd_liberado;
 static uint32_t max_ext;               /* la hoja extendida más alta de CPUID */
 static uint32_t bits_fisicos = 32;     /* MAXPHYADDR de la CPU */
 static uint64_t limite_fisico = 0x100000000ull;
+/* D510: hasta dónde llega una entrada de la tabla de páginas: 4 GB sin PAE; con PAE, la anchura
+ * física de la CPU (MAXPHYADDR; una dirección por encima tendría bits reservados y daría #PF). La RAM
+ * usada se queda en limite_fisico (64 GB); esto es para los BAR de dispositivos que el firmware deja
+ * por encima de 4 GB (el framebuffer del GOP en un portátil con la apertura de la GPU arriba). */
+static uint64_t limite_endereco = 0x100000000ull;
 
 /* La geometría del modo elegido (paginacao_escolher_modo). */
 static uint32_t d_desl = 22;           /* bits de la dirección que cubre una entrada del directorio */
@@ -261,6 +266,7 @@ void paginacao_escolher_modo(void)
         /* Hasta 64 GB (36 bits), o menos si la CPU tiene menos bits. */
         uint32_t bits = bits_fisicos > 36 ? 36 : bits_fisicos;
         limite_fisico = 1ull << bits;
+        limite_endereco = 1ull << bits_fisicos;
     }
     klog("[SAGUI] paginacao: modo %s, NX %s (CPU: PAE %s, NX %s, %u bits fisicos%s%s)\n",
          PAE ? "PAE" : "sem PAE", paginacao_bit_nx ? "sim" : "nao", cpu_pae ? "sim" : "nao", cpu_nx ? "sim" : "nao",
@@ -272,6 +278,7 @@ bool     paginacao_nx_cpu(void)         { return cpu_nx; }
 bool     paginacao_nx(void)             { return paginacao_bit_nx != 0; }
 bool     paginacao_xd_liberado(void)    { return xd_liberado; }
 uint64_t paginacao_limite_fisico(void)  { return limite_fisico; }
+uint64_t paginacao_limite_endereco(void) { return limite_endereco; }
 
 /* --------------------------------------------------------- el mapa del kernel */
 
@@ -500,7 +507,7 @@ bool espaco_mapear(espaco_t e, uint32_t virt, fis_t fis, uint32_t flags)
     void *pd = pde_de(e, i);
     pte_t pde = ent_ler(pd);
     if (grande(pde)) return false;   /* mapa 1:1 del kernel en páginas grandes: no se toca */
-    if (fis >= limite_fisico) return false;
+    if (fis >= limite_endereco) return false;   /* D510: los BAR altos, sí; la RAM no pasa de limite_fisico (fisica.c) */
     if (!(pde & PG_PRESENTE)) {
         if (i < PDE_KERNEL) return false;   /* las tablas del kernel ya existen todas */
         uint32_t t = pagina_zerada();
@@ -841,7 +848,7 @@ pte_t pte_esvaziar(void *p)
 
 /* --------------------------------------------------------- las ventanas */
 
-uint32_t janela_mapear(uint32_t fis, uint32_t bytes)
+uint32_t janela_mapear(fis_t fis, uint32_t bytes)
 {
     return janela_mapear_tipo(fis, bytes, 0);
 }
@@ -849,15 +856,20 @@ uint32_t janela_mapear(uint32_t fis, uint32_t bytes)
 /* "tipo" son los bits de tipo de memoria de la PTE (PG_PWT, PG_PCD, PG_PAT).
  * La franja de ventanas usa siempre tablas de 4 KB, así que cada página tiene su
  * propio tipo y nunca hay página grande con tipos mezclados (D010, D057).
- * Nada de la franja se ejecuta: con NX, no ejecutable (D349). */
-uint32_t janela_mapear_tipo(uint32_t fis, uint32_t bytes, uint32_t tipo)
+ * Nada de la franja se ejecuta: con NX, no ejecutable (D349).
+ * D510: la dirección física es de 64 bits: con PAE llega a un BAR por encima de 4 GB (hasta la anchura
+ * física de la CPU). Lo que no cabe en una entrada (sin PAE, o más allá de MAXPHYADDR) da 0: nunca se
+ * trunca la dirección. */
+uint32_t janela_mapear_tipo(fis_t fis, uint32_t bytes, uint32_t tipo)
 {
-    uint32_t desloc = fis & 0xFFF;
+    uint32_t desloc = (uint32_t)fis & 0xFFF;
     uint32_t paginas = (desloc + bytes + PAGINA - 1) / PAGINA;
-    if (janela_proxima + paginas * PAGINA > USUARIO_INICIO) return 0;
+    if (!paginas || (uint64_t)janela_proxima + (uint64_t)paginas * PAGINA > USUARIO_INICIO) return 0;
+    fis_t base = fis & ~(fis_t)(PAGINA - 1);
+    if (base + (fis_t)paginas * PAGINA > limite_endereco) return 0;
     uint32_t virt = janela_proxima;
     for (uint32_t i = 0; i < paginas; i++)
-        espaco_mapear(dir_kernel, virt + i * PAGINA, (fis & ~(PAGINA - 1)) + i * PAGINA, PG_ESCRITA | PG_NX | tipo);
+        espaco_mapear(dir_kernel, virt + i * PAGINA, base + (fis_t)i * PAGINA, PG_ESCRITA | PG_NX | tipo);
     janela_proxima += paginas * PAGINA;
     return virt + desloc;
 }

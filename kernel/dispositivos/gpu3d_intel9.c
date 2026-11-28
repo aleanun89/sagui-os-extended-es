@@ -47,6 +47,7 @@
 #include "relogio.h"
 #include "cpu.h"
 #include "intel_rps.h"
+#include "sistema.h"   /* usuario_ok (D518) */
 
 #define RCS            0x2000u
 /* Disposición de la zona (desde su principio; dirección gráfica = zona_gfx + desplazamiento). D448:
@@ -95,6 +96,13 @@ _Static_assert(Z_VB + 2u * VB_BYTES <= Z_KV && Z_KV + KV_N * I9_KERNELV_BYTES <=
 #define VB_PT_MAX      8u                /* hasta 16 MB */
 #define PAT_HI         0x40E4u           /* GEN8_PRIVATE_PAT_HI: índices 4-7 */
 #define PAT_WB_LLC     0x0Bu             /* GEN8_PPAT_WB | GEN8_PPAT_LLCELLC: el índice 4 de i915 (PPAT_CACHED = _PAGE_PAT) */
+/* D500, Gen12: cada índice del PAT tiene su registro (GEN12_PAT_INDEX(i) = 0x4800 + 4i) y Tiger Lake no tiene los bits
+ * de LLC ni de edad: el índice 4 es GEN8_PPAT_WB (3), como tgl_setup_private_ppat de i915. Las MOCS son globales
+ * (GEN12_GLOBAL_MOCS(i) = 0x4000 + 4i) en vez de las del motor (0xC800). */
+#define PAT4_GEN12     0x4810u
+#define PAT_WB_GEN12   0x03u
+#define MOCS_GLOBAL12  0x4000u
+#define RPSTAT1_GEN12  0x1381B4u         /* GEN12_RPSTAT1: CAGF en los bits 19:11 */
 #define PTE_PAT4       (1u | 2u | (1u << 7))   /* presente, escritura, PAT = 1 (índice 4) */
 #define MOCS_RAM       1u                /* entrada 1 de MOCS del RCS: la caché la dice la PTE */
 #define FW_RENDER      0xA278u           /* FORCEWAKE_RENDER_GEN9 */
@@ -138,17 +146,21 @@ _Static_assert(Z_VB + 2u * VB_BYTES <= Z_KV && Z_KV + KV_N * I9_KERNELV_BYTES <=
 #define RP_STATE_CAP   0x145998u         /* espejo del MCHBAR: RP0 7:0, RP1 15:8, RPn 23:16 (x 50 MHz) */
 
 static volatile uint8_t *mmio;
-static uint32_t mmio_fis;
+static uint64_t mmio_fis;                /* D510: las BAR pueden estar por encima de 4 GB (se mapean con PAE) */
 static volatile uint32_t *gtt;
-static uint32_t gtt_fis, gtt_tam;
+static uint64_t gtt_fis;
+static uint32_t gtt_tam;
 /* Ventanas de la CPU sobre la zona, por la apertura (D448): [0, Z_HWS) y [Z_UC_FIM, fin) en WC
  * (o UC sin PAT o con la bandera 80), [Z_HWS, Z_UC_FIM) siempre UC. zw() elige. */
 static volatile uint8_t *zona_wc0, *zona_uc, *zona_wc1;
-static uint32_t zona_fis_cpu, zona_map, zona_tipo;
+static uint64_t zona_fis_cpu;
+static uint32_t zona_map, zona_tipo;
 static uint32_t zona_gfx, zona_bytes, n_pt;
 static uint64_t zona_fis;                /* física (memoria robada) del principio de la zona */
 static int gen, plat, etapa = -1;
-static bool ligado, acordado, motor_nosso, avisou_marca, avisou_mmio, pendente, com_wc;
+static bool ligado, acordado, motor_nosso, avisou_marca, avisou_mmio, avisou_csbw, pendente, com_wc;
+/* D500: lo que se vio al agotarse el plazo de una tanda (el dmesg da la vuelta deprisa: «gpu3d probar --detalle» lo repite). */
+static char diag_plazo[640];
 static uint32_t csb_lido, envios, marca, flags;
 static const i9_wa_t *was;
 static int n_was;
@@ -197,6 +209,10 @@ static bool l3_posto;
  * sigue mandando: no pasa de sus límites de potencia y temperatura. */
 static bool freq_pode;                   /* D457: el gobernador común con el 2D (intel_rps.c) */
 static pci_disp_t disp9;
+/* D500: los registros que cambian de sitio en Gen12. */
+static inline uint32_t reg_pat4(void)  { return gen >= 12 ? PAT4_GEN12 : PAT_HI; }
+static inline uint32_t reg_mocs(uint32_t i) { return (gen >= 12 ? MOCS_GLOBAL12 : 0xC800u) + 4u * i; }
+static inline uint32_t freq_atual_mhz(void);
 static char mot_ultimo[96];
 
 static const char *const nomes_etapa[7] = {
@@ -206,6 +222,10 @@ static const char *const nomes_etapa[7] = {
 
 static inline uint32_t rd(uint32_t r)             { return *(volatile uint32_t *)(mmio + r); }
 static inline void     wr(uint32_t r, uint32_t v) { *(volatile uint32_t *)(mmio + r) = v; }
+static inline uint32_t freq_atual_mhz(void)
+{
+    return gen >= 12 ? ((rd(RPSTAT1_GEN12) >> 11) & 0x1FFu) * 50u / 3u : (rd(RPSTAT1) >> 23) * 50u / 3u;
+}
 static inline volatile uint32_t *zw(uint32_t off)
 {
     if (off < Z_HWS) return (volatile uint32_t *)(zona_wc0 + off);
@@ -325,12 +345,13 @@ static bool superficies_livres(uint32_t ini, uint32_t fim, uint32_t fb_gfx, char
 /* El GTT de la pantalla tiene que ser válido y contiguo (de ahí sale la física de la zona); el de
  * la zona, válido y contiguo o vacío. Calcula el tamaño de la zona con la memoria robada y la
  * reservada. Solo lee: escribe «faltan» (las entradas que habrá que poner). */
-static bool sondar_gtt(const pci_disp_t *d, uint32_t bar0, uint32_t fb_gfx, uint32_t n_tela, uint32_t z_off, uint64_t *f0_out,
+static bool sondar_gtt(const pci_disp_t *d, uint64_t bar0, uint32_t fb_gfx, uint32_t n_tela, uint32_t z_off, uint64_t *f0_out,
                        uint32_t *faltan, char *m, int nm)
 {
     uint32_t n_max = (z_off + ZONA_MAX) >> 12;
     uint32_t ini = intel_gtt_desloc(INTEL_VAR_BDW) + (fb_gfx >> 12) * 8u;
-    uint32_t fis = bar0 + (ini & ~0xFFFu), tam = (ini & 0xFFFu) + n_max * 8u;
+    uint64_t fis = bar0 + (ini & ~0xFFFu);
+    uint32_t tam = (ini & 0xFFFu) + n_max * 8u;
     if (!gtt || gtt_fis != fis || gtt_tam < tam) {
         gtt = (volatile uint32_t *)janela_mapear_tipo(fis, tam, PG_PCD | PG_PWT);
         gtt_fis = fis; gtt_tam = gtt ? tam : 0;
@@ -338,8 +359,10 @@ static bool sondar_gtt(const pci_disp_t *d, uint32_t bar0, uint32_t fb_gfx, uint
     if (!gtt) { snformatar(m, (size_t)nm, "sin ventana para el GTT"); return false; }
     volatile uint32_t *e = (volatile uint32_t *)((volatile uint8_t *)gtt + (ini & 0xFFFu));
     uint64_t sb = 0, st = 0, rb = 0, f0 = 0;
-    uint32_t gmch = pci_le32(d, 0x50) & 0xFFFFu, bsm = pci_le32(d, 0x5C), rt = 0, ruim = 0;
-    if (!intel_robada9(gen, gmch, bsm, 0, &sb, &st)) {
+    /* D500: en Gen11+ la base de la robada es el registro de 64 bits 0xC0/0xC4 (como el 2D, D434). */
+    uint32_t gmch = pci_le32(d, 0x50) & 0xFFFFu, bsm = pci_le32(d, gen >= 11 ? 0xC0 : 0x5C), rt = 0, ruim = 0;
+    uint32_t bsm_hi = gen >= 11 ? pci_le32(d, 0xC4) : 0;
+    if (!intel_robada9(gen, gmch, bsm, bsm_hi, &sb, &st)) {
         snformatar(m, (size_t)nm, "no se sabe donde esta la memoria robada (GMCH %x, BSM %x)", gmch, bsm);
         return false;
     }
@@ -387,11 +410,28 @@ static bool sondar_gtt(const pci_disp_t *d, uint32_t bar0, uint32_t fb_gfx, uint
 
 /* ------------------------------------------------------------------ envío por execlists */
 
+/* D500: en Gen11+ i915 lee el puntero de escritura del CSB de la página de estado (palabra 0x2F,
+ * ICL_HWS_CSB_WRITE_INDEX), no del MMIO; se toma el que haya avanzado de los dos. D531: la elección es
+ * común con el 2D (intel_csb_escrita, acel_intel_logica.h). */
+#define CSB_ESCRITA_DWORD INTEL_HWS_CSB_ESCRITA
+static uint32_t csb_escrita(void)
+{
+    uint32_t reg = rd(RCS + EX_RING_CSB_PTR);
+    bool da_hws = false;
+    uint32_t w = intel_csb_escrita(reg, hws()[CSB_ESCRITA_DWORD], csb_lido, gen, &da_hws);
+    if (da_hws && !avisou_csbw) {
+        uint32_t wm, rl;
+        intel_csb_ptrs(reg, gen, &wm, &rl);
+        klog("[GPU3D] intel9: el puntero del CSB avanza en la pagina de estado (%u) y no en el MMIO (%u)\n", w, wm);
+        avisou_csbw = true;
+    }
+    return w;
+}
+
 static bool csb_consumir(bool mmio_ok)
 {
-    uint32_t w, rl, tam = intel_csb_tam(gen);
+    uint32_t w = csb_escrita(), tam = intel_csb_tam(gen);
     bool livre = false;
-    intel_csb_ptrs(rd(RCS + EX_RING_CSB_PTR), gen, &w, &rl);
     for (uint32_t v = 0; v < tam && intel_csb_novas(w, csb_lido, gen); v++) {
         uint32_t j = (csb_lido + 1) % tam;
         volatile uint32_t *c = hws() + CSB_DWORD + 2 * j;
@@ -412,6 +452,26 @@ static bool csb_consumir(bool mmio_ok)
     return livre;
 }
 
+static uint32_t ult_tail;
+/* D500 (diagnóstico): las palabras del anillo alrededor de donde se quedó el motor (HEAD), para saber qué orden no
+ * terminó, y el estado guardado en el contexto. Solo lee. */
+static void log_anel(const char *fase)
+{
+    uint32_t head = rd(RCS + EX_RING_HEAD) & 0x001FFFFCu, acthd = rd(RCS + 0x74);
+    if (head >= ANEL_BYTES) { klog("[GPU3D] intel9 %s: HEAD %x fuera del anillo\n", fase, head); return; }
+    uint32_t a = head >= 32u ? head - 32u : 0u;
+    a &= ~15u;
+    klog("[GPU3D] intel9 %s: anillo: HEAD %x, ACTHD %x, cola mandada %x; palabras desde %x:\n", fase, head, acthd, ult_tail, a);
+    for (uint32_t o = a; o < a + 96u && o < ANEL_BYTES; o += 16u) {
+        volatile uint32_t *r = zw(Z_ANEL + o);
+        klog("[GPU3D] intel9 %s:   %05x: %08x %08x %08x %08x%s\n", fase, o, r[0], r[1], r[2], r[3],
+             head >= o && head < o + 16u ? "  <- HEAD" : "");
+    }
+    volatile uint32_t *l = lrc();
+    klog("[GPU3D] intel9 %s: contexto: CTRL %x HEAD %x TAIL %x START %x CTL %x PDP0 %x%08x\n", fase, l[EX_CTX_CONTROL],
+         l[EX_CTX_RING_HEAD], l[EX_CTX_RING_TAIL], l[EX_CTX_RING_START], l[EX_CTX_RING_CTL], l[EX_CTX_PDP0_UDW], l[EX_CTX_PDP0_LDW]);
+}
+
 static void log_motor(const char *fase)
 {
     klog("[GPU3D] intel9 %s: HEAD %x TAIL %x START %x CTL %x ACTHD %x MI_MODE %x GFX_MODE %x EXECLIST %x CSB %x\n", fase,
@@ -429,17 +489,21 @@ static void enviar_metade(uint32_t k, int n)
     volatile uint32_t *l = lrc();
     l[EX_CTX_RING_HEAD] = k * ANEL_METADE;
     l[EX_CTX_RING_TAIL] = k * ANEL_METADE + (uint32_t)n * 4u;
-    if (!(flags & FL_RESTAURAR))   /* sin cargar el estado guardado: la tanda lo pone todo */
-        l[EX_CTX_CONTROL] = MASC_ON(EX_CTX_CONTROL_INHIBIT_SYN) | MASC_ON(EX_CTX_CONTROL_RESTORE_INHIBIT) |
-                            ((flags & FL_SEM_GUARDAR) ? MASC_ON(EX_CTX_CONTROL_SAVE_INHIBIT) : MASC_OFF(EX_CTX_CONTROL_SAVE_INHIBIT)) |
-                            MASC_OFF(EX_CTX_CONTROL_RS_ENABLE);
+    if (!(flags & FL_RESTAURAR)) { /* sin cargar el estado guardado: la tanda lo pone todo */
+        l[EX_CTX_CONTROL] = MASC_ON(EX_CTX_CONTROL_INHIBIT_SYN) | MASC_ON(EX_CTX_CONTROL_RESTORE_INHIBIT);
+        if (gen < 11)              /* D500: en Gen11+ i915 no toca estos dos bits (init_common_regs) */
+            l[EX_CTX_CONTROL] |= ((flags & FL_SEM_GUARDAR) ? MASC_ON(EX_CTX_CONTROL_SAVE_INHIBIT) : MASC_OFF(EX_CTX_CONTROL_SAVE_INHIBIT)) |
+                                 MASC_OFF(EX_CTX_CONTROL_RS_ENABLE);
+    }
     wc_vaciar();                   /* el anillo, el estado y los vértices (WC) ya en la memoria */
     (void)rd(RCS + EX_RING_HEAD);
     uint64_t desc = intel_ctx_descritor(zona_gfx + Z_CTX, gen, 0u);
     uint32_t off[4], val[4];
-    int q = intel_envio_seq(desc, false, off, val);
+    int q = intel_envio_seq(desc, gen >= 11, off, val);   /* D500: Gen11+ por la cola ELSQ y EXECLIST_CONTROL */
     envios++;
+    ult_tail = l[EX_CTX_RING_TAIL];
     for (int i = 0; i < q; i++) wr(RCS + off[i], val[i]);
+    if (gen >= 11) wr(RCS + EX_RING_ELSQ_CTRL, EX_EL_CTRL_LOAD);
     pendente = true;
 }
 
@@ -474,9 +538,22 @@ static bool esperar_tanda(uint32_t m_esp, uint32_t ms, const char *quien)
                        hws()[MARCA_DWORD], m_esp);
             klog("[GPU3D] intel9: %s; libre %d\n", mot_ultimo, livre);
             log_motor("tras el plazo");
+            log_anel("tras el plazo");
             for (uint32_t j = 0; j < intel_csb_tam(gen); j++)
                 klog("[GPU3D] intel9: CSB[%u] memoria %08x %08x, MMIO %08x %08x\n", j, hws()[CSB_DWORD + 2 * j],
                      hws()[CSB_DWORD + 2 * j + 1], rd(RCS + intel_csb_mmio(j)), rd(RCS + intel_csb_mmio(j) + 4));
+            {   /* D500: el resumen, guardado para «gpu3d probar --detalle» */
+                int o = snformatar(diag_plazo, sizeof diag_plazo, "marca %x, libre %d, leido %u; CSB_PTR %x, en HWS %x; EXECLIST_STATUS %x %x; "
+                                   "HEAD %x TAIL %x ACTHD %x; MI_MODE %x GFX_MODE %x; EIR %x FALLO %x; acuses %x %x; CSB (HWS/MMIO):",
+                                   hws()[MARCA_DWORD], livre, csb_lido, rd(RCS + EX_RING_CSB_PTR), hws()[CSB_ESCRITA_DWORD],
+                                   rd(RCS + EX_RING_EXEC_STAT), rd(RCS + EX_RING_EXEC_STAT + 4), rd(RCS + EX_RING_HEAD),
+                                   rd(RCS + EX_RING_TAIL), rd(RCS + 0x74), rd(RCS + EX_RING_MI_MODE), rd(RCS + EX_RING_MODE),
+                                   rd(RCS + 0xB0), rd(0x4094), rd(FW_RENDER_ACK), rd(FW_GT_ACK));
+                for (uint32_t j = 0; j < 4u && o > 0 && (uint32_t)o < sizeof diag_plazo; j++)
+                    o += snformatar(diag_plazo + o, sizeof diag_plazo - (uint32_t)o, " %x:%x/%x:%x", hws()[CSB_DWORD + 2 * j],
+                                    hws()[CSB_DWORD + 2 * j + 1], rd(RCS + intel_csb_mmio(j)), rd(RCS + intel_csb_mmio(j) + 4));
+                klog("[GPU3D] intel9: resumen del plazo: %s\n", diag_plazo);
+            }
             wr(RCS + EX_RING_MI_MODE, MASC_ON(EX_STOP_RING));   /* que el motor no siga (intel_engine_stop_cs) */
             pendente = false;
             ligado = false;
@@ -490,6 +567,7 @@ static bool esperar_tanda(uint32_t m_esp, uint32_t ms, const char *quien)
         snformatar(mot_ultimo, sizeof mot_ultimo, "%s: el motor marco un error (EIR %x, RING_FAULT %x)", quien, eir, falta);
         klog("[GPU3D] intel9: %s\n", mot_ultimo);
         log_motor("tras el error");
+        log_anel("tras el error");
         wr(RCS + EX_RING_MI_MODE, MASC_ON(EX_STOP_RING));
         ligado = false;
         return false;
@@ -504,10 +582,15 @@ static uint32_t hueco_vb(uint32_t k)  { return Z_VB + k * VB_BYTES; }
 
 /* Abre el lote en el hueco k_lote. El hueco ya está libre: la tanda que lo usó por última vez se
  * esperó al mandar la del otro hueco. */
+/* D518: el destino del lote: 0 el de v1-v3; si no, el de v4 (gpu3d_intel9_v4.inc pone quero_dest4 mientras dibuja). */
+static uint32_t lote_dest4, quero_dest4;
+static bool v4_lote_cfg(i9_lote_cfg_t *c);
+static bool lote_enviar(const char *quien);
 static bool lote_abrir(void)
 {
-    if (lote_aberto) return true;
-    if (!ligado || !alvo_l) return false;
+    if (lote_aberto && lote_dest4 == quero_dest4) return true;
+    if (lote_aberto && !lote_enviar("cambio de destino (v4)")) return false;
+    if (!ligado || (!quero_dest4 && !alvo_l)) return false;
     i9_lote_cfg_t c;
     memset(&c, 0, sizeof c);
     c.gen = gen; c.base = zona_gfx; c.marca_ggtt = zona_gfx + Z_HWS + MARCA_DWORD * 4u; c.marca = marca + 1u;
@@ -523,6 +606,7 @@ static bool lote_abrir(void)
     l3_posto = true;
     c.aj_reg = aj_reg; c.aj_val = aj_val; c.n_aj = n_aj;
     if (!(flags & FL_SEM_WA_CTX)) { c.wa = was; c.n_wa = n_was; }
+    if (quero_dest4 && !v4_lote_cfg(&c)) return false;
     uint32_t *cmdw = (uint32_t *)zw(Z_ANEL + k_lote * ANEL_METADE), *estw = (uint32_t *)zw(hueco_est(k_lote));
     if (i9_lote_abrir(&lote, &c, cmdw, (int)(ANEL_METADE / 4u), estw, hueco_est(k_lote), EST_HUECO) != 0) {
         klog("[GPU3D] intel9: el lote no se puede abrir (error interno: %d palabras)\n", lote.n);
@@ -530,6 +614,7 @@ static bool lote_abrir(void)
     }
     vb_usado = 0;
     lote_aberto = true;
+    lote_dest4 = quero_dest4;
     return true;
 }
 
@@ -667,6 +752,23 @@ static int desenho_d(const i9_desenho_t *dd, const void *v, int n, uint32_t pass
 }
 
 /* La tanda más simple: solo la marca (un PIPE_CONTROL con CS stall y escritura en la GGTT). */
+/* D500 (Gen12, diagnóstico): la primera tanda de todas, sin tocar el cauce 3D: dos MI_NOOP y un MI_STORE_DATA_IMM que
+ * escribe la marca en la página de estado (GGTT). Si esta no termina, el fallo es del contexto o del envío (ELSQ, CSB),
+ * no de PIPE_CONTROL. */
+static bool tanda_mi(void)
+{
+    uint32_t b[8];
+    int n = 0;
+    b[n++] = I9_MI_NOOP;
+    b[n++] = I9_MI_NOOP;
+    b[n++] = 0x10400002u;                              /* MI_STORE_DATA_IMM, Use Global GTT, 4 palabras */
+    b[n++] = zona_gfx + Z_HWS + MARCA_DWORD * 4u;
+    b[n++] = 0;
+    b[n++] = ++marca;
+    enviar(b, n);
+    return esperar_tanda(marca, PRAZO_INICIO, "tanda de MI (sin cauce 3D)");
+}
+
 static bool tanda_vazia(void)
 {
     uint32_t b[8];
@@ -703,8 +805,10 @@ static void wa_mmio(void)
 
 static void cor_soltar(void);
 static void vb_soltar(void);
+static void v4_soltar_memoria(void);
 static void soltar_tudo(void)
 {
+    v4_soltar_memoria();               /* D518 */
     for (int i = 0; i < GPU3D_TEXTURAS; i++) if (b_tex[i].usado) g3d_buffer_soltar(&arena, &b_tex[i]);
     cor_soltar();
     if (b_z.usado) g3d_buffer_soltar(&arena, &b_z);
@@ -738,8 +842,8 @@ static int i9_iniciar(const pci_disp_t *d, int geracao, const acel_tela_t *t, ui
         prefixar(m, nm);
         return G3D_NAO;
     }
-    if (geracao != 9) {
-        snformatar(m, (size_t)nm, "%s (Gen%d): el 3D de Gen11/12 todavia no esta (D438: primero Gen9)", nome ? nome : "?", geracao);
+    if (geracao != 9 && geracao != 12) {
+        snformatar(m, (size_t)nm, "%s (Gen%d): el 3D de Gen11 todavia no esta (D438 Gen9, D500 Gen12)", nome ? nome : "?", geracao);
         prefixar(m, nm);
         return G3D_NAO;
     }
@@ -751,25 +855,31 @@ static int i9_iniciar(const pci_disp_t *d, int geracao, const acel_tela_t *t, ui
         if (gpu3d_ajustes.reg[i] == AJ_FLAGS) { flags |= gpu3d_ajustes.val[i]; continue; }
         if (n_aj < G3D_AJUSTES_MAX) { aj_reg[n_aj] = gpu3d_ajustes.reg[i]; aj_val[n_aj] = gpu3d_ajustes.val[i]; n_aj++; }
     }
-    uint32_t bar0 = pci_le32(d, 0x10), gmadr = pci_le32(d, 0x18);
-    if ((((bar0 >> 1) & 3) == 2 && pci_le32(d, 0x14)) || (((gmadr >> 1) & 3) == 2 && pci_le32(d, 0x1C))) {
-        snformatar(m, (size_t)nm, "BAR por encima de 4 GB (MMIO %x%08x, apertura %x%08x)", pci_le32(d, 0x14), bar0,
-                   pci_le32(d, 0x1C), gmadr);
+    /* D510: las BAR de 64 bits enteras (GTTMMADR en 0x10/0x14, GMADR en 0x18/0x1C). Por encima de 4 GB se mapean con
+     * PAE (janela_mapear_tipo admite fis_t); sin PAE, o si no caben en MAXPHYADDR, la CPU con el motivo. */
+    uint32_t b0 = pci_le32(d, 0x10), b2 = pci_le32(d, 0x18);
+    uint64_t bar0 = (b0 & ~0xFu) | (((b0 >> 1) & 3) == 2 ? (uint64_t)pci_le32(d, 0x14) << 32 : 0);
+    uint64_t gmadr = (b2 & ~0xFu) | (((b2 >> 1) & 3) == 2 ? (uint64_t)pci_le32(d, 0x1C) << 32 : 0);
+    uint64_t fb = t->fb_fis64 ? t->fb_fis64 : t->fb_fisico, lim = paginacao_limite_endereco();
+    if ((b0 & 1u) || (b2 & 1u) || bar0 + (16u << 20) > lim || gmadr + APERTURA_MAX > lim) {
+        snformatar(m, (size_t)nm, "BAR por encima de 4 GB (MMIO %x%08x, apertura %x%08x) y no se puede mapear (D510: sin PAE o fuera de "
+                   "MAXPHYADDR)", (uint32_t)(bar0 >> 32), (uint32_t)bar0, (uint32_t)(gmadr >> 32), (uint32_t)gmadr);
         prefixar(m, nm);
         return G3D_NAO;
     }
-    bar0 &= ~0xFu; gmadr &= ~0xFu;
-    klog("[GPU3D] intel9: etapa 0: %s (%04x, Gen%d, plataforma %d), MMIO %x, apertura %x, pantalla %x %dx%d pitch %u; "
-         "%d workarounds, banderas %x, %d ajustes\n", nome ? nome : "?", d->modelo, gen, plat, bar0, gmadr, t->fb_fisico, t->larg,
-         t->alt, t->pitch, n_was, flags, n_aj);
-    if (!bar0 || !gmadr || t->fb_fisico < gmadr || t->fb_fisico - gmadr >= APERTURA_MAX || t->bytes_px != 4 ||
-        ((t->fb_fisico - gmadr) & 0xFFFu)) {
-        snformatar(m, (size_t)nm, "pantalla fuera de la apertura o no es de 32 bits (pantalla %x, apertura %x)", t->fb_fisico, gmadr);
+    if (gen >= 12) klog("[GPU3D] intel9: Gen12 (Xe-LP) EXPERIMENTAL (D500): sin probar en hardware; cada etapa va al log\n");
+    klog("[GPU3D] intel9: etapa 0: %s (%04x, Gen%d, plataforma %d), MMIO %x%08x, apertura %x%08x, pantalla %x%08x %dx%d pitch %u; "
+         "%d workarounds, banderas %x, %d ajustes%s\n", nome ? nome : "?", d->modelo, gen, plat, (uint32_t)(bar0 >> 32), (uint32_t)bar0,
+         (uint32_t)(gmadr >> 32), (uint32_t)gmadr, (uint32_t)(fb >> 32), (uint32_t)fb, t->larg, t->alt, t->pitch, n_was, flags, n_aj,
+         (bar0 | gmadr) >> 32 ? "; BAR por encima de 4 GB, mapeadas con PAE (D510)" : "");
+    if (!bar0 || !gmadr || fb < gmadr || fb - gmadr >= APERTURA_MAX || t->bytes_px != 4 || ((fb - gmadr) & 0xFFFu)) {
+        snformatar(m, (size_t)nm, "pantalla fuera de la apertura o no es de 32 bits (pantalla %x%08x, apertura %x%08x)",
+                   (uint32_t)(fb >> 32), (uint32_t)fb, (uint32_t)(gmadr >> 32), (uint32_t)gmadr);
         prefixar(m, nm);
         return G3D_NAO;
     }
     if (!hw_tsc_khz()) { snformatar(m, (size_t)nm, "sin TSC medido para los plazos"); prefixar(m, nm); return G3D_NAO; }
-    uint32_t fb_gfx = t->fb_fisico - gmadr;
+    uint32_t fb_gfx = (uint32_t)(fb - gmadr);
     uint32_t r2d = intel_anel_desloc(t->pitch, t->alt, ACEL2D_ZONA_A);
     uint32_t z_off = (r2d + INTEL_EXEC_ZONA2D_MAX + 0xFFFFu) & ~0xFFFFu;   /* detrás de la zona del 2D (D434) */
     if (!mmio || mmio_fis != bar0) {
@@ -814,7 +924,7 @@ static int i9_iniciar(const pci_disp_t *d, int geracao, const acel_tela_t *t, ui
     }
     /* D448: WC (PAT entrada 1, solo PWT; wc.c) para lo que la CPU solo escribe, si la PAT está
      * programada; si no, o con la bandera 80, todo UC como en D438. */
-    uint32_t cpu_fis = t->fb_fisico + z_off;
+    uint64_t cpu_fis = fb + z_off;
     com_wc = !(flags & FL_SEM_WC) && txt_compara(wc_via(), "PAT") == 0;
     uint32_t tipo = com_wc ? PG_PWT : (PG_PCD | PG_PWT);
     if (!zona_uc || zona_fis_cpu != cpu_fis || zona_map < zona_bytes || zona_tipo != tipo) {
@@ -839,7 +949,8 @@ static int i9_iniciar(const pci_disp_t *d, int geracao, const acel_tela_t *t, ui
             return G3D_FALHA;
         }
     }
-    klog("[GPU3D] intel9: etapa 1: la CPU ve la zona (%u KB por la apertura %x; %s)\n", zona_bytes >> 10, cpu_fis,
+    klog("[GPU3D] intel9: etapa 1: la CPU ve la zona (%u KB por la apertura %x%08x; %s)\n", zona_bytes >> 10, (uint32_t)(cpu_fis >> 32),
+         (uint32_t)cpu_fis,
          com_wc ? "estado, anillo, vertices y texturas en WC" : "todo sin cache (UC)");
 
     /* Etapa 2: bus maestro y forcewake. */
@@ -853,7 +964,8 @@ static int i9_iniciar(const pci_disp_t *d, int geracao, const acel_tela_t *t, ui
     uint32_t stat = rd(RCS + EX_RING_EXEC_STAT), ctl = rd(RCS + EX_RING_CTL);
     klog("[GPU3D] intel9: etapa 3: antes: EXECLIST_STATUS %x, RING_CTL %x, GFX_MODE %x, MI_MODE %x, CSB %x%s\n", stat, ctl,
          rd(RCS + EX_RING_MODE), rd(RCS + EX_RING_MI_MODE), rd(RCS + EX_RING_CSB_PTR), motor_nosso ? " (lo dejamos nosotros)" : "");
-    if (!motor_nosso && (intel_exec_ocupado(stat) || (ctl & 1u))) {
+    /* D500: en Gen11+ los bits de EXECLIST_STATUS son otros (como en el 2D, D434): solo cuenta el anillo encendido. */
+    if (!motor_nosso && ((gen < 11 && intel_exec_ocupado(stat)) || (ctl & 1u))) {
         snformatar(m, (size_t)nm, "el RCS ya esta en uso (STATUS %x, CTL %x): no se toca", stat, ctl);
         fw_soltar();
         prefixar(m, nm);
@@ -875,35 +987,40 @@ static int i9_iniciar(const pci_disp_t *d, int geracao, const acel_tela_t *t, ui
     /* D448: el índice 4 del PAT de la GPU (GEN8_PRIVATE_PAT_HI, byte 0) con caché en la LLC (WB, el valor
      * que le da i915, que lo usa para todo lo «cached») para el destino en RAM; los demás índices no se
      * tocan. Se deja como estaba al apagar. */
-    uint32_t pat_hi = rd(PAT_HI);
+    uint32_t pat_hi = rd(reg_pat4());
     if (!pat_tocado) { pat_hi_antes = pat_hi; pat_tocado = true; }
-    if (!(flags & FL_COR_ZONA)) wr(PAT_HI, (pat_hi & ~0xFFu) | PAT_WB_LLC);
-    klog("[GPU3D] intel9: etapa 4: PAT %x: %x -> %x; %x: %x -> %x (indice 4 = WB en la LLC)\n", pat, pat_antes, rd(pat), PAT_HI,
-         pat_hi, rd(PAT_HI));
-    uint32_t mocs = rd(0xC800u), mocs1 = rd(0xC804u), l3cc = rd(0xB020u);
+    if (!(flags & FL_COR_ZONA)) wr(reg_pat4(), gen >= 12 ? PAT_WB_GEN12 : (pat_hi & ~0xFFu) | PAT_WB_LLC);
+    klog("[GPU3D] intel9: etapa 4: PAT %x: %x -> %x; %x: %x -> %x (indice 4 = WB%s)\n", pat, pat_antes, rd(pat), reg_pat4(),
+         pat_hi, rd(reg_pat4()), gen >= 12 ? "" : " en la LLC");
+    uint32_t mocs = rd(reg_mocs(0)), mocs1 = rd(reg_mocs(1)), l3cc = rd(0xB020u);
     if (!(flags & FL_SEM_MOCS)) {
-        wr(0xC800u, 0x1u | (2u << 2));                    /* LE_1_UC | LE_TC_2_LLC_ELLC (I915_MOCS_UNCACHED) */
-        wr(0xC804u, 3u << 4);                             /* entrada 1: LE_0_PAGETABLE | LE_TC_0_PAGETABLE | LRUM(3) (I915_MOCS_PTE) */
+        wr(reg_mocs(0), 0x1u | ((gen >= 12 ? 1u : 2u) << 2));   /* LE_1_UC | LE_TC_2_LLC_ELLC (I915_MOCS_UNCACHED); Gen12: LE_TC_1_LLC
+                                                                 * (la entrada sin caché de tgl_mocs_table: no hay eLLC) */
+        wr(reg_mocs(1), 3u << 4);                         /* entrada 1: LE_0_PAGETABLE | LE_TC_0_PAGETABLE | LRUM(3) (I915_MOCS_PTE) */
         wr(0xB020u, ((flags & FL_L3_WB) ? 3u << 4 : 1u << 4) << 16 | (1u << 4));   /* L3_1_UC en la 0; la 1 UC (o L3_3_WB) */
     }
-    klog("[GPU3D] intel9: etapa 4: MOCS 0/1 del RCS %x %x -> %x %x, L3CC 0/1 %x -> %x\n", mocs, mocs1, rd(0xC800u), rd(0xC804u),
-         l3cc, rd(0xB020u));
+    klog("[GPU3D] intel9: etapa 4: MOCS 0/1 (%x) %x %x -> %x %x, L3CC 0/1 %x -> %x\n", reg_mocs(0), mocs, mocs1, rd(reg_mocs(0)),
+         rd(reg_mocs(1)), l3cc, rd(0xB020u));
     /* D448: la frecuencia de la GPU (solo se lee; con la bandera 1000 se pide RP0). */
     uint32_t cap = rd(RP_STATE_CAP);
     klog("[GPU3D] intel9: etapa 4: frecuencia: actual %u MHz, pedida %x, RP_CONTROL %x; RP0 %u MHz, RP1 %u MHz, RPn %u MHz\n",
-         (rd(RPSTAT1) >> 23) * 50u / 3u, rd(RPNSWREQ), rd(RP_CONTROL), (cap & 0xFFu) * 50u, ((cap >> 8) & 0xFFu) * 50u,
+         freq_atual_mhz(), rd(RPNSWREQ), rd(RP_CONTROL), (cap & 0xFFu) * 50u, ((cap >> 8) & 0xFFu) * 50u,
          ((cap >> 16) & 0xFFu) * 50u);
     /* D457: la frecuencia la lleva el gobernador común con el 2D (intel_rps.c: RP0 con trabajo, la del firmware tras 1 s sin). */
     freq_pode = !(flags & FL_SEM_FREQ) && intel_rps_ligar(mmio, INTEL_RPS_3D);
     wr(RCS + EX_RING_HWSTAM, 0xFFFFFFFFu);
-    wr(RCS + EX_RING_MODE, MASC_ON(EX_GFX_MODE_LISTA));
+    wr(RCS + EX_RING_MODE, MASC_ON(gen >= 11 ? EX_GFX_MODE_SEM_LEGADO : EX_GFX_MODE_LISTA));   /* D500: como el 2D (D434) */
+    klog("[GPU3D] intel9: etapa 4: GFX_MODE %x, pagina de estado %x\n", rd(RCS + EX_RING_MODE), zona_gfx + Z_HWS);
     wr(RCS + EX_RING_MI_MODE, MASC_OFF(EX_STOP_RING));
     wr(RCS + EX_RING_HWS_PGA, zona_gfx + Z_HWS);
     (void)rd(RCS + EX_RING_HWS_PGA);
     wr(RCS + EX_RING_CSB_PTR, intel_csb_reiniciar(gen));
     for (uint32_t i = 0; i < 2u * intel_csb_tam(gen); i++) hws()[CSB_DWORD + i] = CSB_VAZIA;
+    hws()[CSB_ESCRITA_DWORD] = intel_csb_tam(gen) - 1u;   /* como reset_csb_pointers: *csb_write = reset_value */
     wr(RCS + EX_RING_CSB_PTR, intel_csb_reiniciar(gen));
     csb_lido = intel_csb_tam(gen) - 1u;
+    klog("[GPU3D] intel9: etapa 4: CSB reiniciado: puntero MMIO %x, en la pagina de estado %x\n", rd(RCS + EX_RING_CSB_PTR),
+         hws()[CSB_ESCRITA_DWORD]);
     motor_nosso = true;
 
     /* Etapa 5: PPGTT de la zona, la imagen del contexto del RCS y una tanda con solo la marca. */
@@ -919,7 +1036,7 @@ static int i9_iniciar(const pci_disp_t *d, int geracao, const acel_tela_t *t, ui
         return G3D_FALHA;
     }
     for (int i = 0; i < 1024; i++) lrc()[i] = pag[i];
-    if (flags & FL_RPCS) { lrc()[0x43] = 0x80000088u; klog("[GPU3D] intel9: etapa 5: R_PWR_CLK_STATE = %x en el contexto\n", lrc()[0x43]); }
+    if ((flags & FL_RPCS) && gen == 9) { lrc()[0x43] = 0x80000088u; klog("[GPU3D] intel9: etapa 5: R_PWR_CLK_STATE = %x en el contexto\n", lrc()[0x43]); }
     /* El reloj del CS (RING_TIMESTAMP) contra el TSC, para las marcas de tiempo (bandera 800). */
     {
         uint32_t a0 = rd(RCS_TIMESTAMP);
@@ -939,6 +1056,16 @@ static int i9_iniciar(const pci_disp_t *d, int geracao, const acel_tela_t *t, ui
     t_valla = t_copia = t_espera_lote = t_montar = 0;
     n_ler = n_lotes = n_desenhos = n_mudancas = n_cheios = 0;
     ult_n_ler = ult_n_lotes = ult_n_desenhos = 0; ult_t_valla = ult_t_copia = ult_t_montar = ult_t_espera = 0;
+    if (gen >= 12) {
+        if (!tanda_mi()) {
+            snformatar(m, (size_t)nm, "%s", mot_ultimo);
+            fw_soltar();
+            prefixar(m, nm);
+            return G3D_FALHA;
+        }
+        klog("[GPU3D] intel9: etapa 5: el RCS ejecuta una tanda de MI (marca %x, CSB %x); ahora un PIPE_CONTROL\n", hws()[MARCA_DWORD],
+             rd(RCS + EX_RING_CSB_PTR));
+    }
     if (!tanda_vazia()) {
         snformatar(m, (size_t)nm, "%s", mot_ultimo);
         fw_soltar();
@@ -1092,8 +1219,9 @@ static int i9_alvo(int larg, int alt, int zbits)
     }
     b_z.cpu = NULL;                        /* el Z va en mosaico Y: la CPU no lo toca */
     /* D453: el esténcil (8 bits, mosaico W de 64 bytes x 64 filas), si cabe; sin él, lo que lo pide va por software. */
-    uint32_t pe = i9_passo_est(larg);   /* el doble del ancho (mosaico W): con el ancho, las filas de bloques se pisaban */
-    if (!(flags & FL_SEM_V2) && g3d_buffer_criar(&arena, &b_est, G3D_BUF_Z, (uint64_t)pe * i9_alt_est(alt) / 2u, 4096)) {
+    uint32_t pe = gen >= 12 ? i9_passo_est12(larg) : i9_passo_est(larg);   /* el doble del ancho (mosaico W): con el ancho, las filas de bloques se pisaban */
+    uint64_t be = gen >= 12 ? (uint64_t)pe * i9_alt_est12(alt) : (uint64_t)pe * i9_alt_est(alt) / 2u;   /* D500: Gen12, mosaico Y */
+    if (!(flags & FL_SEM_V2) && g3d_buffer_criar(&arena, &b_est, G3D_BUF_Z, be, 4096)) {
         b_est.cpu = NULL; b_est.passo = pe;
     }
     b_cor.passo = passo; b_cor.larg = larg; b_cor.alt = alt; b_cor.bpp = 32;
@@ -1215,7 +1343,7 @@ static void i9_desligar(void)
     if (n_ler) resumo("al apagar");
     soltar_tudo();                     /* tras un cuelgue, ram_soltar no devuelve las páginas del destino */
     /* Solo el índice 4 (el byte 0): el 5 es del volcado del 2D (D434), que puede estar en marcha. */
-    if (pat_tocado && !travado) { wr(PAT_HI, (rd(PAT_HI) & ~0xFFu) | (pat_hi_antes & 0xFFu)); pat_tocado = false; }
+    if (pat_tocado && !travado) { wr(reg_pat4(), gen >= 12 ? pat_hi_antes : (rd(PAT_HI) & ~0xFFu) | (pat_hi_antes & 0xFFu)); pat_tocado = false; }
     if (freq_pode) intel_rps_soltar(INTEL_RPS_3D);
     freq_pode = false;
     fw_soltar();
@@ -1228,16 +1356,27 @@ static void i9_detalle(const char *fase)
          "libre %u KB; banderas %x; %s; destino %s\n", fase, etapa, nome_etapa(etapa), ligado ? "en marcha" : "parado", envios,
          zona_uc ? hws()[MARCA_DWORD] : 0, marca, zona_gfx, zona_bytes >> 10, (uint32_t)(g3d_arena_livre(&arena) >> 10), flags,
          com_wc ? "zona en WC" : "zona sin cache (UC)", cor_ram ? "en RAM con cache" : "en la zona");
+    if (diag_plazo[0]) klog("[GPU3D] intel9 detalle (%s): al agotarse el plazo: %s\n", fase, diag_plazo);
     if (!mmio || etapa < 2) return;
+    /* D500: sin forcewake la GPU en RC6 lee todo a 0: se despierta solo para leer (no toca el motor). */
+    bool fw_temp = false;
+    if (!acordado) {
+        wr(FW_RENDER, MASC_ON(1u));
+        fw_temp = fw_esperar(FW_RENDER_ACK, 1u, true, 50);
+        klog("[GPU3D] intel9 detalle (%s): forcewake solo para leer: %s (acuse %x)\n", fase, fw_temp ? "si" : "sin respuesta",
+             rd(FW_RENDER_ACK));
+        if (!fw_temp) wr(FW_RENDER, MASC_OFF(1u));
+    }
     log_motor(fase);
+    if (etapa >= 5 && zona_uc) log_anel(fase);
     {
         char fr[200];
         intel_rps_texto(fr, sizeof fr);
         klog("[GPU3D] intel9 detalle (%s): %s; RP_CONTROL %x%s\n", fase, fr, rd(RP_CONTROL), freq_pode ? "" : " (el 3D no la pide)");
     }
     klog("[GPU3D] intel9 detalle (%s): forcewake render %x GT %x; PAT %x = %x, %x = %x; MOCS 0/1 %x %x, L3CC %x; L3CNTLREG %x\n", fase,
-         rd(FW_RENDER_ACK), rd(FW_GT_ACK), intel_pat3_reg(gen), rd(intel_pat3_reg(gen)), PAT_HI, rd(PAT_HI), rd(0xC800u),
-         rd(0xC804u), rd(0xB020u), rd(0x7034u));
+         rd(FW_RENDER_ACK), rd(FW_GT_ACK), intel_pat3_reg(gen), rd(intel_pat3_reg(gen)), reg_pat4(), rd(reg_pat4()), rd(reg_mocs(0)),
+         rd(reg_mocs(1)), rd(0xB020u), rd(gen >= 12 ? 0xB134u : 0x7034u));
     if (n_ler && hw_tsc_khz())
         klog("[GPU3D] intel9 detalle (%s): %u lecturas del cuadro, %u lotes (%u llenos), %u dibujos, %u cambios de estado; "
              "espera al leer %u ms, copia %u ms, montar %u ms, espera total %u ms\n", fase, n_ler, n_lotes, n_cheios, n_desenhos,
@@ -1246,6 +1385,7 @@ static void i9_detalle(const char *fase)
          "(%u usados en %u buferes)%s\n", fase, v3_desenhos, v3_subidas, n_kv_gerados, vb_ram ? vbm.total >> 10 : 0, vbm.usado >> 10,
          vbm.n, (flags & FL_SEM_V3) ? "; apagado con la bandera 100000" : "");
     if (mot_ultimo[0]) klog("[GPU3D] intel9 detalle (%s): ultimo fallo: %s\n", fase, mot_ultimo);
+    if (fw_temp) wr(FW_RENDER, MASC_OFF(1u));
 }
 
 static void i9_memoria(uint32_t *total_kb, uint32_t *livre_kb)
@@ -1671,9 +1811,12 @@ static void i9_capacidades(gpu3d_capas_t *c)
     else klog("[GPU3D] intel9 v3 (D457): sin anunciar (%s)\n", (flags & FL_SEM_V3) ? "bandera 100000" : "sin v2");
 }
 
+#include "gpu3d_intel9_v4.inc"
+
 const gpu3d_driver_t gpu3d_intel9 = {
     "intel9", i9_iniciar, i9_alvo, i9_limpar, i9_textura, i9_desenhar, i9_esperar, i9_ler, i9_desligar, i9_detalle, i9_memoria,
     "intel9", i9_faixas, (int)(sizeof i9_faixas / sizeof i9_faixas[0]), i9_vistas,
     i9_capacidades, i9_desenhar2, i9_textura2, i9_limpar2, NULL, NULL,   /* sin destino en textura ni presentar (D432) */
     i9_vbuf, i9_desenhar3,                                                /* D457 */
+    &i9_v4,                                                               /* D518 (sin anunciar salvo «inicio fff0 1000000») */
 };

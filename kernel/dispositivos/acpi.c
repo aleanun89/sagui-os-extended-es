@@ -35,6 +35,7 @@
 #include "acpi.h"
 #include "abi.h"
 #include "bootinfo.h"
+#include "depurar_arranque.h"
 #include "console.h"
 #include "cpu.h"
 #include "gui.h"
@@ -68,6 +69,7 @@ static bool desativado;            /* opción de arranque o "acpi desactivar" */
 static bool por_arranque;          /* desactivado por la opción de arranque: no se reactiva */
 static uint16_t gpe_blk[2];
 static uint8_t gpe_len[2];
+static uint8_t acpi_disable_val;   /* D514: ACPI_DISABLE del FADT, para volver al modo legado */
 static uint16_t sleep_ctl;          /* ACPI 5+ hardware reduzido: SLEEP_CONTROL_REG (E/S) */
 static volatile int pedido;        /* 0 = nada, 1 = menú/shell, 2 = botón, 3 = reiniciar (D216) */
 static volatile int metodo_pedido; /* D450: con qué método empieza el reinicio (ENERGIA_RESET_*) */
@@ -185,6 +187,7 @@ void acpi_capturar(void)
     e.sci = *(const uint16_t *)(f + 46);
     e.smi_cmd = le32(f + 48);
     e.acpi_enable = f[52];
+    acpi_disable_val = f[53];
     e.pm1a_evt = le32(f + 56);
     e.pm1b_evt = le32(f + 60);
     e.pm1a_cnt = le32(f + 64);
@@ -406,6 +409,63 @@ static void esperar_ms(uint32_t ms)
     for (uint32_t i = 0; i < ms * 1000; i++) porta_pausa();   /* ~1 us por acceso al puerto 0x80 */
 }
 
+/* D514: vuelve al modo legado (SMI_CMD <- ACPI_DISABLE, hasta 3 s). */
+static bool modo_legado(void)
+{
+    if (!acpi_disable_val) return false;
+    porta_escreve8((uint16_t)e.smi_cmd, acpi_disable_val);
+    for (int i = 0; i < 300; i++) {
+        if (!(porta_le16((uint16_t)e.pm1a_cnt) & PM1_SCI_EN)) { e.modo_acpi = 0; return true; }
+        esperar_ms(10);
+    }
+    return false;
+}
+
+/* D514: el LIFEBOOK U7411 (Tiger Lake) se congelaba ~1 s después de pasar al modo ACPI, sin ningún SCI
+ * pendiente (PM1_STS, PM1_EN y GPE0_STS a 0, la IRQ 9 enmascarada). Sospecha: el firmware, en el SMI de
+ * ACPI_ENABLE, apaga el reloj del 8254 (ITSSPRC.8254CGE del PCH; Windows y Linux no usan el PIT: Linux
+ * v5.5, apic_needs_pit() en arch/x86/kernel/apic/apic.c). Con el 8254 apagado sus registros responden pero
+ * no hay IRQ 0, y sin el tic de la CPU 0 nada que espere al reloj despierta. Tras el paso se mira la
+ * cuenta del canal 0 y si llega la IRQ 0 (100 ms); si algo falla, o si «preventivo» (el paso de uACPI en
+ * una CPU con ARAT, donde el temporizador del APIC local no se para en los estados C), el tic de la CPU 0
+ * pasa al temporizador de su APIC local (como el de los secundarios, D157). Si el PIT está parado y no se
+ * puede, se vuelve al modo legado (sin modo ACPI: uACPI no arranca, pero la máquina sigue). */
+static bool tic_preventivo;
+
+static bool pit_tras_modo_acpi(void)
+{
+    /* «pit_parado si» en acpi-depurar.conf (prueba h514 en QEMU, donde el PIT nunca se para). */
+    bool simular = depurar_arranque_sim("pit_parado", false);
+    bool conta_parada = relogio_pit_parado();
+    int irq0 = relogio_irq0_chega(100);
+    bool parado = simular || conta_parada || irq0 == 0;
+    bool lapic = false;
+    if (parado || tic_preventivo) lapic = relogio_tic_pelo_lapic();   /* antes de nada que pueda esperar al tic */
+    char l[160];
+    snformatar(l, sizeof l, "modo ACPI: cuenta del PIT %s, IRQ 0 %s%s; tic de la CPU 0 %s",
+               conta_parada ? "PARADA" : "viva", irq0 < 0 ? "sin medir" : irq0 ? "llega" : "NO llega",
+               simular ? " (PIT parado simulado)" : "",
+               lapic ? (parado ? "por el APIC local" : "por el APIC local (preventivo)") : "por el PIT");
+    klog("[ACPI] %s\n", l);
+    depurar_arranque_passo(l);
+    if (lapic || !parado) return true;
+    bool volta = modo_legado();
+    klog("[ACPI] PIT parado y sin tic por el APIC local: %s\n",
+         volta ? "de vuelta al modo legado (sin uACPI)" : "NO se pudo volver al modo legado");
+    depurar_arranque_passo(volta ? "modo ACPI: vuelta al modo legado (PIT parado)" : "modo ACPI: PIT parado y sin vuelta");
+    return false;
+}
+
+/* D514: CPUID.06H:EAX[2] (ARAT): el temporizador del APIC local sigue contando en los estados C. */
+static bool cpu_arat(void)
+{
+    uint32_t a, b, c, d;
+    __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0), "c"(0));
+    if (a < 6) return false;
+    __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(6), "c"(0));
+    return (a & 4) != 0;
+}
+
 /* Pasa al modo ACPI si el firmware todavía no lo hizo (SCI_EN = 0). */
 static bool modo_acpi(void)
 {
@@ -420,7 +480,7 @@ static bool modo_acpi(void)
         if (porta_le16((uint16_t)e.pm1a_cnt) & PM1_SCI_EN) {
             e.modo_acpi = 2;
             klog("[ACPI] modo ACPI ligado (SMI_CMD %x <- %x) em %d ms\n", e.smi_cmd, e.acpi_enable, i * 10);
-            return true;
+            return pit_tras_modo_acpi();
         }
         esperar_ms(10);
     }
@@ -428,8 +488,51 @@ static bool modo_acpi(void)
     return false;
 }
 
+/* D514: con uACPI pedido (--uacpi) y sin el botón fijo (el botón es un dispositivo del AML, como en el
+ * LIFEBOOK U7411), nadie pasaba al modo ACPI: el firmware arranca con SCI_EN = 0 y uACPI no arrancaba
+ * («el sistema no esta en modo ACPI»). Se pasa aquí con el mismo modo_acpi() (SMI_CMD <- ACPI_ENABLE,
+ * hasta 3 s) y, ya en modo ACPI, con las interrupciones cerradas se apagan todos los GPE y los eventos
+ * fijos y se borran sus estados: el SCI no puede llegar antes de que uACPI ponga su manejador (en
+ * uacpi_initialize, que además vuelve a apagarlos). Si ya estaba en modo ACPI, no cambia nada. */
+static void modo_acpi_para_uacpi(void)
+{
+    if (e.reduzido || !e.pm1a_cnt || e.pm1a_cnt > 0xFFFF) return;
+    if (porta_le16((uint16_t)e.pm1a_cnt) & PM1_SCI_EN) return;
+    depurar_arranque_passo("modo ACPI: SMI_CMD <- ACPI_ENABLE");
+    tic_preventivo = cpu_arat();
+    bool ok = modo_acpi();
+    tic_preventivo = false;
+    if (!ok) {
+        klog("[ACPI] sin modo ACPI: uACPI no arrancara\n");
+        return;
+    }
+    bool i0 = int_salva_desliga();
+    gpe_desligar();
+    if (e.pm1a_evt && e.pm1_evt_len >= 4) {
+        pm1_habilitar(0);
+        pm1_limpar(0xFFFF);
+    }
+    /* D514: lo que queda pendiente tras apagarlos (un estado que no se borra dejaría el SCI afirmado). */
+    uint16_t pm1s = 0, pm1e = 0;
+    if (e.pm1a_evt && e.pm1_evt_len >= 4) {
+        pm1s = pm1_sts();
+        pm1e = porta_le16((uint16_t)(e.pm1a_evt + e.pm1_evt_len / 2));
+    }
+    uint32_t g[4] = { 0, 0, 0, 0 };
+    if (gpe_blk[0] && gpe_len[0] >= 2)
+        for (uint16_t i = 0; i < gpe_len[0] / 2 && i < 16; i++)
+            g[i / 4] |= (uint32_t)porta_le8((uint16_t)(gpe_blk[0] + i)) << (8 * (i % 4));
+    int_restaura(i0);
+    klog("[ACPI] tras el paso: PM1_STS %x PM1_EN %x GPE0_STS %x %x %x %x\n", pm1s, pm1e, g[0], g[1], g[2], g[3]);
+    klog("[ACPI] modo ACPI para uACPI: GPE y eventos fijos apagados hasta uACPI\n");
+    depurar_arranque_passo("modo ACPI hecho");
+}
+
 void acpi_iniciar(void)
 {
+    depurar_arranque_ler();            /* D514: /sistema/conf/acpi-depurar.conf, antes de tocar nada */
+    depurar_arranque_iniciar_tarefa();
+    depurar_arranque_passo("acpi_iniciar");
     tarefa_pronta = tarefa_kernel("apagar", tarefa_apagar, NULL) != NULL;
     klog("[ACPI] tarefa \"apagar\" do kernel pronta\n");
     /* D450: el RESET_REG en memoria se mapea ya (después, con las interrupciones cerradas para
@@ -454,6 +557,10 @@ void acpi_iniciar(void)
     if (e.reduzido || !e.pm1a_evt || e.pm1_evt_len < 4 || e.sci >= 16 || e.botao_metodo) {
         klog("[ACPI] botao de energia nao atendido (%s)\n",
              e.botao_metodo ? "e um dispositivo AML" : e.reduzido ? "hardware reduzido" : "sem PM1_EVT/SCI");
+        if ((info_boot.opcoes & OPC_BOOT_UACPI) && depurar_arranque_sim("uacpi", true)) {
+            if (depurar_arranque_sim("modo_acpi", true)) modo_acpi_para_uacpi();
+            else klog("[ACPI] paso al modo ACPI para uACPI apagado (modo_acpi no en acpi-depurar.conf)\n");
+        }
         return;
     }
     if (!modo_acpi()) return;

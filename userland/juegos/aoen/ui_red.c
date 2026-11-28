@@ -205,7 +205,7 @@ static void lista_plazas(int x, int y, int w, int h) {
 		if (usada) {
 			int over = hit(xc, yy + 1, cw_col, 24);
 			gfx_fill(xc, yy + 1, cw_col, 24, gfx_rgb(10, 8, 6));
-			gfx_fill(xc + 3, yy + 4, cw_col - 6, 18, col_player[(p->color - 1) & 7]);
+			gfx_fill(xc + 3, yy + 4, cw_col - 6, 18, col_player[(p->color - 1 + MAX_PLAYERS) % MAX_PLAYERS]);
 			bevel(xc, yy + 1, cw_col, 24, over && edito ? COL_CREAM : COL_GOLD);
 			if (over && edito) {
 				tip_simple((Rect){ xc, yy + 1, cw_col, 24 }, "Color", "Clic: el siguiente libre. Clic derecho: el anterior.");

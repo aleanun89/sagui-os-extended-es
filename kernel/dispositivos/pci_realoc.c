@@ -73,10 +73,15 @@ static uint64_t tam_bar(const pci_disp_t *d, uint8_t reg, bool par64)
     return m ? (~m) + 1 : 0;
 }
 
+/* D514: el tramo que ocupan las BAR de memoria de los dispositivos PCI por debajo de 0xFC000000 (lo
+ * llena reunir): una BAR nueva se busca dentro, que es la ventana del puente raíz que usó el firmware. */
+static uint64_t pci_min, pci_max;
+
 /* Reúne lo ocupado por debajo de 4 GB, sin contar la BAR "yo" (reg yo_reg de d). */
 static int reunir(rango_t *v, int max, const pci_disp_t *yo, uint8_t yo_reg)
 {
     int n = 0;
+    pci_min = pci_max = 0;
     for (uint32_t i = 0; i < info_boot.mapa_qtd && i < MAPA_MAX && n < max; i++) {
         const regiao_e820_t *r = &mapa_memoria[i];
         if (r->base >= 0x100000000ull || !r->tamanho) continue;
@@ -104,6 +109,10 @@ static int reunir(rango_t *v, int max, const pci_disp_t *yo, uint8_t yo_reg)
             if (!base || base >= 0x100000000ull) continue;
             uint64_t t = tam_bar(d, reg, par64);
             if (t) v[n++] = (rango_t){ base, base + t };
+            if (t && base + t <= REALOC_TOPE) {
+                if (!pci_min || base < pci_min) pci_min = base;
+                if (base + t > pci_max) pci_max = base + t;
+            }
         }
         if (cab == 1) {   /* ventanas del puente: memoria (0x20) y prefetchable (0x24, parte de 32 bits) */
             for (uint8_t r = 0x20; r <= 0x24 && n < max; r += 4) {
@@ -144,5 +153,36 @@ uint32_t pci_realoc_bar_baixo(const pci_disp_t *d, int indice, const char *quem)
         return 0;
     }
     klog("[PCI] %s: BAR%d recolocada de %x:%x (alto:bajo) a %x (%u KB)\n", quem, indice, alto, b0 & ~0xFu, nuevo, (uint32_t)(t >> 10));
+    return nuevo;
+}
+
+/* D514: una BAR de memoria que el firmware dejó sin dirección (el LPSS I2C del LIFEBOOK U7411 con el
+ * touchpad: BAR0 = 0). Como pci_assign_unassigned_resources de Linux (drivers/pci/setup-bus.c), pero sin
+ * leer el _CRS del puente raíz: el hueco se busca entre las BAR que ya colocó el firmware (pci_min ..
+ * pci_max), que están dentro de su ventana, sin solapar nada de lo que reúne reunir(). Solo bus 0. */
+uint32_t pci_realoc_bar_atribuir(const pci_disp_t *d, int indice, const char *quem)
+{
+    uint8_t reg = (uint8_t)(0x10 + 4 * indice);
+    uint32_t b0 = pci_le32(d, reg);
+    if (b0 & 1) return 0;
+    bool par64 = (b0 & 6) == 4;
+    if ((b0 & ~0xFu) || (par64 && pci_le32(d, (uint8_t)(reg + 4)))) return 0;   /* ya tiene dirección */
+    if (d->barramento != 0) { klog("[PCI] %s: BAR%d sin direccion detras de un puente: no se coloca\n", quem, indice); return 0; }
+    uint64_t t = tam_bar(d, reg, par64);
+    if (!t || t > 0x1000000ull) { klog("[PCI] %s: tamano de BAR%d no valido\n", quem, indice); return 0; }
+    static rango_t ocup[REALOC_MAX_OCUP];
+    int n = reunir(ocup, REALOC_MAX_OCUP, d, reg);
+    if (!pci_max || pci_min < 0x10000000ull) { klog("[PCI] %s: BAR%d sin direccion y sin BAR de referencia\n", quem, indice); return 0; }
+    uint32_t nuevo = pci_realoc_hueco(ocup, n, t, pci_max, pci_min);
+    if (!nuevo) { klog("[PCI] %s: BAR%d sin direccion y sin hueco entre %x y %x\n", quem, indice, (uint32_t)pci_min, (uint32_t)pci_max); return 0; }
+    uint32_t cmd = pci_le32(d, PCI_COMANDO);
+    pci_escreve32(d, PCI_COMANDO, cmd & ~0x7u);
+    if (par64) pci_escreve32(d, (uint8_t)(reg + 4), 0);
+    pci_escreve32(d, reg, nuevo | (b0 & 0xFu));
+    pci_escreve32(d, PCI_COMANDO, cmd);
+    uint32_t leido = pci_le32(d, reg) & ~0xFu;
+    if (leido != nuevo) { klog("[PCI] %s: BAR%d no acepto %x (lee %x)\n", quem, indice, nuevo, leido); return 0; }
+    klog("[PCI] %s: BAR%d sin direccion: colocada en %x (%u KB; BAR del firmware entre %x y %x)\n", quem, indice, nuevo,
+         (uint32_t)(t >> 10), (uint32_t)pci_min, (uint32_t)pci_max);
     return nuevo;
 }

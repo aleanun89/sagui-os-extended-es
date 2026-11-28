@@ -209,14 +209,14 @@ static void atlas_limpar(void) {
  * var >= 0: jugador; -1: sin color de jugador; -2: loseta del terreno (los huecos toman el color del vecino de la fila,
  * así el borde del rombo nunca muestrea un transparente) */
 static int convertir(const Sprite *s, int var, u32 *o) {
-	int poff = 16 * ((var < 0 ? 0 : var) + 1), tem_pc = 0;
+	int poff = var < 0 ? 16 : poff_color(var), tem_pc = 0;
 	for (int y = 0; y < s->h; ++y) {
 		const u8 *row = s->px + (size_t)y * s->w, *prow = s->pc + (size_t)y * s->w;
 		u32 *d = o + (size_t)y * s->w;
 		for (int x = 0; x < s->w; ++x) {
-			u8 v = row[x];
+			int v = row[x];
 			if (!v) { d[x] = 0; continue; }
-			if (prow[x]) { tem_pc = 1; v = (u8)(v + poff); }
+			if (prow[x]) { tem_pc = 1; v += poff; }
 			u32 c = fb.pal[v];
 			d[x] = (c & 0xffffff) == 0 ? 0x74000000u : (0xff000000u | (c & 0xffffff));
 		}

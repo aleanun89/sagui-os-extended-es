@@ -25,7 +25,8 @@ trap 'limpiar_imagenes; rm -rf "$CONF"' EXIT
 export SAGUI_CONF_EXTRA="$CONF"
 [ "${DEBUG_SIN_ROOT:-0}" = 1 ] && export SAGUI_DEBUG_SIN_ROOT=1
 make priv_descargas
-./gerar_versao.sh --todas --con-input-share --destino "$DESTINO" ${GERAR_OPC:-}
+# DEBUG_GERAR elige las variantes (por omisión todas); p. ej. "--smp --uacpi --ext2" deja solo la persistente SMP + uACPI
+./gerar_versao.sh ${DEBUG_GERAR:---todas} --con-input-share --destino "$DESTINO" ${GERAR_OPC:-}
 {
     echo
     echo "IMAGEN DE DEPURACIÓN: entra por SSH con la clave del PC; no distribuir."

@@ -213,7 +213,8 @@ typedef struct {
 	int16_t x2, y2;               /* segunda casilla (patrulla) */
 } TzOrdem;
 
-enum { TZ_MODO_AGRESSIVO = 0, TZ_MODO_DEFENSIVO = 1, TZ_MODO_QUIETO = 2, TZ_MODO_SEM_FOGO = 4, TZ_MODO_FURTIVO = 8 };
+enum { TZ_MODO_AGRESSIVO = 0, TZ_MODO_DEFENSIVO = 1, TZ_MODO_QUIETO = 2, TZ_MODO_SEM_FOGO = 4, TZ_MODO_FURTIVO = 8,
+       TZ_MODO_CAMINHO = 0x10 /* v8.5.8, solo en TzOrdem.modo de un TZ_O_MOVER: ataca lo que vea por el camino y sigue (Ctrl o Mayús + clic derecho) */ };
 
 /* Estado visible (simulation.rs OrderState): qué dibujo toca (lo traduce la escena a image, image_attack...). */
 enum TzEstadoSim {
@@ -482,6 +483,7 @@ enum TzComandoTipo {
 	TZ_C_COMPRAR,        /* v8.5.6, mercado ids[0] con Jewelry: comprar la joya arg (TzJoia.id) por cuatro veces su valor en oro */
 	TZ_C_ALMA,           /* v8.5.6, piedra del alma ids[0]: arg 0 mata a la unidad ligada (item_kill), 1 la enfurece (item_berserk) */
 	TZ_C_TRIBUTO,        /* v8.5.6: dar al reino arg la cantidad valor del recurso x (recorta a lo que tiene; ventana «Enviar recursos») */
+	TZ_C_SAIR,           /* v8.5.8: edificio o barco ids[0]: la unidad valor (TzId) sale de él (leave_holder, el ojito con guarnición o carga) */
 };
 #define TZ_CMD_FILA   1          /* encolar en vez de sustituir */
 #define TZ_CMD_IDS    64         /* objetos por comando (más: varios comandos) */

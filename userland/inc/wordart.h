@@ -30,4 +30,8 @@ void wordart_tamanho_natural(const char *texto, int estilo, int fam, int est, in
 /* Genera la imagen de l x a píxeles. false = sin memoria. */
 bool wordart_renderizar(const char *texto, int estilo, int fam, int est, int l, int a, imagem_t *saida);
 
+/* Lo mismo con un color de fondo cualquiera (D496), y con canal alfa: *alfa se reserva con aloca (un byte por píxel). */
+bool wordart_renderizar_fondo(const char *texto, int estilo, int fam, int est, int l, int a, uint32_t fondo, imagem_t *saida);
+bool wordart_renderizar_rgba(const char *texto, int estilo, int fam, int est, int l, int a, imagem_t *saida, uint8_t **alfa);
+
 #endif

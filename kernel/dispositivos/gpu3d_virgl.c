@@ -22,6 +22,7 @@
  *     pantalla y su respaldo nunca se separan (el cursor y la vuelta al compositor leen ese respaldo).
  * Solo gpu3d v1 (y presentar): lo que no cabe lo dibuja SaguiGL por software. El kernel no usa coma flotante:
  * los reales que hacen falta se construyen con enteros. */
+#include "vigia.h"
 #include "gpu3d.h"
 #include "virgl.h"
 #include "virtio_gpu.h"
@@ -588,6 +589,7 @@ static void v4_soltar_recurso(unsigned i)
 
 static void v4_soltar_tudo(void)
 {
+    VIGIA_MARCO();   /* D493 */
     if (!pronto) { v4_zerar(); return; }
     for (unsigned i = 1; i < G3D4_RECURSOS; i++) v4_soltar_recurso(i);
     for (unsigned i = 0; i < G3D4_PROGRAMAS; i++) {
@@ -626,6 +628,7 @@ static int v4_preparar(void)
 
 static int v4_caps(gpu3d_v4_caps_t *c)
 {
+    VIGIA_MARCO();   /* D493 */
     if (!pronto) return G3D_FALHA;
     c->bits = G3D4_C_CUBO | (fmt_zs ? G3D4_C_ESTENCIL : 0);
     return G3D_OK;
@@ -633,6 +636,7 @@ static int v4_caps(gpu3d_v4_caps_t *c)
 
 static int v4_programa(unsigned id, const char *vs, unsigned nvs, const char *fs, unsigned nfs)
 {
+    VIGIA_MARCO();   /* D493 */
     (void)nvs; (void)nfs;
     if (!pronto) return G3D_FALHA;
     p4_t *p = &p4[id];
@@ -650,6 +654,7 @@ static int v4_programa(unsigned id, const char *vs, unsigned nvs, const char *fs
 
 static int v4_recurso(const gpu3d_v4_rec_t *g)
 {
+    VIGIA_MARCO();   /* D493 */
     if (!pronto) return G3D_FALHA;
     v4_soltar_recurso(g->id);
     if (!g->larg) return G3D_OK;
@@ -682,6 +687,7 @@ static int v4_recurso(const gpu3d_v4_rec_t *g)
 /* Sube un rectángulo de una cara y nivel por la zona de paso, en tandas de filas que quepan. */
 static int v4_subir(const gpu3d_v4_subir_t *s)
 {
+    VIGIA_MARCO();   /* D493 */
     if (!pronto) return G3D_FALHA;
     r4_t *x = &r4[s->id];
     if (!x->tipo || x->tipo == G3D4_R_ZE) return G3D_NAO;
@@ -702,6 +708,7 @@ static int v4_subir(const gpu3d_v4_subir_t *s)
 
 static int v4_ler(const gpu3d_v4_ler_t *g)
 {
+    VIGIA_MARCO();   /* D493 */
     if (!pronto) return G3D_FALHA;
     r4_t *x = &r4[g->rec];
     if (!x->tipo || x->tipo == G3D4_R_ZE || g->x + g->larg > x->l || g->y + g->alt > x->a) return G3D_NAO;
@@ -752,6 +759,7 @@ static void v4_ordenar_flujo(uint32_t desl, uint32_t bytes, uint32_t id, const u
 
 static int v4_desenhar(const gpu3d_v4_des_t *d)
 {
+    VIGIA_MARCO();   /* D493 */
     if (!pronto) return G3D_FALHA;
     p4_t *pg = &p4[d->programa];
     r4_t *rc = &r4[d->alvo_cor], *rz = d->alvo_ze ? &r4[d->alvo_ze] : NULL;
@@ -909,6 +917,7 @@ static int v4_desenhar(const gpu3d_v4_des_t *d)
 
 static int v4_limpar(const gpu3d_v4_limpar_t *g)
 {
+    VIGIA_MARCO();   /* D493 */
     if (!pronto) return G3D_FALHA;
     r4_t *rc = &r4[g->alvo_cor];
     if (!g->alvo_cor || rc->tipo != G3D4_R_ALVO) return G3D_NAO;
@@ -924,7 +933,16 @@ static int v4_limpar(const gpu3d_v4_limpar_t *g)
     return enviar(false, PRAZO_ORDEN);
 }
 
-static const gpu3d_v4_driver_t v4_driver = { v4_caps, v4_programa, v4_recurso, v4_subir, v4_desenhar, v4_limpar, v4_ler, v4_soltar_tudo };
+static const gpu3d_v4_driver_t v4_driver = {   /* D493: con nombre, nunca por posición */
+    .caps = v4_caps,
+    .programa = v4_programa,
+    .recurso = v4_recurso,
+    .subir = v4_subir,
+    .desenhar = v4_desenhar,
+    .limpar = v4_limpar,
+    .ler = v4_ler,
+    .soltar_tudo = v4_soltar_tudo,
+};
 
 const gpu3d_driver_t gpu3d_virgl = {
     "virgl", v_iniciar, v_alvo, v_limpar, v_textura, v_desenhar, v_esperar, v_ler, v_desligar, v_detalle, v_memoria,

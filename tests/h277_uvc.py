@@ -169,6 +169,16 @@ def anfitrion():
         else:
             verificar("alt 7 ep 1 mps 1023 mult 1" in s and "elegir 1500 -> alt 7" in s, "[fs] 1023 bytes máximos por paquete, sin multiplicador")
         verificar("buscar mjpeg 1280x720 -> 1280x720" in s and "buscar yuy2 1000x600 -> 640x480" in s, f"[{nombre}] elegir el tamaño exacto o el más cercano")
+    verificar("video 1" in s, "la cámara tiene interfaz de vídeo (D519)")
+    # D519: un módem compuesto con IAD (0xEF/2/1, como el Sierra EM7421 1199:90b1) no es una cámara
+    arq = os.path.join(DIR, "modem.desc")
+    iad = struct.pack("<8B", 8, 0x0B, 0, 2, 2, 2, 0, 0)
+    cuerpo = iad + d_interfaz(0, 0, 1, 2, clase=2) + struct.pack("<7B", 7, 5, 0x83, 3, 64, 0, 9) + \
+        d_interfaz(1, 0, 2, 0, clase=10) + struct.pack("<7B", 7, 5, 0x82, 2, 0, 2, 0) + struct.pack("<7B", 7, 5, 0x02, 2, 0, 2, 0) + \
+        d_interfaz(2, 0, 3, 0xFF, clase=0xFF)
+    open(arq, "wb").write(struct.pack("<BBHBBBBB", 9, 2, 9 + len(cuerpo), 3, 1, 0, 0xA0, 250) + cuerpo)
+    s = ejecutar("desc", arq)
+    verificar("video 0" in s and "formatos 0" in s, "un módem compuesto con IAD no tiene interfaz de vídeo: no se toma por cámara (D519)")
     # un descriptor truncado o sin formatos no se acepta (y no rompe nada)
     d = descriptor_camara()
     for cortes in (len(d) // 2, 40, 9, 3):

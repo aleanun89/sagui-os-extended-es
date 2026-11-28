@@ -532,7 +532,7 @@ def parte4():
         g.seek(t0[5][0] * 512)
         g.write(f.read())
     with open(img, "r+b") as f:
-        f.truncate(2048 * MB)                         # la imagen, grabada en un disco de 2 GB
+        f.truncate(3072 * MB)                         # la imagen, grabada en un disco de 3 GB (con SAGUI-RAIZ de 446 MB, en 2 GB se ganaban <1,5 GB)
     with Maquina("h318-ampliar", "ide", imagem=img, snapshot=False) as m:
         m.esperar_serial("ampliar-home: pregunta", 180)
         time.sleep(2)

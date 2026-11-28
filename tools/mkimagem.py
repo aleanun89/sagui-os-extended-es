@@ -88,7 +88,7 @@ OPC_PLANIFICADOR_DESL = 9
 PLANIFICADORES = {"rr": 1, "afinidad": 2, "equilibrio": 3, "prioridad": 4}
 OPC_SGL_SOFTWARE = 32   # solo el motor por software: la GPU no acelera nada (SGL_MOTOR=software, D158)
 # D211: el byte CAB_IRQ_PRUEBA (kernel/inc/irq_rotas.h, IRQ_PRUEBA_*).
-IRQ_PRUEBA = {"prt-errada": 1, "isa-errada": 2, "tormenta": 4}
+IRQ_PRUEBA = {"prt-errada": 1, "isa-errada": 2, "tormenta": 4, "msi-muda": 8}   # D519: msi-muda
 
 
 def irq_prueba_byte(texto):
@@ -245,6 +245,9 @@ def main():
     ap.add_argument("--sem-avx", action="store_true",
                     help="D381: el kernel no enciende AVX (XSAVE y los registros YMM) aunque la CPU lo tenga; todo queda "
                          "como antes (FXSAVE, rutas SSE). Desde el sistema, «kconfig avx=si|no»")
+    ap.add_argument("--sin-msi", action="store_true",
+                    help="D519: ningún dispositivo usa interrupciones por mensaje (MSI/MSI-X): el xHCI y el HDA siguen "
+                         "con su línea INTx o por sondeo, como antes. Desde el sistema, «kconfig msi=si|no»")
     ap.add_argument("--sin-volcado-gpu", action="store_true",
                     help="D387: el búfer de atrás lo copia siempre la CPU a la pantalla, nunca la GPU por la GART "
                          "(desde el sistema, «kconfig volcado_gpu=si|no»)")
@@ -264,6 +267,9 @@ def main():
     ap.add_argument("--gpu-energia-prueba", default="", choices=("", "fallo", "cuelgue"),
                     help="D399, pruebas (con --gpu-energia-simulada): SetEngineClock escribe mal el reloj (fallo) o no "
                          "termina (cuelgue): la capa tiene que volver a los relojes de la BIOS y bloquearse")
+    ap.add_argument("--fb-alto-prueba", action="store_true",
+                    help="D510, pruebas: el cargador UEFI pasa la pantalla del ramfb de QEMU (-device ramfb) a RAM por "
+                         "encima de 4 GB, como el framebuffer de un portátil con la BAR de la GPU arriba (hace falta -m 5G)")
     ap.add_argument("--sesion-sagui", dest="sesion_root", action="store_false",
                     help="lo contrario de --sesion-root (aunque SAGUI_SESION_ROOT=1)")
     ap.add_argument("--uacpi", action="store_true",
@@ -280,7 +286,8 @@ def main():
                          "tdfx: 3dfx Banshee/Voodoo3/Voodoo4/5, D305; mach64: ATI Mach64/Rage, s3: S3 Trio64/ViRGE, D308)")
     ap.add_argument("--irq-prueba", default="",
                     help="D211 (solo pruebas): fallos simulados de la autoprueba de las IRQ, separados por comas: "
-                         "prt-errada (GSI del _PRT equivocada), isa-errada (la entrada ISA no entrega), tormenta (D244: simula una en la IRQ 11 a los 2 s)")
+                         "prt-errada (GSI del _PRT equivocada), isa-errada (la entrada ISA no entrega), tormenta (D244: simula una en la IRQ 11 a los 2 s), "
+                         "msi-muda (D519: el MSI no llega en su autoprueba: vuelta a INTx o sondeo)")
     ap.add_argument("--ne2k-isa", action="store_true",
                     help="D329: sondear tarjetas NE2000 ISA en los puertos 0x300/0x280/0x320/0x340 (apagado por defecto)")
     ap.add_argument("--ne2k-sin-isa", action="store_true", help="D329: sin efecto (el sondeo ISA ya está apagado)")
@@ -534,8 +541,12 @@ def main():
     assert len(cab) == 167, "CAB_GPU_OPC tiene que caer en el byte 167"
     cab += struct.pack("<B", (1 if a.gpu_energia_simulada else 0) |
                        {"": 0, "fallo": 2, "cuelgue": 4}[a.gpu_energia_prueba])   # CAB_GPU_OPC (167, D399): pruebas
+    assert len(cab) == 168, "CAB_VIDEO_OPC tiene que caer en el byte 168"
+    cab += struct.pack("<B", 1 if a.fb_alto_prueba else 0)   # CAB_VIDEO_OPC (168, D510): bit 0 prueba del framebuffer alto
+    assert len(cab) == 169, "CAB_IRQ_OPC tiene que caer en el byte 169"
+    cab += struct.pack("<B", 1 if a.sin_msi else 0)   # CAB_IRQ_OPC (169, D519): bit 0 sin MSI/MSI-X
     # D392: 256-511 = la ranura del kernel de prueba (CAB_PR_*, la escribe «arranque probar»): a cero.
-    # 168-191 libres. 192-255 = CAB_KCONF (D353): lo que guarda «kconfig» desde el sistema;
+    # 170-191 libres. 192-255 = CAB_KCONF (D353): lo que guarda «kconfig» desde el sistema;
     # aquí se deja a cero (preencher_setores): los valores de la imagen son los bits de arriba.
     assert len(cab) <= 192, "la cabecera no puede pisar CAB_KCONF ni la ranura de prueba (D392)"
 

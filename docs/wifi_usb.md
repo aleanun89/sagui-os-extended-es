@@ -16,6 +16,7 @@ Un solo chip Wi-Fi a la vez (el primero que se enciende; los demás se ignoran).
 | Realtek «C» | RTL8188CUS, RTL8188CU, RTL8188RU, RTL8192CU (2T2R) | `0bda:8176`, `0bda:8178`, `0bda:817a`, `0bda:817b`... (80 en total) | el mismo `rtl8188eu.c`, rama de la familia C | `rtl8192cufw_A.bin` (UMC corte A 1T1R) o `rtl8192cufw_TMSC.bin` | experimental |
 | Ralink | RT2870, RT3070, RT3071/RT3072, RT5370 | `148f:2870`, `148f:3070`, `148f:3072`, `148f:5370`... (248 en total) | `kernel/rede/rt2870.c` | `rt2870.bin` | experimental |
 | Atheros AR9271 | AR9271 (ath9k_htc) | `0cf3:9271`, `0cf3:1006`, `13d3:3327`... (13 en total) | **ninguno todavía** | (`htc_9271.fw`, libre, sin integrar) | solo reconocido |
+| Aicsemi AIC8800D80 (Wi-Fi 6 + Bluetooth, FullMAC) | AIC8800D80 («88M80», «AX900», «WIFI6-BW22») | `1111:1111` (CD virtual) -> `a69c:8d80` (ROM) -> `a69c:8d81` | `kernel/rede/aic8800.c` | `aic8800D80/*.bin` (**solo imágenes privadas**: licencia sin aclarar, D499) | experimental: cambio de modo y carga probados (por usbfs) |
 
 Los chips Ralink RT3572, RT3593, RT5392 y RT5592 comparten VID:PID con los anteriores o con sus parientes: el
 sistema los reconoce, enciende el pincho, lee su identificador y dice «todavía sin soporte».
@@ -106,3 +107,68 @@ Lo que falta, y por qué no entró en esta versión:
 
 Es un trabajo del tamaño de los dos drivers anteriores juntos. Hasta entonces el sistema reconoce el pincho, lo
 anota en el registro («reconocido, todavía sin driver») y lo deja quieto.
+
+## Aicsemi AIC8800D80 («88M80», D499)
+
+Pinchos baratos «AX900», «WIFI6-BW22», «WiFi 6 + Bluetooth 5.3». **Experimental.** Lo probado en el pincho real
+(2026-11-27, desde Linux/WSL por usbfs con `tools/aic8800_usbfs.c`, que usa el mismo código que el kernel): el cambio
+de modo y la carga del firmware. Lo FullMAC (búsqueda, conexión, tráfico) y el Bluetooth están escritos pero **sin
+probar**. Lo que hace y por qué está en la D499.
+
+- Se enchufa como un CD (`1111:1111`, «AIC» / «88M80»). SaguiOS le manda la orden de fabricante `FD..F2` y vuelve como
+  `a69c:8d80` (la ROM); le sube el firmware de `/lib/firmware/aic8800D80/` y vuelve como `a69c:8d81` (Wi-Fi + Bluetooth).
+  Cada vez que pierde la corriente vuelve a ser un CD: el sistema repite todo solo (menos de un segundo).
+- **El firmware no va en las imágenes públicas** (su licencia no está aclarada). En una imagen privada lo pone
+  `make priv_descargas` (`tools/aic8800_firmware.sh`). Sin él, el registro dice «falta /lib/firmware/aic8800D80/...».
+- Solo 2,4 GHz, HT a 20 MHz; redes abiertas, WPA y WPA2-Personal (CCMP o TKIP). **Sin WEP ni WPA3** todavía (con una
+  red WPA2/WPA3 mixta se usa WPA2). Necesita un puerto de alta velocidad (USB 2.0 a 480 Mb/s o 3.0).
+- Bluetooth: el del mismo pincho (HCI estándar). Con el EHCI (puertos USB 2.0 de un PC antiguo) solo busca: la recepción
+  ACL la tiene el Wi-Fi; con el xHCI, completo.
+
+### Prueba en hardware real (SaguiOS)
+
+1. Imagen **privada** (lleva el firmware). Arranca y entra. `dmesg | grep -E "WIFI|BT"` no debe decir nada del pincho.
+2. Enchufa el pincho. En unos 3 s, `dmesg | grep -E "WIFI|BT|USB"` debe tener, en este orden:
+   ```
+   [USB] conectado: AIC 88M80 (1111:1111) classe 8 ...
+   [WIFI] 1111:1111 «AIC» «88M80» es el CD virtual del Aicsemi AIC8800 (D499, EXPERIMENTAL): orden de cambio de modo FD..F2
+   [WIFI] AIC8800: CSW 13 bytes, estado 0; debe volver como a69c:8d80
+   [USB] conectado: aicsemi AIC Wlan (a69c:8d80) ...
+   [WIFI] pincho Aicsemi AIC8800D80 (a69c:8d80) EXPERIMENTAL: ...
+   [WIFI] AIC8800: registro del chip f3078820: revisión U03 (07)
+   [WIFI] AIC8800: tabla de parches: 7 secciones, ADID 201940, parche 1e0000, 1 extra; versión «...»
+   [WIFI] AIC8800: fw_adid_8800d80_u02.bin (1708 bytes) -> 201940            (y otros tres ficheros)
+   [WIFI] AIC8800: firmware FullMAC versión 06090101; 154 escrituras, 400 bloques (399 KB); se arranca
+   [WIFI] AIC8800: firmware cargado en ... ms; ...; el pincho vuelve como a69c:8d81
+   [WIFI] pincho retirado
+   [USB] conectado: ... (a69c:8d81) ...
+   [WIFI] AIC8800 FullMAC (a69c:8d81), interfaz 2: datos .../..., mensajes .../..., N endpoints de más
+   [BT] controlador Bluetooth USB (compuesto): ...
+   [WIFI] AIC8800: firmware «...», LMAC ..., MAC xx:xx:..., interfaz 0
+   [WIFI] Aicsemi AIC8800D80 (experimental), MAC ...; EXPERIMENTAL: sin probar en hardware (D499)
+   ```
+   Si se para antes, la última línea dice dónde (`falló en «PASO»: MOTIVO`). Guarda el `dmesg` entero.
+3. `wifi`, `wifi buscar` (lista de redes), `wifi conectar MI_RED clave`, `ping 8.8.8.8`, `curl http://neverssl.com`.
+   Las líneas `[WIFI] AIC8800: SM_CONNECT_IND estado 0 ...` y `[WIFI] conectado (...)` dicen que se asoció y que terminó el
+   saludo. `mensaje XXXX ... sin atender` son avisos del firmware que el driver no conoce: cuéntalos.
+4. `bluetooth` (o el panel): buscar dispositivos.
+
+### Prueba desde Linux nativo (sin SaguiOS)
+
+Con el pincho en un Linux de verdad (no por usbipd: al capturarlo lo resetea y vuelve a la ROM), sin root si hay una
+regla udev `ATTRS{idVendor}=="1111"` y `"a69c"` con `MODE="0666"` (`docs/usb-real.md`) y sin el driver `aic8800` de Linux
+cargado (si no, `usb-storage`/`aic_load_fw` se lo quedan: `sudo modprobe -r usb_storage` o desenchufar y volver a enchufar
+tras la orden):
+
+```
+cc -O1 -o aic8800_usbfs tools/aic8800_usbfs.c
+tools/aic8800_firmware.sh /tmp/aicfw
+./aic8800_usbfs /dev/bus/usb/BBB/DDD cd                # 1111:1111 -> a69c:8d80 (mirar lsusb)
+./aic8800_usbfs /dev/bus/usb/BBB/DDD carregar /tmp/aicfw    # a69c:8d80 -> a69c:8d81
+./aic8800_usbfs /dev/bus/usb/BBB/DDD fmac              # a69c:8d81: MAC, versión
+./aic8800_usbfs /dev/bus/usb/BBB/DDD buscar            # redes cercanas
+```
+
+Con `-v` se ven los bytes de cada mensaje. La salida de `fmac` y `buscar` (y la de `lsusb -v -d a69c:8d81`, que dice los
+endpoints de la interfaz del Wi-Fi) es lo que necesita el depurador.
+

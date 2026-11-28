@@ -2081,6 +2081,17 @@ static bool arara_extensao(const char *c)
     return compara_texto(e, ".arara") == 0;
 }
 
+/* .quati: documentos de maquetación, para Quati (D496). */
+static bool quati_extensao(const char *c)
+{
+    size_t n = tam_texto(c);
+    if (n < 8) return false;
+    char e[7];
+    for (int k = 0; k < 6; k++) e[k] = (char)(c[n - 6 + k] | 0x20);
+    e[6] = 0;
+    return compara_texto(e, ".quati") == 0;
+}
+
 /* .pptx .tcn: presentaciones, para Tucán (D369). */
 static bool tucan_extensao(const char *c)
 {
@@ -2271,6 +2282,7 @@ static void abrir_arquivo(const char *c, const char *nome, int tipo)
         if (pdf_extensao(c)) prog = "visorpdf";   /* .pdf: el Visor de PDF (D138) */
         if (tucan_extensao(c)) prog = "tucan";   /* .pptx .tcn: Tucán (D369) */
         if (arara_extensao(c)) prog = "arara";   /* .arara: Arara (D465) */
+        if (quati_extensao(c)) prog = "quati";   /* .quati: Quati (D496) */
         if (jabuti_extensao(c)) prog = "jabuti";   /* .jbt .blq: Jabuti (D377) */
         if (video_extensao(c)) prog = "reproductor";   /* .avi .mpg .mp4 .m4v: el Reproductor de vídeo (D129) */
         char bin[40];
@@ -3528,7 +3540,7 @@ static void escolha_ver(int idx)
 typedef struct { const char *nome; } app_t;
 static const app_t apps[] = {
     { "editor" }, { "visor" }, { "paint" }, { "markdown" },
-    { "mico" }, { "reproductor" }, { "musica" }, { "visorpdf" }, { "convertir-audio" }, { "tucan" }, { "arara" }, { "jabuti" },
+    { "mico" }, { "reproductor" }, { "musica" }, { "visorpdf" }, { "convertir-audio" }, { "tucan" }, { "arara" }, { "quati" }, { "jabuti" },
 };
 
 /* El programa que abriría este archivo (la asociación por defecto). */
@@ -3561,6 +3573,7 @@ static const char *programa_padrao(const char *c)
     if (pdf_extensao(c)) p = "visorpdf";
     if (tucan_extensao(c)) p = "tucan";      /* D369 */
     if (arara_extensao(c)) p = "arara";      /* D465 */
+    if (quati_extensao(c)) p = "quati";      /* D496 */
     if (video_extensao(c)) p = "reproductor";
     if (nes_extensao(c)) p = "laines";       /* D321 */
     if (sms_extensao(c)) p = "gearsystem";

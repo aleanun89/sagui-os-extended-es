@@ -25,7 +25,7 @@ typedef struct {
     uint32_t gx[EC_MAX], gy[EC_MAX];
     uint8_t  p_menos_2[48], n_menos_2[48];
     uint8_t  n_bytes[48];
-    bool     pronta;
+    volatile bool pronta;
 } curva_t;
 
 typedef struct { uint32_t x[EC_MAX], y[EC_MAX], z[EC_MAX]; } ponto_t;
@@ -68,6 +68,7 @@ static const uint8_t P384_GY[] = {
     0x0a,0x60,0xb1,0xce,0x1d,0x7e,0x81,0x9d,0x7a,0x43,0x1d,0x7c,0x90,0xea,0x0e,0x5f };
 
 static curva_t curvas[2];
+static mutex_t curvas_trava = MUTEX_INICIAL;   /* la preparación perezosa, una vez aunque la pidan dos hilos (D522) */
 
 /* x - 2 em bytes big-endian (x ímpar e > 2: não há empresta-um além do último byte) */
 static void menos_dois(uint8_t *d, const uint8_t *x, unsigned n)
@@ -85,7 +86,9 @@ static const curva_t *curva(int id)
     int k = id == CURVA_P256 ? 0 : id == CURVA_P384 ? 1 : -1;
     if (k < 0) return NULL;
     curva_t *c = &curvas[k];
-    if (c->pronta) return c;
+    if (c->pronta) { atomico_barreira(); return c; }
+    mutex_tomar(&curvas_trava);
+    if (c->pronta) { mutex_largar(&curvas_trava); return c; }
     const uint8_t *p = k ? P384_P : P256_P, *n = k ? P384_N : P256_N, *b = k ? P384_B : P256_B;
     const uint8_t *gx = k ? P384_GX : P256_GX, *gy = k ? P384_GY : P256_GY;
     c->id = id;
@@ -100,7 +103,9 @@ static const curva_t *curva(int id)
     menos_dois(c->p_menos_2, p, c->tam);
     menos_dois(c->n_menos_2, n, c->tam);
     memcpy(c->n_bytes, n, c->tam);
+    atomico_barreira();   /* todo escrito antes de que otro hilo vea «pronta» */
     c->pronta = true;
+    mutex_largar(&curvas_trava);
     return c;
 }
 

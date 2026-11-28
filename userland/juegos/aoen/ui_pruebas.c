@@ -106,6 +106,29 @@ void prueba_paso(int f) {
 		if (f == 4) { select_none(); W.ents[tc].sel = 1; }
 		if (f >= 6 && f < 14) hud_orden_pos(0, &in.mx, &in.my);
 		if (f >= 14) hud_orden_pos(1, &in.mx, &in.my);
+	} else if (!strcmp(p, "bahia")) {
+		/* D494: la vista sobre la bahía de la escena «perlas» (para la captura) */
+		if (f == 3) view_center_on(cx + 17.0f, cy + 3.0f);
+	} else if (!strcmp(p, "perlas")) {
+		if (f == 3) view_center_on(cx + 17.0f, cy + 3.0f);
+		/* D494: se elige un banco de perlas (la ficha enseña el icono de oro, «Banco de perlas» y el oro que queda) */
+		if (f == 4) {
+			select_none();
+			for (int i = 0; i < W.nents; ++i) if (W.ents[i].alive && W.ents[i].type == E_PEARL) { W.ents[i].sel = 1; AOEN_LOG("[AOEN] prueba perlas: banco %d con %d de oro", i, (int)W.ents[i].amount); break; }
+		}
+		if (f == 8) { for (int i = 0; i < W.nents; ++i) if (W.ents[i].alive && W.ents[i].type == E_PEARL) { float x = W.ents[i].x, y = W.ents[i].y; raton_en_mundo(x, y); break; } }
+	} else if (!strcmp(p, "muelle")) {
+		/* D494: el muelle ofrece las dos mejoras de los barcos de pesca (ayuda con coste y efecto); el clic investiga la primera y la
+		 * segunda queda gris hasta tener la edad */
+		int muelle = -1;
+		for (int i = 0; i < W.nents; ++i) if (W.ents[i].alive && W.ents[i].type == E_DOCK && W.ents[i].owner == W.human) { muelle = i; break; }
+		if (f == 3) view_center_on(cx + 14.0f, cy + 4.0f);
+		if (f == 4 && muelle >= 0) { select_none(); W.ents[muelle].sel = 1; }
+		int r = hud_orden_de("Investigar Redes de lino trenzado"), c = hud_orden_de("Investigar Cascos de cedro y buzos de apnea");
+		if (f == 8 && r >= 0) hud_orden_pos(r, &in.mx, &in.my);
+		if (f == 14 && r >= 0) in.mclick = 1;
+		if (f == 18 && c >= 0) hud_orden_pos(c, &in.mx, &in.my);
+		if (f == 40) AOEN_LOG("[AOEN] prueba muelle: botones redes=%d cascos=%d, redes investigándose=%d", r, c, muelle >= 0 && W.ents[muelle].tech_cur == T_FISH_NETS + 1);
 	} else if (!strcmp(p, "reunion")) {
 		if (f == 4) { select_none(); W.ents[tc].sel = 1; }
 		if (f == 7) { raton_en_mundo(cx + 5, cy + 3); in.rclick = 1; }
@@ -171,6 +194,35 @@ void prueba_paso(int f) {
 		if (f == 19) { c_obra = hud_cursor(&dx, &dy); placing = E_TYPE_COUNT; }
 		if (f == 20) AOEN_LOG("[AOEN] prueba cursor: ataque=%d oro=%d obra=%d (atacar=%d oro=%d prohibido=%d)", c_ataque, c_oro, c_obra, CUR_ATACAR, CUR_ORO, CUR_PROHIBIDO);
 		if (f >= 21 && mina >= 0) raton_en_mundo(W.ents[mina].x, W.ents[mina].y - 0.3f);
+	} else if (!strcmp(p, "muro")) {
+		/* D530: cuatro aldeanos eligen «Muro» y arrastran con el ratón: una línea recta de 8 tramos y, desde su final, otra de 5 en
+		 * perpendicular (una esquina). Al acabar, el registro cuenta las piezas por clase. */
+		static int g0 = -1;
+		if (g0 < 0) g0 = f;
+		int g = f - g0, bx = (int)floorf(cx) + 4, by = (int)floorf(cy) + 5;
+		if (g == 3) {
+			select_none();
+			for (int k = 0; k < 4; ++k) { int i = dev_place(E_VILLAGER, W.human, cx + 3 + k * 0.6f, cy + 3); if (i >= 0) W.ents[i].sel = 1; }
+			W.pl[W.human].res[RES_STONE] += 500;
+			/* despeja el rectángulo del muro (árboles, minas): el mapa de prueba no tiene por qué dejarlo libre */
+			for (int i = 0; i < W.nents; ++i) {
+				Entity *r = &W.ents[i];
+				if (r->alive && is_resource(r->type) && r->x >= bx - 1 && r->x < bx + 10 && r->y >= by - 6 && r->y < by + 2) r->alive = 0;
+			}
+			for (int j = by - 5; j <= by + 1; ++j) for (int i = bx - 1; i <= bx + 9; ++i)
+				if (i > 0 && j > 0 && i < W.w - 1 && j < W.h - 1) { W.tile[j * W.w + i] = TILE_GRASS; W.block[j * W.w + i] = 0; }
+			if (W.pl[W.human].age < AGE_TOOL) W.pl[W.human].age = AGE_TOOL;
+			placing = E_WALL;
+		}
+		if (g == 5) { raton_en_mundo(bx + 0.5f, by + 0.5f); in.mpressed = 1; in.mdown = 1; in.mdx = in.mx; in.mdy = in.my; }
+		if (g > 5 && g < 9) { raton_en_mundo(bx + 0.5f + (g - 5) * 2.0f, by + 0.5f); in.mdown = 1; }
+		if (g == 9) { raton_en_mundo(bx + 7.5f, by + 0.5f); in.mdown = 0; in.mclick = 1; }
+		if (g == 12) placing = E_WALL;
+		if (g == 14) { raton_en_mundo(bx + 7.5f, by + 0.5f); in.mpressed = 1; in.mdown = 1; in.mdx = in.mx; in.mdy = in.my; }
+		if (g > 14 && g < 18) { raton_en_mundo(bx + 7.5f, by + 0.5f - (g - 14) * 1.5f); in.mdown = 1; }
+		if (g == 18) { raton_en_mundo(bx + 7.5f, by - 4.5f); in.mdown = 0; in.mclick = 1; }
+		if (g > 18) placing = E_TYPE_COUNT;
+		if (g > 18) raton_en_mundo(bx + 3.5f, by + 3.5f);
 	} else if (!strcmp(p, "teclas")) {
 		if (f == 5) in.key[SDL_SCANCODE_F1] = 1;   /* la ayuda de teclas */
 	} else if (!strcmp(p, "pausa")) {

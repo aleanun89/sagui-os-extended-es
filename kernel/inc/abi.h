@@ -1229,7 +1229,7 @@ typedef struct {
     unsigned short efetivo;      /* el de este arranque (el gobernador: el de ahora) */
     unsigned short proximo;      /* el del siguiente arranque: el guardado o, sin él, el de la imagen */
 } info_kconf_t;
-#define INFO_GPU3D_CTL    74  /* (op, 0): 0 = apagar, 1 = encender (lotes), 2 = encender con las órdenes en el anillo; D358: 3/4 = como 1/2 con RAM en el GTT (Intel Gen3); D406: 5/6 = como 1/2 sin la GART que las R7xx confirmadas encienden solas */
+#define INFO_GPU3D_CTL    74  /* (op, 0): 0 = apagar, 1 = encender (lotes), 2 = encender con las órdenes en el anillo; D358: 3/4 = como 1/2 con RAM en el GTT (Intel Gen3); D406: 5/6 = como 1/2 sin la GART que las R7xx confirmadas encienden solas; D493: 7/8 = depuración del 3D no/sí */
 
 /* Captura de sonido / micrófono (D292). Una sola llamada, como la cámara: info_sistema(INFO_CAPTURA,
  * &info_captura_t, sizeof). El campo "orden" dice qué se pide; el resultado va también en "resultado".
@@ -1805,6 +1805,13 @@ typedef struct {
 #define G3D4_C_V4        0x01u   /* el driver sabe v4 */
 #define G3D4_C_ESTENCIL  0x02u   /* un recurso Z/esténcil puede llevar esténcil de 8 bits */
 #define G3D4_C_CUBO      0x04u   /* texturas cubo */
+/* D490/D491: gpu3d_v4_caps_t.formato = el formato de los sombreadores que espera V4_PROGRAMA, y formato_info lo que
+ * ese formato necesite saber. Un solo mecanismo para todos los drivers (la libsgl elige el traductor por él,
+ * sgl2_gpu.c): un driver que no lo toca deja 0 = TGSI en texto (VirGL, D480), como antes de existir el campo. */
+#define G3D4_FMT_TGSI    0u      /* TGSI en texto (VirGL; sgl_tgsi.c) */
+#define G3D4_FMT_R600    1u      /* código de las R6xx/R7xx (D491; kernel/inc/r600_v4.h, sgl_r600.c); formato_info = R6V4_CAPS_* */
+#define G3D4_FMT_R500    2u      /* código de las R5xx (D490; gpu3d_r5_prog_t aquí abajo, sgl_r500.c); formato_info = 0 */
+#define G3D4_FMT_INTEL   3u      /* D518: ISA de las EU de Intel Gen9/Gen12 (kernel/inc/intel_v4.h, sgl_intel.c); formato_info = la generación */
 typedef struct {
     unsigned int versao;        /* 4 */
     unsigned int bits;          /* G3D4_C_* */
@@ -1812,8 +1819,33 @@ typedef struct {
     unsigned int max_recursos;
     unsigned int max_programas;
     unsigned int max_bytes;     /* G3D4_BYTES_MAX o menos */
-    unsigned int reservado[10];
+    unsigned int formato;       /* D490/D491: G3D4_FMT_* (lo que espera V4_PROGRAMA); 0 = TGSI en texto (VirGL) */
+    unsigned int formato_info;  /* D491: lo que necesita el traductor de ese formato (R600: familia, R6V4_CAPS_*) */
+    unsigned int reservado[8];
 } gpu3d_v4_caps_t;
+/* D490: con formato G3D4_FMT_R500 los dos «textos» de V4_PROGRAMA son el código de la R500 ya traducido por la libsgl
+ * (sgl_r500.c): una cabecera gpu3d_r5_prog_t, detrás las palabras (4 por instrucción del PVS, 6 por instrucción del US)
+ * y un byte 0 al final (la capa lo exige). El driver lo comprueba entero antes de aceptarlo (r500_v4.h). */
+#define G3D4_R5_MAGIA_VS  0x53563552u   /* "R5VS" */
+#define G3D4_R5_MAGIA_FS  0x53463552u   /* "R5FS" */
+#define G3D4_R5_VERSAO    1
+#define G3D4_R5_VS_INST   1024           /* el PVS de la R500 */
+#define G3D4_R5_FS_INST   512            /* el US de la R500 */
+#define G3D4_R5_VS_TEMPS  32
+#define G3D4_R5_FS_TEMPS  128
+#define G3D4_R5_CONSTS    256
+#define G3D4_R5_VARYINGS  8              /* coordenadas que interpola el RS (4 componentes cada una) */
+typedef struct {
+    unsigned int magia, versao;
+    unsigned int n;             /* instrucciones */
+    unsigned int temps;         /* VS: temporales que usa; FS: el mayor registro que usa + 1 (incluidas las entradas del RS) */
+    unsigned int consts;        /* vectores de constantes que lee: el dibujo tiene que dar al menos estos (unif[etapa]) */
+    unsigned int nent;          /* VS: atributos (entradas 0 .. nent - 1); FS: coordenadas que interpola (las del VS) */
+    unsigned int amost;         /* FS: bits de las unidades de textura que lee */
+    unsigned int cubo;          /* FS: de esas, las que se leen como cubo */
+    unsigned int ntc;           /* coordenadas interpoladas: las que escribe el VS (salidas 3 ..) y lee el FS (registros 2 ..) */
+    unsigned int reservado[7];
+} gpu3d_r5_prog_t;
 typedef struct { unsigned int vs, nvs, fs, nfs; } gpu3d_v4_prog_t;     /* TGSI en texto; n incluye el 0 final */
 #define G3D4_R_TEX2D  1         /* textura 2D con niveis niveles */
 #define G3D4_R_CUBO   2         /* textura cubo (6 caras) */
@@ -1916,6 +1948,7 @@ typedef struct {
 #define GPU3D_VAR_ANEL      0x01  /* órdenes en el anillo (pedido, o el lote no se ejecutaba) */
 #define GPU3D_VAR_GTT       0x02  /* destino en la RAM del sistema mapeada en el GTT (Intel Gen3) */
 #define GPU3D_VAR_GTT_TEX   0x04  /* y también las texturas */
+#define GPU3D_VAR_DEPURAR   0x80  /* D493: la depuración del 3D (vigía de la pila, volcados) está encendida */
 
 #define GPU3D_N_PROVAS 8
 /* info_gpu3d_prova_t.versao de entrada (bits; D390). 2 sigue siendo «con detalle». */
@@ -1985,6 +2018,8 @@ typedef struct {
 #define IRQ_VIA_PIC     0  /* sin IOAPIC: el 8259 de siempre */
 #define IRQ_VIA_IOAPIC  1  /* por el IOAPIC */
 #define IRQ_VIA_MISTA   2  /* con el IOAPIC activo, la línea entra por el 8259 (vuelta atrás de la autoprueba) */
+#define IRQ_VIA_MSI     3  /* D519: por mensaje (MSI) al APIC; gsi = el vector, atendidas = las del vector */
+#define IRQ_VIA_MSIX    4  /* D519: por mensaje (MSI-X) */
 #define IRQ_PROVA_NADA  0  /* sin autoprueba (el dispositivo no sabe provocar una interrupción) */
 #define IRQ_PROVA_OK    1  /* la interrupción provocada llegó */
 #define IRQ_PROVA_PIC   2  /* no llegó por el IOAPIC; por el 8259 sí */
@@ -2070,6 +2105,12 @@ typedef struct {
 #define BT_OLVIDAR       6   /* (indice) -> 0: desconecta y borra la clave; pide administrador */
 #define BT_CONFIRMAR     7   /* (1 = coincide, 0 = no) -> 0: contesta a la comparación numérica; pide administrador */
 #define BT_ENERGIA       8   /* (1 = encender, 0 = apagar) -> 0; pide administrador */
+#define BT_ADAPTADORES   9   /* (adapt_bt_t[], n) -> cuántos: los controladores enchufados (D516, varios a la vez) */
+#define BT_USAR         10   /* (número hciN) -> 0: ese controlador pasa a tener la pila; pide administrador (D516) */
+/* Estados de un controlador (adapt_bt_t.estado, D516) */
+#define BTAD_A_ESPERA 1   /* enchufado, sin la pila */
+#define BTAD_A_ATIVO  2   /* el que se usa */
+#define BTAD_A_FALHOU 3   /* su firmware o su inicio fallaron (bluetooth usar N lo reintenta) */
 /* Estados del adaptador (info_bt_t.estado) */
 #define BTA_SEM_ADAPTADOR 0
 #define BTA_INICIANDO     1
@@ -2124,6 +2165,16 @@ typedef struct disp_bt {
     char           nome[32];
     char           erro[48];       /* por qué falló el último intento ("" = ninguno) */
 } disp_bt_t;
+
+typedef struct adapt_bt {       /* D516 */
+    unsigned char  numero;         /* N de hciN (el hueco: fijo mientras siga enchufado) */
+    unsigned char  estado;         /* BTAD_A_* */
+    unsigned char  composto;       /* Bluetooth de un compuesto con Wi-Fi (AIC8800) */
+    unsigned char  reservado;
+    unsigned short vid, pid;
+    char           nome[40];
+    char           motivo[64];     /* por qué falló ("" = nada) */
+} adapt_bt_t;
 
 /* SIS_SOCKET */
 #define SOCK_TCP 1
@@ -2261,7 +2312,7 @@ typedef struct info_wifi {
     unsigned char  seguranca;
     unsigned char  taxa_mbps;      /* tasa de datos actual (Mb/s; 5 = 5,5) */
     unsigned char  detalhe;        /* WIFI_DET_* de la conexión (D220) */
-    unsigned char  reservado[1];
+    unsigned char  fullmac;                /* 1 = FullMAC (AIC8800): la tasa, las balizas y los sondeos los lleva el firmware */
     char           erro[80];       /* el último problema ("" = ninguno) */
     unsigned int   redes;          /* de la última búsqueda */
     unsigned int   rx_quadros, tx_quadros, balizas, erros_usb;
@@ -2280,6 +2331,7 @@ typedef struct info_wifi {
     unsigned char  sgi;                    /* 1 = GI corto (400 ns) en el envío */
     unsigned char  rx_cola, tx_cola;       /* transferencias de cada cola USB (0 = una cada vez, D215) */
     unsigned char  rx_en_vuelo, tx_en_vuelo;   /* armadas o sin terminar ahora mismo */
+    unsigned int   ind_ignoradas;          /* FullMAC: avisos del firmware sin interés (MM 0x004f...) atendidos en silencio */
 } info_wifi_t;
 
 /* SIS_BLOQUEO (D218). La tabla la compila el programa «bloqueo» en
@@ -2950,6 +3002,7 @@ typedef struct {
 #define PAINEL_TIPO_SYNAPTICS 1
 #define PAINEL_TIPO_ALPS      2
 #define PAINEL_TIPO_ELANTECH  3
+#define PAINEL_TIPO_I2C       4   /* D514: HID over I2C (panel de precisión o modo ratón) */
 typedef struct {
     unsigned int  versao;          /* 1 */
     /* las opciones (se leen y se escriben) */

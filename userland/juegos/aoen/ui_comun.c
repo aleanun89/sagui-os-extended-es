@@ -357,6 +357,25 @@ static void icono_dibujado(int id) {
 	case IC_SOLDADO: ic_espada(0.2f, 0.2f, 0.72f, 0.72f, acero); ic_escudo(0.38f, 0.55f, 0.36f, gfx_rgb(160, 40, 30), oro); break;
 	case IC_RECURSOS: ip_circ(0.35f, 0.6f, 0.2f, oro); ip_circ(0.62f, 0.45f, 0.2f, gfx_rgb(170, 170, 175)); break;
 	case IC_MILITAR: ic_espada(0.15f, 0.15f, 0.7f, 0.7f, acero); ic_espada(0.85f, 0.15f, 0.3f, 0.7f, acero); break;
+	case IC_REDES: {   /* D494: una red de lino trenzado con un pez atrapado y las boyas arriba */
+		u32 lino = gfx_rgb(222, 205, 150), nudo = gfx_rgb(160, 130, 80), pez = gfx_rgb(150, 205, 235);
+		ip_fill(0.1f, 0.12f, 0.8f, 0.06f, nudo);
+		for (int k = 0; k < 4; ++k) ip_circ(0.2f + k * 0.2f, 0.12f, 0.06f, gfx_rgb(235, 90, 60));
+		for (int k = 0; k <= 4; ++k) { float x = 0.12f + k * 0.19f; ip_linea(x, 0.18f, x + 0.08f, 0.88f, 0.045f, lino); ip_linea(x + 0.08f, 0.18f, x, 0.88f, 0.045f, lino); }
+		for (int k = 1; k <= 4; ++k) ip_linea(0.12f, 0.18f + k * 0.14f, 0.88f, 0.18f + k * 0.14f, 0.04f, lino);
+		ip_circ(0.46f, 0.55f, 0.15f, pez); ip_tri(0.58f, 0.55f, 0.75f, 0.42f, 0.75f, 0.68f, pez); ip_circ(0.4f, 0.52f, 0.025f, gfx_rgb(20, 30, 50));
+		break;
+	}
+	case IC_CASCOS: {   /* D494: casco de cedro con un buzo bajo el agua (burbujas) */
+		u32 cedro = gfx_rgb(176, 108, 58), cedro_c = gfx_rgb(210, 150, 90), agua = gfx_rgb(60, 130, 200), burb = gfx_rgb(200, 235, 250);
+		ip_fill(0.05f, 0.62f, 0.9f, 0.3f, agua);
+		ip_tri(0.1f, 0.4f, 0.9f, 0.4f, 0.78f, 0.66f, cedro); ip_tri(0.1f, 0.4f, 0.78f, 0.66f, 0.22f, 0.66f, cedro);
+		ip_fill(0.1f, 0.38f, 0.8f, 0.05f, cedro_c);
+		ip_fill(0.46f, 0.1f, 0.04f, 0.3f, gfx_rgb(120, 80, 40)); ip_tri(0.5f, 0.12f, 0.5f, 0.36f, 0.76f, 0.34f, gfx_rgb(235, 225, 200));
+		ip_circ(0.3f, 0.78f, 0.07f, burb); ip_circ(0.42f, 0.7f, 0.045f, burb); ip_circ(0.5f, 0.84f, 0.04f, burb);
+		ip_circ(0.68f, 0.8f, 0.08f, gfx_rgb(255, 250, 250)); ip_circ(0.66f, 0.78f, 0.03f, gfx_rgb(200, 205, 225));   /* la perla que busca el buzo */
+		break;
+	}
 	default: ip_circ(0.5f, 0.5f, 0.3f, crema); break;
 	}
 }
@@ -434,6 +453,7 @@ int coste_linea(int x, int y, const int *coste, int faltan_marca) {
 
 /* iconos de unidades, edificios y mejoras en los datos originales */
 Sprite *icono_unidad(EntType t) {
+	if (arte_icono(t)) return arte_icono(t);   /* D495: arte libre del Galeón */
 	static const struct { EntType t; int icon; } ul[] = {
 		{ E_VILLAGER, 0 }, { E_CLUBMAN, 2 }, { E_AXEMAN, 3 }, { E_SHORTSWORD, 4 }, { E_BOWMAN, 6 }, { E_IMPBOW, 7 }, { E_CHARIOT, 10 },
 		{ E_SCOUT, 31 }, { E_CAVALRY, 11 }, { E_HEAVYCAV, 11 }, { E_HOPLITE, 16 }, { E_PRIEST, 1 },
@@ -446,6 +466,7 @@ Sprite *icono_unidad(EntType t) {
 }
 
 Sprite *icono_edificio(EntType t) {
+	if (arte_icono(t)) return arte_icono(t);   /* D495: arte libre del Castillo y la Torre de bombardeo */
 	static const struct { EntType t; int icon; } bl[] = {
 		{ E_TOWN_CENTER, 12 }, { E_HOUSE, 15 }, { E_BARRACKS, 3 }, { E_GRANARY, 11 }, { E_STORAGE, 28 }, { E_FARM, 10 }, { E_TOWER, 26 },
 		{ E_ARCHERY, 1 }, { E_STABLE, 25 }, { E_TEMPLE, 31 }, { E_ACADEMY, 0 }, { E_GOVERNMENT, 19 }, { E_MARKET, 21 }, { E_SIEGE, 9 },
@@ -458,9 +479,9 @@ Sprite *icono_edificio(EntType t) {
 Sprite *icono_mejora(int tech) {
 	/* cuadros de INTERFAC 50729 elegidos por el dibujo (las mejoras de AoEN no son las mismas que las del original) */
 	static const int fr[T_COUNT] = {
-		72, 73, 17, 90, 91, 37, 40, 56, 59, 53, 51, 39, 9, 65, 10, 66, 21, 22, 54, 75, 5, 14, 13, 88, 34, 87, 64,
+		72, 73, 17, 90, 91, 37, 40, 56, 59, 53, 51, 39, 9, 65, 10, 66, 21, 22, 54, 75, 5, 14, 13, 88, 34, 87, 64, 0, 0, 11,   /* los dos ceros: Redes y Cascos (D494), con icono propio */
 	};
-	if (tech < 0 || tech >= T_COUNT) return NULL;
+	if (tech < 0 || tech >= T_COUNT || tech == T_FISH_NETS || tech == T_FISH_HULLS) return NULL;   /* las del Muelle (D494) tienen icono propio: IC_REDES e IC_CASCOS */
 	return iface_frame(50729, fr[tech], 30);
 }
 

@@ -867,6 +867,24 @@ static int bars_memoria(const pci_disp_t *d, uint32_t *base, int max)
     return n;
 }
 
+/* D500/D510: la tarjeta que tiene la pantalla cuando está por encima de 4 GB: la dueña de la BAR de memoria de 64
+ * bits de base más alta que no pasa de la pantalla (como mucho 512 MB por debajo). Solo lee el PCI. */
+static int dona_da_tela_alta(const pci_disp_t *v, int n, uint64_t fb)
+{
+    int dona = -1;
+    uint64_t melhor = 0;
+    for (int i = 0; i < n; i++)
+        for (uint8_t r = 0x10; r <= 0x20; r += 4) {
+            uint32_t lo = pci_le32(&v[i], r);
+            if ((lo & 1) || ((lo >> 1) & 3) != 2) continue;
+            uint64_t b = ((uint64_t)pci_le32(&v[i], (uint8_t)(r + 4)) << 32) | (lo & ~0xFu);
+            r += 4;
+            if (b && b <= fb && fb - b < 0x20000000u && (dona < 0 || b > melhor)) { dona = i; melhor = b; }
+        }
+    if (dona >= 0 && !(pci_le32(&v[dona], 0x04) & 0x02)) return -1;
+    return dona;
+}
+
 /* Qué tarjeta de vídeo tiene la pantalla del VBE, solo leyendo el espacio de
  * configuración del PCI (sin tocar ningún registro de ninguna GPU): la dueña del
  * BAR de memoria de base más alta que no pasa de vesa_fb (como mucho 512 MB por
@@ -927,13 +945,67 @@ static bool preparar_zona(void)
     bool cabe = tela.memoria >= tela.pitch * (uint32_t)(tela.alt + A);
     if (drv->fora_da_tela && cabe) {
         zona_y = tela.alt;
-        if (!zona) zona = (uint8_t *)janela_mapear_tipo(tela.fb_fisico + tela.pitch * (uint32_t)zona_y,
+        /* D531: con la dirección entera (fb_fis64 = fb_fisico por debajo de 4 GB; por encima, con PAE). */
+        if (!zona) zona = (uint8_t *)janela_mapear_tipo(tela.fb_fis64 + tela.pitch * (uint32_t)zona_y,
                                                           tela.pitch * (uint32_t)A, PG_PCD | PG_PWT);
     } else {
         zona_y = tela.alt - A;
         zona = video_placa() + tela.pitch * (uint32_t)zona_y;
     }
     return zona != NULL;
+}
+
+/* D500/D510: con la pantalla alta, apunta qué tarjeta de la tabla la tiene (para acel2d_placa), sin elegir driver.
+ * D531: si su driver sabe de 64 bits (tela_alta), acel2d_iniciar lo elige como con la pantalla baja. */
+static const acel_placa_t *alta_placa;
+static pci_disp_t alta_disp;
+static bool alta_achada;            /* D531: alguna tarjeta (de la tabla o no) tiene la pantalla: alta_disp */
+static void tela_alta_identificar(void)
+{
+    pci_disp_t v[8];
+    int n = 0;
+    static const uint8_t subclasses[] = { 0x00, 0x01, 0x02, 0x80 };
+    for (int k = 0; k < 4 && n < 8; k++) n += pci_procurar_classe(0x03, subclasses[k], v + n, 8 - n);
+    int d = dona_da_tela_alta(v, n, tela.fb_fis64);
+    alta_placa = NULL;
+    alta_achada = false;
+    if (d < 0) { klog("[ACEL2D] pantalla alta: ninguna tarjeta la tiene en una BAR de 64 bits\n"); return; }
+    alta_achada = true; alta_disp = v[d];
+    for (int k = 0; k < N_PLACAS; k++)
+        if (placas[k].fab == v[d].fabricante && v[d].modelo >= placas[k].de && v[d].modelo <= placas[k].ate) {
+            alta_placa = &placas[k]; alta_disp = v[d];
+            break;
+        }
+    klog("[ACEL2D] pantalla alta (%x%08x): es de la tarjeta %04x:%04x%s\n", (uint32_t)(tela.fb_fis64 >> 32), (uint32_t)tela.fb_fis64,
+         v[d].fabricante, v[d].modelo, alta_placa ? " (de la tabla: el 3D puede preguntar por ella)" : "");
+}
+
+/* D531: con la pantalla alta, ¿se puede elegir el driver 2D de su tarjeta? Solo si sabe de 64 bits (tela_alta) y
+ * cuadra con lo pedido; si no, «pq» dice por qué (sin tocar la tarjeta). */
+static bool tela_alta_usavel(int pedido, char *pq, int n)
+{
+    if (!alta_achada) { snformatar(pq, (size_t)n, "ninguna tarjeta la tiene en una BAR de 64 bits"); return false; }
+    uint16_t fab = alta_disp.fabricante, mod = alta_disp.modelo;
+    if (!alta_placa) {
+        const char *fam = NULL, *porque = NULL;
+        int g = fab == 0x8086 ? intel_familia_sem_2d(mod, &fam, &porque) : 0;
+        if (g) snformatar(pq, (size_t)n, "la tarjeta %04x:%04x (Intel Gen%d, %s): %s", fab, mod, g, fam, porque);
+        else snformatar(pq, (size_t)n, "la tarjeta %04x:%04x no es de una familia con acelerador", fab, mod);
+        return false;
+    }
+    if (!alta_placa->drv->tela_alta) {
+        if (alta_placa->drv == &acel_intel)
+            snformatar(pq, (size_t)n, "Intel Gen%d (%04x:%04x): 2D por GPU sin hacer con la pantalla alta (driver de 32 bits, "
+                       "anillo heredado)", alta_placa->geracao, fab, mod);
+        else
+            snformatar(pq, (size_t)n, "el driver 2D %s (%04x:%04x) es de 32 bits", alta_placa->drv->nome, fab, mod);
+        return false;
+    }
+    if (pedido != ACEL2D_AUTO && alta_placa->drv->modo != pedido) {
+        snformatar(pq, (size_t)n, "se pidio el acelerador %s y la pantalla es de la tarjeta %04x:%04x", nome_modo(pedido), fab, mod);
+        return false;
+    }
+    return true;
 }
 
 void acel2d_iniciar(void)
@@ -945,6 +1017,7 @@ void acel2d_iniciar(void)
     if (seguro) pedido = ACEL2D_CPU;
     if (!video_ativo()) { snformatar(motivo, sizeof motivo, "sin modo grafico"); return; }
     tela.fb_fisico = info_boot.vesa_fb;
+    tela.fb_fis64 = video_fb_alto() ? video_fb_alto() : info_boot.vesa_fb;
     tela.pitch = video_pitch();
     tela.larg = (int)video_largura();
     tela.alt = (int)video_altura();
@@ -954,6 +1027,22 @@ void acel2d_iniciar(void)
         snformatar(motivo, sizeof motivo, seguro ? "modo seguro de la aceleracion: la CPU hace todo" : "la opcion de arranque pide la CPU (--sin-acel2d)");
         klog("[ACEL2D] desactivado: %s\n", motivo);
         return;
+    }
+    /* D510: la pantalla por encima de 4 GB (mapeada con PAE): casi todos los drivers 2D cuentan con direcciones de
+     * 32 bits (tela.fb_fisico, la apertura, los BAR). D531: los que saben de 64 (tela_alta: Intel Gen9-12 por
+     * execlists) se eligen como siempre, con fb_fisico a 0 y la dirección en fb_fis64; los demás, la CPU con el
+     * motivo. */
+    if (video_fb_alto()) {
+        tela.bytes_px = video_formato_direto() ? 4 : (int)(video_bpp() + 7) / 8;
+        tela_alta_identificar();
+        char pq[96];
+        if (!tela_alta_usavel(pedido, pq, sizeof pq)) {
+            snformatar(motivo, sizeof motivo, "la pantalla esta por encima de 4 GB (D510): %s: copia la CPU", pq);
+            klog("[ACEL2D] CPU: %s\n", motivo);
+            return;
+        }
+        klog("[ACEL2D] pantalla alta: el driver %s sabe de 64 bits (D531): se elige como con la pantalla baja\n",
+             alta_placa->drv->nome);
     }
     /* D305: además de 32 bits 0x00RRGGBB, 24 bits 0xRRGGBB empaquetado y RGB565, pero estos dos
      * solo con un acelerador que los acepte (se mira al elegirlo, más abajo). */
@@ -980,15 +1069,29 @@ void acel2d_iniciar(void)
     for (int i = 0; i < n; i++)
         klog("[ACEL2D] tarjeta de video %04x:%04x en %u:%u.%u (clase 03%02x)\n", v[i].fabricante, v[i].modelo,
              v[i].barramento, v[i].dispositivo, v[i].funcao, v[i].subclasse);
-    /* Solo se mira la que tiene la pantalla, y solo si es de una familia de la tabla. */
-    int d = dona_da_tela(v, n, tela.fb_fisico);
+    /* Solo se mira la que tiene la pantalla, y solo si es de una familia de la tabla. D531: con la pantalla alta, la
+     * que encontró tela_alta_identificar (BAR de 64 bits). */
+    int d = -1;
+    if (video_fb_alto()) {
+        for (int i = 0; i < n && d < 0; i++)
+            if (v[i].barramento == alta_disp.barramento && v[i].dispositivo == alta_disp.dispositivo &&
+                v[i].funcao == alta_disp.funcao) d = i;
+    } else d = dona_da_tela(v, n, tela.fb_fisico);
     if (d < 0) {
-        snformatar(motivo, sizeof motivo, "ninguna tarjeta de video tiene la pantalla (%x) en sus BAR: copia la CPU",
-                   tela.fb_fisico);
+        if (video_fb_alto())
+            snformatar(motivo, sizeof motivo, "ninguna tarjeta de video tiene la pantalla (%x%08x) en sus BAR: copia la CPU",
+                       (uint32_t)(tela.fb_fis64 >> 32), (uint32_t)tela.fb_fis64);
+        else
+            snformatar(motivo, sizeof motivo, "ninguna tarjeta de video tiene la pantalla (%x) en sus BAR: copia la CPU",
+                       tela.fb_fisico);
         klog("[ACEL2D] CPU: %s\n", motivo);
         return;
     }
-    klog("[ACEL2D] la pantalla (%x) es de la tarjeta %04x:%04x\n", tela.fb_fisico, v[d].fabricante, v[d].modelo);
+    if (video_fb_alto())   /* D531: la dirección entera; por debajo de 4 GB, el formato de siempre (h161, h226) */
+        klog("[ACEL2D] la pantalla (%x%08x) es de la tarjeta %04x:%04x\n", (uint32_t)(tela.fb_fis64 >> 32), (uint32_t)tela.fb_fis64,
+             v[d].fabricante, v[d].modelo);
+    else
+        klog("[ACEL2D] la pantalla (%x) es de la tarjeta %04x:%04x\n", tela.fb_fisico, v[d].fabricante, v[d].modelo);
     for (int k = 0; k < N_PLACAS; k++) {
         const acel_placa_t *p = &placas[k];
         if (p->fab != v[d].fabricante || v[d].modelo < p->de || v[d].modelo > p->ate) continue;
@@ -1118,6 +1221,13 @@ bool acel2d_ativo(void) { return ativo && !copias_cpu; }
  * 2D haya quedado en la CPU). «suspeito»: el 2D falló o lo apagó el vigilante. */
 bool acel2d_placa(pci_disp_t *d, int *geracao, const acel_driver_t **driver, acel_tela_t *t, bool *suspeito)
 {
+    /* D500/D510: con la pantalla por encima de 4 GB el 2D no elige ningún driver (placa y drv siguen a NULL: nada
+     * del 2D la toca), pero el 3D de Intel Gen9-12, que sí sabe de BAR de 64 bits, necesita saber qué tarjeta es. */
+    if (!placa && alta_placa && alta_placa->drv == &acel_intel_exec) {
+        *d = alta_disp; *geracao = alta_placa->geracao; *driver = alta_placa->drv; *t = tela;
+        *suspeito = false;
+        return true;
+    }
     if (!placa || !drv) return false;
     *d = disp; *geracao = placa->geracao; *driver = drv; *t = tela;
     *suspeito = n_falhas != 0 && !ativo;

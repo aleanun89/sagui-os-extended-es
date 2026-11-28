@@ -1,0 +1,299 @@
+// <forward_list> - std::forward_list, lista simplemente enlazada (D520).
+// SPDX-License-Identifier: GPL-2.0-or-later
+#ifndef SAGUI_CXX_FORWARD_LIST
+#define SAGUI_CXX_FORWARD_LIST
+#pragma GCC system_header
+
+#include <stddef.h>
+#include <new>
+#include <utility>
+#include <initializer_list>
+#include <iterator>
+#include <type_traits>
+#include <functional>
+
+namespace std {
+
+template <class T> class forward_list {
+    struct no {
+        no *prox;
+        alignas(T) unsigned char buf[sizeof(T)];
+        T &val() { return *reinterpret_cast<T *>(buf); }
+    };
+    no cab;   // el nodo «antes del primero» (su buf no se usa)
+
+    template <class... A> static no *novo(A &&...a)
+    {
+        no *x = static_cast<no *>(::operator new(sizeof(no)));
+        try { new (x->buf) T(std::forward<A>(a)...); } catch (...) { ::operator delete(x); throw; }
+        return x;
+    }
+    static void destruir(no *x) { x->val().~T(); ::operator delete(x); }
+
+public:
+    typedef T value_type;
+    typedef T &reference;
+    typedef const T &const_reference;
+    typedef T *pointer;
+    typedef const T *const_pointer;
+    typedef size_t size_type;
+    typedef ptrdiff_t difference_type;
+
+    template <bool C> class iter {
+    public:
+        typedef forward_iterator_tag iterator_category;
+        typedef T value_type;
+        typedef ptrdiff_t difference_type;
+        typedef typename conditional<C, const T, T>::type *pointer;
+        typedef typename conditional<C, const T, T>::type &reference;
+        no *p;
+        iter() : p(nullptr) {}
+        explicit iter(no *x) : p(x) {}
+        template <bool D, class = typename enable_if<C && !D>::type> iter(const iter<D> &o) : p(o.p) {}
+        reference operator*() const { return p->val(); }
+        pointer operator->() const { return &p->val(); }
+        iter &operator++() { p = p->prox; return *this; }
+        iter operator++(int) { iter t = *this; p = p->prox; return t; }
+        template <bool D> bool operator==(const iter<D> &o) const { return p == o.p; }
+        template <bool D> bool operator!=(const iter<D> &o) const { return p != o.p; }
+    };
+    typedef iter<false> iterator;
+    typedef iter<true> const_iterator;
+
+    forward_list() { cab.prox = nullptr; }
+    explicit forward_list(size_t k) { cab.prox = nullptr; resize(k); }
+    forward_list(size_t k, const T &v) { cab.prox = nullptr; insert_after(before_begin(), k, v); }
+    template <class I, class = typename enable_if<!is_integral<I>::value>::type> forward_list(I a, I z)
+    {
+        cab.prox = nullptr;
+        insert_after(before_begin(), a, z);
+    }
+    forward_list(initializer_list<T> l) { cab.prox = nullptr; insert_after(before_begin(), l.begin(), l.end()); }
+    forward_list(const forward_list &o) { cab.prox = nullptr; insert_after(before_begin(), o.begin(), o.end()); }
+    forward_list(forward_list &&o) noexcept { cab.prox = o.cab.prox; o.cab.prox = nullptr; }
+    ~forward_list() { clear(); }
+    forward_list &operator=(const forward_list &o)
+    {
+        if (this != &o) assign(o.begin(), o.end());
+        return *this;
+    }
+    forward_list &operator=(forward_list &&o) noexcept
+    {
+        if (this != &o) { clear(); cab.prox = o.cab.prox; o.cab.prox = nullptr; }
+        return *this;
+    }
+    forward_list &operator=(initializer_list<T> l) { assign(l.begin(), l.end()); return *this; }
+    void assign(size_t k, const T &v) { forward_list c(k, v); swap(c); }
+    template <class I, class = typename enable_if<!is_integral<I>::value>::type> void assign(I a, I z) { forward_list c(a, z); swap(c); }
+    void assign(initializer_list<T> l) { assign(l.begin(), l.end()); }
+
+    iterator before_begin() noexcept { return iterator(&cab); }
+    const_iterator before_begin() const noexcept { return const_iterator(const_cast<no *>(&cab)); }
+    const_iterator cbefore_begin() const noexcept { return before_begin(); }
+    iterator begin() noexcept { return iterator(cab.prox); }
+    iterator end() noexcept { return iterator(nullptr); }
+    const_iterator begin() const noexcept { return const_iterator(cab.prox); }
+    const_iterator end() const noexcept { return const_iterator(nullptr); }
+    const_iterator cbegin() const noexcept { return begin(); }
+    const_iterator cend() const noexcept { return end(); }
+
+    bool empty() const noexcept { return cab.prox == nullptr; }
+    size_t max_size() const noexcept { return static_cast<size_t>(-1) / sizeof(no); }
+    T &front() { return cab.prox->val(); }
+    const T &front() const { return const_cast<no *>(cab.prox)->val(); }
+
+    template <class... A> T &emplace_front(A &&...a)
+    {
+        no *x = novo(std::forward<A>(a)...);
+        x->prox = cab.prox;
+        cab.prox = x;
+        return x->val();
+    }
+    void push_front(const T &v) { emplace_front(v); }
+    void push_front(T &&v) { emplace_front(std::move(v)); }
+    void pop_front() { erase_after(before_begin()); }
+
+    template <class... A> iterator emplace_after(const_iterator pos, A &&...a)
+    {
+        no *x = novo(std::forward<A>(a)...);
+        x->prox = pos.p->prox;
+        pos.p->prox = x;
+        return iterator(x);
+    }
+    iterator insert_after(const_iterator pos, const T &v) { return emplace_after(pos, v); }
+    iterator insert_after(const_iterator pos, T &&v) { return emplace_after(pos, std::move(v)); }
+    iterator insert_after(const_iterator pos, size_t k, const T &v)
+    {
+        for (size_t i = 0; i < k; i++) pos = emplace_after(pos, v);
+        return iterator(pos.p);
+    }
+    template <class I, class = typename enable_if<!is_integral<I>::value>::type>
+    iterator insert_after(const_iterator pos, I a, I z)
+    {
+        for (; a != z; ++a) pos = emplace_after(pos, *a);
+        return iterator(pos.p);
+    }
+    iterator insert_after(const_iterator pos, initializer_list<T> l) { return insert_after(pos, l.begin(), l.end()); }
+
+    iterator erase_after(const_iterator pos)
+    {
+        no *x = pos.p->prox;
+        pos.p->prox = x->prox;
+        destruir(x);
+        return iterator(pos.p->prox);
+    }
+    iterator erase_after(const_iterator pos, const_iterator z)
+    {
+        while (pos.p->prox != z.p) erase_after(pos);
+        return iterator(z.p);
+    }
+    void clear() noexcept { while (cab.prox) erase_after(before_begin()); }
+
+    void resize(size_t k)
+    {
+        no *p = &cab;
+        size_t i = 0;
+        while (p->prox && i < k) { p = p->prox; i++; }
+        if (p->prox) erase_after(const_iterator(p), end());
+        else for (; i < k; i++) p = emplace_after(const_iterator(p)).p;
+    }
+    void resize(size_t k, const T &v)
+    {
+        no *p = &cab;
+        size_t i = 0;
+        while (p->prox && i < k) { p = p->prox; i++; }
+        if (p->prox) erase_after(const_iterator(p), end());
+        else for (; i < k; i++) p = emplace_after(const_iterator(p), v).p;
+    }
+
+    void swap(forward_list &o) noexcept { std::swap(cab.prox, o.cab.prox); }
+
+    void splice_after(const_iterator pos, forward_list &o) { splice_after(pos, std::move(o)); }
+    void splice_after(const_iterator pos, forward_list &&o)
+    {
+        if (!o.cab.prox) return;
+        no *u = &o.cab;
+        while (u->prox) u = u->prox;
+        u->prox = pos.p->prox;
+        pos.p->prox = o.cab.prox;
+        o.cab.prox = nullptr;
+    }
+    void splice_after(const_iterator pos, forward_list &, const_iterator it)   // mueve el elemento siguiente a it
+    {
+        no *x = it.p->prox;
+        if (!x || x == pos.p || x == pos.p->prox) return;
+        it.p->prox = x->prox;
+        x->prox = pos.p->prox;
+        pos.p->prox = x;
+    }
+    void splice_after(const_iterator pos, forward_list &&o, const_iterator it) { splice_after(pos, o, it); }
+    void splice_after(const_iterator pos, forward_list &, const_iterator a, const_iterator z)   // (a, z)
+    {
+        if (a.p == z.p) return;
+        no *u = a.p;
+        while (u->prox != z.p) u = u->prox;
+        if (u == a.p) return;
+        no *primero = a.p->prox;
+        a.p->prox = z.p;
+        u->prox = pos.p->prox;
+        pos.p->prox = primero;
+    }
+
+    void remove(const T &v)
+    {
+        no *p = &cab;
+        while (p->prox) {
+            if (p->prox->val() == v) erase_after(const_iterator(p));
+            else p = p->prox;
+        }
+    }
+    template <class P> void remove_if(P pred)
+    {
+        no *p = &cab;
+        while (p->prox) {
+            if (pred(p->prox->val())) erase_after(const_iterator(p));
+            else p = p->prox;
+        }
+    }
+    void unique()
+    {
+        for (no *p = cab.prox; p && p->prox;) {
+            if (p->val() == p->prox->val()) erase_after(const_iterator(p));
+            else p = p->prox;
+        }
+    }
+    template <class P> void unique(P pred)
+    {
+        for (no *p = cab.prox; p && p->prox;) {
+            if (pred(p->val(), p->prox->val())) erase_after(const_iterator(p));
+            else p = p->prox;
+        }
+    }
+    void reverse() noexcept
+    {
+        no *r = nullptr, *p = cab.prox;
+        while (p) { no *t = p->prox; p->prox = r; r = p; p = t; }
+        cab.prox = r;
+    }
+
+    void merge(forward_list &o) { merge(o, less<T>()); }
+    void merge(forward_list &&o) { merge(o, less<T>()); }
+    template <class C> void merge(forward_list &&o, C cmp) { merge(o, cmp); }
+    template <class C> void merge(forward_list &o, C cmp)
+    {
+        if (this == &o) return;
+        cab.prox = unir(cab.prox, o.cab.prox, cmp);
+        o.cab.prox = nullptr;
+    }
+    void sort() { sort(less<T>()); }
+    template <class C> void sort(C cmp) { cab.prox = ordenar(cab.prox, cmp); }
+
+private:
+    // Mezcla estable de dos cadenas ordenadas.
+    template <class C> static no *unir(no *a, no *b, C &cmp)
+    {
+        no raiz;
+        no *u = &raiz;
+        while (a && b) {
+            if (cmp(b->val(), a->val())) { u->prox = b; b = b->prox; }
+            else { u->prox = a; a = a->prox; }
+            u = u->prox;
+        }
+        u->prox = a ? a : b;
+        return raiz.prox;
+    }
+    template <class C> static no *ordenar(no *p, C &cmp)
+    {
+        if (!p || !p->prox) return p;
+        no *lento = p, *rapido = p->prox;
+        while (rapido && rapido->prox) { lento = lento->prox; rapido = rapido->prox->prox; }
+        no *b = lento->prox;
+        lento->prox = nullptr;
+        return unir(ordenar(p, cmp), ordenar(b, cmp), cmp);
+    }
+};
+
+template <class T> bool operator==(const forward_list<T> &a, const forward_list<T> &b)
+{
+    typename forward_list<T>::const_iterator i = a.begin(), j = b.begin();
+    for (; i != a.end() && j != b.end(); ++i, ++j) if (!(*i == *j)) return false;
+    return i == a.end() && j == b.end();
+}
+template <class T> bool operator!=(const forward_list<T> &a, const forward_list<T> &b) { return !(a == b); }
+template <class T> bool operator<(const forward_list<T> &a, const forward_list<T> &b)
+{
+    typename forward_list<T>::const_iterator i = a.begin(), j = b.begin();
+    for (; i != a.end() && j != b.end(); ++i, ++j) {
+        if (*i < *j) return true;
+        if (*j < *i) return false;
+    }
+    return i == a.end() && j != b.end();
+}
+template <class T> bool operator>(const forward_list<T> &a, const forward_list<T> &b) { return b < a; }
+template <class T> bool operator<=(const forward_list<T> &a, const forward_list<T> &b) { return !(b < a); }
+template <class T> bool operator>=(const forward_list<T> &a, const forward_list<T> &b) { return !(a < b); }
+template <class T> void swap(forward_list<T> &a, forward_list<T> &b) { a.swap(b); }
+
+}  // namespace std
+
+#endif

@@ -97,7 +97,7 @@ int tz_ui_iniciar(TzUi *u, TzUiSkin *s, TzMundo *m, const TzBiblioteca *bib, int
 {
 	memset(u, 0, sizeof *u);
 	u->skin = s; u->m = m; u->bib = bib;
-	u->pergaminho_pedido = TZ_NENHUM; u->botao_sobre = -1; u->sel_menu_obj = TZ_NENHUM; u->sel.clique_obj = TZ_NENHUM;
+	u->pergaminho_pedido = TZ_NENHUM; u->conteudo_dono = TZ_NENHUM; u->item_alvo = u->item_dono = u->item_padrao = u->idle_ult = TZ_NENHUM; u->botao_sobre = -1; u->sel_menu_obj = TZ_NENHUM; u->sel.clique_obj = TZ_NENHUM;
 	u->w = w < 800 ? 800 : w; u->h = h < 600 ? 600 : h;
 	calcular_rects(u);
 	fazer_fundo(u);
@@ -149,6 +149,121 @@ static const char *segunda_palavra(const char *acao)
 	return p ? p + 1 : "";
 }
 
+/* ---------------------------------------------------------------- listas del reino y objetos que lleva alguien (v8.5.8)
+ * hud.rs list_entries (0x49f1fc): los héroes del jugador y los objetos que llevan sus unidades; holder_enabled (0x49cc3e) */
+static int lista_herois(const TzUi *u, TzId *out, int max)
+{
+	const TzMundo *m = u->m;
+	int n = 0;
+	for (int q = 0; q < m->nobj && n < max; ++q) {
+		const TzObj *o = &m->obj[q];
+		if (o->dono != m->jogador || !tz_obj_vivo(o) || !tz_obj_unidade(o)) continue;
+		if ((o->flags & TZ_F_HEROI) || o->heroi_nome) out[n++] = q;
+	}
+	return n;
+}
+
+/* hud.rs ListKind::Spies: mis espías y las unidades ajenas en las que hay uno mío (spy_count, 0x49d720) */
+static int lista_espioes(const TzUi *u, TzId *out, int max)
+{
+	const TzMundo *m = u->m;
+	int n = 0;
+	for (int q = 0; q < m->nobj && n < max; ++q) {
+		const TzObj *o = &m->obj[q];
+		if (!tz_obj_vivo(o) || !o->ator) continue;
+		if ((o->classe == TZC_SPY && o->dono == m->jogador) || (o->classe != TZC_SPY && o->ator->espia_reino == m->jogador && o->dono != m->jogador)) out[n++] = q;
+	}
+	return n;
+}
+
+static int lista_itens(const TzUi *u, TzId *out, int max)
+{
+	const TzMundo *m = u->m;
+	int n = 0;
+	for (int q = 0; q < m->nobj && n < max; ++q) {
+		const TzObj *o = &m->obj[q];
+		if (!(o->flags & TZ_F_CARREGADO) || (o->flags & (TZ_F_MORTO | TZ_F_INATIVO)) || !tz_obj_item(o)) continue;
+		if (o->dentro_de < 0 || o->dentro_de >= m->nobj || m->obj[o->dentro_de].dono != m->jogador) continue;
+		out[n++] = q;
+	}
+	return n;
+}
+
+/* next_idle_peon: el siguiente campesino propio parado después de ult (circular); TZ_NENHUM si no hay */
+static TzId proximo_parado(const TzUi *u, TzId ult)
+{
+	const TzMundo *m = u->m;
+	for (int k = 1; k <= m->nobj; ++k) {
+		TzId q = (ult + k) % m->nobj;
+		if (q < 0) continue;
+		const TzObj *o = &m->obj[q];
+		if (o->classe != TZC_PEON || o->dono != m->jogador || !tz_obj_vivo(o) || !o->ator) continue;
+		if (o->estado == TZ_E_PARADO && o->ator->ordem.tipo == TZ_O_NADA && o->ator->ntrab == 0) return q;
+	}
+	return TZ_NENHUM;
+}
+
+/* lo que lleva un contenedor: primero las unidades de dentro (guarnición, carga de un barco) y luego los objetos (hud.rs contents) */
+static int conteudo_de(const TzUi *u, TzId dono, TzId *out, int max)
+{
+	const TzMundo *m = u->m;
+	int n = 0;
+	for (int q = 0; q < m->nobj && n < max; ++q) {
+		const TzObj *o = &m->obj[q];
+		if ((o->flags & TZ_F_DENTRO) && o->dentro_de == dono && !(o->flags & (TZ_F_MORTO | TZ_F_INATIVO)) && tz_obj_unidade(o)) out[n++] = q;
+	}
+	if (n < max) n += tz_mundo_itens(m, dono, out + n, max - n > 16 ? 16 : max - n);
+	return n;
+}
+
+void tz_ui_proximo_parado(TzUi *u)
+{
+	TzId q = proximo_parado(u, u->idle_ult);
+	if (q == TZ_NENHUM) { tz_ui_aviso(u, "No hay campesinos parados"); return; }
+	u->idle_ult = q; u->sel.n = 1; u->sel.id[0] = q; u->npilha = 0; u->pagina = 0;
+	tz_ui_centrar(u, u->m->obj[q].cx, u->m->obj[q].cy);
+	tz_ui_menu_atualizar(u);
+}
+
+int tz_ui_holder_ativo(const TzUi *u)
+{
+	if (!u->sel.n) return 0;
+	TzId id = u->sel.id[0], b[1];
+	const TzObj *o = &u->m->obj[id];
+	return o->dono == u->m->jogador && tz_obj_vivo(o) && conteudo_de(u, id, b, 1) > 0;
+}
+
+void tz_ui_holder_alternar(TzUi *u)
+{
+	if (u->conteudo_dono != TZ_NENHUM) u->conteudo_dono = TZ_NENHUM;
+	else if (tz_ui_holder_ativo(u)) u->conteudo_dono = u->sel.id[0];
+	else return;
+	u->pagina = 0; u->npilha = 0;
+	if (u->modo == TZ_UI_ALVO && u->item_alvo != TZ_NENHUM) u->modo = TZ_UI_NORMAL;
+	tz_ui_menu_atualizar(u);
+}
+
+/* el icono de un objeto recogible (hud.rs icon_for 0x464320): el libro, el del hechizo; el dibujo propio si lo hay; el pergamino;
+ * si no, el «image» de su clase (item_book1, item_sword1, item_potion1...). Una unidad: el de su clase. */
+int tz_ui_icone_objeto(TzUi *u, const TzObj *o, const TzImg **img, TzRect *src)
+{
+	if (!tz_obj_item(o)) return tz_ui_icone_classe(u->skin, u->bib, o->classe, o->civ, o->cor, img, src);
+	if (o->classe == TZC_LIVRO) {
+		const char *k = tz_feitico_chave(o->item.feitico);
+		if (k && tz_ui_icone(u->skin, k, -1, img, src)) return 1;
+	}
+	const char *prop = o->item.imagem[0] ? o->item.imagem : o->original ? o->original->imagem : "";
+	if (prop[0] && tz_ui_icone(u->skin, prop, -1, img, src)) return 1;
+	if (o->classe == TZC_PERGAMINHO && tz_ui_icone(u->skin, "item_scroll", -1, img, src)) return 1;
+	const TzBiblioteca *b = u->bib;
+	for (int i = 0; b && i < b->nobjdefs; ++i)
+		if (!strcmp(b->objclasse[i], tz_classes[o->classe])) {
+			const char *im = tz_ini(&b->objdefs[i], "comm", "image");
+			if (im && tz_ui_icone(u->skin, im, -1, img, src)) return 1;
+		}
+	return tz_ui_icone(u->skin, o->classe == TZC_POCAO ? "item_potion1" : o->classe == TZC_ITEM_MAIS ? "item_sword1" : "item_book1", -1, img, src);
+}
+
 static void rellenar_botao(TzUi *u, TzUiBotao *b, const TzOrdemDef *d, char hotkey, TzId obj)
 {
 	const TzMundo *m = u->m;
@@ -166,6 +281,16 @@ static void rellenar_botao(TzUi *u, TzUiBotao *b, const TzOrdemDef *d, char hotk
 		if (b->tec >= 0) { tz_mundo_custo_tec(m, m->jogador, b->tec, custo, &t); mana = m->cat->tec[b->tec].mana; }
 	}
 	texto_custo(u, custo, mana, b->custo, sizeof b->custo);
+	if (obj < 0) {   /* el menú del reino («ownership», nada elegido): listas y campesino parado */
+		if (!strcasecmp(d->chave, "view_heroes")) { TzId t[1]; b->ok = lista_herois(u, t, 1) > 0; }
+		else if (!strcasecmp(d->chave, "view_items")) { TzId t[1]; b->ok = lista_itens(u, t, 1) > 0; }
+		else if (!strcasecmp(d->chave, "view_spys")) { TzId t[1]; b->ok = lista_espioes(u, t, 1) > 0; }
+		else if (!strcasecmp(d->chave, "nextidle")) b->ok = proximo_parado(u, 0) != TZ_NENHUM;
+		else if (!strcasecmp(d->chave, "view_quests")) b->ok = u->missoes_fn && u->missoes_fn(u->missoes_dados, -1, NULL, NULL) > 0;
+		else b->ok = 0;
+		if (!b->ok) snprintf(b->motivo, sizeof b->motivo, "%s", d->submenu[0] || !strcasecmp(d->chave, "nextidle") ? "no hay" : "no disponible");
+		return;
+	}
 	if (d->submenu[0]) b->ok = 1;
 	else if (tz_mundo_pode(m, m->jogador, obj, d->chave) == 0) b->ok = 1;
 	else snprintf(b->motivo, sizeof b->motivo, "%s", tz_erro());
@@ -190,13 +315,37 @@ static int nome_menu(const TzUi *u, const TzObj *o, char *out, size_t n)
 void tz_ui_menu_atualizar(TzUi *u)
 {
 	const TzMundo *m = u->m;
-	u->nlista = 0; u->nbotoes = 0;
-	if (!u->sel.n || !m->cat) return;
-	TzId id = u->sel.id[0];
-	const TzObj *o = &m->obj[id];
-	if (!tz_obj_vivo(o) || o->dono != m->jogador) return;
+	u->nlista = 0; u->nbotoes = 0; u->ncel = 0; u->ntotal_botoes = 0; u->cel_lista = TZ_CEL_NADA;
+	/* el ojito se cierra solo si cambia la selección o si ya no lleva nada (hud.rs: contents_owner) */
+	if (u->conteudo_dono != TZ_NENHUM && (!u->sel.n || u->sel.id[0] != u->conteudo_dono || !tz_ui_holder_ativo(u))) u->conteudo_dono = TZ_NENHUM;
+	if (!m->cat) return;
+	/* v8.5.8: la rejilla muestra los objetos que lleva el elegido (ojito), los héroes o los objetos de las unidades (menú del reino) */
+	TzId todos[64];
+	int nt = 0;
+	if (u->conteudo_dono != TZ_NENHUM) { u->cel_lista = TZ_CEL_CONTEUDO; nt = conteudo_de(u, u->conteudo_dono, todos, 64); }
+	else if (u->npilha && !strcasecmp(u->pilha[u->npilha - 1], "heroes")) { u->cel_lista = TZ_CEL_HEROIS; nt = lista_herois(u, todos, 64); }
+	else if (u->npilha && !strcasecmp(u->pilha[u->npilha - 1], "spys")) { u->cel_lista = TZ_CEL_ESPIOES; nt = lista_espioes(u, todos, 64); }
+	else if (u->npilha && !strcasecmp(u->pilha[u->npilha - 1], "items")) { u->cel_lista = TZ_CEL_ITENS; nt = lista_itens(u, todos, 64); }
+	if (u->cel_lista) {
+		if (u->pagina * TZ_UI_BOTOES >= nt) u->pagina = 0;
+		u->ntotal_botoes = nt;
+		u->ncel = nt - u->pagina * TZ_UI_BOTOES;
+		if (u->ncel > TZ_UI_BOTOES) u->ncel = TZ_UI_BOTOES;
+		if (u->ncel < 0) u->ncel = 0;
+		for (int i = 0; i < u->ncel; ++i) u->cel[i] = todos[u->pagina * TZ_UI_BOTOES + i];
+		u->sel_menu_obj = u->sel.n ? u->sel.id[0] : TZ_NENHUM;
+		return;
+	}
+	TzId id = TZ_NENHUM;
+	const TzObj *o = NULL;
 	char nome[48];
-	if (!nome_menu(u, o, nome, sizeof nome)) return;
+	if (!u->sel.n) snprintf(nome, sizeof nome, "%s", u->npilha ? u->pilha[u->npilha - 1] : "ownership");   /* nada elegido: el menú del reino */
+	else {
+		id = u->sel.id[0];
+		o = &m->obj[id];
+		if (!tz_obj_vivo(o) || o->dono != m->jogador) return;
+		if (!nome_menu(u, o, nome, sizeof nome)) return;
+	}
 	const TzIniSecao *sec = tz_ini_secao(&m->cat->menus, nome);
 	int n = 0;
 	if (sec) {
@@ -213,7 +362,7 @@ void tz_ui_menu_atualizar(TzUi *u)
 			while (*hk == ' ') ++hk;
 			rellenar_botao(u, &u->lista[n++], d, *hk, id);
 		}
-	} else if (!u->npilha) {   /* sin sección en MENU.INI: lo que dé el catálogo */
+	} else if (!u->npilha && o) {   /* sin sección en MENU.INI: lo que dé el catálogo */
 		const TzOrdemDef *os[32];
 		int k = tz_catalogo_menu(m->cat, o->classe, o->civ, os, 32);
 		for (int i = 0; i < k; ++i) {
@@ -237,7 +386,8 @@ void tz_ui_menu_atualizar(TzUi *u)
 
 int tz_ui_botao_em(const TzUi *u, int x, int y)
 {
-	for (int i = 0; i < u->nbotoes; ++i)
+	int n = u->ncel ? u->ncel : u->nbotoes;   /* la rejilla muestra órdenes u objetos, nunca los dos */
+	for (int i = 0; i < n; ++i)
 		if (tz_rect_dentro(r_comando(u, i), x, y)) return i;
 	return -1;
 }
@@ -279,13 +429,101 @@ static void comando_simples(TzUi *u, int tipo, int arg, const TzId *ids, int n, 
 	}
 }
 
+/* manda una orden de objeto (usar, soltar) a quien lo lleva: arg 1 = con objetivo en la casilla (x, y) */
+static void ordem_de_item(TzUi *u, TzId dono, int tipo, TzId item, int arg, int x, int y)
+{
+	TzOrdem o;
+	memset(&o, 0, sizeof o);
+	o.tipo = (uint8_t)tipo; o.alvo = item; o.arg = (int16_t)arg; o.x = (int16_t)x; o.y = (int16_t)y; o.x2 = o.y2 = -1;
+	comando_simples(u, TZ_C_ORDEM, 0, &dono, 1, &o);
+}
+
+/* clic en una casilla de la rejilla de objetos o de una lista (hud.rs content_click, item_click; mission.rs Listed) */
+void tz_ui_cel_clique(TzUi *u, int i, int direito, int mods)
+{
+	if (i < 0 || i >= u->ncel) return;
+	const TzMundo *m = u->m;
+	TzId id = u->cel[i];
+	if (id < 0 || id >= m->nobj) return;
+	const TzObj *it = &m->obj[id];
+	if (u->cel_lista == TZ_CEL_HEROIS || u->cel_lista == TZ_CEL_ITENS || u->cel_lista == TZ_CEL_ESPIOES) {
+		if (direito) return;
+		TzId alvo = u->cel_lista == TZ_CEL_ITENS ? it->dentro_de : id;   /* de un objeto, quien lo lleva */
+		if (alvo < 0 || alvo >= m->nobj || !tz_obj_vivo(&m->obj[alvo])) return;
+		if (!(mods & TZ_MOD_SHIFT)) u->sel.n = 0;
+		int ya = 0;
+		for (int k = 0; k < u->sel.n; ++k) ya |= u->sel.id[k] == alvo;
+		if (!ya && u->sel.n < TZ_SEL_MAX) u->sel.id[u->sel.n++] = alvo;
+		u->npilha = 0; u->pagina = 0;
+		tz_ui_centrar(u, m->obj[alvo].cx, m->obj[alvo].cy);
+		tz_ui_menu_atualizar(u);
+		return;
+	}
+	TzId dono = u->conteudo_dono;
+	if (dono < 0) return;
+	if (!tz_obj_item(it)) {   /* una unidad de dentro: sale (0x490ad0, leave_holder) */
+		TzComando c;
+		memset(&c, 0, sizeof c);
+		c.tipo = TZ_C_SAIR; c.reino = (uint8_t)m->jogador; c.valor = id; c.nids = 1; c.ids[0] = dono;
+		if (tz_mundo_comando(u->m, &c) == 0) u->n_comandos++;
+		else tz_ui_aviso(u, "%s", tz_erro());
+		return;
+	}
+	if (it->classe == TZC_ITEM_ALMA) { tz_ui_janela_abrir(u, TZ_UJ_OBJETOS, dono); return; }   /* matar o enfurecer: la ventana de objetos */
+	if (!direito && it->classe == TZC_ITEM_MAIS) {   /* el equipo se usa llevándolo */
+		tz_ui_aviso(u, "Se usa solo con llevarlo: ataque +%d, defensa +%d", it->item.ataque, it->item.defesa);
+		return;
+	}
+	if (!direito && (mods & TZ_MOD_ALT)) {   /* 0x4a1ba8: Alt+clic marca el objeto por defecto, que Retroceso usa */
+		u->item_padrao = id;
+		tz_ui_aviso(u, "Objeto por defecto marcado (Retroceso lo usa)");
+		return;
+	}
+	int tipo = direito ? TZ_O_SOLTAR_ITEM : TZ_O_USAR_ITEM;
+	/* 0x462630: el pergamino no pide objetivo; con Ctrl se usa o se suelta de una vez (0x4626e0) */
+	if ((mods & TZ_MOD_CTRL) || (!direito && it->classe == TZC_PERGAMINHO)) {
+		ordem_de_item(u, dono, tipo, id, 0, 0, 0);
+		return;
+	}
+	u->modo = TZ_UI_ALVO; u->tipo_alvo = tipo; u->pick = 0;
+	u->item_alvo = id; u->item_dono = dono;
+	snprintf(u->acao_alvo, sizeof u->acao_alvo, "%s", direito ? "item_drop" : "item_use");
+	if (direito) tz_ui_aviso(u, "Pulsa en el mapa donde dejarlo o sobre otra unidad para dárselo");
+	else if (it->classe == TZC_LIVRO) tz_ui_aviso(u, "Elige el objetivo del hechizo (Ctrl+clic: aprenderlo)");
+	else tz_ui_aviso(u, "Pulsa sobre la unidad que lo usa (Ctrl+clic: quien lo lleva)");
+}
+
+/* Retroceso: usa el objeto por defecto de quien está elegido, como un clic en la rejilla (0x4f62e7) */
+void tz_ui_usar_padrao(TzUi *u, int mods)
+{
+	const TzMundo *m = u->m;
+	TzId it = u->item_padrao;
+	if (!u->sel.n || it < 0 || it >= m->nobj || !(m->obj[it].flags & TZ_F_CARREGADO) || m->obj[it].dentro_de != u->sel.id[0] || m->obj[u->sel.id[0]].dono != m->jogador) {
+		tz_ui_aviso(u, "No hay objeto por defecto (Alt+clic sobre un objeto)");
+		return;
+	}
+	TzId antes = u->conteudo_dono;
+	u->conteudo_dono = u->sel.id[0];
+	TzId todos[64];
+	int n = conteudo_de(u, u->conteudo_dono, todos, 64), k = -1;
+	for (int q = 0; q < n; ++q) if (todos[q] == it) k = q;
+	if (k >= 0) {   /* la casilla de la rejilla de esa página: se simula el clic */
+		u->pagina = k / TZ_UI_BOTOES; tz_ui_menu_atualizar(u);
+		for (int q = 0; q < u->ncel; ++q) if (u->cel[q] == it) tz_ui_cel_clique(u, q, 0, mods & ~TZ_MOD_ALT);
+	}
+	if (u->modo != TZ_UI_ALVO) u->conteudo_dono = antes;
+	tz_ui_menu_atualizar(u);
+}
+
 void tz_ui_botao_premir(TzUi *u, int i, int mods)
 {
+	if (u->ncel) { tz_ui_cel_clique(u, i, 0, mods); return; }
 	if (i < 0 || i >= u->nbotoes) return;
 	const TzUiBotao *b = &u->botoes[i];
 	const TzOrdemDef *d = b->def;
 	if (!b->ok) { tz_ui_aviso(u, "%s", b->motivo[0] ? b->motivo : b->rotulo); return; }
 	if (tz_ui_neg_acao(u, d->acao, d->chave, d->submenu)) return;   /* taberna, dados, préstamos, comercio, cruzada... */
+	if (!strcasecmp(d->acao, "next_idle_peon")) { tz_ui_proximo_parado(u); return; }   /* menú del reino: el siguiente campesino parado */
 	if (b->submenu[0]) {
 		if (u->npilha < TZ_UI_PILHA) {
 			char sub[32];
@@ -322,7 +560,7 @@ void tz_ui_botao_premir(TzUi *u, int i, int mods)
 	if (!strcasecmp(d->acao, "explore")) { TzOrdem o; memset(&o, 0, sizeof o); o.tipo = TZ_O_EXPLORAR; o.alvo = TZ_NENHUM; comando_simples(u, TZ_C_ORDEM, 0, ids, n, &o); return; }
 	int t = tipo_da_acao(d->acao);
 	if (t) {   /* orden con objetivo: el cursor cambia y el siguiente clic izquierdo la da */
-		u->modo = TZ_UI_ALVO; u->tipo_alvo = t;
+		u->modo = TZ_UI_ALVO; u->tipo_alvo = t; u->item_alvo = TZ_NENHUM;
 		u->ordem_idx = (int)(d - u->m->cat->ord);   /* índice en el catálogo: es el «arg» de los hechizos */
 		snprintf(u->acao_alvo, sizeof u->acao_alvo, "%s", d->acao);
 		return;
@@ -338,6 +576,18 @@ const char *tz_ui_dica(TzUi *u, char *buf, int n)
 	if (u->modo == TZ_UI_COLOCAR) {
 		const char *nm = tz_ui_txt(u->skin, "objects", tz_classes[u->classe_colocar], tz_classes[u->classe_colocar]);
 		snprintf(buf, (size_t)n, "%s", nm);
+		return buf;
+	}
+	if (u->ncel && u->botao_sobre >= 0 && u->botao_sobre < u->ncel) {   /* objeto o héroe de la rejilla */
+		const TzObj *o = &u->m->obj[u->cel[u->botao_sobre]];
+		if (tz_obj_item(o)) {
+			char nm[80], dt[160];
+			tz_ui_item_texto(u, o, nm, sizeof nm, dt, sizeof dt);
+			snprintf(buf, (size_t)n, "%s  %s", nm, dt);
+		} else {
+			const char *h = tz_heroi_nome(u->m, o);
+			snprintf(buf, (size_t)n, "%s", h ? h : tz_ui_txt(u->skin, "objects", tz_classes[o->classe], tz_classes[o->classe]));
+		}
 		return buf;
 	}
 	if (u->botao_sobre >= 0 && u->botao_sobre < u->nbotoes) {
@@ -469,6 +719,22 @@ static void rejilla(TzUi *u, TzTela *t)
 {
 	const TzImg *ordens = tz_ui_img(u->skin, "ORDERS/BUTTONS", -1);
 	const TzImg *moldura = tz_ui_img(u->skin, "ORDERS/FRAME1", -1);
+	for (int i = 0; i < u->ncel; ++i) {   /* v8.5.8: objetos que lleva, héroes u objetos de las unidades, con su icono */
+		const TzObj *o = &u->m->obj[u->cel[i]];
+		TzRect r = r_comando(u, i);
+		int desloca = u->botao_sobre == i && (u->mods & 0x100);
+		const TzImg *ic; TzRect src;
+		tz_tela_preencher(t, r, 0xff202018);
+		if (tz_ui_icone_objeto(u, o, &ic, &src)) {
+			TzRect dst = { r.x + desloca, r.y + desloca, 48, 48 };
+			if (src.w == 48) tz_tela_imagem(t, ic, src, dst.x, dst.y, 0);
+			else tz_tela_imagem_escala(t, ic, src, dst);
+		} else tz_ui_fonte_caixa(t, &u->skin->f10, r, tz_ui_txt(u->skin, "objects", tz_classes[o->classe], tz_classes[o->classe]), COR_TEXTO, 1);
+		if (moldura) tz_tela_imagem(t, moldura, (TzRect){ 0, 0, 0, 0 }, r.x, r.y, 0);
+		if (u->modo == TZ_UI_ALVO && u->item_alvo == u->cel[i]) tz_tela_moldura(t, r, 0xffe0e040);   /* el objeto que espera su objetivo */
+		else if (u->cel_lista == TZ_CEL_CONTEUDO && u->item_padrao == u->cel[i]) tz_tela_moldura(t, r, 0xff40c0e0);   /* el marcado por defecto */
+		if (o->vida_max > 0 && tz_obj_unidade(o)) barra_vida(t, (TzRect){ r.x + 3, r.y + 43, 42, 3 }, o->vida, o->vida_max);
+	}
 	for (int i = 0; i < u->nbotoes; ++i) {
 		const TzUiBotao *b = &u->botoes[i];
 		TzRect r = r_comando(u, i);
@@ -495,10 +761,12 @@ static void rejilla(TzUi *u, TzTela *t)
 	const char *n = u->skin->rec ? "ORDERS" : NULL;
 	static const char *const art[3] = { "ORDERS/LEFT", "ORDERS/HOLDER", "ORDERS/RIGHT" };
 	int paginas = u->ntotal_botoes ? (u->ntotal_botoes + TZ_UI_BOTOES - 1) / TZ_UI_BOTOES : 1;
-	int ativa[3] = { u->pagina > 0 || u->npilha > 0, 0, u->pagina + 1 < paginas };
+	int abierto = u->conteudo_dono != TZ_NENHUM;
+	int ativa[3] = { u->pagina > 0 || u->npilha > 0, abierto || tz_ui_holder_ativo(u), u->pagina + 1 < paginas };
 	for (int i = 0; i < 3 && n; ++i) {
 		const TzImg *im = tz_ui_img(u->skin, art[i], -1);
-		if (im && im->w >= 100) tz_tela_imagem(t, im, (TzRect){ ativa[i] ? 0 : 75, 0, 25, 25 }, r_seta(u, i).x, r_seta(u, i).y, 0);
+		int sx = !ativa[i] ? 75 : (i == 1 && abierto) ? 50 : 0;   /* gris, normal o pulsado (el ojito abierto) */
+		if (im && im->w >= 100) tz_tela_imagem(t, im, (TzRect){ sx, 0, 25, 25 }, r_seta(u, i).x, r_seta(u, i).y, 0);
 	}
 }
 

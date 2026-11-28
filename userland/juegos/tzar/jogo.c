@@ -337,9 +337,49 @@ static void clima_desenhar(int intens)
 	}
 }
 
+/* retratos del mapa (USER\\G<nombre>.bmp en el contenedor de la misión): una caché pequeña; se vacía al empezar otra misión */
+static struct { char nome[80]; TzImg img; int ok; } retratos[4];
+static int retratos_prox;
+static void retratos_limpar(void)
+{
+	for (int i = 0; i < 4; ++i) { tz_img_liberar(&retratos[i].img); memset(&retratos[i], 0, sizeof retratos[i]); }
+	retratos_prox = 0;
+}
+static const TzImg *retrato_do_mapa(void *dados, const char *caminho)
+{
+	(void)dados;
+	if (!caminho || !caminho[0] || !J.ativa) return NULL;
+	for (int i = 0; i < 4; ++i) if (retratos[i].nome[0] && !strcmp(retratos[i].nome, caminho)) return retratos[i].ok ? &retratos[i].img : NULL;
+	int k = retratos_prox++ & 3;
+	tz_img_liberar(&retratos[k].img);
+	memset(&retratos[k], 0, sizeof retratos[k]);
+	snprintf(retratos[k].nome, sizeof retratos[k].nome, "%s", caminho);
+	char ruta[100];
+	snprintf(ruta, sizeof ruta, "%s", caminho);
+	for (char *q = ruta; *q; ++q) if (*q == '\\') *q = '/';
+	TzHpfs *c = J.ab.tem_sub ? &J.ab.sub : &J.ab.c;
+	uint32_t n = 0;
+	uint8_t *d = tz_hpfs_ler(c, ruta, &n);
+	if (d) { retratos[k].ok = tz_bmp(d, n, 0, -1, &retratos[k].img) == 0; free(d); }
+	return retratos[k].ok ? &retratos[k].img : NULL;
+}
+
+/* los objetivos del guion para la ventana «Misión actual» (v8.5.8, view_quests) */
+static int objetivos_do_guiao(void *dados, int i, const char **texto, const char **retrato)
+{
+	const TzGuiao *g = dados;
+	if (i < 0) return g->nmissoes;
+	if (i >= g->nmissoes) return 0;
+	if (texto) *texto = g->missoes[i].texto;
+	if (retrato) *retrato = g->missoes[i].retrato[0] ? g->missoes[i].retrato : NULL;
+	return 1;
+}
+
 static void jogo_ui(void)
 {
 	tz_ui_iniciar(&J.ui, &skin, &J.m, &J.bib, W, H);
+	retratos_limpar();
+	J.ui.missoes_fn = objetivos_do_guiao; J.ui.missoes_dados = &J.ab.guiao; J.ui.retrato_fn = retrato_do_mapa;
 	tz_ui_lado(&J.ui, op.painel_direita);
 	J.ui.minimapa = J.minimapa;
 	/* el ratón aún no se movió: en el centro (si no, en (0,0) la vista correría sola hacia la esquina) */
@@ -699,9 +739,12 @@ static void desenhar_modal(void)
 	tz_tela_preencher(&tela, c, 0xf0201810);
 	tz_tela_moldura(&tela, c, 0xffc0a060);
 	tz_ui_fonte_caixa(&tela, &skin.f14b, (TzRect){ c.x + 10, c.y + 8, c.w - 20, 22 }, msg->titulo[0] ? msg->titulo : "Tzar", 0xe8d890, 1);
+	const TzImg *rt = retrato_do_mapa(NULL, msg->retrato);   /* v8.5.8: el retrato de quien habla o de la historia, a la izquierda */
+	int dx = 0;
+	if (rt) { tz_tela_imagem(&tela, rt, (TzRect){ 0, 0, 0, 0 }, c.x + 20, c.y + 40, 0); dx = rt->w + 14; }
 	char linhas[12][160];
-	int n = tz_ui_fonte_quebrar(&skin.f12b, msg->texto, c.w - 40, linhas, msg->nescolhas ? 5 : 10);
-	for (int i = 0; i < n; ++i) tz_ui_fonte_texto(&tela, &skin.f12b, c.x + 20, c.y + 40 + i * 18, linhas[i], 0xf0e8d0);
+	int n = tz_ui_fonte_quebrar(&skin.f12b, msg->texto, c.w - 40 - dx, linhas, msg->nescolhas ? 5 : 10);
+	for (int i = 0; i < n; ++i) tz_ui_fonte_texto(&tela, &skin.f12b, c.x + 20 + dx, c.y + 40 + i * 18, linhas[i], 0xf0e8d0);
 	for (int i = 0; i < msg->nescolhas && i < 6; ++i) {
 		TzRect r = rect_escolha(i);
 		tz_tela_preencher(&tela, r, 0xc0403020);
@@ -1053,7 +1096,7 @@ static void prova_janelas(void)
 	for (int r = 0; r < TZ_NREC; ++r) m->reino[k].recursos[r] = 5000;
 	static const struct { int janela, qual; } js[] = {
 		{ TZ_UJ_TABERNA, 0 }, { TZ_UJ_DADOS, 0 }, { TZ_UJ_PRESTAMOS, 0 }, { TZ_UJ_INTERCAMBIO, 0 }, { TZ_UJ_COMERCIO, 4 }, { TZ_UJ_OBJETOS, 5 },
-		{ TZ_UJ_CRUZADA, 2 }, { TZ_UJ_TRIBUTO, -1 }, { TZ_UJ_RENDICION, -1 }, { TZ_UJ_FABRICA, 3 }, { TZ_UJ_MERCADO, 1 },
+		{ TZ_UJ_CRUZADA, 2 }, { TZ_UJ_TRIBUTO, -1 }, { TZ_UJ_RENDICION, -1 }, { TZ_UJ_FABRICA, 3 }, { TZ_UJ_MERCADO, 1 }, { TZ_UJ_MISSOES, -1 },
 	};
 	int abertas = 0, desenhadas = 0;
 	for (unsigned q = 0; q < sizeof js / sizeof *js; ++q) {

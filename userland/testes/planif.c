@@ -13,6 +13,10 @@
  *     a  afinidad fija: un proceso con máscara de una CPU no sale de ella
  *     o  las órdenes "planificador" y "afinidad"
  *     t  topología: 2 procesos de cálculo, ¿en núcleos físicos distintos?
+ *     e  equidad (mejora 144): las demás CPU en un bucle de llamadas al sistema
+ *        y, fijados a la última, uno que calcula y uno que duerme 10 ms en
+ *        bucle; la latencia del que duerme dice si esa CPU planifica a tiempo
+ *        aunque el cerrojo general esté siempre ocupado
  * Todo se escribe en el registro (serie) con "planif: ..." y acaba con
  * "planif: fin". */
 #include "sagui.h"
@@ -118,6 +122,43 @@ static void latencia(void)
     correr(args);
 }
 
+/* Equidad (mejora 144): el que duerme, ya fijado a su CPU. */
+static int equidad_hijo(unsigned alvo)
+{
+    afinidade_cpu(0, 1u << alvo);
+    dormir(300);
+    info_planificacion_t a, b;
+    planificacion_info(0, &a);
+    for (int i = 0; i < 150; i++) dormir(10);
+    planificacion_info(0, &b);
+    unsigned n = b.despertares - a.despertares;
+    unsigned media = n ? (b.lat_total_us - a.lat_total_us) / n : 0;
+    registrar("planif: equidad CPU %u: latencia media %u us, max %u us (%u despertares)", alvo, media, b.lat_max_us, n);
+    return 0;
+}
+
+static void equidad(void)
+{
+    ncpu = info_sistema(INFO_NUCLEOS, nuc, 8);
+    if (ncpu < 2) { registrar("planif: equidad: hace falta mas de una CPU"); return; }
+    int alvo = ncpu - 1, ruido[8];
+    for (int c = 0; c < alvo; c++) {   /* corren hasta que se los mata (bench, modo k) */
+        char *args[] = { "/testes/bench", "--filho", "k", "s", 0 };
+        ruido[c] = executar("/testes/bench", args);
+        if (ruido[c] > 0) afinidade_cpu(ruido[c], 1u << c);
+    }
+    int calc = lancar("c", 3500);
+    if (calc > 0) afinidade_cpu(calc, 1u << alvo);
+    char t[12];
+    formatar_texto(t, sizeof t, "%d", alvo);
+    char *args[] = { "/testes/planif", "--equidad", t, 0 };
+    correr(args);
+    int c;
+    if (calc > 0) esperar(calc, &c);
+    for (int i = 0; i < alvo; i++)
+        if (ruido[i] > 0) { matar(ruido[i]); esperar(ruido[i], &c); }
+}
+
 static int cpu_de(int pid)
 {
     ncpu = info_sistema(INFO_NUCLEOS, nuc, 8);
@@ -219,12 +260,14 @@ int principal(int argc, char **argv)
 {
     if (argc > 3 && compara_texto(argv[1], "--hijo") == 0)
         return hijo(argv[2], (unsigned)texto_para_int(argv[3]));
+    if (argc > 2 && compara_texto(argv[1], "--equidad") == 0)
+        return equidad_hijo((unsigned)texto_para_int(argv[2]));
     if (argc > 1 && compara_texto(argv[1], "--latencia") == 0) {
         latencia_uma("con 4 calculando", 4);
         return 0;
     }
     if (argc < 2) {
-        imprimir_em(ERROS, "uso: /testes/planif rr|afinidad|equilibrio|prioridad|-|todos [bmlaot]\n");
+        imprimir_em(ERROS, "uso: /testes/planif rr|afinidad|equilibrio|prioridad|-|todos [bmlaote]\n");
         return 1;
     }
     const char *partes = argc > 2 ? argv[2] : "bmlao";
@@ -259,6 +302,7 @@ int principal(int argc, char **argv)
         case 'a': afinidad_fija(); break;
         case 'o': ordens(); break;
         case 't': topologia(); break;
+        case 'e': equidad(); break;
         }
     }
     registrar("planif: fin");

@@ -1,4 +1,4 @@
-<!-- Traducción de README.md en el commit af8795a4 (sincronía: tools/readme_sincronia.py) -->
+<!-- Traducción de README.md en el commit 07b7aa85 (sincronía: tools/readme_sincronia.py) -->
 <div align="center">
 
 # 🐒 SaguiOS-Extended
@@ -785,6 +785,8 @@ testes_eli/  Eli's test photos on the G470
 | [`docs/terceros.md`](docs/terceros.md) | Third-party code: what it is, where it comes from, under which license and in which decision it was accepted |
 | [`docs/guia-kernel_EN.md`](docs/guia-kernel_EN.md) | Guide to learning the kernel: boot, each block, the table of all its files and a system call step by step |
 | [`docs/guia-aplicaciones_EN.md`](docs/guia-aplicaciones_EN.md) | Guide to the applications by Start menu category, console commands, libraries and ports, with the path to their code |
+| [`docs/forma-de-trabajar.md`](docs/forma-de-trabajar.md) | How SaguiOS is worked on: branches and copies, decisions, improvements, roadmap, tests on real machines, agents and publishing |
+| [`docs/pruebas.md`](docs/pruebas.md) | The test battery: how each test and the whole battery are run, what each area covers and the precautions |
 | [`docs/historias/`](docs/historias/) | One page per story |
 | [`status.md`](status.md) and [`dashboard/`](dashboard/index.html) | Status of each phase and story |
 

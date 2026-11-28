@@ -415,7 +415,7 @@ static const desenho_t *icone_do_processo(const char *nome)
         { "recortes", &arte_mini_recortes }, { "icones", &arte_mini_icones },
         { "musica", &arte_mini_musica }, { "midi", &arte_mini_musica }, { "sintonia", &arte_mini_musica }, { "zona", &arte_mini_relogio },
         { "visorpdf", &arte_mini_visorpdf }, { "reproductor", &arte_mini_video }, { "camara", &arte_mini_video }, { "grabadora", &arte_mini_musica }, { "convertir-audio", &arte_mini_musica },
-        { "ia", &arte_mini_ia }, { "vps", &arte_mini_vps }, { "exploradorbd", &arte_mini_exploradorbd }, { "exploradorsqlite", &arte_mini_exploradorsqlite }, { "exploradorlmk", &arte_mini_exploradorlmk }, { "macaco", &arte_mini_macaco }, { "pluma", &arte_mini_pluma }, { "tucan", &arte_mini_tucan }, { "arara", &arte_mini_arara }, { "gebramini", &arte_mini_gebramini }, { "planomini", &arte_mini_planomini }, { "spider", &arte_mini_spider },
+        { "ia", &arte_mini_ia }, { "vps", &arte_mini_vps }, { "exploradorbd", &arte_mini_exploradorbd }, { "exploradorsqlite", &arte_mini_exploradorsqlite }, { "exploradorlmk", &arte_mini_exploradorlmk }, { "macaco", &arte_mini_macaco }, { "pluma", &arte_mini_pluma }, { "tucan", &arte_mini_tucan }, { "arara", &arte_mini_arara }, { "quati", &arte_mini_quati }, { "gebramini", &arte_mini_gebramini }, { "planomini", &arte_mini_planomini }, { "spider", &arte_mini_spider },
         { "jclic", &arte_mini_jclic }, { "jclicbajar", &arte_mini_jclicbajar },   /* D185 */
         { "jabuti", &arte_mini_jabuti }, { "ayuda-gui", &arte_mini_ayuda },   /* D377 */
         { "aoen", &arte_mini_aoen }, { "aoen-config", &arte_mini_aoen },   /* D382 */
@@ -549,7 +549,8 @@ static struct {
     int  dav, dav_sem;           /* D485: unidades de red de la sesión y cuántas sin conexión */
     char dav_nome[PONTE_NOME_MAX];
     info_bateria_t bat;
-    uint32_t tique, hash;
+    uint32_t tique, hash, hash_log;
+    bool lido_log;
 } tb;
 static info_rede_t rd;
 static bool rd_tem;
@@ -1061,9 +1062,19 @@ static void bandeja_tique(void)
             tb.hash = h;
             char ip[20];
             ip_texto(ip, sizeof ip, rd.ip);
+            /* D515: al registro solo si cambia algo salvo la temperatura y los minutos de batería (si no, el
+             * dmesg da la vuelta en minutos) */
+            uint32_t hl = 2166136261u;
+#define MISTL(v) (hl = (hl ^ (uint32_t)(v)) * 16777619u)
+            MISTL(tb.som); MISTL(tb.vol); MISTL(tb.mudo); MISTL(tb.rede); MISTL(rd.ip); MISTL(tb.temp_ok); MISTL(tb.bat_ok);
+            MISTL(tb.bat.porcentagem); MISTL(tb.bat.estado); MISTL(tb.bat.adaptador); MISTL(tb.temp_mc / 10000);
+#undef MISTL
+            if (hl != tb.hash_log || !tb.lido_log) {
+            tb.hash_log = hl; tb.lido_log = true;
             klog("[GUI] bandeja: som %d volume %d%s, rede %d ip %s, temp %d, bat %d e%u a%u\n", tb.som, tb.vol,
                  tb.mudo ? " (silencio)" : "", tb.rede, ip, tb.temp_ok ? tb.temp_mc / 1000 : -1,
                  tb.bat_ok ? tb.bat.porcentagem : -1, tb.bat.estado, tb.bat.adaptador);
+            }
             if (tinha_temp == tb.temp_ok && tinha_bat == tb.bat_ok && tinha_vpn == (tb.vpn != 0) && tinha_dav == (tb.dav != 0)) { sujar_bandeja(); sujar_painel(); }
             else if (tinha_vpn != (tb.vpn != 0) || tinha_dav != (tb.dav != 0)) barra_sujar();   /* D363, D485: el candado o la unidad entran o salen */
             else if (pop.tipo == P_BAT && !tb.bat_ok) painel_fechar();   /* se quitó la batería */
@@ -1246,6 +1257,7 @@ static const programa_t programas[] = {
     { N_("Macaco (hoja de cálculo)"), "/apps/bin/macaco",    NULL, "macaco",      G_ACESSORIOS, &arte_mini_macaco, false },   /* D142: melhoria 078 */
     { N_("Tucán (presentaciones)"),  "/apps/bin/tucan",      NULL, "tucan",       G_ACESSORIOS, &arte_mini_tucan, false },    /* D369: junto a Pluma y Macaco */
     { N_("Arara (diagramas)"),       "/apps/bin/arara",       NULL, "arara",       G_ACESSORIOS, &arte_mini_arara, false },    /* D465: diagramas al estilo de Visio, junto a Pluma, Macaco y Tucán */
+    { N_("Quati (maquetación)"),     "/apps/bin/quati",       NULL, "quati",       G_ACESSORIOS, &arte_mini_quati, false },    /* D496: maquetación al estilo de Publisher, con PDF de calidad */
     { N_("Paint"),                   "/apps/bin/paint",       NULL, "paint",       G_GRAFICOS,   &arte_icone_paint, false },
     { N_("Visor de imágenes"),       "/bin/visor",       NULL, "visor",       G_GRAFICOS,   &arte_icone_visor, false },
     { N_("PlanoMini (CAD 2D)"),      "/apps/bin/planomini",   NULL, "planomini",   G_GRAFICOS,   &arte_mini_planomini, false },   /* D312: mejora 129 */

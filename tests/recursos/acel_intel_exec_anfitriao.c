@@ -155,6 +155,21 @@ static void csb(void)
     confere(!intel_csb_terminou(ctx1 | 1u, ocioso, 12), "CSB Gen12: de «ninguno» a ctx 1 (cola nueva) = no");
     confere(!intel_csb_terminou(ocioso, ocioso, 12) && !intel_csb_terminou(0x08, 0, 12),
             "CSB Gen12: el formato de Gen9 no vale");
+    /* D531: el puntero de escritura de la página de estado (palabra 0x2F) en Gen11+ (el del 3D de D500, común). */
+    bool hws = false;
+    confere(intel_csb_escrita(0x0B0Bu, 2u, 0xBu, 12, &hws) == 2u && hws,
+            "CSB Gen12: el MMIO no avanza (11) y la página de estado sí (2): se toma 2");
+    confere(intel_csb_escrita(0x0B01u, 2u, 0xBu, 12, &hws) == 1u && !hws,
+            "CSB Gen12: el MMIO ya avanzó (1): se toma el MMIO");
+    confere(intel_csb_escrita(0x0505u, 2u, 5u, 9, &hws) == 5u && !hws,
+            "CSB Gen9: la página de estado no cuenta (solo Gen11+)");
+    confere(intel_csb_escrita(0x0B0Bu, 0xBu, 0xBu, 12, &hws) == 0xBu && !hws,
+            "CSB Gen12: recién reiniciado (las dos en 11): ninguna entrada");
+    confere(intel_csb_escrita(0x0B0Fu, 0x3Fu, 0xBu, 12, &hws) == 0xFu && !hws,
+            "CSB Gen12: página de estado fuera del anillo: no se usa");
+    confere(intel_bar64(0x0000000Cu, 0x40u) == 0x4000000000ull && intel_bar64(0xE0000004u, 0x1u) == 0x1E0000000ull &&
+            intel_bar64(0xE0000000u, 0x40u) == 0xE0000000ull && intel_bar64(0x3001u, 0) == 0,
+            "BAR de 64 bits (tipo 2) con su mitad alta; de 32 bits sin ella; de E/S, 0");
     uint32_t b[4];
     confere(intel_cmd_marca(b, 0x00ABC200u, 0x1234u) == 4 && b[0] == ((0x26u << 23) | 2u | (1u << 14)) &&
             b[1] == (0x00ABC200u | 4u) && b[2] == 0 && b[3] == 0x1234u,

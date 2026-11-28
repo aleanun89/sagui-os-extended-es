@@ -40,6 +40,7 @@
 #include "processo.h"
 #include "texto.h"
 #include "smp.h"
+#include "cpu_dados.h"
 #include "bootinfo.h"
 #include "kconf.h"
 
@@ -59,12 +60,18 @@ static uint32_t recursos;
 static char fabricante[13];
 /* Por CPU (D164): cada procesador tiene sus propios registros de FPU/SSE, así
  * que el dueño de esos registros y el uso del kernel son de cada uno. */
-static processo_t *dono_cpu[CPU_MAX];   /* de quién es el estado que está en los registros de cada CPU */
-static int kernel_nivel_cpu[CPU_MAX];   /* fpu_kernel_inicio() abiertos (pueden anidarse) */
-static bool kernel_int_cpu[CPU_MAX];    /* las interrupciones estaban activadas en el primer inicio */
-#define dono         dono_cpu[cpu_atual()]
-#define kernel_nivel kernel_nivel_cpu[cpu_atual()]
-#define kernel_int   kernel_int_cpu[cpu_atual()]
+/* Lo de cada CPU va en su propia línea de caché (D517): lo escribe en cada #NM, en cada cambio
+ * de proceso y en cada copia SSE del kernel, y juntos en un vector hacían viajar la misma línea
+ * entre todas. Cada función lee una vez cuál es su CPU (fpu_desta). */
+typedef struct {
+    processo_t *dono;   /* de quién es el estado que está en los registros de esta CPU */
+    int nivel;          /* fpu_kernel_inicio() abiertos (pueden anidarse) */
+    bool ints;          /* las interrupciones estaban activadas en el primer inicio */
+    uint32_t nm;        /* excepciones #NM atendidas (diagnóstico, FPU_MEDIR) */
+    uint32_t cargas;    /* estados cargados al entrar el proceso, sin #NM (D517) */
+} __attribute__((aligned(CPU_LINHA_CACHE))) fpu_cpu_t;
+static fpu_cpu_t fpu_cpu[CPU_MAX];
+static inline fpu_cpu_t *fpu_desta(void) { return &fpu_cpu[cpu_atual()]; }
 static uint8_t estado_limpo[FPU_ESTADO] __attribute__((aligned(FPU_ESTADO_ALINHA)));
 static uint32_t mxcsr_mascara = 0xFFBFu;   /* D401: bits del MXCSR que admite la CPU */
 static const char *avx_motivo = "la CPU no tiene AVX";
@@ -122,11 +129,14 @@ static quadro_t *dispositivo_indisponivel(quadro_t *q)
     if (!(q->cs & 3))
         excecao_fatal(q);   /* el kernel solo usa SSE entre fpu_kernel_inicio/fim (TS desactivado): si llegó aquí, es un error suyo */
     __asm__ volatile("clts");
-    if (dono != processo_atual()) {
-        if (dono) salvar(dono->fpu);
-        carregar(processo_atual()->fpu_usada ? processo_atual()->fpu : estado_limpo);
-        processo_atual()->fpu_usada = true;
-        dono = processo_atual();
+    fpu_cpu_t *eu = fpu_desta();
+    eu->nm++;
+    processo_t *p = processo_atual();
+    if (eu->dono != p) {
+        if (eu->dono) salvar(eu->dono->fpu);
+        carregar(p->fpu_usada ? p->fpu : estado_limpo);
+        p->fpu_usada = true;
+        eu->dono = p;
     }
     return q;
 }
@@ -137,13 +147,14 @@ void fpu_trocar(processo_t *prox)
     /* Con varias CPU (D164) un proceso puede seguir en otra CPU: su estado
      * tiene que estar en memoria, no en los registros de esta. Se guarda al
      * cambiar a otro proceso; si vuelve el mismo, los registros siguen siendo suyos. */
-    if (smp_arrancadas() && dono && dono != prox) {
+    fpu_cpu_t *eu = fpu_desta();
+    if (smp_arrancadas() && eu->dono && eu->dono != prox) {
         __asm__ volatile("clts" ::: "memory");
-        salvar(dono->fpu);
-        dono = NULL;
+        salvar(eu->dono->fpu);
+        eu->dono = NULL;
     }
     uint32_t cr0 = le_cr0();
-    uint32_t novo = prox == dono ? cr0 & ~CR0_TS : cr0 | CR0_TS;
+    uint32_t novo = prox == eu->dono ? cr0 & ~CR0_TS : cr0 | CR0_TS;
     if (novo != cr0) escreve_cr0(novo);
 }
 
@@ -155,12 +166,13 @@ bool fpu_kernel_inicio(void)
 {
     if ((recursos & (CPU_FPU | CPU_SSE)) != (CPU_FPU | CPU_SSE)) return false;   /* D208: basta SSE; cada variante pide lo suyo */
     bool estavam = int_salva_desliga();
-    if (kernel_nivel++ == 0) {
-        kernel_int = estavam;
+    fpu_cpu_t *eu = fpu_desta();   /* ya sin interrupciones: esta CPU no cambia hasta el fin */
+    if (eu->nivel++ == 0) {
+        eu->ints = estavam;
         __asm__ volatile("clts" ::: "memory");
-        if (dono) {               /* los registros son de un proceso: guarda */
-            salvar(dono->fpu);
-            dono = NULL;          /* el próximo #NM suyo recarga desde el área */
+        if (eu->dono) {           /* los registros son de un proceso: guarda */
+            salvar(eu->dono->fpu);
+            eu->dono = NULL;      /* el próximo #NM suyo recarga desde el área */
         }
     }
     return true;
@@ -168,14 +180,30 @@ bool fpu_kernel_inicio(void)
 
 void fpu_kernel_fim(void)
 {
-    if (kernel_nivel <= 0) return;
-    if (--kernel_nivel == 0) {
+    fpu_cpu_t *eu = fpu_desta();
+    if (eu->nivel <= 0) return;
+    if (--eu->nivel == 0) {
         escreve_cr0(le_cr0() | CR0_TS);   /* nadie es dueño: quien use la FPU recibe #NM */
-        int_restaura(kernel_int);
+        int_restaura(eu->ints);
     }
 }
 
-bool fpu_kernel_ativo(void) { return kernel_nivel > 0; }
+#ifdef FPU_MEDIR
+/* Diagnóstico (D517), como TRAVA_MEDIR: con "make VARIANTE_DEFS=-DFPU_MEDIR" el tic de la CPU 0
+ * escribe cada segundo, si cambiaron, cuántas #NM y cuántas cargas al entrar lleva la máquina. */
+void fpu_relatorio(uint32_t agora)
+{
+    static uint32_t ultimo;
+    if (agora % 100 != 0) return;
+    uint32_t nm = 0, cargas = 0;
+    for (int c = 0; c < CPU_MAX; c++) { nm += fpu_cpu[c].nm; cargas += fpu_cpu[c].cargas; }
+    if (nm + cargas == ultimo) return;
+    ultimo = nm + cargas;
+    klog("[FPU] nm %u cargas %u t=%u\n", nm, cargas, agora);
+}
+#endif
+
+bool fpu_kernel_ativo(void) { return fpu_desta()->nivel > 0; }
 
 /* D401: el estado de "p" pasa a su área si está en los registros de esta CPU; nadie queda como
  * dueño, así que el próximo uso de la FPU (#NM) carga el área, que quien llama puede cambiar
@@ -184,10 +212,11 @@ void fpu_guardar(processo_t *p)
 {
     if (!(recursos & CPU_FPU)) return;
     bool irq = int_salva_desliga();
-    if (dono == p && p) {
+    fpu_cpu_t *eu = fpu_desta();
+    if (eu->dono == p && p) {
         __asm__ volatile("clts" ::: "memory");
         salvar(p->fpu);
-        dono = NULL;
+        eu->dono = NULL;
         escreve_cr0(le_cr0() | CR0_TS);
     }
     int_restaura(irq);
@@ -220,7 +249,7 @@ void fpu_esquecer(processo_t *p)
 {
     /* el próximo #NM no guarda nada encima de un proceso muerto, en ninguna CPU */
     for (int i = 0; i < CPU_MAX; i++)
-        if (dono_cpu[i] == p) dono_cpu[i] = NULL;
+        if (fpu_cpu[i].dono == p) fpu_cpu[i].dono = NULL;
 }
 
 /* D381: ¿se puede encender AVX en esta CPU? Todo se mira antes de tocar CR4 o XCR0: CPUID.1

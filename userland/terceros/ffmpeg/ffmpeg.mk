@@ -19,13 +19,25 @@ FF_SIS := $(FF_B)/libsistema.a
 FF_CFLAGS := $(filter-out -mgeneral-regs-only -Wall -Wextra -fno-builtin -Werror=implicit-function-declaration -Iuserland/inc -idirafter kernel/inc -finput-charset=UTF-8 -fexec-charset=ISO-8859-1,$(subst -idirafter kernel/inc,,$(UCFLAGS))) \
   -ffreestanding -fbuiltin -mfpmath=387 -fexcess-precision=standard -O2 -fcommon -nostdinc -isystem $(shell $(CC) -print-file-name=include) \
   -I$(abspath $(LIBC_DIR)) -D_GNU_SOURCE
+# zlib real (userland/terceros/zlib, la de Freeciv y git): libz.a para el -lz del configure. Su zlib.h va antes que
+# el de la libc (el de NetSurf) y la libc se usa sin su zlib.c (solo lectura), que chocaría con ella.
+FF_ZL_S := $(abspath userland/terceros/zlib/fuentes)
+FF_ZL_C := adler32 compress crc32 deflate gzclose gzlib gzread gzwrite infback inffast inflate inftrees trees uncompr zutil
+FF_ZL_OBJ := $(addprefix $(FF_B)/zlib/,$(addsuffix .o,$(FF_ZL_C)))
+FF_ZL_CFLAGS := $(FF_CFLAGS) -I$(FF_ZL_S) -w -DNDEBUG
+FF_CFLAGS := -I$(FF_ZL_S) $(FF_CFLAGS)
+$(FF_B)/zlib/%.o: $(FF_ZL_S)/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(FF_ZL_CFLAGS) -c -o $@ $<
+$(FF_B)/zlib/libz.a: $(FF_ZL_OBJ)
+	rm -f $@ && ar rcs $@ $^
 
 $(FF_B)/principal_main.o: $(FF_DIR)/plataforma/principal_main.c
 	@mkdir -p $(dir $@)
 	$(CC) $(FF_CFLAGS) -c -o $@ $<
 
 # la libc común y la libsagui juntas, en una biblioteca, para que el configure pueda enlazar sus pruebas
-$(FF_SIS): $(LIBC_OBJ) $(QJS_LIBM) $(LIBSAGUI_OBJ)
+$(FF_SIS): $(filter-out %/libc/zlib.o,$(LIBC_OBJ)) $(QJS_LIBM) $(LIBSAGUI_OBJ)
 	@mkdir -p $(dir $@)
 	rm -f $@ && ar rcs $@ $^
 
@@ -36,12 +48,12 @@ FF_CONFIG_ARGS := $(shell grep -v '^\#' $(FF_DIR)/configurar.args | tr '\n' ' ')
 ifeq ($(wildcard /usr/include/stdlib.h),)
 FF_CONFIG_ARGS += --host-cflags='$(foreach d,$(subst :, ,$(HOST_CPATH)),-isystem $(d))'
 endif
-$(FF_B)/obj/config.h: $(FF_DIR)/configurar.args $(FF_DIR)/ffmpeg.mk $(FF_DIR)/plataforma/enlazar.sh $(FF_SIS) $(FF_B)/principal_main.o
+$(FF_B)/obj/config.h: $(FF_DIR)/configurar.args $(FF_DIR)/ffmpeg.mk $(FF_DIR)/plataforma/enlazar.sh $(FF_SIS) $(FF_B)/principal_main.o $(FF_B)/zlib/libz.a
 	rm -rf $(FF_B)/obj && mkdir -p $(FF_B)/obj
 	cd $(FF_B)/obj && FF_SIS_LIB=$(FF_ABS)/libsistema.a FF_SIS_INICIO=$(abspath $(B))/userland/libsagui/inicio.asm.o \
 	  FF_PRINCIPAL=$(FF_ABS)/principal_main.o FF_LDS=$(abspath userland/programa.ld) \
 	  $(abspath $(FF_F))/configure $(FF_CONFIG_ARGS) --cc='$(CC)' --extra-cflags='$(FF_CFLAGS)' \
-	  --ld=$(abspath $(FF_DIR)/plataforma/enlazar.sh) > configure.log 2>&1 || { tail -40 configure.log; tail -40 ffbuild/config.log; exit 1; }
+	  --extra-ldflags=-L$(FF_ABS)/zlib --ld=$(abspath $(FF_DIR)/plataforma/enlazar.sh) > configure.log 2>&1 || { tail -40 configure.log; tail -40 ffbuild/config.log; exit 1; }
 
 # el make de FFmpeg compila las bibliotecas y enlaza ffmpeg_g y ffprobe_g (con enlazar.sh como «ld»)
 FF_ENV := FF_SIS_LIB=$(FF_ABS)/libsistema.a FF_SIS_INICIO=$(abspath $(B))/userland/libsagui/inicio.asm.o \

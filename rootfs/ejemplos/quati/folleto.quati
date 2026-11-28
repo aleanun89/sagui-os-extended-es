@@ -1,0 +1,45 @@
+{
+  "quati": 1,
+  "titulo": "Folleto: huerta comunitaria",
+  "autor": "",
+  "hoja": { "ancho": 2100, "alto": 2970, "mt": 150, "mb": 150, "mi": 150, "md": 150, "doble": 0, "sangrado": 0, "sig_id": 12 },
+  "guias_v": [],
+  "guias_h": [],
+  "estilos": [
+    { "fam": "DejaVu Sans", "est": 0, "sub": 0, "tam": 12, "color": "#000000" },
+    { "fam": "DejaVu Sans", "est": 1, "sub": 0, "tam": 20, "color": "#2e7d4b" },
+    { "fam": "DejaVu Sans", "est": 2, "sub": 0, "tam": 14, "color": "#555555" },
+    { "fam": "DejaVu Sans", "est": 1, "sub": 0, "tam": 11, "color": "#555555" },
+    { "fam": "DejaVu Sans", "est": 1, "sub": 0, "tam": 26, "color": "#2e7d4b" },
+    { "fam": "DejaVu Sans", "est": 0, "sub": 0, "tam": 13, "color": "#000000" }
+  ],
+  "historias": [
+    { "alin": 1, "inter": 100, "texto": "Un espacio para sembrar y aprender", "estilos": "1*34" },
+    { "alin": 1, "inter": 100, "texto": "Aquí va una fotografía de la huerta", "estilos": "2*35" },
+    { "alin": 3, "inter": 100, "texto": "La huerta comunitaria abre sus puertas cada sábado por la mañana. Quien quiera puede acercarse a plantar, regar o simplemente conocer a los vecinos. Hay herramientas para todos, semillas de temporada y un rincón con sombra para descansar.\nEste mes empezamos con las lechugas, las acelgas y los rabanitos. Si tienes semillas en casa, tráelas: el intercambio es parte de la fiesta. Los niños pueden sembrar su propia maceta y llevársela a casa al terminar la jornada.\nLa asociación se sostiene con el trabajo de sus socios y las aportaciones voluntarias. Cada euro se destina a tierra, agua y material. Las cuentas están a disposición de quien las quiera ver en el local de la asociación.", "estilos": "0*686" },
+    { "alin": 1, "inter": 100, "texto": "Calle del Olivo 12 · sabados de 10 a 13 h", "estilos": "3*41" },
+    { "alin": 0, "inter": 100, "texto": "Actividades del mes", "estilos": "4*19" },
+    { "alin": 0, "inter": 100, "texto": "Cómo participar\nBasta con venir. No hace falta experiencia ni material: ponemos las herramientas. Si quieres hacerte socio, pídenos el formulario en la mesa de entrada.", "estilos": "5*168" }
+  ],
+  "recursos": [
+  ],
+  "maestras": [
+  ],
+  "paginas": [
+    { "nombre": "Portada", "maestra": -1, "cuadros": [
+      { "id": 1, "tipo": "forma", "x": 0, "y": 0, "l": 2100, "a": 700, "rot": 0, "relleno": "#2e7d4b", "linea": "#00000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "forma": "rect" },
+      { "id": 2, "tipo": "wordart", "x": 150, "y": 244, "l": 1800, "a": 212, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "texto": "Huerta viva", "estilo": 3, "fam": 1, "est": 1 },
+      { "id": 3, "tipo": "texto", "x": 150, "y": 760, "l": 1800, "a": 160, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 0, "sig": 0, "cols": 1, "canal": 40, "margen": 20 },
+      { "id": 4, "tipo": "forma", "x": 150, "y": 1000, "l": 1800, "a": 900, "rot": 0, "relleno": "#e3f2e1", "linea": "#2e7d4b", "grosor": 10, "guiones": 0, "grupo": 0, "bloqueado": 0, "forma": "redond" },
+      { "id": 5, "tipo": "texto", "x": 150, "y": 1000, "l": 1800, "a": 900, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 1, "sig": 0, "cols": 1, "canal": 40, "margen": 20 },
+      { "id": 6, "tipo": "texto", "x": 150, "y": 1960, "l": 1800, "a": 800, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 2, "sig": 0, "cols": 2, "canal": 60, "margen": 20 },
+      { "id": 7, "tipo": "texto", "x": 150, "y": 2780, "l": 1800, "a": 100, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 3, "sig": 0, "cols": 1, "canal": 40, "margen": 20 }
+    ] },
+    { "nombre": "Actividades", "maestra": -1, "cuadros": [
+      { "id": 8, "tipo": "texto", "x": 150, "y": 150, "l": 1800, "a": 200, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 4, "sig": 0, "cols": 1, "canal": 40, "margen": 20 },
+      { "id": 9, "tipo": "tabla", "x": 150, "y": 420, "l": 1800, "a": 700, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "filas": 5, "columnas": 3, "cuerpo": 12, "cabecera": 1, "celdas": "Día\tActividad\tHora\n4 sábado\tSiembra de primavera\t10:00\n11 sábado\tTaller de compost\t11:00\n18 sábado\tIntercambio de semillas\t10:30\n25 sábado\tFiesta de la cosecha\t12:00" },
+      { "id": 10, "tipo": "texto", "x": 150, "y": 1250, "l": 1800, "a": 1000, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 5, "sig": 0, "cols": 1, "canal": 40, "margen": 20 },
+      { "id": 11, "tipo": "forma", "x": 1500, "y": 2200, "l": 400, "a": 400, "rot": 0, "relleno": "#ffd54f", "linea": "#b8860b", "grosor": 15, "guiones": 0, "grupo": 0, "bloqueado": 0, "forma": "estrella" }
+    ] }
+  ]
+}

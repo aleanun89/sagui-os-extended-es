@@ -36,6 +36,8 @@ template <class T, class U = T> T exchange(T &obj, U &&novo)
 }
 
 template <class A, class B> struct pair {
+    typedef A first_type;
+    typedef B second_type;
     A first;
     B second;
     constexpr pair() : first(), second() {}

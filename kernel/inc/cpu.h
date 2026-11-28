@@ -28,6 +28,7 @@ extern gdt_reg_t gdt_registro[CPU_MAX];
 #define VETOR_CEDER   0x81
 #define VETOR_ACORDAR 0x83   /* D164: IPI que despierta a una CPU ociosa para que planifique */
 #define VETOR_PARAR   0x84   /* D450: IPI de apagar o reiniciar: el secundario se para (cli; hlt) sin el cerrojo general */
+#define VETOR_TIC_PRINCIPAL 0x85   /* D514: el tic de la CPU 0 por su APIC local cuando el firmware para el PIT */
 #define VETOR_TIC_CPU 0x82   /* o tic do temporizador do APIC local (D157) */  /* la tarea del kernel cede el turno (solo anillo 0) */
 
 /* Todo lo que deja en la pila el código de entrada (kernel/arch/vetores.asm), desde
@@ -65,6 +66,7 @@ void irq_compartilhar(uint8_t irq, bool (*atender)(void));   /* atendedor extra 
 /* Máscara de una IRQ (0-15) en el controlador activo: el 8259 o el IOAPIC (D166). */
 void irq_habilitar(uint8_t irq);
 void irq_desabilitar(uint8_t irq);
+bool irq0_pelo_lapic(uint8_t vetor);   /* D514: la IRQ 0 (el tic) pasa al temporizador del APIC local de la CPU 0 */
 
 void pic_iniciar(void);
 void pic_habilitar(uint8_t irq);

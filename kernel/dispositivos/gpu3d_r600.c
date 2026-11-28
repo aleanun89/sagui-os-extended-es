@@ -31,6 +31,7 @@
  * detalle() vuelca GRBM_STATUS, CP_STAT, punteros de la cola y registros de apuntes.
  *
  * Referencias de números y secuencias: ver r600_3d.h y docs/terceros.md. */
+#include "vigia.h"
 #include "gpu3d.h"
 #include "console.h"
 #include "paginacao.h"
@@ -48,6 +49,7 @@
 #include "video.h"
 #include "g3d_v2_provas.h"
 #include "wc.h"
+#include "sistema.h"   /* usuario_ok (D491) */
 
 #define RING_BYTES   (64 * 1024)
 #define RING_DW      (RING_BYTES / 4)
@@ -157,6 +159,8 @@ static uint32_t v3_dibujos, v3_subidas, v3_kb, v3_vs_gerados, v3_transf, v3_mont
 #define R3D_V3_SEM_WC     0x20u
 static uint32_t r3_dep;
 static void dep_ler(void);
+static void v4_reiniciar(void);                /* D491: gpu3d_r600_v4.inc */
+static void v4_detalle(const char *fase);
 
 /* D406: la GART de las R7xx (ver el bloque «D406» más abajo). */
 #define GART_BYTES   (16u << 20)
@@ -236,6 +240,7 @@ static void r3_detalle(const char *fase)
          "write-combining); monton %u KB (%u usados en %u buferes, %u creados); sombreadores de vertices v3: %u generados%s\n", fase, r3_dep,
          v3_dibujos, v3_transf, v3_subidas, v3_kb, v3_wc, b_vbm.usado ? vbm.total >> 10 : 0, vbm.usado >> 10, vbm.n, v3_montes, v3_vs_gerados,
          modo_sh == 3 ? "; el motor tiene puesto el rasterizador de v3" : "");
+    v4_detalle(fase);                          /* D491 */
     uint32_t khz = hw_tsc_khz();
     if (khz && n_ler)
         klog("[GPU3D] r600 detalle (%s): %u cuadros leidos (%u kpx): esperando la valla %u us, copiando a la RAM %u us (%u us por cuadro)\n",
@@ -474,6 +479,7 @@ static bool ligar_cp(char *m, int nm)
     arena_g_ok = false;
     memset(&b_vbm, 0, sizeof b_vbm); memset(&vbm, 0, sizeof vbm); memset(vs3_cache, 0, sizeof vs3_cache);   /* D457 */
     vbm_sujo = e3_valido = t3_valido = false; vs3_posto = -1;
+    v4_reiniciar();                            /* D491: las arenas se vuelven a crear */
     v3_dibujos = v3_subidas = v3_kb = v3_vs_gerados = v3_transf = v3_montes = v3_wc = 0;
 
     /* Etapa 1: el microcódigo, del sistema de archivos. */
@@ -1042,6 +1048,7 @@ static bool por_estado(const gpu3d_estado_t *e, uint32_t limpar)
     r63d_lote(&l, b, 128 + 3 * G3D_AJUSTES_MAX);
     if (modo_sh != 1) {   /* D426: tras un dibujo v2, el SPI y lo que el estado de v1 no pone */
         if (modo_sh == 3) r63d_v3_sair(&l);   /* D457: sin recorte ni vista, vértices ya en la pantalla */
+        if (modo_sh == 4) r6v4_sair(&l);      /* D491: lo mismo y lo demás de v4 */
         r63d_spi(&l, 3);
         r63d_estado_v1(&l);
         modo_sh = 1; sh_atual = -1; ps_posto = -1;
@@ -1314,7 +1321,7 @@ static int desenhar2_int(const gpu3d_estado2_t *e, const gpu3d_vert2_t *v, int n
     r63d_lote(&l, b, 256 + 3 * G3D_AJUSTES_MAX);
     if (modo_sh != 2) {
         if (modo_sh == 3) r63d_v3_sair(&l);   /* D457: el SPI de v3 es el de v2 (6 parámetros); el rasterizador no */
-        else r63d_spi(&l, 6);
+        else { if (modo_sh == 4) r6v4_sair(&l); r63d_spi(&l, 6); }   /* D491 */
         modo_sh = 2; ps_posto = -1;
     }
     if (ps_posto != pi) {
@@ -1647,6 +1654,7 @@ static int r3_desenhar3(const g3d_desenho3_t *d, g3d_vala_t *vala)
     r63d_lote(&l, b, (int)(sizeof b / sizeof b[0]));
     int modo_antes = modo_sh;
     if (modo_sh != 3) {
+        if (modo_sh == 4) r6v4_sair(&l);       /* D491 */
         if (modo_sh != 2) r63d_spi(&l, 6);     /* las salidas de v3 son las de v2 */
         r63d_v3_entrar(&l);
         modo_sh = 3; ps_posto = -1; vs3_posto = -1; e3_valido = false; t3_valido = false;
@@ -1752,6 +1760,7 @@ static bool apres_estado(const g3d_buffer_t *t, bool linear, int tl, int ta)
     r63d_lote(&l, b, 128);
     if (modo_sh != 1) {
         if (modo_sh == 3) r63d_v3_sair(&l);   /* D457 */
+        if (modo_sh == 4) r6v4_sair(&l);      /* D491 */
         r63d_spi(&l, 3);
         r63d_estado_v1(&l);
         modo_sh = 1; sh_atual = -1; ps_posto = -1;
@@ -1871,10 +1880,21 @@ static void r3_capacidades(gpu3d_capas_t *c)
              "tarjeta sin confirmar: \"inicio 28ffc 2\" en /sistema/conf/gpu3d-r600.conf lo pide");
 }
 
+/* ------------------------------------------------------------------ gpu3d v4 (D491): SaguiGL 2.0 */
+#include "gpu3d_r600_v4.inc"
+
+static void v4_detalle(const char *fase)
+{
+    klog("[GPU3D] r600 detalle (%s): v4 (D491): %s; %u dibujos, %u limpiezas, %u subidas, %u lecturas, %u programas (%u rechazados), "
+         "%u variantes, %u vueltas del anillo%s\n", fase, v4_pronto ? "en uso" : "sin usar", v4_n_des, v4_n_lim, v4_n_sub, v4_n_ler, v4_n_prog,
+         v4_n_rech, v4_n_var, v4_n_voltas, modo_sh == 4 ? "; el motor tiene puesto el estado de v4" : "");
+}
+
 const gpu3d_driver_t gpu3d_r600 = {
     "r600", r3_iniciar, r3_alvo, r3_limpar, r3_textura, r3_desenhar, r3_esperar, r3_ler, r3_desligar, r3_detalle, r3_memoria,
     "r600", r3_faixas_ajustes, (int)(sizeof r3_faixas_ajustes / sizeof r3_faixas_ajustes[0]), r3_vistas,
     r3_capacidades, r3_desenhar2, r3_textura2, r3_limpar2, r3_destino,
     r3_apresentar,
     r3_vbuf, r3_desenhar3,
+    &r3_v4,
 };

@@ -1,0 +1,70 @@
+{
+  "quati": 1,
+  "titulo": "Etiquetas (24 por hoja)",
+  "autor": "",
+  "hoja": { "ancho": 2100, "alto": 2970, "mt": 0, "mb": 0, "mi": 0, "md": 0, "doble": 0, "sangrado": 0, "sig_id": 25 },
+  "guias_v": [],
+  "guias_h": [],
+  "estilos": [
+    { "fam": "DejaVu Sans", "est": 0, "sub": 0, "tam": 12, "color": "#000000" },
+    { "fam": "DejaVu Sans", "est": 0, "sub": 0, "tam": 10, "color": "#000000" }
+  ],
+  "historias": [
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" },
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" },
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" },
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" },
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" },
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" },
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" },
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" },
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" },
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" },
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" },
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" },
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" },
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" },
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" },
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" },
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" },
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" },
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" },
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" },
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" },
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" },
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" },
+    { "alin": 0, "inter": 100, "texto": "{{nombre}}\n{{direccion}}\n{{ciudad}}", "estilos": "1*35" }
+  ],
+  "recursos": [
+  ],
+  "maestras": [
+  ],
+  "paginas": [
+    { "nombre": "Hoja", "maestra": -1, "cuadros": [
+      { "id": 1, "tipo": "texto", "x": 0, "y": 60, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 0, "sig": 0, "cols": 1, "canal": 40, "margen": 60 },
+      { "id": 2, "tipo": "texto", "x": 700, "y": 60, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 1, "sig": 0, "cols": 1, "canal": 40, "margen": 60 },
+      { "id": 3, "tipo": "texto", "x": 1400, "y": 60, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 2, "sig": 0, "cols": 1, "canal": 40, "margen": 60 },
+      { "id": 4, "tipo": "texto", "x": 0, "y": 430, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 3, "sig": 0, "cols": 1, "canal": 40, "margen": 60 },
+      { "id": 5, "tipo": "texto", "x": 700, "y": 430, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 4, "sig": 0, "cols": 1, "canal": 40, "margen": 60 },
+      { "id": 6, "tipo": "texto", "x": 1400, "y": 430, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 5, "sig": 0, "cols": 1, "canal": 40, "margen": 60 },
+      { "id": 7, "tipo": "texto", "x": 0, "y": 800, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 6, "sig": 0, "cols": 1, "canal": 40, "margen": 60 },
+      { "id": 8, "tipo": "texto", "x": 700, "y": 800, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 7, "sig": 0, "cols": 1, "canal": 40, "margen": 60 },
+      { "id": 9, "tipo": "texto", "x": 1400, "y": 800, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 8, "sig": 0, "cols": 1, "canal": 40, "margen": 60 },
+      { "id": 10, "tipo": "texto", "x": 0, "y": 1170, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 9, "sig": 0, "cols": 1, "canal": 40, "margen": 60 },
+      { "id": 11, "tipo": "texto", "x": 700, "y": 1170, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 10, "sig": 0, "cols": 1, "canal": 40, "margen": 60 },
+      { "id": 12, "tipo": "texto", "x": 1400, "y": 1170, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 11, "sig": 0, "cols": 1, "canal": 40, "margen": 60 },
+      { "id": 13, "tipo": "texto", "x": 0, "y": 1540, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 12, "sig": 0, "cols": 1, "canal": 40, "margen": 60 },
+      { "id": 14, "tipo": "texto", "x": 700, "y": 1540, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 13, "sig": 0, "cols": 1, "canal": 40, "margen": 60 },
+      { "id": 15, "tipo": "texto", "x": 1400, "y": 1540, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 14, "sig": 0, "cols": 1, "canal": 40, "margen": 60 },
+      { "id": 16, "tipo": "texto", "x": 0, "y": 1910, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 15, "sig": 0, "cols": 1, "canal": 40, "margen": 60 },
+      { "id": 17, "tipo": "texto", "x": 700, "y": 1910, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 16, "sig": 0, "cols": 1, "canal": 40, "margen": 60 },
+      { "id": 18, "tipo": "texto", "x": 1400, "y": 1910, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 17, "sig": 0, "cols": 1, "canal": 40, "margen": 60 },
+      { "id": 19, "tipo": "texto", "x": 0, "y": 2280, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 18, "sig": 0, "cols": 1, "canal": 40, "margen": 60 },
+      { "id": 20, "tipo": "texto", "x": 700, "y": 2280, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 19, "sig": 0, "cols": 1, "canal": 40, "margen": 60 },
+      { "id": 21, "tipo": "texto", "x": 1400, "y": 2280, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 20, "sig": 0, "cols": 1, "canal": 40, "margen": 60 },
+      { "id": 22, "tipo": "texto", "x": 0, "y": 2650, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 21, "sig": 0, "cols": 1, "canal": 40, "margen": 60 },
+      { "id": 23, "tipo": "texto", "x": 700, "y": 2650, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 22, "sig": 0, "cols": 1, "canal": 40, "margen": 60 },
+      { "id": 24, "tipo": "texto", "x": 1400, "y": 2650, "l": 700, "a": 370, "rot": 0, "relleno": "#00000000", "linea": "#000000", "grosor": 0, "guiones": 0, "grupo": 0, "bloqueado": 0, "historia": 23, "sig": 0, "cols": 1, "canal": 40, "margen": 60 }
+    ] }
+  ]
+}

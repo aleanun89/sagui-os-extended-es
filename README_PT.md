@@ -1,4 +1,4 @@
-<!-- Traducción de README.md en el commit af8795a4 (sincronía: tools/readme_sincronia.py) -->
+<!-- Traducción de README.md en el commit 07b7aa85 (sincronía: tools/readme_sincronia.py) -->
 <div align="center">
 
 # 🐒 SaguiOS-Extended
@@ -792,6 +792,8 @@ testes_eli/  fotos dos testes do Eli no G470
 | [`docs/terceros.md`](docs/terceros.md) | O código de terceiros: o que é, de onde vem, com qual licença e em qual decisão foi aceito |
 | [`docs/guia-kernel_PT.md`](docs/guia-kernel_PT.md) | Guia para aprender o kernel: arranque, cada bloco, a tabela de todos os seus arquivos e uma chamada ao sistema passo a passo |
 | [`docs/guia-aplicaciones_PT.md`](docs/guia-aplicaciones_PT.md) | Guia das aplicações por categorias do menu Iniciar, comandos, bibliotecas e ports, com o caminho do seu código |
+| [`docs/forma-de-trabajar.md`](docs/forma-de-trabajar.md) | Como se trabalha no SaguiOS: ramos e cópias, decisões, melhorias, roteiro, testes em máquinas reais, agentes e publicação |
+| [`docs/pruebas.md`](docs/pruebas.md) | A bateria de testes: como se executa cada teste e a bateria, o que cobre cada área e os cuidados |
 | [`docs/historias/`](docs/historias/) | Uma página por história |
 | [`status.md`](status.md) e [`dashboard/`](dashboard/index.html) | Estado de cada fase e história |
 

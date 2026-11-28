@@ -132,6 +132,12 @@ static void aplicar(const OrdRed *o) {
 		if (n) cmd_build_grupo(j, trab, n, (EntType)o->a, o->b, o->c);
 		break;
 	}
+	case OP_MURO: {
+		Ref trab[ORD_REFS]; int n = 0;
+		for (int k = 0; k < o->nref; ++k) if (dueno(o->ref[k], j)) trab[n++] = o->ref[k];
+		if (n) cmd_muro(j, trab, n, o->a & 0xffff, (o->a >> 16) & 0xffff, o->b & 0xffff, (o->b >> 16) & 0xffff);
+		break;
+	}
 	case OP_PAUSA: case OP_VELOCIDAD: case OP_SOLTAR: case OP_TURNO: red_control(o->op, j, o->a, o->b); break;
 	default: break;
 	}

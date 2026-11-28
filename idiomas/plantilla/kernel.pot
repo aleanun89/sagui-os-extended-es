@@ -1110,3 +1110,7 @@ msgstr ""
 #: kernel/gui/barra.c:1220
 msgid "Arara (diagramas)"
 msgstr ""
+
+#: kernel/gui/barra.c:1250
+msgid "Quati (maquetación)"
+msgstr ""

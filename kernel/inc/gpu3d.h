@@ -144,6 +144,17 @@ typedef struct {
     int  (*ler)(const gpu3d_v4_ler_t *l);
     void (*soltar_tudo)(void);       /* al abrir y al cerrar el motor: recursos y programas v4 */
 } gpu3d_v4_driver_t;
+/* D493: el orden de los campos es parte del contrato con los drivers (que los rellenan con nombre): si alguien lo
+ * cambia, que no compile. */
+_Static_assert(__builtin_offsetof(gpu3d_v4_driver_t, caps) == 0 * sizeof(void *), "gpu3d_v4_driver_t: caps");
+_Static_assert(__builtin_offsetof(gpu3d_v4_driver_t, programa) == 1 * sizeof(void *), "gpu3d_v4_driver_t: programa");
+_Static_assert(__builtin_offsetof(gpu3d_v4_driver_t, recurso) == 2 * sizeof(void *), "gpu3d_v4_driver_t: recurso");
+_Static_assert(__builtin_offsetof(gpu3d_v4_driver_t, subir) == 3 * sizeof(void *), "gpu3d_v4_driver_t: subir");
+_Static_assert(__builtin_offsetof(gpu3d_v4_driver_t, desenhar) == 4 * sizeof(void *), "gpu3d_v4_driver_t: desenhar");
+_Static_assert(__builtin_offsetof(gpu3d_v4_driver_t, limpar) == 5 * sizeof(void *), "gpu3d_v4_driver_t: limpar");
+_Static_assert(__builtin_offsetof(gpu3d_v4_driver_t, ler) == 6 * sizeof(void *), "gpu3d_v4_driver_t: ler");
+_Static_assert(__builtin_offsetof(gpu3d_v4_driver_t, soltar_tudo) == 7 * sizeof(void *), "gpu3d_v4_driver_t: soltar_tudo");
+_Static_assert(sizeof(gpu3d_v4_driver_t) == 8 * sizeof(void *), "gpu3d_v4_driver_t: tamano");
 
 typedef struct {
     const char *nome;
@@ -206,6 +217,10 @@ typedef struct {
 /* D390: los ajustes del fichero del driver, leídos por la capa antes de iniciar() y ya
  * filtrados por sus rangos (n = 0 sin fichero). */
 extern g3d_ajustes_t gpu3d_ajustes;
+/* D493: la depuración del 3D (apagada de serie): la vigía de la pila de las funciones v4 (vigia.h), las comprobaciones
+ * caras y los volcados de los drivers. «gpu3d depurar si|no» la cambia al momento; si no se tocó a mano, cada
+ * «gpu3d encender» la lee de /sistema/conf/gpu3d.conf («depurar=si»; las imágenes de depuración lo traen, D418). */
+extern volatile bool gpu3d_depurar;
 
 extern const gpu3d_driver_t gpu3d_intel;   /* Gen3: 915, 945, G33, Pineview (gpu3d_intel.c) */
 extern const gpu3d_driver_t gpu3d_r600;    /* Radeon R7xx por el CP (gpu3d_r600.c, D284): no se enciende solo */

@@ -20,6 +20,11 @@ Partes (por defecto todas; o las que se pidan: h389_aoen.py generador sin-datos 
   presentacion v8.5.5.3: rótulo del menú, opciones en pestañas (interfaz y teclas), cursor propio según la orden con el
              rótulo de lo que hay bajo el ratón, la hoja de cursores y la resolución de dibujo al 75 % en pantalla completa
              (capturas H389-33 a H389-38; H389-8 enseña el fuego de los edificios muy dañados).
+  canon      D495, en el PC (tests/aoen_ia.c, AOEN_IA_CANON): Castillo, Pólvora, Torre de bombardeo y Galeón cañonero (costes y requisitos,
+             proyectil y alcance mínimo, flechas del castillo, combate naval, guardado y carga, rechazo de las de formatos anteriores, IA que los usa)
+             y el arte libre (AOEN_IA_ARTE); en SaguiOS con DRS sintéticos, la escena AOEN_ESCENA=canon (captura H389-40).
+  canon-aoe2 D495, solo en local con input_share/Age of Empires II/Data: el camino privado con los gráficos originales de AoE II (nada va a
+             git ni a capturas); se salta solo si no están.
   bench      (aparte) fps a 800x600 y 1024x768, con efectos 0, 1 y 2; H389_RES, H389_EFECTOS, H389_BENCH, H389_RENDER,
              H389_DIBUJO (resolución de dibujo en %, v8.5.5.3).
 Capturas en docs/capturas/H389-*.png. Los DRS reales nunca se usan aquí.
@@ -97,7 +102,8 @@ def licencia():
     verificar("## D382" in t, "docs/decisoes.md tiene D382")
     verificar(os.path.isfile(os.path.join(RAIZ, "mejoras", "140-aoen.md")), "existe mejoras/140-aoen.md")
     ig = subprocess.run(["git", "ls-files", "userland/juegos", "input_share"], cwd=RAIZ, capture_output=True, text=True).stdout
-    verificar(not re.search(r"\.(drs|DRS|mid|png|o)$", ig, re.M), "ninguna textura, música ni DRS en git")
+    ig = "\n".join(l for l in ig.splitlines() if not l.startswith("userland/juegos/aoen/arte/"))   # D495: el arte libre CC0 (castillo, bombarda, galeón) sí va en git
+    verificar(not re.search(r"\.(drs|DRS|mid|png|o)$", ig, re.M), "ninguna textura, música ni DRS en git (salvo el arte libre CC0 de arte/)")
 
 
 def ventana(m, desde=0):
@@ -527,8 +533,9 @@ def compilar_arnes():
     fuentes = [os.path.join(d0, f) for f in sorted(os.listdir(d0)) if f.endswith(".c") and f not in ("aoen_config.c", "puente.c", "main.c", "rendimiento.c") and not f.startswith("ui_")]
     sdl = subprocess.run(["sdl2-config", "--cflags"], capture_output=True, text=True).stdout.split()
     libs = subprocess.run(["sdl2-config", "--libs"], capture_output=True, text=True).stdout.split()
+    # cwd=RAIZ: arte.c incluye sus PNG con .incbin (ruta relativa a la raíz del repositorio, como en el Makefile)
     subprocess.run(["gcc", "-std=gnu99", "-O2", "-w", "-I", d0, "-I", os.path.join(RAIZ, "userland", "terceros", "stbimage")] + sdl +
-                   ["-o", exe, os.path.join(RAIZ, "tests", "aoen_ia.c")] + fuentes + libs + ["-lm"], check=True)
+                   ["-o", exe, os.path.join(RAIZ, "tests", "aoen_ia.c")] + fuentes + libs + ["-lm"], check=True, cwd=RAIZ)
     return exe
 
 
@@ -655,14 +662,15 @@ def edificios():
         "Centro de gobierno": (set(), {"Ingeniería", "Balística", "Arquitectura", "Logística"}, set()),
         "Mercado": ({"Carro mercante"}, {"Rueda", "Astronomía"}, set()),
         "Taller de asedio": ({"Balista", "Catapulta", "Catapulta pesada"}, set(), set()),
-        "Muelle": ({"Barco de pesca", "Barco de transporte", "Trirreme", "Barco mercante"}, set(), {"pescado"}),
+        "Muelle": ({"Barco de pesca", "Barco de transporte", "Trirreme", "Barco mercante", "Galeón cañonero"}, {"Redes de lino trenzado", "Cascos de cedro y buzos de apnea"}, {"pescado", "perlas"}),   # D494
+        "Castillo": (set(), {"Pólvora"}, set()),
     }
     for nom, (ent, inv, rec) in esperado.items():
         t = tabla.get(nom)
         verificar(t is not None and t[0] == ent, "%s entrena %s" % (nom, ", ".join(sorted(t[0])) if t else "?"))
         verificar(t is not None and t[1] == inv, "%s investiga %s" % (nom, ", ".join(sorted(t[1])) if t and t[1] else "nada"))
         verificar(t is not None and t[2] == rec, "%s recoge %s" % (nom, ", ".join(sorted(t[2])) if t and t[2] else "nada"))
-    for nom in ("Casa", "Granja", "Torre", "Muralla", "Maravilla"):
+    for nom in ("Casa", "Granja", "Torre", "Muralla", "Maravilla", "Torre de bombardeo"):
         t = tabla.get(nom)
         verificar(t is not None and not any(t), "%s no entrena, ni investiga, ni recoge" % nom)
 
@@ -679,8 +687,9 @@ def ia():
     fuentes = [os.path.join(d0, f) for f in sorted(os.listdir(d0)) if f.endswith(".c") and f not in ("aoen_config.c", "puente.c", "main.c", "rendimiento.c") and not f.startswith("ui_")]
     sdl = subprocess.run(["sdl2-config", "--cflags"], capture_output=True, text=True).stdout.split()
     libs = subprocess.run(["sdl2-config", "--libs"], capture_output=True, text=True).stdout.split()
+    # cwd=RAIZ: arte.c incluye sus PNG con .incbin (ruta relativa a la raíz del repositorio, como en el Makefile)
     subprocess.run(["gcc", "-std=gnu99", "-O2", "-w", "-I", d0, "-I", os.path.join(RAIZ, "userland", "terceros", "stbimage")] + sdl +
-                   ["-o", exe, os.path.join(RAIZ, "tests", "aoen_ia.c")] + fuentes + libs + ["-lm"], check=True)
+                   ["-o", exe, os.path.join(RAIZ, "tests", "aoen_ia.c")] + fuentes + libs + ["-lm"], check=True, cwd=RAIZ)
     n = int(os.environ.get("H389_IA_PARTIDAS", "6"))
     mapas = (1, 2, 3, 4)   # continentes, costero, interior, tierras altas (las islas dependen de los transportes y pueden alargarse)
 
@@ -751,6 +760,143 @@ def efectos():
             m.captura(cap)
 
 
+def _arnes_canon(modo, *args, **env):
+    """Ejecuta una prueba de tests/aoen_ia.c y devuelve su salida; las partidas sin IA."""
+    exe = compilar_arnes()
+    e = dict(os.environ, AOEN_IA_SIN_IA="1", **env)
+    r = subprocess.run([exe] + [str(a) for a in args], capture_output=True, text=True, timeout=240, env=e, cwd=RAIZ)
+    return r.stdout + r.stderr   # el registro [AOEN] sale por stderr
+
+
+def canon():
+    """D495: Castillo, Pólvora, Torre de bombardeo y Galeón cañonero. En el PC: reglas, proyectil, alcance mínimo, flechas, combate naval,
+    guardar y cargar (y el rechazo de las de formatos anteriores, de 8 jugadores), IA y arte libre; en SaguiOS con DRS sintéticos, la escena «canon» (H389-40)."""
+    from qemu import verificar
+    # --- reglas: costes, requisitos y Pólvora
+    r = _arnes_canon("reglas", 1, 1, 1, 3, 100, AOEN_IA_CANON="reglas")
+    d = re.search(r"canon datos: castillo piedra=(\d+) madera=(\d+) oro=(\d+) edad=(\d) tiempo=(\d+) tamano=(\d) hp=(\d+) \| bombarda madera=(\d+) oro=(\d+) piedra=(\d+) edad=(\d) tamano=(\d) \| polvora comida=(\d+) oro=(\d+) edad=(\d) en=(\S+) \| galeon madera=(\d+) oro=(\d+) edad=(\d) en=(\S+) tecnologia=(\d+)", r)
+    verificar(d is not None, "reglas: datos de los cuatro elementos")
+    g = [x for x in d.groups()]
+    verificar(g[0] == "650" and g[1] == "0" and g[3] == "3" and int(g[4]) >= 100 and int(g[6]) >= 2000, "el Castillo cuesta 650 de piedra, es de la Edad del Hierro, tarda %s s y tiene %s PV" % (g[4], g[6]))
+    verificar(g[12] == "400" and g[13] == "300" and g[14] == "3" and g[15] == "Castillo", "la Pólvora cuesta 400 de comida y 300 de oro, es del Hierro y se investiga en el Castillo")
+    verificar(g[7] == "50" and g[8] == "100" and g[9] == "150" and g[10] == "3", "la Torre de bombardeo cuesta 50 de madera, 100 de oro y 150 de piedra, del Hierro")
+    verificar(g[15 + 1] == "150" and g[17] == "150" and g[19] == "Muelle" and g[20] != "-1", "el Galeón cañonero se entrena en el Muelle y pide una mejora (%s)" % g[20])
+    verificar("canon requisito sin_polvora: torre=0 galeon=0 gasto_piedra=0 gasto_oro=0" in r, "sin Pólvora no se puede construir la torre ni entrenar el galeón (y no se gasta nada)")
+    verificar(re.search(r"canon castillo: construido=1 gasto_piedra=650 progreso=0\.01", r) is not None, "un aldeano levanta el Castillo y se pagan 650 de piedra")
+    verificar("canon polvora: sin_terminar=0 en_bronce=0 investigando=1 gasto_comida=400 gasto_oro=300" in r, "la Pólvora solo se investiga en un Castillo terminado y en la Edad del Hierro; cuesta 400 de comida y 300 de oro")
+    verificar("canon polvora: tecnologia=1" in r, "pasados 60 s la Pólvora está investigada")
+    verificar("canon requisito con_polvora: torre=1 gasto_madera=50 gasto_oro=100 gasto_piedra=150" in r, "con Pólvora se construye la Torre de bombardeo (50 madera, 100 oro, 150 piedra)")
+    verificar("canon requisito galeon: entrenando=1 gasto_madera=150 gasto_oro=150" in r, "con Pólvora se entrena el Galeón cañonero (150 madera, 150 oro)")
+    verificar(re.search(r"canon requisito otro_jugador: sitio_ok=1 torre=0", r) is not None, "otro jugador sin Pólvora no puede construir la torre aunque haya sitio")
+    # --- torre de bombardeo: proyectil, alcance mínimo, daño a edificios, alcance máximo y obras
+    r = _arnes_canon("tiro", 1, 1, 1, 3, 100, AOEN_IA_CANON="tiro")
+    m = re.search(r"canon tiro unidades: pegado_antes=(\d+) pegado_despues=(\d+) lejos_antes=(\d+) lejos_despues=(\d+) balas=(\d+)", r)
+    verificar(m is not None and m.group(1) == m.group(2) and int(m.group(4)) < int(m.group(3)) and int(m.group(5)) >= 2, "la torre dispara balas (%s) a lo que está a 7 casillas y no daña lo que tiene pegado (alcance mínimo)" % (m.group(5) if m else "?"))
+    m = re.search(r"canon tiro edificio: antes=(\d+) despues=(\d+) balas=(\d+)", r)
+    verificar(m is not None and int(m.group(1)) - int(m.group(2)) == 70 * int(m.group(3)) and int(m.group(3)) >= 2, "contra un edificio hace 70 de daño por bala (%s -> %s con %s balas)" % ((m.groups()) if m else ("?",) * 3))
+    verificar("canon tiro alcance: lejos14_hp=40 balas=0" in r, "a 14 casillas (más allá del alcance) no dispara")
+    verificar("canon tiro obras: hp=40 balas=0" in r, "una torre en obras no dispara")
+    verificar("[AOEN] bombardeo: Torre de bombardeo dispara a" in r, "queda registrado el disparo de la torre")
+    # --- castillo: flechas a tres a la vez
+    r = _arnes_canon("castillo", 1, 1, 1, 3, 100, AOEN_IA_CANON="castillo")
+    verificar("canon castillo flechas: danados_en_2s=3 de 3 lejos_hp=40" in r, "el Castillo dispara a tres enemigos a la vez y no alcanza al de 14 casillas")
+    # --- combate naval en un mapa de islas
+    r = _arnes_canon("naval", 6, 1, 1, 0, 100, AOEN_IA_CANON="naval")
+    m = re.search(r"canon naval: galeon_hp=(\d+)/(\d+) trirreme_antes=(\d+) trirreme_despues=(\d+) muerto_en=(\d+) balas=(\d+)", r)
+    verificar(m is not None and int(m.group(4)) == 0 and int(m.group(6)) >= 3, "el Galeón cañonero hunde un trirreme a 6 casillas en %s s con %s balas" % ((m.group(5), m.group(6)) if m else ("?", "?")))
+    verificar("canon naval alcance: lejos_antes=" in r and re.search(r"lejos_antes=(\d+) lejos_despues=\1 balas=0", r) is not None, "el galeón no dispara a 14 casillas")
+    # --- guardar y cargar, y el rechazo de las partidas de formatos anteriores (D530)
+    r = _arnes_canon("guardar", 6, 1, 1, 0, 100, AOEN_IA_CANON="guardar")
+    verificar("canon guardar: guardado=1 cargado=1 tipos_iguales=1 castillo=1 bombarda=1 galeon=1 polvora=1 castillo_hp=1234 bombarda_timer=2.5" in r, "guardar y cargar conserva el Castillo, la torre, el galeón y la Pólvora")
+    verificar("canon guardar anteriores: rechazadas=3 partida_intacta=1" in r, "las partidas de los formatos 6, 7 y 8 (8 jugadores) se rechazan y la partida en marcha queda intacta")
+    # --- IA: castillo, Pólvora, torres de bombardeo y galeones
+    tot = {"castillos": 0, "polvora": 0, "bombardas": 0, "galeones": 0}
+    for mapa in (3, 0):
+        r = subprocess.run([compilar_arnes(), "1", "1", "2", str(mapa), "100", "25", "2"], capture_output=True, text=True, timeout=240, cwd=RAIZ,
+                           env=dict(os.environ, AOEN_IA_VICTORIA="1", AOEN_IA_RICO="1", AOEN_IA_CANON_IA="1")).stdout
+        for c, po, b, ga in re.findall(r"canon ia: jugador \d dif \d castillos=(\d+) polvora=(\d) bombardas=(\d+) galeones=(\d+)", r):
+            tot["castillos"] += int(c); tot["polvora"] += int(po); tot["bombardas"] += int(b); tot["galeones"] += int(ga)
+        verificar("resultado ganador=" in r, "la partida de IA contra IA (mapa %d) termina" % mapa)
+    verificar(tot["castillos"] >= 2 and tot["polvora"] >= 2 and tot["bombardas"] >= 2 and tot["galeones"] >= 1, "la IA construye el Castillo, investiga Pólvora, hace torres de bombardeo y, en el mapa de islas, galeones (%s)" % tot)
+    # --- IA con 12 jugadores (D530): los arrays por jugador del Castillo, la Pólvora, las torres de bombardeo y los galeones llegan al jugador 12
+    tot12 = {"castillos": 0, "polvora": 0, "bombardas": 0, "galeones": 0}
+    for mapa, semilla in ((3, 1), (3, 2), (0, 1), (0, 2)):
+        r = subprocess.run([compilar_arnes(), str(semilla), "2", "2", str(mapa), "100", "25", "12"], capture_output=True, text=True, timeout=600, cwd=RAIZ,
+                           env=dict(os.environ, AOEN_IA_VICTORIA="1", AOEN_IA_RICO="1", AOEN_IA_CANON_IA="1")).stdout
+        js = re.findall(r"canon ia: jugador (\d+) dif \d castillos=(\d+) polvora=(\d) bombardas=(\d+) galeones=(\d+)", r)
+        verificar("resultado ganador=" in r and len(js) == 12, "partida de IA de 12 jugadores (mapa %d, semilla %d) termina" % (mapa, semilla))
+        for j, c, po, b, ga in js:
+            tot12["castillos"] += int(c); tot12["polvora"] += int(po); tot12["bombardas"] += int(b); tot12["galeones"] += int(ga)
+    verificar(tot12["castillos"] >= 8 and tot12["polvora"] >= 4 and tot12["bombardas"] >= 1 and tot12["galeones"] >= 1, "con 12 jugadores la IA construye el Castillo, investiga Pólvora, hace torres de bombardeo y galeones (%s)" % tot12)
+    # --- arte libre
+    r = _arnes_canon("arte", 1, 1, 1, 3, 100, AOEN_IA_ARTE="1", AOEN_AOE2="-")
+    verificar("arte origen=libre" in r, "sin los datos de AoE II el arte es el libre")
+    c = re.search(r"arte castillo: cuadros=1 ancho_max=(\d+) alto_max=(\d+) ancla0=\d+,\d+ opacos=(\d+) color_jugador=(\d+)", r)
+    verificar(c is not None and 200 <= int(c.group(1)) <= 300 and int(c.group(4)) > 50, "el castillo cabe en 4x4 casillas (%s px de ancho) y lleva estandartes del color del jugador" % (c.group(1) if c else "?"))
+    b = re.search(r"arte bombarda: cuadros=1 ancho_max=(\d+) alto_max=(\d+) ancla0=\d+,\d+ opacos=\d+ color_jugador=(\d+)", r)
+    verificar(b is not None and int(b.group(3)) > 20, "la torre de bombardeo lleva su estandarte del color del jugador")
+    v = re.search(r"arte galeon: cuadros=8 ancho_max=(\d+) alto_max=(\d+) ancla0=\d+,\d+ opacos=\d+ color_jugador=(\d+)", r)
+    verificar(v is not None and int(v.group(3)) > 500, "el galeón tiene 8 vistas con las velas del color del jugador")
+    verificar("arte galeon_cuadros: 1 7 5 3" in r, "la vista del galeón sigue su rumbo en pantalla")
+    _canon_qemu()
+
+
+def _canon_qemu():
+    """La escena AOEN_ESCENA=canon con DRS sintéticos en SaguiOS (captura H389-40: arte libre, sin datos originales)."""
+    from qemu import Maquina, imagem_de_teste, verificar, APPS_RAIZ
+    from h60_barra_tareas import esperar
+    import h136_opentyrian as h136
+    if not os.path.isfile(os.path.join(APPS_RAIZ, "bin", "aoen")):
+        print("AVISO: la imagen no lleva aoen (make): se salta la escena «canon» en SaguiOS")
+        return
+    jogos = tempfile.mkdtemp(prefix="aoen-jogos-")
+    subprocess.run([sys.executable, os.path.join(RAIZ, "tools", "aoen_drs_sintetico.py"), os.path.join(jogos, "AOE", "DATA")], check=True, stdout=subprocess.DEVNULL)
+    img = imagem_de_teste("h389-canon", ["--vesa", "--apps", APPS_RAIZ, "--jogos", jogos, "--jogos-mb", "64"])
+    with Maquina("h389-canon", "ide", imagem=img, memoria="256M") as m:
+        esperar(m, r"sagui:/\$", 150)
+        time.sleep(4)
+        h136.focar_terminal(m)
+        marca = len(m.serial())
+        m.digitar("AOEN_SCENE=game AOEN_SIZE=4 AOEN_PLAYERS=2 AOEN_SEED=6 AOEN_FFWD=22 AOEN_ESCENA=canon AOEN_AOE2=- AOEN_SHOT=/tmp/aoen.bmp AOEN_FRAMES=600 /apps/bin/aoen", 0.04)
+        m.tecla("ret")
+        esperar(m, r"\[AOEN\] escena canon: castillo", 240, desde=marca)
+        esperar(m, r"\[AOEN\] estado t=", 240, desde=marca)
+        time.sleep(2)
+        m.captura("H389-40-canon")
+        esperar(m, r"sagui:/\$", 600, desde=marca)
+        t = m.serial()[marca:]
+        verificar("[AOEN] arte: gráficos de Age of Empires II" not in t, "con AOEN_AOE2=- no se buscan los gráficos de AoE II")
+        verificar("[AOEN] bombardeo: Torre de bombardeo dispara a" in t, "la torre de bombardeo dispara en la escena")
+        g = re.search(r"escena canon: a los 20 s quedan (\d+) trirremes enemigos \(vida (\d+)\), el gale.{1,3}n tiene (\d+) de vida", t)
+        verificar(g is not None and int(g.group(1)) < 4, "el galeón y la torre dañan a los trirremes (%s)" % ((g.groups(),) if g else ("sin registro: " + " | ".join(l for l in t.splitlines() if "escena canon" in l)[:300],)))
+
+
+def canon_aoe2():
+    """D495, camino privado: con los DRS de AoE II del usuario (input_share/Age of Empires II/Data) el Castillo, la Torre de bombardeo y el
+    Galeón usan sus sprites originales, convertidos en memoria a la paleta de AoEN. Solo en local; nada de AoE II se guarda ni se captura."""
+    from qemu import verificar
+    datos = os.environ.get("AOEN_AOE2") or os.path.join(RAIZ, "input_share", "Age of Empires II", "Data")
+    if not os.path.isfile(os.path.join(datos, "graphics.drs")):
+        # los worktrees no llevan input_share: se mira el del árbol principal
+        pri = subprocess.run(["git", "-C", RAIZ, "rev-parse", "--git-common-dir"], capture_output=True, text=True).stdout.strip()
+        cand = os.path.join(os.path.dirname(os.path.abspath(os.path.join(RAIZ, pri))), "input_share", "Age of Empires II", "Data")
+        if os.path.isfile(os.path.join(cand, "graphics.drs")): datos = cand
+    if not (os.path.isfile(os.path.join(datos, "graphics.drs")) and os.path.isfile(os.path.join(datos, "interfac.drs"))):
+        print("AVISO: no están los datos de Age of Empires II (input_share/Age of Empires II/Data): se salta la parte «canon-aoe2»")
+        return
+    r = _arnes_canon("arte", 1, 1, 1, 3, 100, AOEN_IA_ARTE="1", AOEN_AOE2=datos)
+    verificar("arte origen=aoe2" in r, "con los DRS de AoE II el origen del arte es aoe2")
+    c = re.search(r"arte castillo: cuadros=1 ancho_max=(\d+) alto_max=(\d+) ancla0=(\d+),(\d+) opacos=(\d+) color_jugador=(\d+)", r)
+    verificar(c is not None and 245 <= int(c.group(1)) <= 262 and int(c.group(6)) > 100, "el castillo original se reduce a 2/3 (casilla de 96 a 64 px): %s px de ancho y color de jugador" % (c.group(1) if c else "?"))
+    b = re.search(r"arte bombarda: cuadros=1 ancho_max=(\d+) alto_max=(\d+) ancla0=\d+,\d+ opacos=\d+ color_jugador=(\d+)", r)
+    verificar(b is not None and int(b.group(3)) > 20, "la torre de bombardeo original se carga con su color de jugador")
+    v = re.search(r"arte galeon: cuadros=9 ancho_max=(\d+) alto_max=(\d+) ancla0=\d+,\d+ opacos=\d+ color_jugador=(\d+)", r)
+    verificar(v is not None and int(v.group(3)) > 100, "el galeón cañonero original (casco y velas, 9 cuadros de 16 direcciones) se carga con las velas en color de jugador")
+    # el camino privado no deja nada de AoE II en el repositorio
+    ls = subprocess.run(["git", "-C", RAIZ, "ls-files"], capture_output=True, text=True).stdout.lower()
+    verificar(".drs" not in ls and "age of empires ii" not in ls, "ningún dato de AoE II está en git")
+
+
 def bench():
     """Mide los fps de la escaramuza (DRS sintéticos) a 800x600 y 1024x768 a pantalla completa, con y sin efectos
     (AOEN_EFECTOS=0/1: la partida gráfica completa o el perfil de equipos lentos). H389_RES="800x600,1024x768"
@@ -781,8 +927,8 @@ def bench():
 
 
 if __name__ == "__main__":
-    partes = sys.argv[1:] or ["generador", "licencia", "lectores", "sin-datos", "con-datos", "efectos", "funciones", "ia", "interfaz", "presentacion", "reglas", "terreno", "edificios"]  # "bench" se pide aparte
+    partes = sys.argv[1:] or ["generador", "licencia", "lectores", "sin-datos", "con-datos", "efectos", "funciones", "ia", "interfaz", "presentacion", "reglas", "terreno", "edificios", "canon", "canon-aoe2"]  # "bench" se pide aparte
     for p in partes:
         print("== " + p)
-        {"generador": generador, "licencia": licencia, "sin-datos": sin_datos, "con-datos": con_datos, "efectos": efectos, "lectores": lectores, "bench": bench, "funciones": funciones, "ia": ia, "interfaz": interfaz, "presentacion": presentacion, "reglas": reglas, "terreno": terreno, "edificios": edificios}[p]()
+        {"generador": generador, "licencia": licencia, "sin-datos": sin_datos, "con-datos": con_datos, "efectos": efectos, "lectores": lectores, "bench": bench, "funciones": funciones, "ia": ia, "interfaz": interfaz, "presentacion": presentacion, "reglas": reglas, "terreno": terreno, "edificios": edificios, "canon": canon, "canon-aoe2": canon_aoe2}[p]()
     print("H389 ok")
