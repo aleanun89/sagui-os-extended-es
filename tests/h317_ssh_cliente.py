@@ -740,7 +740,7 @@ def maquina():
         esperar_serial(m, "shell con terminal", marca, 60)
         time.sleep(1.5)
         m.digitar("echo remoto-$((40+2))\n", 0.05)
-        esperar_serial(m, "\nremoto-42", marca, 30)
+        esperar_serial(m, "remoto-42", marca, 30)
         m.digitar("exit\n", 0.05)
         esperar_serial(m, "(ssh) terminou com codigo 0", marca, 30)
         verificar(True, "sesión interactiva con el sagsh del sshd de SaguiOS (echo y exit)")

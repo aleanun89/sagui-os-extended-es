@@ -22,6 +22,7 @@
 #include "pdf_escribir.h"
 #include "fontes.h"
 #include "wordart.h"
+#include "galeria_gui.h"
 #include "quati_modelo.h"
 #include "quati_texto.h"
 #include "quati_dibujo.h"
@@ -42,19 +43,22 @@
 
 /* ------------------------------------------------------------ acciones */
 enum {
-    A_NUEVO = 1, A_PLANTILLA, A_ABRIR, A_GUARDAR, A_GUARDAR_COMO, A_IMAGEN, A_PDF, A_PDF_IMPRENTA, A_PNG, A_PREFLIGHT, A_COMBINAR, A_IMPRIMIR, A_PROPIEDADES, A_SALIR,
+    A_NUEVO = 1, A_PLANTILLA, A_ABRIR, A_GUARDAR, A_GUARDAR_COMO, A_IMAGEN, A_PDF, A_PDF_IMPRENTA, A_PNG, A_PREFLIGHT, A_PDF_COMPROBAR, A_COMBINAR, A_IMPRIMIR, A_PROPIEDADES, A_SALIR,
     A_DESHACER, A_REHACER, A_CORTAR, A_COPIAR, A_PEGAR, A_DUPLICAR, A_BORRAR, A_SELTODO,
     A_I_TEXTO, A_I_FORMA, A_I_LINEA, A_I_WORDART, A_I_TABLA, A_I_NUMPAG, A_H_SEL,
     A_FRENTE, A_ATRAS, A_AGRUPAR, A_DESAGRUPAR, A_AL_IZQ, A_AL_CEN, A_AL_DER, A_AL_ARR, A_AL_MED, A_AL_ABA, A_DIS_H, A_DIS_V, A_GIRAR90, A_ENLAZAR, A_ROMPER, A_CONTINUAR,
     A_ZOOM_MAS, A_ZOOM_MENOS, A_ZOOM_100, A_AJ_PAGINA, A_AJ_ANCHO, A_DOBLE, A_GUIAS, A_REJILLA, A_IMAN, A_LIMPIAR_GUIAS,
     A_INCRUSTAR, A_PAG_NUEVA, A_PAG_DUP, A_PAG_BORRAR, A_PAG_SUBIR, A_PAG_BAJAR, A_MAE_EDITAR, A_MAE_NUEVA, A_MAE_VOLVER, A_ACERCA,
-    A_NEGRITA, A_CURSIVA, A_SUBRAYADO, A_COLOR_TEXTO, A_ALIN_IZQ, A_ALIN_CEN, A_ALIN_DER, A_ALIN_JUST
+    A_NEGRITA, A_CURSIVA, A_SUBRAYADO, A_COLOR_TEXTO, A_ALIN_IZQ, A_ALIN_CEN, A_ALIN_DER, A_ALIN_JUST,
+    A_PARRAFO, A_TABULADORES, A_NIVEL_MAS, A_NIVEL_MENOS, A_EST_NUEVO, A_EST_ACTUALIZAR, A_EST_BORRAR, A_CEST_NUEVO, A_CEST_ACTUALIZAR, A_CEST_BORRAR, A_TAB_UNIR, A_TAB_SEPARAR, A_TAB_FORMATO,
+    A_GAL_FORMAS, A_GAL_ICONOS, A_GAL_CLIPART,          /* Insertar > Formas, Iconos e Imágenes prediseñadas (D538) */
+    A_LISTA_0 = 200, A_LISTA_9 = A_LISTA_0 + LI_N - 1                  /* A_LISTA_0 + k: viñeta o numeración k (LI_*), 0 = quitarla */
 };
 typedef struct { const char *txt; int acc; } mi_t;
 static const mi_t M_ARCHIVO[] = {
     { N_("Nuevo...\tCtrl+N"), A_NUEVO }, { N_("Nuevo desde una plantilla..."), A_PLANTILLA }, { N_("Abrir...\tCtrl+O"), A_ABRIR }, { N_("Guardar\tCtrl+S"), A_GUARDAR },
     { N_("Guardar como..."), A_GUARDAR_COMO }, { "-", 0 }, { N_("Insertar imagen..."), A_IMAGEN }, { N_("Incrustar las imágenes al guardar"), A_INCRUSTAR }, { "-", 0 },
-    { N_("Exportar a PDF..."), A_PDF }, { N_("Exportar a PDF para imprenta..."), A_PDF_IMPRENTA }, { N_("Exportar la página a PNG..."), A_PNG }, { N_("Comprobar antes de imprimir (preflight)..."), A_PREFLIGHT },
+    { N_("Exportar a PDF..."), A_PDF }, { N_("Exportar a PDF para imprenta..."), A_PDF_IMPRENTA }, { N_("Exportar la página a PNG..."), A_PNG }, { N_("Comprobar antes de imprimir (preflight)..."), A_PREFLIGHT }, { N_("Comprobar un PDF ya escrito..."), A_PDF_COMPROBAR },
     { N_("Combinar correspondencia..."), A_COMBINAR }, { "-", 0 }, { N_("Imprimir...\tCtrl+P"), A_IMPRIMIR }, { "-", 0 },
     { N_("Propiedades del documento..."), A_PROPIEDADES }, { N_("Salir"), A_SALIR }
 };
@@ -64,7 +68,19 @@ static const mi_t M_EDICION[] = {
 };
 static const mi_t M_INSERTAR[] = {
     { N_("Cuadro de texto"), A_I_TEXTO }, { N_("Imagen..."), A_IMAGEN }, { N_("Forma"), A_I_FORMA }, { N_("Línea"), A_I_LINEA }, { N_("WordArt"), A_I_WORDART },
-    { N_("Tabla"), A_I_TABLA }, { "-", 0 }, { N_("Número de página (en la maestra)"), A_I_NUMPAG }
+    { N_("Tabla"), A_I_TABLA }, { "-", 0 }, { N_("Formas..."), A_GAL_FORMAS }, { N_("Iconos..."), A_GAL_ICONOS }, { N_("Imágenes prediseñadas..."), A_GAL_CLIPART }, { "-", 0 },
+    { N_("Número de página (en la maestra)"), A_I_NUMPAG }
+};
+static const mi_t M_FORMATO[] = {
+    { N_("Párrafo..."), A_PARRAFO }, { N_("Tabuladores..."), A_TABULADORES }, { "-", 0 },
+    { N_("Sin viñetas ni numeración"), A_LISTA_0 }, { N_("Viñetas: disco"), A_LISTA_0 + LI_DISCO }, { N_("Viñetas: círculo"), A_LISTA_0 + LI_CIRCULO },
+    { N_("Viñetas: cuadrado"), A_LISTA_0 + LI_CUADRADO }, { N_("Viñetas: guion"), A_LISTA_0 + LI_GUION }, { N_("Viñetas: flecha"), A_LISTA_0 + LI_FLECHA },
+    { N_("Numeración: 1. 2. 3."), A_LISTA_0 + LI_NUM }, { N_("Numeración: 1) 2) 3)"), A_LISTA_0 + LI_NUMPAR }, { N_("Numeración: a) b) c)"), A_LISTA_0 + LI_ALFA },
+    { N_("Numeración: A. B. C."), A_LISTA_0 + LI_ALFA_M }, { N_("Numeración: i. ii. iii."), A_LISTA_0 + LI_ROMANO }, { N_("Numeración: I. II. III."), A_LISTA_0 + LI_ROMANO_M },
+    { N_("Subir de nivel\tMayús+Tab"), A_NIVEL_MENOS }, { N_("Bajar de nivel\tTab"), A_NIVEL_MAS }, { "-", 0 },
+    { N_("Crear estilo de párrafo desde el párrafo..."), A_EST_NUEVO }, { N_("Actualizar el estilo del párrafo (todo el documento)"), A_EST_ACTUALIZAR }, { N_("Eliminar un estilo de párrafo..."), A_EST_BORRAR }, { "-", 0 },
+    { N_("Tabla: unir celdas..."), A_TAB_UNIR }, { N_("Tabla: separar celdas..."), A_TAB_SEPARAR }, { N_("Tabla: fondo y borde de una celda..."), A_TAB_FORMATO }, { "-", 0 },
+    { N_("Crear estilo de carácter desde el texto..."), A_CEST_NUEVO }, { N_("Actualizar un estilo de carácter..."), A_CEST_ACTUALIZAR }, { N_("Eliminar un estilo de carácter..."), A_CEST_BORRAR }
 };
 static const mi_t M_ORGANIZAR[] = {
     { N_("Traer al frente"), A_FRENTE }, { N_("Enviar atrás"), A_ATRAS }, { "-", 0 }, { N_("Agrupar\tCtrl+G"), A_AGRUPAR }, { N_("Desagrupar"), A_DESAGRUPAR }, { "-", 0 },
@@ -82,29 +98,29 @@ static const mi_t M_PAGINA[] = {
     { N_("Bajar la página"), A_PAG_BAJAR }, { "-", 0 }, { N_("Editar la página maestra"), A_MAE_EDITAR }, { N_("Maestra nueva"), A_MAE_NUEVA }, { N_("Volver a las páginas"), A_MAE_VOLVER }
 };
 static const mi_t M_AYUDA[] = { { N_("Acerca de Quati"), A_ACERCA } };
-static const char *const MENU_NOMBRES[7] = { N_("Archivo"), N_("Edición"), N_("Insertar"), N_("Organizar"), N_("Ver"), N_("Página"), N_("Ayuda") };
+static const char *const MENU_NOMBRES[8] = { N_("Archivo"), N_("Edición"), N_("Insertar"), N_("Formato"), N_("Organizar"), N_("Ver"), N_("Página"), N_("Ayuda") };
 #define MENU_ITEMS(a) a, (int)(sizeof a / sizeof a[0])
-static char menu_txt[7][1600];
-static int  menu_acc[7][28];
+static char menu_txt[8][2400];
+static int  menu_acc[8][32];
 
 /* ------------------------------------------------------------ estado */
 enum { H_SEL, H_TEXTO, H_FORMA, H_LINEA, H_WORDART, H_TABLA };
 enum { B_NUEVO, B_ABRIR, B_GUARDAR, B_DESH, B_REH, B_SEL, B_TEXTO, B_IMG, B_FORMA, B_LINEA, B_WORDART, B_TABLA, B_FRENTE, B_ATRAS, B_ZMENOS, B_ZMAS, B_DOBLE, B_PDF, B_N };
 static const int TB_ACCION[B_N] = { A_NUEVO, A_ABRIR, A_GUARDAR, A_DESHACER, A_REHACER, A_H_SEL, A_I_TEXTO, A_IMAGEN, A_I_FORMA, A_I_LINEA, A_I_WORDART, A_I_TABLA, A_FRENTE, A_ATRAS,
                                     A_ZOOM_MENOS, A_ZOOM_MAS, A_DOBLE, A_PDF };
-enum { FB_NEG, FB_CUR, FB_SUB, FB_COL, FB_IZQ, FB_CEN, FB_DER, FB_JUS, FB_N };
-static const int FB_ACCION[FB_N] = { A_NEGRITA, A_CURSIVA, A_SUBRAYADO, A_COLOR_TEXTO, A_ALIN_IZQ, A_ALIN_CEN, A_ALIN_DER, A_ALIN_JUST };
+enum { FB_NEG, FB_CUR, FB_SUB, FB_COL, FB_IZQ, FB_CEN, FB_DER, FB_JUS, FB_VINETA, FB_NUMERO, FB_N };
+static const int FB_ACCION[FB_N] = { A_NEGRITA, A_CURSIVA, A_SUBRAYADO, A_COLOR_TEXTO, A_ALIN_IZQ, A_ALIN_CEN, A_ALIN_DER, A_ALIN_JUST, A_LISTA_0 + LI_DISCO, A_LISTA_0 + LI_NUM };
 
 static jan_t *jn;
 static barra_menu_t menu;
 static mbotao_t tb[B_N], fb[FB_N];
 static edvista_t vs;
 static inspetor_t ins;
-static ins_prop_t props[28];
-static int prop_id[28];
+static ins_prop_t props[44];
+static int prop_id[44];
 static barra_estado_t est;
 static combo_fuentes_t cfam;
-static combo_t cb_tam, cb_inter;
+static combo_t cb_tam, cb_inter, cb_estilo;
 static pilha_desfazer_t pilha;
 static snap_t *ult;
 static int cur;                         /* página mostrada (o maestra, en modo maestra) */
@@ -122,13 +138,22 @@ static int guia_arr, guia_idx = -1, guia_val;      /* guía que se arrastra: 1 v
 static bool herr_arr; static int herr_x0, herr_y0, herr_x1, herr_y1;   /* herramienta de dibujo: arrastre en el mundo */
 static cuadro_t clip[MAXC];
 static int clip_n, clip_veces;
-static struct { char *t; uint8_t *s; int n, alin, inter; } clip_his[MAXC];     /* el texto de los cuadros copiados (las historias pueden desaparecer del documento) */
+static struct { char *t; uint8_t *s; int n, alin, inter; par_t *par; int npar; } clip_his[MAXC];     /* el texto de los cuadros copiados (las historias pueden desaparecer del documento) */
 static estilo_t clip_est[MAXEST];
 static int clip_nest;
 static uint32_t col_relleno_def = 0xFFCFE2F3, col_linea_def = 0xFF1F4E79;
 static const char *const SIZES[] = { "6", "7", "8", "9", "10", "11", "12", "14", "16", "18", "20", "24", "28", "32", "36", "48", "60", "72", "96", "120" };
 static const char *const INTERS[] = { "100%", "115%", "130%", "150%", "200%" };
 static const char *const ALINS[] = { N_("Izquierda"), N_("Centro"), N_("Derecha"), N_("Justificado") };
+static const char *const LISTAS[LI_N] = { N_("Ninguna"), N_("Disco"), N_("Círculo"), N_("Cuadrado"), N_("Guion"), N_("Flecha"), N_("1. 2. 3."), N_("1) 2) 3)"), N_("a) b) c)"), N_("A. B. C."), N_("i. ii. iii."), N_("I. II. III.") };
+static const char *pest_nombres[MAXPEST + 1], *cest_nombres[MAXCEST + 1];
+static void est_nombres_cargar(void)
+{
+    pest_nombres[0] = N_("(ninguno)"); cest_nombres[0] = N_("(ninguno)");
+    if (cb_estilo.itens != pest_nombres + 1 || cb_estilo.qtd != D.npest) { int x = cb_estilo.x ? cb_estilo.x : 672, y = cb_estilo.y; combo_iniciar(&cb_estilo, x, y, 150, pest_nombres + 1, D.npest, false, 7413); }
+    for (int i = 0; i < D.npest; i++) pest_nombres[i + 1] = D.pest[i].nombre;
+    for (int i = 0; i < D.ncest; i++) cest_nombres[i + 1] = D.cest[i].nombre;
+}
 static const char *const AJUSTES[] = { N_("Rellenar"), N_("Ajustar"), N_("Estirar") };
 static const char *const DASHES[] = { N_("Continua"), N_("Rayas"), N_("Puntos") };
 static const char *const FORMAS[] = { N_("Rectángulo"), N_("Rectángulo redondeado"), N_("Elipse"), N_("Triángulo"), N_("Rombo"), N_("Estrella"), N_("Flecha") };
@@ -262,11 +287,14 @@ static int ed_estilo_en(historia_t *h, int off)       /* el estilo del carácter
     return h->s[0];
 }
 static void formato_actualizar(void);
+static par_t par_actual(void);
+static void aplicar_nivel(int d);
+static void tabla_celdas_q(int que);
+static bool tabla_desborda(const cuadro_t *c);
 static void ed_empezar(int id)
 {
     cuadro_t *c = cuadro_por_id(id, NULL);
     if (!c || c->tipo != Q_TEXTO || c->his < 0) return;
-    if (c->rot % 360) { dizer(_("Quita el giro del cuadro para escribir en él")); return; }
     ed_id = id; ed_pend = -1; ed_x_pref = -1;
     ed_cur = ed_anc = D.his[c->his].n;
     registrar("quati: editar texto cuadro %d\n", id);
@@ -370,7 +398,13 @@ static bool ed_tecla(const evento_t *e)
         return true;
     }
     if (t == 13 || t == '\n') { ed_insertar("\n", 1); ed_x_pref = -1; return true; }
-    if (t == 9) { ed_insertar("    ", 4); return true; }
+    if (t == 9) {                       /* Tab y Mayús+Tab: nivel de la lista, o un tabulador */
+        par_t pa = par_actual();
+        if (pa.lista) { aplicar_nivel(mayus ? -1 : 1); return true; }
+        if (mayus) return true;
+        ed_insertar("\t", 1); ed_x_pref = -1;
+        return true;
+    }
     if (t >= 32 && t < 256 && !ctrl && !(e->modificadores & 4)) { char c = (char)t; ed_insertar(&c, 1); ed_x_pref = -1; return true; }
     return false;
 }
@@ -419,10 +453,51 @@ static estilo_t estilo_actual(bool *hay)
     if (c && c->tipo == Q_TEXTO && c->his >= 0 && D.his[c->his].n > 0) { e = D.est[D.his[c->his].s[0]]; *hay = true; }
     return e;
 }
+/* ---- formato por párrafo (D537): se aplica a los párrafos de la selección del texto en edición; sin edición, a todos los de los cuadros elegidos */
+typedef void (*par_fn_t)(par_t *p, int arg, const void *dat);
+static int par_aplicar(par_fn_t fn, int arg, const void *dat)
+{
+    int hecho = 0;
+    if (ed_id) {
+        historia_t *h = his_ed();
+        if (!h) return 0;
+        int a, b;
+        ed_rango(&a, &b);
+        int p0 = his_par_de(h, a), p1 = his_par_de(h, b);
+        for (int k = p0; k <= p1; k++) { par_t *p = par_mod(h, k); if (p) { fn(p, arg, dat); hecho++; } }
+        return hecho;
+    }
+    int visto[MAXHIS], nv = 0;
+    pagina_t *pg = P();
+    for (int i = 0; i < pg->n; i++) {
+        const cuadro_t *c = &pg->c[i];
+        if (!c->sel || c->tipo != Q_TEXTO || c->his < 0 || c->his >= D.nhis) continue;
+        bool ya = false;
+        for (int q = 0; q < nv; q++) if (visto[q] == c->his) ya = true;
+        if (ya) continue;
+        visto[nv++] = c->his;
+        historia_t *h = &D.his[c->his];
+        int np = his_npar(h);
+        for (int k = 0; k < np; k++) { par_t *p = par_mod(h, k); if (p) { fn(p, arg, dat); hecho++; } }
+    }
+    return hecho;
+}
+/* El párrafo con el que se muestra el formato: el del cursor, o el primero del texto del cuadro elegido. */
+static par_t par_actual(void)
+{
+    historia_t *h = NULL;
+    int k = 0;
+    if (ed_id) { h = his_ed(); if (h) k = his_par_de(h, ed_cur); }
+    else { cuadro_t *c = sel_primero(); if (c && c->tipo == Q_TEXTO && c->his >= 0 && c->his < D.nhis) h = &D.his[c->his]; }
+    if (!h) { par_t v; memset(&v, 0, sizeof v); return v; }
+    return *par_ver(h, k);
+}
 static int alin_actual(void)
 {
     cuadro_t *c = ed_id ? cuadro_por_id(ed_id, NULL) : sel_primero();
-    return c && c->tipo == Q_TEXTO && c->his >= 0 ? D.his[c->his].alin : -1;
+    if (!c || c->tipo != Q_TEXTO || c->his < 0) return -1;
+    par_t p = par_actual();
+    return p.alin1 ? p.alin1 - 1 : D.his[c->his].alin;
 }
 static void formato_actualizar(void)
 {
@@ -431,33 +506,239 @@ static void formato_actualizar(void)
     fb[FB_NEG].ativo = (e.est & 1) != 0; fb[FB_CUR].ativo = (e.est & 2) != 0; fb[FB_SUB].ativo = e.sub != 0;
     int al = alin_actual();
     for (int k = 0; k < 4; k++) fb[FB_IZQ + k].ativo = al == k;
+    par_t pa = par_actual();
+    fb[FB_VINETA].ativo = pa.lista >= LI_DISCO && pa.lista < LI_NUM; fb[FB_NUMERO].ativo = pa.lista >= LI_NUM;
     combo_fuentes_definir(&cfam, fam_resolver(e.fam));
     copia_texto(cfam.texto, e.fam, sizeof cfam.texto);
     char t[16];
     formatar_texto(t, sizeof t, "%d", e.tam);
     combo_definir(&cb_tam, t);
     cuadro_t *c = ed_id ? cuadro_por_id(ed_id, NULL) : sel_primero();
-    int it = c && c->tipo == Q_TEXTO && c->his >= 0 ? D.his[c->his].inter : 100;
+    int it = c && c->tipo == Q_TEXTO && c->his >= 0 ? (pa.inter ? pa.inter : D.his[c->his].inter) : 100;
     formatar_texto(t, sizeof t, "%d%%", it);
     combo_definir(&cb_inter, t);
+    combo_definir(&cb_estilo, pa.estilo > 0 && pa.estilo <= D.npest ? D.pest[pa.estilo - 1].nombre : "");
+}
+static void f_alin(par_t *p, int a, const void *d) { (void)d; p->alin1 = (uint8_t)(a + 1); }
+static void f_inter(par_t *p, int a, const void *d) { (void)d; p->inter = a; }
+static void f_lista(par_t *p, int a, const void *d) { (void)d; p->lista = (uint8_t)a; if (!a) p->nivel = 0; }
+static void f_nivel(par_t *p, int a, const void *d) { (void)d; if (p->lista) p->nivel = (uint8_t)limitar_i((int)p->nivel + a, 0, 3); }
+static void f_copiar(par_t *p, int a, const void *d)
+{
+    const par_t *o = d;
+    (void)a;
+    int estilo = p->estilo;
+    *p = *o;
+    p->estilo = estilo;
 }
 static void aplicar_alin(int al)
 {
-    cuadro_t *c = ed_id ? cuadro_por_id(ed_id, NULL) : NULL;
-    pagina_t *p = P();
-    int hecho = 0;
-    if (c && c->tipo == Q_TEXTO && c->his >= 0) { D.his[c->his].alin = al; hecho++; }
-    else for (int i = 0; i < p->n; i++) if (p->c[i].sel && p->c[i].tipo == Q_TEXTO && p->c[i].his >= 0) { D.his[p->c[i].his].alin = al; hecho++; }
-    if (hecho) { lay_invalidar(); commit(_("Alineación")); formato_actualizar(); }
+    if (par_aplicar(f_alin, al, NULL)) { lay_invalidar(); commit(_("Alineación")); formato_actualizar(); }
 }
 static void aplicar_inter(int pct)
 {
-    cuadro_t *c = ed_id ? cuadro_por_id(ed_id, NULL) : NULL;
-    pagina_t *p = P();
+    if (par_aplicar(f_inter, pct, NULL)) { lay_invalidar(); commit(_("Interlineado")); }
+}
+static void aplicar_lista(int tipo)
+{
+    par_t pa = par_actual();
+    if (tipo && pa.lista == tipo) tipo = 0;                                   /* pulsar otra vez la quita */
+    if (par_aplicar(f_lista, tipo, NULL)) { lay_invalidar(); commit(tipo ? _("Viñetas y numeración") : _("Quitar viñetas")); formato_actualizar(); }
+}
+static void aplicar_nivel(int d)
+{
+    if (par_aplicar(f_nivel, d, NULL)) { lay_invalidar(); commit(_("Nivel de la lista")); }
+}
+/* Diálogo de párrafo (el mismo de Pluma): alineación, sangrías, interlineado y espacios. */
+static void dialogo_parrafo_quati(void)
+{
+    par_t pa = par_actual();
+    rte_par_t r;
+    memset(&r, 0, sizeof r);
+    r.alin = (uint8_t)(alin_actual() < 0 ? 0 : alin_actual());
+    r.marcador = pa.lista ? 1 : 0;
+    r.esq = (int16_t)dmm_tw(pa.sangi); r.dir = (int16_t)dmm_tw(pa.sangd); r.prim = (int16_t)dmm_tw(pa.sang1);
+    r.interlin = (uint16_t)(pa.inter ? pa.inter : 100);
+    r.antes = (int16_t)dmm_tw(pa.antes); r.depois = (int16_t)dmm_tw(pa.desp);
+    if (!dialogo_paragrafo(&r)) return;
+    pa.alin1 = (uint8_t)(r.alin + 1);
+    pa.lista = r.marcador ? (pa.lista ? pa.lista : LI_DISCO) : 0;
+    pa.sangi = tw_dmm(r.esq); pa.sangd = tw_dmm(r.dir); pa.sang1 = tw_dmm(r.prim);
+    pa.inter = r.interlin; pa.antes = tw_dmm(r.antes); pa.desp = tw_dmm(r.depois);
+    if (par_aplicar(f_copiar, 0, &pa)) { lay_invalidar(); commit(_("Párrafo")); formato_actualizar(); }
+}
+/* Tabuladores en texto: «50c 120d. 170p» = posición en mm, tipo (i izquierda, c centro, d derecha, p decimal) y relleno (. - _). */
+static void tabs_a_texto(const par_t *p, char *o, int max)
+{
+    o[0] = 0;
+    for (int i = 0; i < p->ntab; i++) {
+        char z[24];
+        int d = p->tab[i].pos;
+        formatar_texto(z, sizeof z, "%s%d%s%c%s", i ? " " : "", d / 10, d % 10 ? ",5" : "", "icdp"[p->tab[i].tipo], p->tab[i].rell == REL_PUNTOS ? "." : p->tab[i].rell == REL_GUIONES ? "-" : p->tab[i].rell == REL_LINEA ? "_" : "");
+        junta_texto(o, z, (size_t)max);
+    }
+}
+static void tabs_de_texto(par_t *p, const char *t)
+{
+    p->ntab = 0;
+    while (*t && p->ntab < MAXTAB) {
+        while (*t == ' ' || *t == ';') t++;
+        if (!*t) break;
+        int mm = 0, dec = 0;
+        bool hay = false;
+        while (*t >= '0' && *t <= '9') { mm = mm * 10 + (*t++ - '0'); hay = true; }
+        if (*t == ',' || *t == '.') { t++; if (*t >= '0' && *t <= '9') { dec = *t - '0'; t++; hay = true; } while (*t >= '0' && *t <= '9') t++; }
+        int tipo = TAB_IZQ, rell = REL_NADA;
+        if (*t == 'c' || *t == 'C') { tipo = TAB_CEN; t++; }
+        else if (*t == 'd' || *t == 'D') { tipo = TAB_DER; t++; }
+        else if (*t == 'p' || *t == 'P') { tipo = TAB_DEC; t++; }
+        else if (*t == 'i' || *t == 'I') t++;
+        if (*t == '.') { rell = REL_PUNTOS; t++; } else if (*t == '-') { rell = REL_GUIONES; t++; } else if (*t == '_') { rell = REL_LINEA; t++; }
+        if (hay) { p->tab[p->ntab].pos = limitar_i(mm * 10 + dec, 0, 6000); p->tab[p->ntab].tipo = (uint8_t)tipo; p->tab[p->ntab].rell = (uint8_t)rell; p->ntab++; }
+        else if (*t) t++;
+    }
+    par_tabs_ordenar(p);
+}
+static void f_campo(par_t *p, int campo, const void *d)
+{
+    int v = *(const int *)d;
+    switch (campo) {
+    case 0: p->sangi = v; break;
+    case 1: p->sang1 = v; break;
+    case 2: p->sangd = v; break;
+    case 3: p->antes = v; break;
+    case 4: p->desp = v; break;
+    case 5: p->lista = (uint8_t)limitar_i(v, 0, LI_N - 1); if (!v) p->nivel = 0; break;
+    case 6: p->nivel = (uint8_t)limitar_i(v, 0, 3); break;
+    default: break;
+    }
+}
+static void f_tabs(par_t *p, int a, const void *d) { (void)a; tabs_de_texto(p, d); }
+static void dialogo_tabuladores(void)
+{
+    par_t pa = par_actual();
+    char t[120];
+    tabs_a_texto(&pa, t, sizeof t);
+    if (!pedir_texto(_("Tabuladores"), _("Posición en mm y tipo: i izquierda, c centro, d derecha, p decimal; punto, guion o subrayado tras la letra rellena. Ejemplo: 50c 120d."), t, sizeof t)) return;
+    if (par_aplicar(f_tabs, 0, t)) { lay_invalidar(); commit(_("Tabuladores")); }
+}
+
+/* ---- estilos con nombre (D537) */
+static void f_estilo(par_t *p, int a, const void *d) { (void)p; (void)a; (void)d; }
+static void aplicar_pestilo(int idx)
+{
+    if (idx < 0 || idx >= D.npest) return;
     int hecho = 0;
-    if (c && c->tipo == Q_TEXTO && c->his >= 0) { D.his[c->his].inter = pct; hecho++; }
-    else for (int i = 0; i < p->n; i++) if (p->c[i].sel && p->c[i].tipo == Q_TEXTO && p->c[i].his >= 0) { D.his[p->c[i].his].inter = pct; hecho++; }
-    if (hecho) { lay_invalidar(); commit(_("Interlineado")); }
+    if (ed_id) {
+        historia_t *h = his_ed();
+        if (!h) return;
+        int a, b;
+        ed_rango(&a, &b);
+        for (int k = his_par_de(h, a); k <= his_par_de(h, b); k++) { pest_aplicar(h, k, idx); hecho++; }
+        ed_pend = -1;
+    } else {
+        pagina_t *pg = P();
+        for (int i = 0; i < pg->n; i++) {
+            const cuadro_t *c = &pg->c[i];
+            if (!c->sel || c->tipo != Q_TEXTO || c->his < 0 || c->his >= D.nhis) continue;
+            for (int k = 0; k < his_npar(&D.his[c->his]); k++) { pest_aplicar(&D.his[c->his], k, idx); hecho++; }
+        }
+    }
+    (void)f_estilo;
+    if (hecho) { lay_invalidar(); commit(_("Aplicar estilo")); formato_actualizar(); }
+}
+static void aplicar_cestilo(int idx)
+{
+    if (idx < 0 || idx >= D.ncest) return;
+    if (ed_id) {
+        historia_t *h = his_ed();
+        int a, b;
+        ed_rango(&a, &b);
+        if (!h) return;
+        if (b > a) cest_aplicar(h, a, b, idx);
+        else { estilo_t e = D.cest[idx].e; e.cest = idx + 1; ed_pend = est_buscar(&e); }
+    } else {
+        pagina_t *pg = P();
+        for (int i = 0; i < pg->n; i++) { const cuadro_t *c = &pg->c[i]; if (c->sel && c->tipo == Q_TEXTO && c->his >= 0 && c->his < D.nhis) cest_aplicar(&D.his[c->his], 0, D.his[c->his].n, idx); }
+    }
+    lay_invalidar(); commit(_("Aplicar estilo de carácter")); formato_actualizar();
+}
+static int nombre_pedir(const char *titulo, const char *preg, char *n, int max)
+{
+    n[0] = 0;
+    if (!pedir_texto(titulo, preg, n, max) || !n[0]) return 0;
+    return 1;
+}
+static void pestilo_nuevo(void)
+{
+    char n[32];
+    if (!nombre_pedir(_("Estilo de párrafo"), _("Nombre del estilo nuevo (si existe, se redefine):"), n, sizeof n)) return;
+    historia_t *h = NULL;
+    int k = 0;
+    if (ed_id) { h = his_ed(); if (h) k = his_par_de(h, ed_cur); }
+    else { cuadro_t *c = sel_primero(); if (c && c->tipo == Q_TEXTO && c->his >= 0 && c->his < D.nhis) h = &D.his[c->his]; }
+    if (!h) { dizer(_("Elige un texto")); return; }
+    par_t pa = *par_ver(h, k);
+    int a, b;
+    par_limites(h, k, &a, &b);
+    estilo_t e = D.est[h->n ? h->s[a < h->n ? a : h->n - 1] : 0];
+    int idx = pest_definir(n, &pa, &e);
+    if (idx < 0) { dizer(_("Demasiados estilos")); return; }
+    par_mod(h, k)->estilo = idx + 1;
+    pest_propagar(idx);
+    commit(_("Crear estilo de párrafo"));
+    dizer(_("Estilo creado")); cargar_inspetor();
+}
+static void pestilo_actualizar(void)
+{
+    historia_t *h = NULL;
+    int k = 0;
+    if (ed_id) { h = his_ed(); if (h) k = his_par_de(h, ed_cur); }
+    else { cuadro_t *c = sel_primero(); if (c && c->tipo == Q_TEXTO && c->his >= 0 && c->his < D.nhis) h = &D.his[c->his]; }
+    if (!h) { dizer(_("Elige un texto")); return; }
+    par_t pa = *par_ver(h, k);
+    if (pa.estilo <= 0 || pa.estilo > D.npest) { dizer(_("Este párrafo no tiene estilo con nombre")); return; }
+    int a, b;
+    par_limites(h, k, &a, &b);
+    estilo_t e = D.est[h->n ? h->s[a < h->n ? a : h->n - 1] : 0];
+    int idx = pa.estilo - 1;
+    pest_definir(D.pest[idx].nombre, &pa, &e);
+    int n = pest_propagar(idx);
+    commit(_("Actualizar estilo de párrafo"));
+    char t[80];
+    formatar_texto(t, sizeof t, "%s: %d", _("Párrafos actualizados"), n);
+    dizer(t);
+}
+static void pestilo_borrar(void)
+{
+    char n[32];
+    if (!nombre_pedir(_("Eliminar estilo de párrafo"), _("Nombre del estilo a eliminar (los párrafos conservan su aspecto):"), n, sizeof n)) return;
+    int i = pest_buscar(n);
+    if (i < 0) { dizer(_("No existe ese estilo")); return; }
+    pest_borrar(i);
+    commit(_("Eliminar estilo de párrafo")); cargar_inspetor();
+}
+static void cestilo_nuevo(bool actualizar)
+{
+    char n[32];
+    if (!nombre_pedir(actualizar ? _("Actualizar estilo de carácter") : _("Estilo de carácter"), _("Nombre del estilo:"), n, sizeof n)) return;
+    bool hay;
+    estilo_t e = estilo_actual(&hay);
+    if (actualizar && cest_buscar(n) < 0) { dizer(_("No existe ese estilo")); return; }
+    int idx = cest_definir(n, &e);
+    if (idx < 0) { dizer(_("Demasiados estilos")); return; }
+    if (actualizar) cest_propagar(idx);
+    else if (ed_id) { historia_t *h = his_ed(); int a, b; ed_rango(&a, &b); if (h && b > a) cest_aplicar(h, a, b, idx); }
+    commit(actualizar ? _("Actualizar estilo de carácter") : _("Crear estilo de carácter")); cargar_inspetor();
+}
+static void cestilo_borrar(void)
+{
+    char n[32];
+    if (!nombre_pedir(_("Eliminar estilo de carácter"), _("Nombre del estilo a eliminar:"), n, sizeof n)) return;
+    int i = cest_buscar(n);
+    if (i < 0) { dizer(_("No existe ese estilo")); return; }
+    cest_borrar(i);
+    commit(_("Eliminar estilo de carácter")); cargar_inspetor();
 }
 
 /* ------------------------------------------------------------ acciones sobre el modelo */
@@ -481,6 +762,7 @@ static cuadro_t *nuevo_cuadro_en(int tipo, int lx, int ly, int l, int a)
     case Q_LINEA: c->linea = 0xFF222222; c->grosor = 10; break;
     case Q_WORDART: copia_texto(c->wtxt, "WordArt", sizeof c->wtxt); c->west = 3; wordart_padrao(c->west, &c->wfam, &c->wsty); break;
     case Q_TABLA: copia_texto(c->celdas, _("Columna 1\tColumna 2\tColumna 3\n\t\t\n\t\t"), sizeof c->celdas); c->linea = 0xFF666666; break;
+    case Q_GAL: c->relleno = col_relleno_def; c->linea = col_linea_def; c->grosor = 8; break;
     }
     sel_limpiar();
     c->sel = true;
@@ -529,7 +811,7 @@ static void borrar_sel(void)
     sel_cambio();
     commit(_("Borrar"));
 }
-static void clip_liberar(void) { for (int i = 0; i < MAXC; i++) { libera(clip_his[i].t); libera(clip_his[i].s); memset(&clip_his[i], 0, sizeof clip_his[i]); } clip_n = 0; }
+static void clip_liberar(void) { for (int i = 0; i < MAXC; i++) { libera(clip_his[i].t); libera(clip_his[i].s); libera(clip_his[i].par); memset(&clip_his[i], 0, sizeof clip_his[i]); } clip_n = 0; }
 static void copiar_sel(void)
 {
     pagina_t *p = P();
@@ -545,6 +827,7 @@ static void copiar_sel(void)
             if (clip_his[clip_n].t && clip_his[clip_n].s) {
                 memcpy(clip_his[clip_n].t, h->t, (size_t)h->n + 1); memcpy(clip_his[clip_n].s, h->s, (size_t)h->n);
                 clip_his[clip_n].n = h->n; clip_his[clip_n].alin = h->alin; clip_his[clip_n].inter = h->inter;
+                if (h->npar > 0) { clip_his[clip_n].par = aloca(sizeof(par_t) * (size_t)h->npar); if (clip_his[clip_n].par) { memcpy(clip_his[clip_n].par, h->par, sizeof(par_t) * (size_t)h->npar); clip_his[clip_n].npar = h->npar; } }
             }
         }
         clip_n++;
@@ -566,6 +849,7 @@ static bool historia_de_clip(cuadro_t *c, int k)
         n->n = cn;
     }
     n->alin = clip_his[k].alin; n->inter = clip_his[k].inter ? clip_his[k].inter : 100;
+    for (int i = 0; i < clip_his[k].npar; i++) { par_t *pp = par_mod(n, i); if (pp) *pp = clip_his[k].par[i]; }
     c->his = h; c->sig = 0;
     return true;
 }
@@ -581,6 +865,7 @@ static bool clonar_historia(cuadro_t *c)
     if (!his_asegurar(n, o->n)) return false;
     memcpy(n->t, o->t, (size_t)o->n + 1); memcpy(n->s, o->s, (size_t)o->n);
     n->n = o->n; n->alin = o->alin; n->inter = o->inter;
+    for (int i = 0; i < o->npar; i++) { par_t *pp = par_mod(n, i); if (pp) *pp = o->par[i]; }
     c->his = h; c->sig = 0;
     return true;
 }
@@ -968,6 +1253,24 @@ static void insertar_imagen(void)
     sel_cambio();
     commit(_("Insertar imagen"));
 }
+/* Insertar > Formas, Iconos o Imágenes prediseñadas: elige en la galería común (D538) y deja el elemento en el centro de la página. */
+static void insertar_galeria(int accion)
+{
+    const char *bibs = accion == A_GAL_FORMAS ? "formas,flujo,uml,bpmn,red,plano,electrico,organigrama,mapas" : accion == A_GAL_ICONOS ? "tabler,lucide,material" : "clipart";
+    const char *tit = accion == A_GAL_FORMAS ? _("Insertar formas") : accion == A_GAL_ICONOS ? _("Insertar iconos") : _("Insertar imágenes prediseñadas");
+    char id[48];
+    if (!gal_dialogo(tit, bibs, col_relleno_def, col_linea_def, id, sizeof id)) return;
+    const gal_item_t *it = gal_por_id(id);
+    if (!it) return;
+    int l, a;
+    gal_ajustar(it, D.ancho / 3, D.alto / 3, &l, &a);
+    cuadro_t *n = nuevo_cuadro_en(Q_GAL, (D.ancho - l) / 2, (D.alto - a) / 3, l, a);
+    if (!n) return;
+    copia_texto(n->wtxt, id, sizeof n->wtxt);
+    registrar("quati: galeria %s en cuadro %d\n", id, n->id);
+    sel_cambio();
+    commit(_("Insertar de la galería"));
+}
 /* Enseña lo que encontró el comprobador previo; con confirmar = true pregunta si se exporta igual. Devuelve false si se cancela. */
 static bool preflight_dialogo(int pdfx, const opc_pdf_t *o, bool confirmar_export)
 {
@@ -1004,6 +1307,31 @@ static int perfil_dialogo(bool *sobre, bool con_normal)
     if (r < 0 || (con_normal ? r == 3 : r == 2)) return -1;
     return r == 0 ? PDFW_X4 : r == 1 ? PDFW_X1A : PDFW_X_NINGUNO;
 }
+/* Comprueba un PDF ya escrito (el fichero, no el documento). silencioso: solo habla si hay errores. */
+static void comprobar_pdf_dialogo(const char *ruta, int perfil, bool silencioso)
+{
+    pf_msg_t msgs[PF_MAX];
+    int nm = pdf_comprobar_archivo(ruta, perfil, msgs);
+    char txt[1600];
+    int ne = pf_errores(msgs, nm);
+    if (silencioso && ne == 0) return;
+    txt[0] = 0;
+    for (int i = 0; i < nm && i < 14; i++) {
+        char l[240];
+        formatar_texto(l, sizeof l, "- %s: %s\n", msgs[i].nivel == PF_ERROR ? _("ERROR") : msgs[i].nivel == PF_AVISO ? _("Aviso") : _("Nota"), msgs[i].txt);
+        junta_texto(txt, l, sizeof txt);
+    }
+    if (nm == 0) copia_texto(txt, _("El PDF cumple la comprobación de estructura, fuentes y perfil."), sizeof txt);
+    mensagem(ne ? _("El PDF escrito tiene errores") : "Quati", txt);
+}
+static void comprobar_pdf_menu(void)
+{
+    char c[256] = "";
+    if (!dialogo_abrir(_("PDF a comprobar"), _("Documento PDF (*.pdf)|*.pdf"), c, c, sizeof c) || !c[0]) return;
+    int perfil = perfil_dialogo(NULL, true);
+    if (perfil < 0) return;
+    comprobar_pdf_dialogo(c, perfil, false);
+}
 static uint8_t *icc_propio;     /* perfil ICC leído de un archivo; vive hasta que se sale */
 static void exportar_pdf_dialogo(bool imprenta)
 {
@@ -1022,6 +1350,13 @@ static void exportar_pdf_dialogo(bool imprenta)
         int pf = perfil_dialogo(&o.sobre, true);
         if (pf < 0) return;
         o.pdfx = pf;
+        if (o.pdfx == PDFW_X1A) {                                  /* límite de tinta total y negro enriquecido (D537) */
+            char t[40];
+            formatar_texto(t, sizeof t, "%d", 300);
+            if (!pedir_texto(_("Límite de tinta total"), _("Suma máxima de C+M+Y+K en %. Añade «r» para el negro enriquecido (por ejemplo, 280 r):"), t, sizeof t)) return;
+            o.tac = limitar_i(texto_para_int(t), 100, 400);
+            for (const char *z = t; *z; z++) if (*z == 'r' || *z == 'R') o.rico = true;
+        }
         if (o.pdfx) {
             char ruta[200] = "";
             if (!pedir_texto(_("Perfil ICC de salida"), _("Ruta de un perfil ICC CMYK (por ejemplo, el FOGRA39 de tu imprenta). Vacío = el de Quati:"), ruta, sizeof ruta)) return;
@@ -1040,7 +1375,10 @@ static void exportar_pdf_dialogo(bool imprenta)
     if (!dialogo_guardar(_("Exportar a PDF"), _("Documento PDF (*.pdf)|*.pdf"), c, c, sizeof c) || !c[0]) return;
     ed_terminar(true);
     if (exportar_pdf(c, &o) != 0) mensagem("Quati", _("No se ha podido exportar el PDF."));
-    else estado_ok(o.pdfx == PDFW_X4 ? "PDF/X-4" : o.pdfx == PDFW_X1A ? "PDF/X-1a" : _("Exportado"), c);
+    else {
+        estado_ok(o.pdfx == PDFW_X4 ? "PDF/X-4" : o.pdfx == PDFW_X1A ? "PDF/X-1a" : _("Exportado"), c);
+        if (o.pdfx) comprobar_pdf_dialogo(c, o.pdfx, true);
+    }
 }
 static void preflight_menu(void)
 {
@@ -1095,6 +1433,7 @@ enum { PR_PAG_SEC, PR_PAG_NOMBRE, PR_PAG_PAPEL, PR_PAG_ORIENT, PR_PAG_MT, PR_PAG
        PR_DOC_SEC, PR_DOC_TITULO, PR_DOC_AUTOR,
        PR_C_SEC, PR_X, PR_Y, PR_L, PR_A, PR_ROT, PR_EST_SEC, PR_RELLENO, PR_LINEA, PR_GROSOR, PR_GUIONES,
        PR_T_SEC, PR_T_COLS, PR_T_CANAL, PR_T_MARGEN, PR_T_ALIN, PR_T_INTER,
+       PR_P_SEC, PR_P_SI, PR_P_S1, PR_P_SD, PR_P_ANTES, PR_P_DESP, PR_P_LISTA, PR_P_NIVEL, PR_P_ESTILO, PR_P_CESTILO,
        PR_I_SEC, PR_I_AJUSTE, PR_I_RECORTE_X, PR_I_RECORTE_Y,
        PR_F_SEC, PR_F_FORMA, PR_W_SEC, PR_W_TEXTO, PR_W_ESTILO, PR_TB_SEC, PR_TB_FILAS, PR_TB_COLS, PR_TB_CUERPO, PR_TB_CAB };
 static const char *wa_nombres[WORDART_ESTILOS];
@@ -1159,6 +1498,20 @@ static void cargar_inspetor(void)
             prop_id[n] = PR_T_MARGEN; inspetor_fixo(&props[n++], N_("Margen mm"), c1->margen, 1, 0, 500, 5);
             prop_id[n] = PR_T_ALIN; inspetor_enum(&props[n++], N_("Alineación"), c1->his >= 0 ? D.his[c1->his].alin : 0, ALINS, 4);
             prop_id[n] = PR_T_INTER; inspetor_int(&props[n++], N_("Interlineado %"), c1->his >= 0 ? D.his[c1->his].inter : 100, 60, 300, 5);
+            if (c1->his >= 0) {                                                  /* formato del párrafo del cursor (o del primero) */
+                par_t pa = par_actual();
+                prop_id[n] = PR_P_SEC; inspetor_secao(&props[n++], N_("Párrafo"), true);
+                prop_id[n] = PR_P_SI; inspetor_fixo(&props[n++], N_("Sangría izq. mm"), pa.sangi, 1, 0, 400, 5);
+                prop_id[n] = PR_P_S1; inspetor_fixo(&props[n++], N_("Primera línea mm"), pa.sang1, 1, -200, 200, 5);
+                prop_id[n] = PR_P_SD; inspetor_fixo(&props[n++], N_("Sangría der. mm"), pa.sangd, 1, 0, 400, 5);
+                prop_id[n] = PR_P_ANTES; inspetor_fixo(&props[n++], N_("Antes mm"), pa.antes, 1, 0, 200, 5);
+                prop_id[n] = PR_P_DESP; inspetor_fixo(&props[n++], N_("Después mm"), pa.desp, 1, 0, 200, 5);
+                prop_id[n] = PR_P_LISTA; inspetor_enum(&props[n++], N_("Viñetas"), pa.lista, LISTAS, LI_N);
+                prop_id[n] = PR_P_NIVEL; inspetor_int(&props[n++], N_("Nivel"), pa.nivel, 0, 3, 1);
+                est_nombres_cargar();
+                prop_id[n] = PR_P_ESTILO; inspetor_enum(&props[n++], N_("Estilo de párrafo"), pa.estilo, pest_nombres, D.npest + 1);
+                prop_id[n] = PR_P_CESTILO; inspetor_enum(&props[n++], N_("Estilo de carácter"), 0, cest_nombres, D.ncest + 1);
+            }
             break;
         case Q_IMAGEN:
             prop_id[n] = PR_I_SEC; inspetor_secao(&props[n++], N_("Imagen"), true);
@@ -1197,12 +1550,12 @@ static void tabla_reajustar(cuadro_t *c)          /* cambia filas o columnas: se
     const char *p = c->celdas;
     for (int r = 0; r < c->nf; r++) {
         for (int k = 0; k < c->nc; k++) {
-            char cel[40] = "";
+            char cel[120] = "";
             if (*p) {
                 const char *ini = p;
                 while (*p && *p != '\t' && *p != '\n') p++;
                 int n = (int)(p - ini);
-                if (n > 39) n = 39;
+                if (n > 119) n = 119;
                 memcpy(cel, ini, (size_t)n); cel[n] = 0;
                 if (*p == '\t') p++;
                 else if (*p == '\n') { p++; if (k + 1 < c->nc) { /* fila corta: se completa vacía */ } }
@@ -1223,6 +1576,14 @@ static void ins_mudou(void *ctx, inspetor_t *s, int i)
     const char *nombre = _("Propiedad");
     bool geometria = false;
     switch (prop_id[i]) {
+    case PR_P_SI: case PR_P_S1: case PR_P_SD: case PR_P_ANTES: case PR_P_DESP: case PR_P_LISTA: case PR_P_NIVEL: {
+        int v = q->valor;
+        par_aplicar(f_campo, prop_id[i] - PR_P_SI, &v);
+        nombre = _("Párrafo");
+        break;
+    }
+    case PR_P_ESTILO: if (q->valor > 0) aplicar_pestilo(q->valor - 1); return;
+    case PR_P_CESTILO: if (q->valor > 0) aplicar_cestilo(q->valor - 1); return;
     case PR_PAG_NOMBRE: copia_texto(p->nombre, q->texto, sizeof p->nombre); nombre = _("Nombre de la página"); break;
     case PR_PAG_PAPEL: case PR_PAG_ORIENT: {
         int papel = prop_id[i] == PR_PAG_PAPEL ? q->valor : papel_de_hoja();
@@ -1259,8 +1620,8 @@ static void ins_mudou(void *ctx, inspetor_t *s, int i)
             case PR_T_COLS: c->cols = q->valor; break;
             case PR_T_CANAL: c->canal = q->valor; break;
             case PR_T_MARGEN: c->margen = q->valor; break;
-            case PR_T_ALIN: if (c->his >= 0) D.his[c->his].alin = q->valor; break;
-            case PR_T_INTER: if (c->his >= 0) D.his[c->his].inter = q->valor; break;
+            case PR_T_ALIN: if (c->his >= 0) { D.his[c->his].alin = q->valor; for (int kp = 0; kp < D.his[c->his].npar; kp++) D.his[c->his].par[kp].alin1 = 0; } break;
+            case PR_T_INTER: if (c->his >= 0) { D.his[c->his].inter = q->valor; for (int kp = 0; kp < D.his[c->his].npar; kp++) D.his[c->his].par[kp].inter = 0; } break;
             case PR_I_AJUSTE: c->sub = q->valor; break;
             case PR_I_RECORTE_X: c->rx = q->valor * 10; c->rl = 1000 - c->rx; break;
             case PR_I_RECORTE_Y: c->ry = q->valor * 10; c->ra = 1000 - c->ry; break;
@@ -1398,8 +1759,7 @@ static void cb_desenhar(void *ctx, jan_t *j, edvista_t *v)
                 const linea_t *l = &d->l[i];
                 int ia = a > l->ini ? a : l->ini, ib = b < l->fin ? b : l->fin;
                 if (ib <= ia || l->fid != ce->id) continue;
-                long wa = 0, wb = 0;
-                for (int q = l->ini; q < ib; q++) { int cw = ancho_car(d->s[q], (unsigned char)d->t[q]) + (d->t[q] == ' ' ? l->extra * 1000 : 0); if (q < ia) wa += cw; wb += cw; }
+                long wa = lin_x(d, l, ia), wb = lin_x(d, l, ib);
                 int x0, y0, x1, y1;
                 punto_de_cuadro(ce, k, l->x + (int)(wa / 1000), l->y - l->asc, &x0, &y0);
                 punto_de_cuadro(ce, k, l->x + (int)(wb / 1000), l->y - l->asc + l->h, &x1, &y1);
@@ -1700,6 +2060,8 @@ static void estado_texto(void)
     if (c && n_sel() == 1) formatar_texto(t, sizeof t, "%d,%d x %d,%d mm", c->x / 10, c->x % 10, c->l / 10, c->l % 10);
     else formatar_texto(t, sizeof t, "%d %s", n_sel(), _("seleccionados"));
     barra_estado_texto(&est, 2, t);
+    cuadro_t *ct = sel_primero();
+    if (!aviso[0] && ct && ct->tipo == Q_TABLA && tabla_desborda(ct)) dizer(_("La tabla es más alta que su cuadro: agranda el cuadro o quita texto"));
     const char *ayuda = aviso[0] ? aviso : enlazando ? _("Haz clic en el cuadro de texto que continúa este") : herr != H_SEL ? _("Arrastra en la página para dibujar el cuadro") : ed_id ? _("Escribiendo: Esc termina") : _("Doble clic en un cuadro de texto para escribir");
     barra_estado_texto(&est, 3, ayuda);
 }
@@ -1726,6 +2088,9 @@ static void layout(void)
         fb[i].x = fx; fx += fb[i].l + 2;
     }
     combo_iniciar(&cb_inter, fx + 8, MENU_A + TB_A + 4, 70, INTERS, 5, true, 7412);
+    cb_estilo.x = fx + 86; cb_estilo.y = MENU_A + TB_A + 4;
+    est_nombres_cargar();
+    cb_estilo.x = fx + 86;
     RUL_X = PAN_L; RUL_Y = top; RUL_W = W - PAN_L - INS_L; RUL_H = H - EST_A - top;
     edvista_mover(&vs, PAN_L + RUL, top + RUL, RUL_W - RUL, RUL_H - RUL);
     inspetor_iniciar(&ins, W - INS_L, top, INS_L, H - EST_A - top, props, ins.n);
@@ -1761,6 +2126,7 @@ static void redibujar(void)
     combo_desenhar(jn, &cb_tam);
     for (int i = 0; i < FB_N; i++) { fb[i].fundo = mod_tema.barra; mbotao_desenhar(jn, &fb[i]); }
     combo_desenhar(jn, &cb_inter);
+    combo_desenhar(jn, &cb_estilo);
     g_retangulo(jn, 0, MENU_A + TB_A + FM_A - 1, jn->larg, 1, mod_tema.borde);
     dibujar_panel();
     for (int i = 0; i < 5; i++) mbotao_desenhar(jn, &pan_b[i]);
@@ -1793,6 +2159,7 @@ static void accion(int a)
     case A_GUARDAR: ed_terminar(true); guardar(); break;
     case A_GUARDAR_COMO: ed_terminar(true); guardar_como(); break;
     case A_IMAGEN: ed_terminar(true); insertar_imagen(); break;
+    case A_GAL_FORMAS: case A_GAL_ICONOS: case A_GAL_CLIPART: ed_terminar(true); insertar_galeria(a); break;
     case A_INCRUSTAR: {                                       /* las imágenes van dentro del .quati o solo por su ruta */
         bool si = false;
         for (int i = 0; i < D.nres; i++) if (D.res[i].ruta[0] && !D.res[i].incrustar) si = true;
@@ -1874,7 +2241,21 @@ static void accion(int a)
     case A_ALIN_CEN: aplicar_alin(AL_CEN); break;
     case A_ALIN_DER: aplicar_alin(AL_DER); break;
     case A_ALIN_JUST: aplicar_alin(AL_JUST); break;
-    default: break;
+    case A_PDF_COMPROBAR: comprobar_pdf_menu(); break;
+    case A_TAB_UNIR: tabla_celdas_q(0); break;
+    case A_TAB_SEPARAR: tabla_celdas_q(1); break;
+    case A_TAB_FORMATO: tabla_celdas_q(2); break;
+    case A_PARRAFO: dialogo_parrafo_quati(); break;
+    case A_TABULADORES: dialogo_tabuladores(); break;
+    case A_NIVEL_MAS: aplicar_nivel(1); break;
+    case A_NIVEL_MENOS: aplicar_nivel(-1); break;
+    case A_EST_NUEVO: pestilo_nuevo(); break;
+    case A_EST_ACTUALIZAR: pestilo_actualizar(); break;
+    case A_EST_BORRAR: pestilo_borrar(); break;
+    case A_CEST_NUEVO: cestilo_nuevo(false); break;
+    case A_CEST_ACTUALIZAR: cestilo_nuevo(true); break;
+    case A_CEST_BORRAR: cestilo_borrar(); break;
+    default: if (a >= A_LISTA_0 && a <= A_LISTA_9) aplicar_lista(a - A_LISTA_0); break;
     }
     if (a >= A_ZOOM_MAS && a <= A_AJ_ANCHO) log_vista();
     registrar("quati: accion %d\n", a);
@@ -1946,7 +2327,13 @@ static int ed_pos_de_raton(int ex, int ey)
     int wx, wy, px, py;
     edvista_para_mundo(&vs, ex, ey, &wx, &wy);
     pag_pos(dn, &px, &py);
-    int lx = wx - px - c->x, ly = wy - py - c->y;
+    int mx = wx - px, my = wy - py;
+    if (c->rot % 360) {                                      /* cuadro girado: el punto se lleva al plano sin girar (edición en el espacio girado, D537) */
+        int cx = c->x + c->l / 2, cy = c->y + c->a / 2, ux = mx - cx, uy = my - cy;
+        int sn = qsen(c->rot), co = qsen(c->rot + 90);
+        mx = cx + (ux * co + uy * sn) / 1000; my = cy + (-ux * sn + uy * co) / 1000;
+    }
+    int lx = mx - c->x, ly = my - c->y;
     lay_todo();
     return lay_pos_en(&LAY[c->his], c->id, dmm_tw(lx), dmm_tw(ly));
 }
@@ -2012,10 +2399,22 @@ static bool tratar_guia(const evento_t *e)
     return true;
 }
 
+/* Texto de una celda en el diálogo: el salto de línea interno (\v) se escribe como «¶» (Latin-1 0xB6). */
+static void celda_a_dialogo(char *o, const char *i, int n, int max)
+{
+    int k = 0;
+    for (int q = 0; q < n && k < max - 1; q++) o[k++] = i[q] == '\v' ? '\xB6' : i[q];
+    o[k] = 0;
+}
 static void editar_celda_tabla(cuadro_t *c, int lx, int ly)
 {
-    int col = (lx - c->x) * c->nc / c->l, fil = (ly - c->y) * c->nf / c->a;
-    col = limitar_i(col, 0, c->nc - 1); fil = limitar_i(fil, 0, c->nf - 1);
+    tgeo_t g;
+    tabla_geom(c, &g);
+    int col = g.nc - 1, fil = g.nf - 1;
+    for (int k = 0; k < g.nc; k++) if (dmm_tw(lx - c->x) < g.x[k + 1]) { col = k; break; }
+    for (int r = 0; r < g.nf; r++) if (dmm_tw(ly - c->y) < g.y[r + 1]) { fil = r; break; }
+    for (int r = fil; r >= 0 && !g.nr[fil][col]; r--) for (int k = col; k >= 0; k--) if (g.nr[r][k] && r + g.nr[r][k] > fil && k + g.ncs[r][k] > col) { fil = r; col = k; goto hallada; }
+hallada:;
     char celdas[TXT_TABLA];
     copia_texto(celdas, c->celdas, sizeof celdas);
     /* localiza la celda (fil, col) */
@@ -2031,11 +2430,10 @@ static void editar_celda_tabla(cuadro_t *c, int lx, int ly)
     if (!(r == fil && k == col)) { tabla_reajustar(c); copia_texto(celdas, c->celdas, sizeof celdas); p = ini = celdas; r = k = 0; while (*p && !(r == fil && k == col)) { if (*p == '\t') { k++; ini = p + 1; } else if (*p == '\n') { r++; k = 0; ini = p + 1; } p++; } }
     char *fin = ini;
     while (*fin && *fin != '\t' && *fin != '\n') fin++;
-    char cel[48];
-    int n = (int)(fin - ini);
-    if (n > 46) n = 46;
-    memcpy(cel, ini, (size_t)n); cel[n] = 0;
-    if (!pedir_texto(_("Celda de la tabla"), _("Texto de la celda:"), cel, sizeof cel)) return;
+    char cel[120];
+    celda_a_dialogo(cel, ini, (int)(fin - ini), sizeof cel);
+    if (!pedir_texto(_("Celda de la tabla"), _("Texto de la celda (¶ = salto de línea; el texto se ajusta solo al ancho):"), cel, sizeof cel)) return;
+    for (char *z = cel; *z; z++) if (*z == '\xB6') *z = '\v';
     char nuevo[TXT_TABLA * 2];
     int ia = (int)(ini - celdas);
     memcpy(nuevo, celdas, (size_t)ia);
@@ -2044,6 +2442,88 @@ static void editar_celda_tabla(cuadro_t *c, int lx, int ly)
     junta_texto(nuevo, fin, sizeof nuevo);
     copia_texto(c->celdas, nuevo, sizeof c->celdas);
     commit(_("Editar la tabla"));
+    if (tabla_desborda(c)) dizer(_("La tabla es más alta que su cuadro: agranda el cuadro o quita texto"));
+}
+/* Formato de celdas: quita las entradas de ese tipo para (fila, col) y añade la nueva (spec vacía = solo quitar). */
+static void tabx_poner(cuadro_t *c, char tipo, int r, int k, const char *spec)
+{
+    char nuevo[TXT_TABX] = "", cab[24];
+    const char *p = c->tabx;
+    formatar_texto(cab, sizeof cab, "%c,%d,%d", tipo, r, k);
+    int lc = (int)tam_texto(cab);
+    while (*p) {
+        const char *fin = p;
+        while (*fin && *fin != ';') fin++;
+        int n = (int)(fin - p);
+        bool igual = n >= lc && memcmp(p, cab, (size_t)lc) == 0 && (p[lc] == ',' || p[lc] == 0 || p[lc] == ';');
+        if (!igual && n > 0 && tam_texto(nuevo) + (size_t)n + 2 < sizeof nuevo) { if (nuevo[0]) junta_texto(nuevo, ";", sizeof nuevo); size_t l0 = tam_texto(nuevo); memcpy(nuevo + l0, p, (size_t)n); nuevo[l0 + (size_t)n] = 0; }
+        p = *fin ? fin + 1 : fin;
+    }
+    if (spec && spec[0] && tam_texto(nuevo) + tam_texto(spec) + 2 < sizeof nuevo) { if (nuevo[0]) junta_texto(nuevo, ";", sizeof nuevo); junta_texto(nuevo, spec, sizeof nuevo); }
+    copia_texto(c->tabx, nuevo, sizeof c->tabx);
+}
+static cuadro_t *tabla_sel(void)
+{
+    cuadro_t *c = sel_primero();
+    if (!c || c->tipo != Q_TABLA || n_sel() != 1) { dizer(_("Elige una tabla")); return NULL; }
+    return c;
+}
+/* Acciones de tabla con un diálogo de texto: «fila columna [filas columnas]» (empezando en 1). */
+static void tabla_celdas_q(int que)
+{
+    cuadro_t *c = tabla_sel();
+    if (!c) return;
+    char t[80] = "1 1 1 2";
+    const char *preg = que == 0 ? _("Celdas a unir: fila, columna, número de filas y de columnas (desde 1). Ejemplo: 1 1 1 2") :
+                       que == 1 ? _("Celda a separar (cualquiera de las unidas): fila y columna. Ejemplo: 1 1") :
+                                  _("Fondo y borde de una celda: fila, columna, fondo RRGGBB (- = ninguno) y grosor del borde en décimas de mm con su color RRGGBB. Ejemplo: 2 1 ffd0d0 20 aa0000");
+    if (que == 1) copia_texto(t, "1 1", sizeof t); else if (que == 2) copia_texto(t, "2 1 ffd0d0", sizeof t);
+    if (!pedir_texto(que == 0 ? _("Unir celdas") : que == 1 ? _("Separar celdas") : _("Formato de celda"), preg, t, sizeof t)) return;
+    int v[4] = { 0, 0, 0, 0 }, nv = 0;
+    const char *q = t;
+    char col[16] = "", col2[16] = "";
+    int gr = 0;
+    while (*q) {
+        while (*q == ' ') q++;
+        if (!*q) break;
+        if (que == 2 && nv >= 2) {
+            int i = 0;
+            char *dst = col[0] || nv > 3 ? col2 : col;
+            if (nv == 2) dst = col;
+            else if (nv == 3) { while (*q >= '0' && *q <= '9') gr = gr * 10 + (*q++ - '0'); nv++; continue; }
+            else dst = col2;
+            while (*q && *q != ' ' && i < 15) dst[i++] = *q++;
+            dst[i] = 0;
+            nv++;
+            continue;
+        }
+        int x = 0;
+        while (*q >= '0' && *q <= '9') x = x * 10 + (*q++ - '0');
+        if (nv < 4) v[nv] = x;
+        nv++;
+        while (*q && *q != ' ') q++;
+    }
+    int r = v[0] - 1, k = v[1] - 1;
+    if (r < 0 || r >= c->nf || k < 0 || k >= c->nc) { dizer(_("Esa celda no existe")); return; }
+    char spec[60];
+    if (que == 0) {
+        if (v[2] < 1 || v[3] < 1 || r + v[2] > c->nf || k + v[3] > c->nc) { dizer(_("Las celdas no caben en la tabla")); return; }
+        tabx_poner(c, 'u', r, k, "");
+        formatar_texto(spec, sizeof spec, "u,%d,%d,%d,%d", r, k, v[2], v[3]);
+        tabx_poner(c, 'u', r, k, spec);
+    } else if (que == 1) {
+        tgeo_t g;
+        tabla_geom(c, &g);
+        for (int a = 0; a < g.nf; a++) for (int b = 0; b < g.nc; b++)
+            if ((g.nr[a][b] > 1 || g.ncs[a][b] > 1) && a <= r && r < a + g.nr[a][b] && b <= k && k < b + g.ncs[a][b]) tabx_poner(c, 'u', a, b, "");
+    } else {
+        if (col[0] && col[0] != '-') { formatar_texto(spec, sizeof spec, "f,%d,%d,%s", r, k, col); tabx_poner(c, 'f', r, k, spec); }
+        else tabx_poner(c, 'f', r, k, "");
+        if (gr > 0) { formatar_texto(spec, sizeof spec, "b,%d,%d,%d,%s", r, k, gr, col2[0] ? col2 : "000000"); tabx_poner(c, 'b', r, k, spec); }
+        else tabx_poner(c, 'b', r, k, "");
+    }
+    commit(que == 0 ? _("Unir celdas") : que == 1 ? _("Separar celdas") : _("Formato de celda"));
+    if (tabla_desborda(c)) dizer(_("La tabla es más alta que su cuadro: agranda el cuadro o quita texto"));
 }
 
 /* Doble clic sobre un cuadro: escribir, editar el texto del WordArt o de una celda. */
@@ -2109,10 +2589,10 @@ static bool tratar_herramienta(const evento_t *e)
 /* ------------------------------------------------------------ principal */
 static void menus_construir(void)
 {
-    const mi_t *tabs[7] = { M_ARCHIVO, M_EDICION, M_INSERTAR, M_ORGANIZAR, M_VER, M_PAGINA, M_AYUDA };
-    int cnt[7] = { (int)(sizeof M_ARCHIVO / sizeof M_ARCHIVO[0]), (int)(sizeof M_EDICION / sizeof M_EDICION[0]), (int)(sizeof M_INSERTAR / sizeof M_INSERTAR[0]),
+    const mi_t *tabs[8] = { M_ARCHIVO, M_EDICION, M_INSERTAR, M_FORMATO, M_ORGANIZAR, M_VER, M_PAGINA, M_AYUDA };
+    int cnt[8] = { (int)(sizeof M_ARCHIVO / sizeof M_ARCHIVO[0]), (int)(sizeof M_EDICION / sizeof M_EDICION[0]), (int)(sizeof M_INSERTAR / sizeof M_INSERTAR[0]), (int)(sizeof M_FORMATO / sizeof M_FORMATO[0]),
                    (int)(sizeof M_ORGANIZAR / sizeof M_ORGANIZAR[0]), (int)(sizeof M_VER / sizeof M_VER[0]), (int)(sizeof M_PAGINA / sizeof M_PAGINA[0]), 1 };
-    for (int m = 0; m < 7; m++) {
+    for (int m = 0; m < 8; m++) {
         menu_txt[m][0] = 0;
         for (int i = 0; i < cnt[m]; i++) {
             junta_texto(menu_txt[m], tabs[m][i].acc ? _(tabs[m][i].txt) : tabs[m][i].txt, sizeof menu_txt[m]);
@@ -2122,7 +2602,7 @@ static void menus_construir(void)
         menu.nomes[m] = _(MENU_NOMBRES[m]);
         menu.itens[m] = menu_txt[m];
     }
-    menu.n = 7;
+    menu.n = 8;
 }
 static void iniciar_botones(void)
 {
@@ -2137,7 +2617,7 @@ static void iniciar_botones(void)
     }
     tb[B_ZMENOS].variante = tb[B_ZMAS].variante = MB_SECUNDARIO;
     tb[B_PDF].variante = MB_PRIMARIO;
-    static const char *const ft[FB_N] = { "N", "C", "S", "A", "|<", "|=", ">|", "|||" };
+    static const char *const ft[FB_N] = { "N", "C", "S", "A", "|<", "|=", ">|", "|||", "*", "1." };
     for (int i = 0; i < FB_N; i++) {
         memset(&fb[i], 0, sizeof fb[i]);
         fb[i].variante = MB_PLANO; fb[i].texto = ft[i]; fb[i].fundo = mod_tema.barra;
@@ -2180,6 +2660,7 @@ int principal(int argc, char **argv)
     for (int i = 0; i < FB_N; i++) registrar("quati: pos formato %d %d %d %d %d\n", i, fb[i].x, fb[i].y, fb[i].l, fb[i].a);
     for (int i = 0; i < menu.n; i++) registrar("quati: pos menu %d %d %d\n", i, menu.x_item[i], menu.l_item[i]);
     registrar("quati: pos inspector %d %d %d %d\n", ins.x, ins.y, ins.l, ins.a);
+    registrar("quati: pos estilo %d %d %d %d\n", cb_estilo.x, cb_estilo.y, cb_estilo.l, cb_estilo.a);
     for (int i = 0; i < 5; i++) registrar("quati: pos panel %d %d %d %d %d\n", i, pan_b[i].x, pan_b[i].y, pan_b[i].l, pan_b[i].a);
 
     evento_t e;
@@ -2206,6 +2687,8 @@ int principal(int argc, char **argv)
             if (r == COMBO_SELECIONOU || r == COMBO_ENTROU) { int v = texto_para_int(cb_tam.texto); if (v > 0) { fmt_t f = { NULL, limitar_i(v, 1, 500), 0, 0, -1, -1 }; aplicar_fmt(&f); } redibujar(); continue; }
             r = combo_tratar(jn, &cb_inter, &e);
             if (r == COMBO_SELECIONOU || r == COMBO_ENTROU) { aplicar_inter(limitar_i(texto_para_int(cb_inter.texto), 60, 300)); redibujar(); continue; }
+            r = combo_tratar(jn, &cb_estilo, &e);
+            if (r == COMBO_SELECIONOU) { int ie = pest_buscar(cb_estilo.texto); if (ie >= 0) aplicar_pestilo(ie); redibujar(); continue; }
             r = inspetor_tratar(jn, &ins, &e);
             if (r == INSPETOR_MUDOU) redibujar();
             continue;
@@ -2235,6 +2718,8 @@ int principal(int argc, char **argv)
             if (r == COMBO_SELECIONOU || r == COMBO_ENTROU) { int v = texto_para_int(cb_tam.texto); if (v > 0) { fmt_t f = { NULL, limitar_i(v, 1, 500), 0, 0, -1, -1 }; aplicar_fmt(&f); } redibujar(); continue; }
             r = combo_tratar(jn, &cb_inter, &e);
             if (r == COMBO_SELECIONOU || r == COMBO_ENTROU) { aplicar_inter(limitar_i(texto_para_int(cb_inter.texto), 60, 300)); redibujar(); continue; }
+            r = combo_tratar(jn, &cb_estilo, &e);
+            if (r == COMBO_SELECIONOU) { int ie = pest_buscar(cb_estilo.texto); if (ie >= 0) aplicar_pestilo(ie); redibujar(); continue; }
             if (e.tipo == EV_CLIQUE || e.tipo == EV_SOLTOU) continue;
         }
 
@@ -2249,7 +2734,7 @@ int principal(int argc, char **argv)
         /* teclado */
         if (e.tipo == EV_TECLA) {
             if (ins.foco && ins.editando >= 0) { if (inspetor_tratar(jn, &ins, &e) == INSPETOR_MUDOU) redibujar(); continue; }
-            if (combo_tratar(jn, &cb_tam, &e) != COMBO_NADA || combo_tratar(jn, &cb_inter, &e) != COMBO_NADA) { redibujar(); continue; }
+            if (combo_tratar(jn, &cb_tam, &e) != COMBO_NADA || combo_tratar(jn, &cb_inter, &e) != COMBO_NADA || combo_tratar(jn, &cb_estilo, &e) != COMBO_NADA) { redibujar(); continue; }
             if (ed_id) {
                 bool ctrl = (e.modificadores & 2) != 0;
                 if (ctrl && (e.tecla == 26 || e.tecla == 25 || e.tecla == 2 || e.tecla == 9 || e.tecla == 21 || e.tecla == 19 || e.tecla == 14 || e.tecla == 15 || e.tecla == 16)) { tecla_global(&e); continue; }

@@ -4,8 +4,11 @@
 posición y los tokens que salen con el más probable.
 
   python3 tools/llm_comparar.py MODELO.gguf ["texto"] [-n 16] [--q8]
-  python3 tools/llm_comparar.py --sintetico          (el modelo de tools/llm_modelo_prueba.py)
+  python3 tools/llm_comparar.py --sintetico [lfm3|gemma3|qwen35]   (los de tools/llm_modelo_prueba.py)
   python3 tools/llm_comparar.py --compilar           (solo compila llama.cpp y las herramientas)
+
+Sin texto, la pregunta de prueba va con la plantilla de chat de la arquitectura del modelo
+(lfm3, gemma3 o qwen35; D616).
 
 llama.cpp (MIT) se baja y compila fuera de git, en ~/.local/saguitools/llama.cpp, con un
 cmake de ~/.local/saguitools/llmvenv (python3 -m venv; pip install cmake). Las dos
@@ -79,6 +82,39 @@ def tokenizar(modelo, texto):
     return [int(x) for x in r.stdout.split("TOKENS:")[1].split()]
 
 
+# la pregunta de prueba con la plantilla de chat de cada arquitectura (D380, D616)
+PREGUNTA = "¿Cuál es la capital de Francia? Responde en una frase."
+PLANTILLAS = {
+    "lfm3": "<|startoftext|><|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think></think>",
+    "qwen35": "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+    "gemma3": "<bos><start_of_turn>user\n%s<end_of_turn>\n<start_of_turn>model\n",
+}
+
+
+def arquitetura(modelo):
+    """general.architecture de la cabecera del GGUF (siempre está entre las primeras claves)."""
+    import struct
+    with open(modelo, "rb") as f:
+        d = f.read(1 << 16)
+    k = d.find(b"general.architecture")
+    if k < 0:
+        return "lfm3"
+    p = k + len("general.architecture") + 4
+    n = struct.unpack_from("<Q", d, p)[0]
+    return d[p + 8:p + 8 + n].decode()
+
+
+# el fin de turno de cada plantilla: tras él, el modelo ya no tiene nada que decir y los empates son ruido
+FIM_TURNO = {"lfm3": "<|im_end|>", "qwen35": "<|im_end|>", "gemma3": "<end_of_turn>"}
+
+
+def ate_fim(g, fim):
+    for i, t in enumerate(g):
+        if t in fim:
+            return g[:i + 1]
+    return g
+
+
 def comparar(modelo, texto, n, q8, ctx=2048, tol_top1=0.9):
     toks = tokenizar(modelo, texto)
     ids = ",".join(map(str, toks))
@@ -114,6 +150,10 @@ def comparar(modelo, texto, n, q8, ctx=2048, tol_top1=0.9):
     print("llama.cpp: %s" % gr)
     print("llm:       %s" % gm)
     ok = gr == gm or top1 >= tol_top1 * filas
+    fim = set(tokenizar(modelo, FIM_TURNO.get(arquitetura(modelo), "<|im_end|>")))
+    if not ok and ate_fim(gr, fim) != gr and ate_fim(gr, fim) == ate_fim(gm, fim):
+        print("(la respuesta, hasta el fin de turno, es la misma: %d tokens)" % len(ate_fim(gr, fim)))
+        ok = True
     print("RESULTADO:", "OK" if ok else "DIFERENTE")
     return ok
 
@@ -134,14 +174,17 @@ def main():
         del args[args.index("-n"):args.index("-n") + 2]
     args = [a for a in args if a != "--q8"]
     if args and args[0] == "--sintetico":
-        modelo = os.path.join(HOST, "llm_cmp", "sintetico.gguf")
+        arq = "lfm3"
+        if len(args) > 1 and args[1] in PLANTILLAS:
+            arq = args.pop(1)
+        modelo = os.path.join(HOST, "llm_cmp", "sintetico.gguf" if arq == "lfm3" else "sintetico-%s.gguf" % arq)
         os.makedirs(os.path.dirname(modelo), exist_ok=True)
-        subprocess.run([sys.executable, os.path.join(RAIZ, "tools", "llm_modelo_prueba.py"), modelo], check=True)
-        texto = args[1] if len(args) > 1 else "<|startoftext|><|im_start|>user\nhola sagui<|im_end|>\n<|im_start|>assistant\n"
+        subprocess.run([sys.executable, os.path.join(RAIZ, "tools", "llm_modelo_prueba.py"), modelo, "--arq", arq], check=True)
+        texto = args[1] if len(args) > 1 else ("<|startoftext|><|im_start|>user\nhola sagui<|im_end|>\n<|im_start|>assistant\n"
+                                               if arq == "lfm3" else PLANTILLAS[arq] % "hola sagui, ¿qué tal?")
     else:
         modelo = args[0]
-        texto = args[1] if len(args) > 1 else ("<|startoftext|><|im_start|>user\n¿Cuál es la capital de Francia? "
-                                               "Responde en una frase.<|im_end|>\n<|im_start|>assistant\n<think></think>")
+        texto = args[1] if len(args) > 1 else PLANTILLAS.get(arquitetura(modelo), PLANTILLAS["lfm3"]) % PREGUNTA
     sys.exit(0 if comparar(modelo, texto, n, q8) else 1)
 
 

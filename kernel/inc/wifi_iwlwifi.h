@@ -3,7 +3,8 @@
  *   Fase A (esta): arrancar la tarjeta, cargar el firmware de Intel (context info + DMA), esperar ALIVE,
  *   INIT_COMPLETE y leer la NVM (MAC, bandas, cadenas) y la version del firmware; y apagarla otra vez.
  *   Sin interrupciones: todo por sondeo de CSR_INT y de la cola RX (CSR_INT_MASK queda a 0).
- * Solo se ejecuta si el mantenedor lo pide (linea «iwlwifi 1» en el fichero de ajustes del Wi-Fi). */
+ * Solo se ejecuta si el mantenedor lo pide (linea «iwlwifi 1» en el fichero de ajustes del Wi-Fi), salvo las confirmadas
+ * (iwl_confirmada: la 7265, D612), que se encienden solas. */
 #ifndef SAGUI_WIFI_IWLWIFI_H
 #define SAGUI_WIFI_IWLWIFI_H
 #include "tipos.h"
@@ -54,7 +55,19 @@ int  iwl_preparar(const uint8_t bssid[6], uint8_t canal, uint16_t intervalo, con
 int  iwl_associado(uint16_t aid, uint16_t intervalo, bool pre_curto, bool slot_curto);
 int  iwl_taxa(bool ht, uint8_t mcs);
 void iwl_desassociar(void);
+/* «iwlwifi detalle» en wifi-desempenho.conf: cada orden al firmware en el registro, con sus bytes y su respuesta. */
+void iwl_registro_detalhado(bool sim);
 int  iwl_enviar(const uint8_t *q, uint32_t n, bool gestao, bool eapol);
 int  iwl_receber(iwl_quadro_t cb);
+bool iwl_irq_ligar(void (*acordar)(void));   /* MSI para despertar a la tarea (2026-12-04); false = sigue el sondeo */
+uint32_t iwl_irqs(void);
 void iwl_contadores(uint32_t *ok, uint32_t *falhas, uint32_t *cheia);
+/* D612 (2026-12-08): las Intel probadas en hardware real, que se encienden solas (fase C) sin «iwlwifi N» en los ajustes:
+ * la 7265 (8086:095a/095b; probada en el HP 745 G3). «iwlwifi 0» las apaga. Las demás siguen siendo experimentales. */
+bool iwl_confirmada(uint16_t modelo);
+/* D612: las tasas reales de la 7265 como índices de wifi_n.h (0xFF: no se saben; la AX201, siempre 0xFF): la del último
+ * dato enviado bien (o por donde empieza la tabla), la del último recibido y si el enviado iba con GI corto. */
+void iwl_taxas(uint8_t *tx, uint8_t *rx, bool *sgi);
+void iwl_lq_permitir(bool sim);   /* D612: «iwlwifi_lq 0» la apaga (la tasa fija de la 7265) */
+void iwl_contadores_rx(uint32_t *invalidas, uint32_t *cola_llena, uint32_t *sem_ouvinte);   /* D612 */
 #endif

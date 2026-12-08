@@ -69,7 +69,8 @@ def main():
 
         # ---- A: --pantalla-completa
         desde = len(m.serial())
-        m.digitar("/apps/bin/opentyrian --pantalla-completa")
+        # --no-xmas: en diciembre el juego pregunta «Activate Christmas?» sobre fondo negro y el centro sale negro
+        m.digitar("/apps/bin/opentyrian --pantalla-completa --no-xmas")
         m.tecla("ret")
         h136.esperar(m, r"\[OPENTYRIAN\] pantalla completa activada: ventana \d+x\d+", 90, desde=desde)
         h136.esperar(m, r"\[OPENTYRIAN\] primeiro quadro desenhado", 30, desde=desde)

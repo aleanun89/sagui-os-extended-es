@@ -8,153 +8,157 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: kernel/dispositivos/acpi.c:372
+#: kernel/dispositivos/acpi.c:375
 msgid "Botón de encendido: apagando el ordenador..."
 msgstr "Power button: shutting down the computer..."
 
-#: kernel/gui/area_trabalho.c:45 kernel/gui/area_trabalho.c:1189 kernel/gui/barra.c:1201
+#: kernel/gui/area_trabalho.c:50 kernel/gui/area_trabalho.c:1234 kernel/gui/barra.c:1481
 msgid "Archivos"
 msgstr "Files"
 
-#: kernel/gui/area_trabalho.c:46 kernel/gui/area_trabalho.c:1188 kernel/gui/barra.c:1267
+#: kernel/gui/area_trabalho.c:51 kernel/gui/area_trabalho.c:1233 kernel/gui/barra.c:1552
 msgid "Terminal"
 msgstr "Terminal"
 
-#: kernel/gui/area_trabalho.c:47 kernel/gui/area_trabalho.c:1190
+#: kernel/gui/area_trabalho.c:52 kernel/gui/area_trabalho.c:1235
 msgid "Editor"
 msgstr "Editor"
 
-#: kernel/gui/area_trabalho.c:48 kernel/gui/area_trabalho.c:1191 kernel/gui/barra.c:1202
+#: kernel/gui/area_trabalho.c:53 kernel/gui/area_trabalho.c:1236 kernel/gui/barra.c:1482
 msgid "Calculadora"
 msgstr "Calculator"
 
-#: kernel/gui/area_trabalho.c:49
+#: kernel/gui/area_trabalho.c:54
 msgid "Banana"
 msgstr "Banana"
 
-#: kernel/gui/area_trabalho.c:50 kernel/gui/barra.c:1264
+#: kernel/gui/area_trabalho.c:55 kernel/gui/barra.c:1549
 msgid "Sagui 3D"
 msgstr "Sagui 3D"
 
-#: kernel/gui/area_trabalho.c:51 kernel/gui/barra.c:1576
+#: kernel/gui/area_trabalho.c:56 kernel/gui/barra.c:2098
 msgid "Acerca de"
 msgstr "About"
 
-#: kernel/gui/area_trabalho.c:52 kernel/gui/area_trabalho.c:211
+#: kernel/gui/area_trabalho.c:57 kernel/gui/area_trabalho.c:221
 msgid "Pendrive"
 msgstr "USB drive"
 
-#: kernel/gui/area_trabalho.c:53
+#: kernel/gui/area_trabalho.c:58
 msgid "Tareas"
 msgstr "Tasks"
 
-#: kernel/gui/area_trabalho.c:54
+#: kernel/gui/area_trabalho.c:59
 msgid "Visor"
 msgstr "Viewer"
 
-#: kernel/gui/area_trabalho.c:55 kernel/gui/barra.c:1220
+#: kernel/gui/area_trabalho.c:60 kernel/gui/barra.c:1502
 msgid "Paint"
 msgstr "Paint"
 
-#: kernel/gui/area_trabalho.c:56 kernel/gui/barra.c:1265
+#: kernel/gui/area_trabalho.c:61 kernel/gui/barra.c:1550
 msgid "CHIP-8"
 msgstr "CHIP-8"
 
-#: kernel/gui/area_trabalho.c:57 kernel/gui/barra.c:1272
+#: kernel/gui/area_trabalho.c:62 kernel/gui/barra.c:1557 kernel/gui/inicio.c:969
 msgid "Configuración"
 msgstr "Settings"
 
-#: kernel/gui/area_trabalho.c:58 kernel/gui/barra.c:1273
+#: kernel/gui/area_trabalho.c:63 kernel/gui/barra.c:1558
 msgid "Discos"
 msgstr "Disks"
 
-#: kernel/gui/area_trabalho.c:61 kernel/gui/barra.c:1275
+#: kernel/gui/area_trabalho.c:66 kernel/gui/barra.c:1560
 msgid "Instalar SaguiOS"
 msgstr "Install SaguiOS"
 
-#: kernel/gui/area_trabalho.c:1061
+#: kernel/gui/area_trabalho.c:1101
 msgid "El pendrive no está montado: puedes retirarlo."
 msgstr "The USB drive is not mounted: you can remove it."
 
-#: kernel/gui/area_trabalho.c:1080 kernel/gui/area_trabalho.c:1081
+#: kernel/gui/area_trabalho.c:1120 kernel/gui/area_trabalho.c:1121 kernel/gui/inicio.c:463
 msgid "Abrir"
 msgstr "Open"
 
-#: kernel/gui/area_trabalho.c:1080
+#: kernel/gui/area_trabalho.c:1120
 msgid "Quitar con seguridad"
 msgstr "Safely remove"
 
-#: kernel/gui/area_trabalho.c:1120
+#: kernel/gui/area_trabalho.c:1160
 msgid "Resolución"
 msgstr "Resolution"
 
-#: kernel/gui/area_trabalho.c:1141
+#: kernel/gui/area_trabalho.c:1181
 msgid "No se pudo cambiar la resolución."
 msgstr "Could not change the resolution."
 
-#: kernel/gui/area_trabalho.c:1193 kernel/gui/barra.c:1268
+#: kernel/gui/area_trabalho.c:1238 kernel/gui/barra.c:1553
 msgid "Administrador de tareas"
 msgstr "Task Manager"
 
-#: kernel/gui/area_trabalho.c:1194
+#: kernel/gui/area_trabalho.c:1239
 msgid "Configuración de pantalla..."
 msgstr "Display settings..."
 
-#: kernel/gui/area_trabalho.c:1195
+#: kernel/gui/area_trabalho.c:1240
+msgid "Siguiente fondo"
+msgstr "Next background"
+
+#: kernel/gui/area_trabalho.c:1241
 msgid "Añadir widgets..."
 msgstr "Add widgets..."
 
-#: kernel/gui/area_trabalho.c:1197 kernel/gui/janelas.c:480
+#: kernel/gui/area_trabalho.c:1243 kernel/gui/janelas.c:488
 msgid "Editar widgets"
 msgstr "Edit widgets"
 
-#: kernel/gui/area_trabalho.c:1201
+#: kernel/gui/area_trabalho.c:1247
 msgid "Ordenar iconos"
 msgstr "Sort icons"
 
-#: kernel/gui/area_trabalho.c:1203
+#: kernel/gui/area_trabalho.c:1249
 msgid "Por nombre"
 msgstr "By name"
 
-#: kernel/gui/area_trabalho.c:1205
+#: kernel/gui/area_trabalho.c:1251
 msgid "Por tipo"
 msgstr "By type"
 
-#: kernel/gui/area_trabalho.c:1207
+#: kernel/gui/area_trabalho.c:1253
 msgid "Por fecha"
 msgstr "By date"
 
-#: kernel/gui/area_trabalho.c:1209
+#: kernel/gui/area_trabalho.c:1255
 msgid "Alinear a la rejilla"
 msgstr "Align to grid"
 
-#: kernel/gui/area_trabalho.c:1210
+#: kernel/gui/area_trabalho.c:1256
 msgid "Organización automática"
 msgstr "Auto arrange"
 
-#: kernel/gui/area_trabalho.c:1214 kernel/gui/barra.c:1520
+#: kernel/gui/area_trabalho.c:1260 kernel/gui/barra.c:1934
 #, c-format
 msgid "Acerca de %s"
 msgstr "About %s"
 
-#: kernel/gui/area_trabalho.c:1227
+#: kernel/gui/area_trabalho.c:1297
 msgid "Este pendrive no está en FAT32, exFAT ni ext2/ext4: formato no soportado."
 msgstr "This USB drive is not FAT32, exFAT or ext2/ext4: unsupported format."
 
-#: kernel/gui/area_trabalho.c:1228
+#: kernel/gui/area_trabalho.c:1298
 msgid "No se pudo montar el pendrive."
 msgstr "Could not mount the USB drive."
 
-#: kernel/gui/avisos.c:154 kernel/gui/barra.c:719
+#: kernel/gui/avisos.c:154 kernel/gui/barra.c:852
 #, c-format
 msgid "Volumen: %d %%"
 msgstr "Volume: %d %%"
 
-#: kernel/gui/avisos.c:155 kernel/gui/barra.c:718
+#: kernel/gui/avisos.c:155 kernel/gui/barra.c:851
 msgid "Volumen: silencio"
 msgstr "Volume: muted"
 
-#: kernel/gui/avisos.c:156 kernel/gui/barra.c:1005
+#: kernel/gui/avisos.c:156 kernel/gui/barra.c:1253
 msgid "No hay tarjeta de sonido."
 msgstr "No sound card."
 
@@ -179,735 +183,1236 @@ msgstr "Wireless radio: on"
 msgid "Cambio de pantalla: usa la ventana Pantalla."
 msgstr "Display switch: use the Display window."
 
-#: kernel/gui/barra.c:232 kernel/gui/barra.c:278
+#: kernel/gui/barra.c:238 kernel/gui/barra.c:284
 msgid "dom"
 msgstr "Sun"
 
-#: kernel/gui/barra.c:232
+#: kernel/gui/barra.c:238
 msgid "lun"
 msgstr "Mon"
 
-#: kernel/gui/barra.c:232
+#: kernel/gui/barra.c:238
 msgid "mar"
 msgstr "Tue"
 
-#: kernel/gui/barra.c:232
+#: kernel/gui/barra.c:238
 msgid "mié"
 msgstr "Wed"
 
-#: kernel/gui/barra.c:232
+#: kernel/gui/barra.c:238
 msgid "jue"
 msgstr "Thu"
 
-#: kernel/gui/barra.c:232
+#: kernel/gui/barra.c:238
 msgid "vie"
 msgstr "Fri"
 
-#: kernel/gui/barra.c:232
+#: kernel/gui/barra.c:238
 msgid "sáb"
 msgstr "Sat"
 
-#: kernel/gui/barra.c:243 kernel/gui/barra.c:246
+#: kernel/gui/barra.c:249 kernel/gui/barra.c:252
 msgid "a. m."
 msgstr "AM"
 
-#: kernel/gui/barra.c:243 kernel/gui/barra.c:246
+#: kernel/gui/barra.c:249 kernel/gui/barra.c:252
 msgid "p. m."
 msgstr "PM"
 
-#: kernel/gui/barra.c:285 kernel/gui/barra.c:456 kernel/gui/barra.c:457
+#: kernel/gui/barra.c:291 kernel/gui/barra.c:465 kernel/gui/barra.c:466
 msgid "Inicio"
 msgstr "Start"
 
-#: kernel/gui/barra.c:717
+#: kernel/gui/barra.c:850
 msgid "Sin sonido"
 msgstr "No sound"
 
-#: kernel/gui/barra.c:722
+#: kernel/gui/barra.c:855
 #, c-format
 msgid "Red: %s (%s, %s)"
 msgstr "Network: %s (%s, %s)"
 
-#: kernel/gui/barra.c:723
+#: kernel/gui/barra.c:856
 #, c-format
 msgid "Sin conexión (%s)"
 msgstr "Not connected (%s)"
 
-#: kernel/gui/barra.c:724 kernel/gui/barra.c:848
+#: kernel/gui/barra.c:857 kernel/gui/barra.c:1094
 msgid "Sin tarjeta de red"
 msgstr "No network card"
 
-#: kernel/gui/barra.c:726
+#: kernel/gui/barra.c:859
 #, c-format
 msgid "VPN: %s (conectada)"
 msgstr "VPN: %s (connected)"
 
-#: kernel/gui/barra.c:726
+#: kernel/gui/barra.c:859
 #, c-format
 msgid "VPN: %s (esperando al servidor)"
 msgstr "VPN: %s (waiting for the server)"
 
-#: kernel/gui/barra.c:731
+#: kernel/gui/barra.c:861
+#, c-format
+msgid "Unidad de red %s: sin conexión"
+msgstr "Network drive %s: no connection"
+
+#: kernel/gui/barra.c:861
+#, c-format
+msgid "Unidad de red %s: conectada"
+msgstr "Network drive %s: connected"
+
+#: kernel/gui/barra.c:862
+#, c-format
+msgid "Unidades de red: %d (%d sin conexión)"
+msgstr "Network drives: %d (%d without connection)"
+
+#: kernel/gui/barra.c:864
+#, c-format
+msgid "Abubilla: %d mensajes sin leer"
+msgstr "Abubilla: %d unread messages"
+
+#: kernel/gui/barra.c:865
+msgid "Abubilla: sin mensajes nuevos"
+msgstr "Abubilla: no new messages"
+
+#: kernel/gui/barra.c:867
+msgid "CI bien"
+msgstr "CI passing"
+
+#: kernel/gui/barra.c:867
+msgid "CI en curso"
+msgstr "CI running"
+
+#: kernel/gui/barra.c:867
+msgid "CI falla"
+msgstr "CI failing"
+
+#: kernel/gui/barra.c:867
+msgid "sin datos de CI"
+msgstr "no CI data"
+
+#: kernel/gui/barra.c:868
+#, c-format
+msgid "Lince: %s, %d issues y PR abiertos"
+msgstr "Lince: %s, %d open issues and PRs"
+
+#: kernel/gui/barra.c:873
 msgid "Batería: nivel desconocido"
 msgstr "Battery: unknown level"
 
-#: kernel/gui/barra.c:733
+#: kernel/gui/barra.c:875
 #, c-format
 msgid "Batería: %d %% (cargando, %s para llenarse)"
 msgstr "Battery: %d %% (charging, %s until full)"
 
-#: kernel/gui/barra.c:733
+#: kernel/gui/barra.c:875
 #, c-format
 msgid "Batería: %d %% (cargando)"
 msgstr "Battery: %d %% (charging)"
 
-#: kernel/gui/barra.c:735
+#: kernel/gui/barra.c:877
 #, c-format
 msgid "Batería: %d %% (quedan %s)"
 msgstr "Battery: %d %% (%s left)"
 
-#: kernel/gui/barra.c:735 kernel/gui/barra.c:736
+#: kernel/gui/barra.c:877 kernel/gui/barra.c:878
 #, c-format
 msgid "Batería: %d %%"
 msgstr "Battery: %d %%"
 
-#: kernel/gui/barra.c:736
+#: kernel/gui/barra.c:878
 #, c-format
 msgid "Batería: %d %% (enchufado)"
 msgstr "Battery: %d %% (plugged in)"
 
-#: kernel/gui/barra.c:738
+#: kernel/gui/barra.c:880
 #, c-format
 msgid "CPU: %d °C%s"
 msgstr "CPU: %d °C%s"
 
-#: kernel/gui/barra.c:738
+#: kernel/gui/barra.c:880
 msgid " (limitada)"
 msgstr " (throttled)"
 
-#: kernel/gui/barra.c:829
-msgid "Volumen"
-msgstr "Volume"
+#: kernel/gui/barra.c:978 kernel/gui/barra.c:981 kernel/gui/barra.c:992
+msgid "conectada"
+msgstr "connected"
 
-#: kernel/gui/barra.c:844
-msgid "Silenciar"
-msgstr "Mute"
+#: kernel/gui/barra.c:978
+msgid "esperando al servidor"
+msgstr "waiting for the server"
 
-#: kernel/gui/barra.c:846
-msgid "Red"
-msgstr "Network"
+#: kernel/gui/barra.c:981 kernel/gui/barra.c:992
+msgid "pidiendo dirección (DHCP)..."
+msgstr "requesting an address (DHCP)..."
 
-#: kernel/gui/barra.c:851
-msgid "Desactivada"
-msgstr "Disabled"
+#: kernel/gui/barra.c:982
+msgid "conectando..."
+msgstr "connecting..."
 
-#: kernel/gui/barra.c:851
-msgid "Wi-Fi sin conectar"
-msgstr "Wi-Fi not connected"
+#: kernel/gui/barra.c:983
+msgid "buscando redes..."
+msgstr "scanning for networks..."
 
-#: kernel/gui/barra.c:851
-msgid "Cable desconectado"
-msgstr "Cable unplugged"
+#: kernel/gui/barra.c:984
+msgid "sin conectar"
+msgstr "not connected"
 
-#: kernel/gui/barra.c:852
-msgid "Conectado (DHCP)"
-msgstr "Connected (DHCP)"
+#: kernel/gui/barra.c:985
+msgid "iniciando..."
+msgstr "starting..."
 
-#: kernel/gui/barra.c:852
-msgid "Conectado (fija)"
-msgstr "Connected (static)"
+#: kernel/gui/barra.c:986
+msgid "falta el firmware"
+msgstr "firmware missing"
 
-#: kernel/gui/barra.c:853
-msgid "Buscando dirección (DHCP)..."
-msgstr "Getting address (DHCP)..."
+#: kernel/gui/barra.c:987
+msgid "no funciona (wifi adaptadores)"
+msgstr "not working (wifi adaptadores)"
 
-#: kernel/gui/barra.c:853
-msgid "Sin dirección IP"
-msgstr "No IP address"
+#: kernel/gui/barra.c:989
+msgid "desactivada"
+msgstr "disabled"
 
-#: kernel/gui/barra.c:858
-msgid " WEP: INSEGURA"
-msgstr " WEP: INSECURE"
-
-#: kernel/gui/barra.c:858
-msgid " TKIP: débil"
-msgstr " TKIP: weak"
-
-#: kernel/gui/barra.c:860
-msgid "sin conectar (clic para ver las redes)"
-msgstr "not connected (click to see the networks)"
-
-#: kernel/gui/barra.c:863
+#: kernel/gui/barra.c:990 kernel/gui/barra.c:1109
 msgid "sin driver"
 msgstr "no driver"
 
-#: kernel/gui/barra.c:864
-msgid "Tarjeta: "
-msgstr "Card: "
+#: kernel/gui/barra.c:991
+msgid "sin enlace"
+msgstr "no link"
 
-#: kernel/gui/barra.c:866 kernel/gui/barra.c:889
-msgid "Estado: "
-msgstr "Status: "
+#: kernel/gui/barra.c:997
+msgid "VPN..."
+msgstr "VPN..."
 
-#: kernel/gui/barra.c:870
-msgid "Puerta de enlace: "
-msgstr "Gateway: "
+#: kernel/gui/barra.c:999
+msgid "Desconectar"
+msgstr "Disconnect"
 
-#: kernel/gui/barra.c:873
-msgid "Renovar DHCP"
-msgstr "Renew DHCP"
+#: kernel/gui/barra.c:999
+msgid "Redes..."
+msgstr "Networks..."
 
-#: kernel/gui/barra.c:877
-msgid "Batería"
-msgstr "Battery"
+#: kernel/gui/barra.c:1000
+msgid "Renovar IP"
+msgstr "Renew IP"
 
-#: kernel/gui/barra.c:887
-msgid "Cargando"
-msgstr "Charging"
+#: kernel/gui/barra.c:1006
+msgid "Red: interfaces"
+msgstr "Network: interfaces"
 
-#: kernel/gui/barra.c:887
-msgid "Descargando"
-msgstr "Discharging"
+#: kernel/gui/barra.c:1011
+msgid "VPN"
+msgstr "VPN"
 
-#: kernel/gui/barra.c:888
-msgid "Cargada (enchufado)"
-msgstr "Charged (plugged in)"
+#: kernel/gui/barra.c:1011
+msgid "Cable"
+msgstr "Wired"
 
-#: kernel/gui/barra.c:888
-msgid "En reposo"
-msgstr "Idle"
+#: kernel/gui/barra.c:1019
+msgid " - lleva la ruta por defecto"
+msgstr " - carries the default route"
 
-#: kernel/gui/barra.c:889
-msgid "Crítica"
-msgstr "Critical"
+#: kernel/gui/barra.c:1019
+msgid " - principal"
+msgstr " - main"
 
-#: kernel/gui/barra.c:892
-msgid "Para llenarse: "
-msgstr "Time to full: "
+#: kernel/gui/barra.c:1024
+msgid "Ventana de red..."
+msgstr "Network window..."
 
-#: kernel/gui/barra.c:892
-msgid "Tiempo restante: "
-msgstr "Time left: "
+#: kernel/gui/barra.c:1049
+msgid "Desconectando el Wi-Fi..."
+msgstr "Disconnecting the Wi-Fi..."
 
-#: kernel/gui/barra.c:893
-msgid "Cargador: "
-msgstr "Charger: "
-
-#: kernel/gui/barra.c:893
-msgid "enchufado"
-msgstr "plugged in"
-
-#: kernel/gui/barra.c:893
-msgid "desenchufado"
-msgstr "unplugged"
-
-#: kernel/gui/barra.c:893
-msgid "no se sabe"
-msgstr "unknown"
-
-#: kernel/gui/barra.c:898
-msgid "Capacidad: "
-msgstr "Capacity: "
-
-#: kernel/gui/barra.c:900
-msgid "Modelo: "
-msgstr "Model: "
-
-#: kernel/gui/barra.c:902
-msgid "Temperatura de la CPU"
-msgstr "CPU temperature"
-
-#: kernel/gui/barra.c:905
-msgid "Limitada por temperatura"
-msgstr "Throttled by temperature"
-
-#: kernel/gui/barra.c:986
+#: kernel/gui/barra.c:1060 kernel/gui/barra.c:1234
 msgid "Renovando el DHCP..."
 msgstr "Renewing DHCP..."
 
-#: kernel/gui/barra.c:1050
+#: kernel/gui/barra.c:1073
+msgid "Volumen"
+msgstr "Volume"
+
+#: kernel/gui/barra.c:1088
+msgid "Silenciar"
+msgstr "Mute"
+
+#: kernel/gui/barra.c:1092
+msgid "Red"
+msgstr "Network"
+
+#: kernel/gui/barra.c:1097
+msgid "Desactivada"
+msgstr "Disabled"
+
+#: kernel/gui/barra.c:1097
+msgid "Wi-Fi sin conectar"
+msgstr "Wi-Fi not connected"
+
+#: kernel/gui/barra.c:1097
+msgid "Cable desconectado"
+msgstr "Cable unplugged"
+
+#: kernel/gui/barra.c:1098
+msgid "Conectado (DHCP)"
+msgstr "Connected (DHCP)"
+
+#: kernel/gui/barra.c:1098
+msgid "Conectado (fija)"
+msgstr "Connected (static)"
+
+#: kernel/gui/barra.c:1099
+msgid "Buscando dirección (DHCP)..."
+msgstr "Getting address (DHCP)..."
+
+#: kernel/gui/barra.c:1099
+msgid "Sin dirección IP"
+msgstr "No IP address"
+
+#: kernel/gui/barra.c:1104
+msgid " WEP: INSEGURA"
+msgstr " WEP: INSECURE"
+
+#: kernel/gui/barra.c:1104
+msgid " TKIP: débil"
+msgstr " TKIP: weak"
+
+#: kernel/gui/barra.c:1106
+msgid "sin conectar (clic para ver las redes)"
+msgstr "not connected (click to see the networks)"
+
+#: kernel/gui/barra.c:1110
+msgid "Tarjeta: "
+msgstr "Card: "
+
+#: kernel/gui/barra.c:1112 kernel/gui/barra.c:1135
+msgid "Estado: "
+msgstr "Status: "
+
+#: kernel/gui/barra.c:1116
+msgid "Puerta de enlace: "
+msgstr "Gateway: "
+
+#: kernel/gui/barra.c:1119
+msgid "Renovar DHCP"
+msgstr "Renew DHCP"
+
+#: kernel/gui/barra.c:1123
+msgid "Batería"
+msgstr "Battery"
+
+#: kernel/gui/barra.c:1133
+msgid "Cargando"
+msgstr "Charging"
+
+#: kernel/gui/barra.c:1133
+msgid "Descargando"
+msgstr "Discharging"
+
+#: kernel/gui/barra.c:1134
+msgid "Cargada (enchufado)"
+msgstr "Charged (plugged in)"
+
+#: kernel/gui/barra.c:1134
+msgid "En reposo"
+msgstr "Idle"
+
+#: kernel/gui/barra.c:1135
+msgid "Crítica"
+msgstr "Critical"
+
+#: kernel/gui/barra.c:1138
+msgid "Para llenarse: "
+msgstr "Time to full: "
+
+#: kernel/gui/barra.c:1138
+msgid "Tiempo restante: "
+msgstr "Time left: "
+
+#: kernel/gui/barra.c:1139
+msgid "Cargador: "
+msgstr "Charger: "
+
+#: kernel/gui/barra.c:1139
+msgid "enchufado"
+msgstr "plugged in"
+
+#: kernel/gui/barra.c:1139
+msgid "desenchufado"
+msgstr "unplugged"
+
+#: kernel/gui/barra.c:1139
+msgid "no se sabe"
+msgstr "unknown"
+
+#: kernel/gui/barra.c:1144
+msgid "Capacidad: "
+msgstr "Capacity: "
+
+#: kernel/gui/barra.c:1146
+msgid "Modelo: "
+msgstr "Model: "
+
+#: kernel/gui/barra.c:1148
+msgid "Temperatura de la CPU"
+msgstr "CPU temperature"
+
+#: kernel/gui/barra.c:1151
+msgid "Limitada por temperatura"
+msgstr "Throttled by temperature"
+
+#: kernel/gui/barra.c:1329
 #, c-format
 msgid "Batería baja: %d %%. Conecta el cargador."
 msgstr "Low battery: %d %%. Plug in the charger."
 
-#: kernel/gui/barra.c:1191
+#: kernel/gui/barra.c:1471
 msgid "Accesorios"
 msgstr "Accessories"
 
-#: kernel/gui/barra.c:1191
+#: kernel/gui/barra.c:1471
 msgid "Gráficos"
 msgstr "Graphics"
 
-#: kernel/gui/barra.c:1191
+#: kernel/gui/barra.c:1471
 msgid "Internet"
 msgstr "Internet"
 
-#: kernel/gui/barra.c:1191
+#: kernel/gui/barra.c:1471
 msgid "Multimedia"
 msgstr "Multimedia"
 
-#: kernel/gui/barra.c:1191
+#: kernel/gui/barra.c:1471
 msgid "Educación"
 msgstr "Education"
 
-#: kernel/gui/barra.c:1191
+#: kernel/gui/barra.c:1471
 msgid "Programación"
 msgstr "Programming"
 
-#: kernel/gui/barra.c:1191
+#: kernel/gui/barra.c:1471
 msgid "Juegos"
 msgstr "Games"
 
-#: kernel/gui/barra.c:1191
+#: kernel/gui/barra.c:1471
 msgid "Sistema"
 msgstr "System"
 
-#: kernel/gui/barra.c:1203
+#: kernel/gui/barra.c:1483
 msgid "Editor de texto"
 msgstr "Text Editor"
 
-#: kernel/gui/barra.c:1204
+#: kernel/gui/barra.c:1484
 msgid "Recortes"
 msgstr "Snips"
 
-#: kernel/gui/barra.c:1205
+#: kernel/gui/barra.c:1485
 msgid "Iconos"
 msgstr "Icons"
 
-#: kernel/gui/barra.c:1206
+#: kernel/gui/barra.c:1486 kernel/gui/barra.c:2001
 msgid "Música"
 msgstr "Music"
 
-#: kernel/gui/barra.c:1207
+#: kernel/gui/barra.c:1487
 msgid "MIDI"
 msgstr "MIDI"
 
-#: kernel/gui/barra.c:1208
+#: kernel/gui/barra.c:1488
 msgid "Sintonía (reproductor)"
 msgstr "Sintonia (player)"
 
-#: kernel/gui/barra.c:1209
+#: kernel/gui/barra.c:1489
 msgid "Markdown"
 msgstr "Markdown"
 
-#: kernel/gui/barra.c:1210
+#: kernel/gui/barra.c:1490
 msgid "Visor de registros"
 msgstr "Log viewer"
 
-#: kernel/gui/barra.c:1211
+#: kernel/gui/barra.c:1491
 msgid "Ayuda"
 msgstr "Help"
 
-#: kernel/gui/barra.c:1212
+#: kernel/gui/barra.c:1492
 msgid "Mico (editor de código)"
 msgstr "Mico (code editor)"
 
-#: kernel/gui/barra.c:1213
+#: kernel/gui/barra.c:1493
 msgid "VisualPythonS (diseñador)"
 msgstr "VisualPythonS (designer)"
 
-#: kernel/gui/barra.c:1214
+#: kernel/gui/barra.c:1494
 msgid "Explorador SQLite"
 msgstr "SQLite Explorer"
 
-#: kernel/gui/barra.c:1215
+#: kernel/gui/barra.c:1495
 msgid "Explorador lite-monkey"
 msgstr "lite-monkey Explorer"
 
-#: kernel/gui/barra.c:1216
+#: kernel/gui/barra.c:1496
 msgid "Pluma (procesador de textos)"
 msgstr "Pluma (word processor)"
 
-#: kernel/gui/barra.c:1217
+#: kernel/gui/barra.c:1497
 msgid "Traductor"
 msgstr "Translator"
 
-#: kernel/gui/barra.c:1218
+#: kernel/gui/barra.c:1498
 msgid "Macaco (hoja de cálculo)"
 msgstr "Macaco (spreadsheet)"
 
-#: kernel/gui/barra.c:1219
+#: kernel/gui/barra.c:1499
 msgid "Tucán (presentaciones)"
 msgstr "Tucán (presentations)"
 
-#: kernel/gui/barra.c:1221
+#: kernel/gui/barra.c:1500
+msgid "Arara (diagramas)"
+msgstr "Arara (diagrams)"
+
+#: kernel/gui/barra.c:1501
+msgid "Quati (maquetación)"
+msgstr "Quati (page layout)"
+
+#: kernel/gui/barra.c:1503
 msgid "Visor de imágenes"
 msgstr "Image Viewer"
 
-#: kernel/gui/barra.c:1222
+#: kernel/gui/barra.c:1504
 msgid "PlanoMini (CAD 2D)"
 msgstr "PlanoMini (2D CAD)"
 
-#: kernel/gui/barra.c:1223
+#: kernel/gui/barra.c:1505
 msgid "Visor de PDF"
 msgstr "PDF Viewer"
 
-#: kernel/gui/barra.c:1224
+#: kernel/gui/barra.c:1506
 msgid "Reproductor de vídeo"
 msgstr "Video Player"
 
-#: kernel/gui/barra.c:1225
+#: kernel/gui/barra.c:1507
 msgid "Grabadora de sonido"
 msgstr "Sound Recorder"
 
-#: kernel/gui/barra.c:1226
+#: kernel/gui/barra.c:1508
 msgid "Conversor de audio"
 msgstr "Audio converter"
 
-#: kernel/gui/barra.c:1227
+#: kernel/gui/barra.c:1509
 msgid "Cámara"
 msgstr "Camera"
 
-#: kernel/gui/barra.c:1228
+#: kernel/gui/barra.c:1510
 msgid "Cipó (navegador)"
 msgstr "Cipó (browser)"
 
-#: kernel/gui/barra.c:1229
+#: kernel/gui/barra.c:1511
 msgid "GebraMini (geometría dinámica)"
 msgstr "GebraMini (dynamic geometry)"
 
-#: kernel/gui/barra.c:1230
+#: kernel/gui/barra.c:1512
 msgid "Jabuti (programar jugando)"
 msgstr "Blocks (learn to code by playing)"
 
-#: kernel/gui/barra.c:1231
+#: kernel/gui/barra.c:1513
 msgid "Laboratorio de C"
 msgstr "C Laboratory"
 
-#: kernel/gui/barra.c:1232
+#: kernel/gui/barra.c:1514
 msgid "Actividades JClic"
 msgstr "JClic Activities"
 
-#: kernel/gui/barra.c:1233
+#: kernel/gui/barra.c:1515
 msgid "Actividades JClic (bajar)"
 msgstr "JClic Activities (download)"
 
-#: kernel/gui/barra.c:1235
+#: kernel/gui/barra.c:1517
 msgid "NetSurf (navegador)"
 msgstr "NetSurf (browser)"
 
-#: kernel/gui/barra.c:1237
+#: kernel/gui/barra.c:1519
 msgid "Sagui Atrapa Bananas"
 msgstr "Sagui Catches Bananas"
 
-#: kernel/gui/barra.c:1238
+#: kernel/gui/barra.c:1520
 msgid "Solitario Spider"
 msgstr "Spider Solitaire"
 
-#: kernel/gui/barra.c:1239
+#: kernel/gui/barra.c:1521
 msgid "Buscaminas"
 msgstr "Minesweeper"
 
-#: kernel/gui/barra.c:1240
+#: kernel/gui/barra.c:1522
 msgid "Snake"
 msgstr "Snake"
 
-#: kernel/gui/barra.c:1241
+#: kernel/gui/barra.c:1523
 msgid "AoEN"
 msgstr "AoEN"
 
-#: kernel/gui/barra.c:1242
+#: kernel/gui/barra.c:1524
+msgid "Cube"
+msgstr "Cube"
+
+#: kernel/gui/barra.c:1525
+msgid "Cube (pantalla completa)"
+msgstr "Cube (full screen)"
+
+#: kernel/gui/barra.c:1526
+msgid "Cube: descargar los datos originales"
+msgstr "Cube: download the original data"
+
+#: kernel/gui/barra.c:1527
 msgid "Brumacanto"
 msgstr "Brumacanto"
 
-#: kernel/gui/barra.c:1243
+#: kernel/gui/barra.c:1527
+msgid "raylib: ejemplos"
+msgstr "raylib: examples"
+
+#: kernel/gui/barra.c:1528
+msgid "rFXGen (efectos de sonido)"
+msgstr "rFXGen (sound effects)"
+
+#: kernel/gui/barra.c:1528
 msgid "Capibara: editor"
 msgstr "Capibara: editor"
 
-#: kernel/gui/barra.c:1244
+#: kernel/gui/barra.c:1529
 msgid "Capibara: plataformas"
 msgstr "Capibara: platformer"
 
-#: kernel/gui/barra.c:1245
+#: kernel/gui/barra.c:1530
 msgid "Capibara: escuadrón"
 msgstr "Capibara: squad"
 
-#: kernel/gui/barra.c:1247
+#: kernel/gui/barra.c:1532
 msgid "OpenTyrian"
 msgstr "OpenTyrian"
 
-#: kernel/gui/barra.c:1248
+#: kernel/gui/barra.c:1533
 msgid "OpenTyrian (pantalla completa)"
 msgstr "OpenTyrian (full screen)"
 
-#: kernel/gui/barra.c:1249
+#: kernel/gui/barra.c:1534
 msgid "Freeciv"
 msgstr "Freeciv"
 
-#: kernel/gui/barra.c:1250
+#: kernel/gui/barra.c:1535
 msgid "OpenTTD"
 msgstr "OpenTTD"
 
-#: kernel/gui/barra.c:1251
+#: kernel/gui/barra.c:1536
 msgid "OpenJazz"
 msgstr "OpenJazz"
 
-#: kernel/gui/barra.c:1252
+#: kernel/gui/barra.c:1537
 msgid "OpenJazz (pantalla completa)"
 msgstr "OpenJazz (full screen)"
 
-#: kernel/gui/barra.c:1253
+#: kernel/gui/barra.c:1538
 msgid "Command & Conquer"
 msgstr "Command & Conquer"
 
-#: kernel/gui/barra.c:1254
+#: kernel/gui/barra.c:1539
 msgid "Quake"
 msgstr "Quake"
 
-#: kernel/gui/barra.c:1255
+#: kernel/gui/barra.c:1540
 msgid "Quake (pantalla completa)"
 msgstr "Quake (full screen)"
 
-#: kernel/gui/barra.c:1256
+#: kernel/gui/barra.c:1541
 msgid "DOOM"
 msgstr "DOOM"
 
-#: kernel/gui/barra.c:1257
+#: kernel/gui/barra.c:1542
 msgid "Freedoom"
 msgstr "Freedoom"
 
-#: kernel/gui/barra.c:1258
+#: kernel/gui/barra.c:1543
 msgid "Tzar"
 msgstr "Tzar"
 
-#: kernel/gui/barra.c:1259
+#: kernel/gui/barra.c:1544
 msgid "Game Boy (GNUBoy)"
 msgstr "Game Boy (GNUBoy)"
 
-#: kernel/gui/barra.c:1260
+#: kernel/gui/barra.c:1545
 msgid "Recreativa (juegos y consolas)"
 msgstr "Arcade (games and consoles)"
 
-#: kernel/gui/barra.c:1261
+#: kernel/gui/barra.c:1546
 msgid "DOSBox"
 msgstr "DOSBox"
 
-#: kernel/gui/barra.c:1262
+#: kernel/gui/barra.c:1547
 msgid "DOSBox (pantalla completa)"
 msgstr "DOSBox (full screen)"
 
-#: kernel/gui/barra.c:1266
+#: kernel/gui/barra.c:1551
 msgid "ROM de CHIP-8 (bajar)"
 msgstr "CHIP-8 ROMs (download)"
 
-#: kernel/gui/barra.c:1269
+#: kernel/gui/barra.c:1554
 msgid "Información del PC"
 msgstr "PC Information"
 
-#: kernel/gui/barra.c:1270
+#: kernel/gui/barra.c:1555 kernel/gui/barra.c:1719
 msgid "Pantalla"
 msgstr "Display"
 
-#: kernel/gui/barra.c:1271
+#: kernel/gui/barra.c:1556 kernel/gui/barra.c:1722
 msgid "Fecha y hora"
 msgstr "Date and Time"
 
-#: kernel/gui/barra.c:1274
+#: kernel/gui/barra.c:1559
 msgid "Bluetooth"
 msgstr "Bluetooth"
 
-#: kernel/gui/barra.c:1276
+#: kernel/gui/barra.c:1561
 msgid "DEBUG-APP (depuración remota)"
 msgstr "DEBUG-APP (remote debugging)"
 
-#: kernel/gui/barra.c:1277
+#: kernel/gui/barra.c:1562
 msgid "IA (chat)"
 msgstr "AI (chat)"
 
-#: kernel/gui/barra.c:1278
+#: kernel/gui/barra.c:1563
 msgid "Chat IA"
 msgstr "AI Chat"
 
-#: kernel/gui/barra.c:1279
+#: kernel/gui/barra.c:1564
+msgid "Coruja (calculadora avanzada)"
+msgstr "Coruja (advanced calculator)"
+
+#: kernel/gui/barra.c:1565
+msgid "Abubilla"
+msgstr "Abubilla"
+
+#: kernel/gui/barra.c:1566
+msgid "Benteveo (noticias)"
+msgstr "Benteveo (news)"
+
+#: kernel/gui/barra.c:1567
+msgid "Lince (GitHub)"
+msgstr "Lince (GitHub)"
+
+#: kernel/gui/barra.c:1568
 msgid "Correo"
 msgstr "Mail"
 
-#: kernel/gui/barra.c:1280
+#: kernel/gui/barra.c:1569
 msgid "Escritorio remoto (VNC)"
 msgstr "Remote Desktop (VNC)"
 
-#: kernel/gui/barra.c:1396
+#: kernel/gui/barra.c:1713
 msgid "No se pudo abrir la aplicación."
 msgstr "Could not open the application."
 
-#: kernel/gui/barra.c:1406
+#: kernel/gui/barra.c:1719
+msgid "resolucion brillo monitor display"
+msgstr "resolution brightness monitor display screen"
+
+#: kernel/gui/barra.c:1720
+msgid "Aceleración gráfica"
+msgstr "Graphics acceleration"
+
+#: kernel/gui/barra.c:1720
+msgid "gpu 3d video tarjeta grafica"
+msgstr "gpu 3d video graphics card"
+
+#: kernel/gui/barra.c:1721
+msgid "Energía y pantalla"
+msgstr "Power and screen"
+
+#: kernel/gui/barra.c:1721
+msgid "bateria suspension salvapantallas ahorro apagar pantalla"
+msgstr "battery sleep screensaver saving power screen off"
+
+#: kernel/gui/barra.c:1722
+msgid "reloj hora zona horaria calendario"
+msgstr "clock time timezone calendar date"
+
+#: kernel/gui/barra.c:1723
+msgid "Idioma"
+msgstr "Language"
+
+#: kernel/gui/barra.c:1723
+msgid "language lenguaje espanol ingles portugues"
+msgstr "language english spanish portuguese idioma"
+
+#: kernel/gui/barra.c:1724
+msgid "Usuarios"
+msgstr "Users"
+
+#: kernel/gui/barra.c:1724
+msgid "cuentas contrasena password"
+msgstr "accounts password users"
+
+#: kernel/gui/barra.c:1725
+msgid "Colores y fondo"
+msgstr "Colors and background"
+
+#: kernel/gui/barra.c:1725
+msgid "fondo wallpaper acento escritorio imagen"
+msgstr "background wallpaper accent desktop image"
+
+#: kernel/gui/barra.c:1726
+msgid "Estilos"
+msgstr "Styles"
+
+#: kernel/gui/barra.c:1726
+msgid "tema apariencia oscuro claro"
+msgstr "theme appearance dark light"
+
+#: kernel/gui/barra.c:1727
+msgid "Barra y menú Inicio"
+msgstr "Taskbar and Start menu"
+
+#: kernel/gui/barra.c:1727
+msgid "taskbar inicio menu reloj bandeja"
+msgstr "taskbar start menu clock tray"
+
+#: kernel/gui/barra.c:1728
+msgid "Fuentes"
+msgstr "Fonts"
+
+#: kernel/gui/barra.c:1728
+msgid "tipografia letra texto"
+msgstr "typography font text letters"
+
+#: kernel/gui/barra.c:1729
+msgid "Capturas"
+msgstr "Screenshots"
+
+#: kernel/gui/barra.c:1729
+msgid "pantallazo screenshot imprimir pantalla"
+msgstr "screenshot capture print screen"
+
+#: kernel/gui/barra.c:1730
+msgid "Sonidos del sistema"
+msgstr "System sounds"
+
+#: kernel/gui/barra.c:1730
+msgid "avisos efectos sonido"
+msgstr "alerts effects sounds notifications"
+
+#: kernel/gui/barra.c:1731
+msgid "Cursor del ratón"
+msgstr "Mouse cursor"
+
+#: kernel/gui/barra.c:1731
+msgid "puntero mouse flecha"
+msgstr "pointer mouse arrow cursor"
+
+#: kernel/gui/barra.c:1732
+msgid "Teclado"
+msgstr "Keyboard"
+
+#: kernel/gui/barra.c:1732
+msgid "distribucion layout idioma teclas"
+msgstr "layout keyboard language keys"
+
+#: kernel/gui/barra.c:1733
+msgid "Mandos"
+msgstr "Game controllers"
+
+#: kernel/gui/barra.c:1733
+msgid "joystick gamepad juegos"
+msgstr "joystick gamepad games controller"
+
+#: kernel/gui/barra.c:1734
+msgid "Sonido"
+msgstr "Sound"
+
+#: kernel/gui/barra.c:1734
+msgid "volumen audio altavoces microfono"
+msgstr "volume audio speakers microphone sound"
+
+#: kernel/gui/barra.c:1735 kernel/gui/barra.c:2093
+msgid "Impresoras"
+msgstr "Printers"
+
+#: kernel/gui/barra.c:1735
+msgid "imprimir printer impresion"
+msgstr "print printer printing"
+
+#: kernel/gui/barra.c:1736
+msgid "Interfaces de red"
+msgstr "Network interfaces"
+
+#: kernel/gui/barra.c:1736
+msgid "wifi ethernet internet conexion ip red"
+msgstr "wifi ethernet internet connection ip network"
+
+#: kernel/gui/barra.c:1737
+msgid "Unidades de red"
+msgstr "Network drives"
+
+#: kernel/gui/barra.c:1737
+msgid "webdav nube carpeta remota"
+msgstr "webdav cloud remote folder network drive"
+
+#: kernel/gui/barra.c:1738
+msgid "Publicidad (DNS)"
+msgstr "Advertising (DNS)"
+
+#: kernel/gui/barra.c:1738
+msgid "dns bloqueo anuncios"
+msgstr "dns blocking ads"
+
+#: kernel/gui/barra.c:1739
+msgid "VPN (WireGuard)"
+msgstr "VPN (WireGuard)"
+
+#: kernel/gui/barra.c:1739
+msgid "wireguard tunel privada"
+msgstr "wireguard tunnel private vpn"
+
+#: kernel/gui/barra.c:1740
+msgid "Widgets"
+msgstr "Widgets"
+
+#: kernel/gui/barra.c:1740
+msgid "reloj escritorio gadgets"
+msgstr "clock desktop gadgets widgets"
+
+#: kernel/gui/barra.c:1741
+msgid "Escritorio remoto"
+msgstr "Remote desktop"
+
+#: kernel/gui/barra.c:1741
+msgid "vnc remoto compartir"
+msgstr "vnc remote share desktop"
+
+#: kernel/gui/barra.c:1742
+msgid "IA"
+msgstr "AI"
+
+#: kernel/gui/barra.c:1742
+msgid "inteligencia artificial chat modelo"
+msgstr "artificial intelligence ai chat model"
+
+#: kernel/gui/barra.c:1743
+msgid "Kernel"
+msgstr "Kernel"
+
+#: kernel/gui/barra.c:1743
+msgid "nucleo opciones arranque"
+msgstr "kernel core options boot"
+
+#: kernel/gui/barra.c:1764 kernel/gui/barra.c:1822
 msgid "No se pudo abrir el programa."
 msgstr "Could not open the program."
 
-#: kernel/gui/barra.c:1487
+#: kernel/gui/barra.c:1829
+msgid "El acceso directo ya existe o no caben más."
+msgstr "The shortcut already exists or there is no room for more."
+
+#: kernel/gui/barra.c:1901 kernel/gui/inicio.c:968
 msgid "Programas"
 msgstr "Programs"
 
-#: kernel/gui/barra.c:1502 kernel/gui/barra.c:1592
+#: kernel/gui/barra.c:1916 kernel/gui/barra.c:2138
 msgid "Mis aplicaciones"
 msgstr "My applications"
 
-#: kernel/gui/barra.c:1509
+#: kernel/gui/barra.c:1923
 msgid "Frecuentes"
 msgstr "Frequent"
 
-#: kernel/gui/barra.c:1518 kernel/gui/barra.c:1572
+#: kernel/gui/barra.c:1932 kernel/gui/barra.c:2097
 msgid "Ejecutar..."
 msgstr "Run..."
 
-#: kernel/gui/barra.c:1519 kernel/gui/barra.c:1573
+#: kernel/gui/barra.c:1933
 msgid "Configuración de pantalla"
 msgstr "Display settings"
 
-#: kernel/gui/barra.c:1525 kernel/gui/barra.c:1579
+#: kernel/gui/barra.c:1939 kernel/gui/barra.c:2107
 msgid "Apagar..."
 msgstr "Shut down..."
 
-#: kernel/gui/barra.c:1526 kernel/gui/barra.c:1581
+#: kernel/gui/barra.c:1940 kernel/gui/barra.c:2108
 msgid "Reiniciar..."
 msgstr "Restart..."
 
-#: kernel/gui/barra.c:1529 kernel/gui/barra.c:1578
+#: kernel/gui/barra.c:1943 kernel/gui/barra.c:2103
 msgid "Bloquear"
 msgstr "Lock"
 
-#: kernel/gui/barra.c:1530 kernel/gui/barra.c:1584
+#: kernel/gui/barra.c:1944 kernel/gui/barra.c:2104
 msgid "Cerrar sesión..."
 msgstr "Sign out..."
 
-#: kernel/gui/barra.c:1531 kernel/gui/barra.c:1577
+#: kernel/gui/barra.c:1945 kernel/gui/barra.c:2102
 msgid "Cambiar de usuario..."
 msgstr "Switch user..."
 
-#: kernel/gui/barra.c:1641
+#: kernel/gui/barra.c:2000 kernel/gui/inicio.c:970
+msgid "Documentos"
+msgstr "Documents"
+
+#: kernel/gui/barra.c:2000
+msgid "Imágenes"
+msgstr "Pictures"
+
+#: kernel/gui/barra.c:2001
+msgid "Descargas"
+msgstr "Downloads"
+
+#: kernel/gui/barra.c:2002
+msgid "Vídeos"
+msgstr "Videos"
+
+#: kernel/gui/barra.c:2100
+msgid "Cuentas de usuario..."
+msgstr "User accounts..."
+
+#: kernel/gui/barra.c:2116
+msgid "Apagar el equipo"
+msgstr "Shut down the computer"
+
+#: kernel/gui/barra.c:2116
+msgid "apagar apagado shutdown power off"
+msgstr "shutdown power off turn off apagar"
+
+#: kernel/gui/barra.c:2117
+msgid "Reiniciar el equipo"
+msgstr "Restart the computer"
+
+#: kernel/gui/barra.c:2117
+msgid "reiniciar reinicio restart reboot"
+msgstr "restart reboot reiniciar"
+
+#: kernel/gui/barra.c:2118
+msgid "Bloquear la pantalla"
+msgstr "Lock the screen"
+
+#: kernel/gui/barra.c:2118
+msgid "bloquear lock sesion"
+msgstr "lock screen session bloquear"
+
+#: kernel/gui/barra.c:2119
+msgid "Cerrar sesión"
+msgstr "Sign out"
+
+#: kernel/gui/barra.c:2119
+msgid "cerrar sesion logout salir"
+msgstr "sign out log out logout cerrar sesion"
+
+#: kernel/gui/barra.c:2120
+msgid "Cambiar de usuario"
+msgstr "Switch user"
+
+#: kernel/gui/barra.c:2120
+msgid "usuario cuenta switch"
+msgstr "user account switch change"
+
+#: kernel/gui/barra.c:2121
+msgid "Hacer una captura de pantalla"
+msgstr "Take a screenshot"
+
+#: kernel/gui/barra.c:2121
+msgid "captura pantallazo screenshot imprimir pantalla"
+msgstr "screenshot capture print screen take"
+
+#: kernel/gui/barra.c:2122
+msgid "Ejecutar un programa"
+msgstr "Run a program"
+
+#: kernel/gui/barra.c:2122
+msgid "ejecutar run comando orden"
+msgstr "run execute command program"
+
+#: kernel/gui/barra.c:2187
 msgid "domingo"
 msgstr "Sunday"
 
-#: kernel/gui/barra.c:1641
+#: kernel/gui/barra.c:2187
 msgid "lunes"
 msgstr "Monday"
 
-#: kernel/gui/barra.c:1641
+#: kernel/gui/barra.c:2187
 msgid "martes"
 msgstr "Tuesday"
 
-#: kernel/gui/barra.c:1641
+#: kernel/gui/barra.c:2187
 msgid "miércoles"
 msgstr "Wednesday"
 
-#: kernel/gui/barra.c:1641
+#: kernel/gui/barra.c:2187
 msgid "jueves"
 msgstr "Thursday"
 
-#: kernel/gui/barra.c:1641
+#: kernel/gui/barra.c:2187
 msgid "viernes"
 msgstr "Friday"
 
-#: kernel/gui/barra.c:1641
+#: kernel/gui/barra.c:2187
 msgid "sábado"
 msgstr "Saturday"
 
-#: kernel/gui/barra.c:1642
+#: kernel/gui/barra.c:2188
 msgid "enero"
 msgstr "January"
 
-#: kernel/gui/barra.c:1642
+#: kernel/gui/barra.c:2188
 msgid "febrero"
 msgstr "February"
 
-#: kernel/gui/barra.c:1642
+#: kernel/gui/barra.c:2188
 msgid "marzo"
 msgstr "March"
 
-#: kernel/gui/barra.c:1642
+#: kernel/gui/barra.c:2188
 msgid "abril"
 msgstr "April"
 
-#: kernel/gui/barra.c:1642
+#: kernel/gui/barra.c:2188
 msgid "mayo"
 msgstr "May"
 
-#: kernel/gui/barra.c:1642
+#: kernel/gui/barra.c:2188
 msgid "junio"
 msgstr "June"
 
-#: kernel/gui/barra.c:1642
+#: kernel/gui/barra.c:2188
 msgid "julio"
 msgstr "July"
 
-#: kernel/gui/barra.c:1643
+#: kernel/gui/barra.c:2189
 msgid "agosto"
 msgstr "August"
 
-#: kernel/gui/barra.c:1643
+#: kernel/gui/barra.c:2189
 msgid "septiembre"
 msgstr "September"
 
-#: kernel/gui/barra.c:1643
+#: kernel/gui/barra.c:2189
 msgid "octubre"
 msgstr "October"
 
-#: kernel/gui/barra.c:1643
+#: kernel/gui/barra.c:2189
 msgid "noviembre"
 msgstr "November"
 
-#: kernel/gui/barra.c:1643
+#: kernel/gui/barra.c:2189
 msgid "diciembre"
 msgstr "December"
 
-#: kernel/gui/barra.c:1650
+#: kernel/gui/barra.c:2196
 #, c-format
 msgid "%s, %u de %s de %u, %s %s"
 msgstr "%s, %u of %s %u, %s %s"
 
-#: kernel/gui/barra.c:1699
+#: kernel/gui/barra.c:2245
 msgid "Ajustar fecha y hora..."
 msgstr "Adjust date and time..."
 
-#: kernel/gui/barra.c:1707
+#: kernel/gui/barra.c:2253
 msgid "Administrador de tareas\tCtrl+Mayús+Esc"
 msgstr "Task Manager\tCtrl+Shift+Esc"
 
-#: kernel/gui/inicio.c:599
+#: kernel/gui/inicio.c:465
+msgid "Quitar de Inicio"
+msgstr "Unpin from Start"
+
+#: kernel/gui/inicio.c:466
+msgid "Anclar a Inicio"
+msgstr "Pin to Start"
+
+#: kernel/gui/inicio.c:467
+msgid "Quitar el acceso directo del escritorio"
+msgstr "Remove the desktop shortcut"
+
+#: kernel/gui/inicio.c:468
+msgid "Crear acceso directo en el escritorio"
+msgstr "Create a desktop shortcut"
+
+#: kernel/gui/inicio.c:469
+msgid "Abrir la carpeta del programa"
+msgstr "Open the program folder"
+
+#: kernel/gui/inicio.c:471
+msgid "Documentos recientes"
+msgstr "Recent documents"
+
+#: kernel/gui/inicio.c:966
+msgid "Anclados"
+msgstr "Pinned"
+
+#: kernel/gui/inicio.c:967
+msgid "Más usados"
+msgstr "Most used"
+
+#: kernel/gui/inicio.c:971
+msgid "Acciones"
+msgstr "Actions"
+
+#: kernel/gui/inicio.c:972
+msgid "Anclar: clic derecho"
+msgstr "Pin: right-click"
+
+#: kernel/gui/inicio.c:1055 kernel/gui/inicio.c:1068
 msgid "Todos los programas"
 msgstr "All programs"
 
-#: kernel/gui/inicio.c:599
+#: kernel/gui/inicio.c:1055
 msgid "Atrás"
 msgstr "Back"
 
-#: kernel/gui/inicio.c:610
+#: kernel/gui/inicio.c:1068
+msgid "A-Z"
+msgstr "A-Z"
+
+#: kernel/gui/inicio.c:1068
+msgid "Por grupos"
+msgstr "By group"
+
+#: kernel/gui/inicio.c:1075
 msgid "Sin resultados"
 msgstr "No results"
 
-#: kernel/gui/inicio.c:759
-msgid "Buscar programas"
-msgstr "Search programs"
+#: kernel/gui/inicio.c:1171
+msgid "Buscar en el equipo"
+msgstr "Search this computer"
 
-#: kernel/gui/janelas.c:480
+#: kernel/gui/inicio.c:1257 kernel/gui/sessao.c:732
+msgid "Apagar"
+msgstr "Shut down"
+
+#: kernel/gui/janelas.c:488
 msgid "Mover widget"
 msgstr "Move widget"
 
-#: kernel/gui/janelas.c:480
+#: kernel/gui/janelas.c:488
 msgid "Quitar widget"
 msgstr "Remove widget"
 
-#: kernel/gui/janelas.c:800
+#: kernel/gui/janelas.c:1053
 msgid "No se encontró la partición de aplicaciones (/apps): este PC no ve bien el disco de arranque. Algunas aplicaciones no estarán. Usa saguios-completo.img (más información: docs/imagenes.md)."
 msgstr "The applications partition (/apps) was not found: this PC does not see the boot disk properly. Some applications will be missing. Use saguios-completo.img (more information: docs/imagenes.md)."
 
-#: kernel/gui/janelas.c:1781
+#: kernel/gui/janelas.c:2036
 msgid "Restaurar"
 msgstr "Restore"
 
-#: kernel/gui/janelas.c:1781
+#: kernel/gui/janelas.c:2036
 msgid "Minimizar"
 msgstr "Minimize"
 
-#: kernel/gui/janelas.c:1782
+#: kernel/gui/janelas.c:2037
 msgid "Maximizar"
 msgstr "Maximize"
 
-#: kernel/gui/janelas.c:1783
+#: kernel/gui/janelas.c:2038
 msgid "Pantalla completa"
 msgstr "Full screen"
 
-#: kernel/gui/janelas.c:1783
+#: kernel/gui/janelas.c:2038
 msgid "Cerrar"
 msgstr "Close"
 
@@ -934,19 +1439,19 @@ msgstr "Administrator password (root):"
 msgid "Elige la contraseña de administrador (root):"
 msgstr "Choose the administrator password (root):"
 
-#: kernel/gui/permisos_dialogo.c:52 kernel/gui/sessao.c:663
+#: kernel/gui/permisos_dialogo.c:52 kernel/gui/sessao.c:668
 msgid "Repítela:"
 msgstr "Repeat it:"
 
-#: kernel/gui/permisos_dialogo.c:113 kernel/gui/sessao.c:587
+#: kernel/gui/permisos_dialogo.c:113 kernel/gui/sessao.c:592
 msgid "Contraseña incorrecta. Inténtalo otra vez."
 msgstr "Wrong password. Try again."
 
-#: kernel/gui/permisos_dialogo.c:114 kernel/gui/sessao.c:588
+#: kernel/gui/permisos_dialogo.c:114 kernel/gui/sessao.c:593
 msgid "Demasiados fallos: espera un minuto para volver a intentarlo."
 msgstr "Too many failures: wait a minute to try again."
 
-#: kernel/gui/permisos_dialogo.c:115 kernel/gui/sessao.c:509 kernel/gui/sessao.c:589
+#: kernel/gui/permisos_dialogo.c:115 kernel/gui/sessao.c:514 kernel/gui/sessao.c:594
 msgid "No se pudo comprobar la contraseña."
 msgstr "Could not check the password."
 
@@ -954,7 +1459,7 @@ msgstr "Could not check the password."
 msgid "Elige al menos 4 caracteres."
 msgstr "Choose at least 4 characters."
 
-#: kernel/gui/permisos_dialogo.c:172 kernel/gui/sessao.c:398
+#: kernel/gui/permisos_dialogo.c:172 kernel/gui/sessao.c:403
 msgid "Las dos contraseñas no coinciden."
 msgstr "The two passwords do not match."
 
@@ -970,7 +1475,7 @@ msgstr "System permission control"
 msgid "quiere hacer cambios en el sistema."
 msgstr "wants to make changes to the system."
 
-#: kernel/gui/permisos_dialogo.c:287 kernel/gui/sessao.c:724
+#: kernel/gui/permisos_dialogo.c:287 kernel/gui/sessao.c:729
 msgid "Comprobando..."
 msgstr "Checking..."
 
@@ -986,119 +1491,115 @@ msgstr "No"
 msgid "Solo el sistema muestra esta ventana. Esc = No."
 msgstr "Only the system shows this window. Esc = No."
 
-#: kernel/gui/sessao.c:397
+#: kernel/gui/sessao.c:402
 msgid "La contraseña necesita al menos 4 caracteres."
 msgstr "The password needs at least 4 characters."
 
-#: kernel/gui/sessao.c:402 kernel/gui/sessao.c:561
+#: kernel/gui/sessao.c:407 kernel/gui/sessao.c:566
 msgid "No se puede guardar: el gestor de servicios no responde (Esc: más tarde)."
 msgstr "Cannot save: the service manager is not responding (Esc: later)."
 
-#: kernel/gui/sessao.c:448
+#: kernel/gui/sessao.c:453
 msgid "No se pudo iniciar la sesión."
 msgstr "Could not start the session."
 
-#: kernel/gui/sessao.c:504
+#: kernel/gui/sessao.c:509
 msgid "Escribe la contraseña."
 msgstr "Type the password."
 
-#: kernel/gui/sessao.c:508 kernel/gui/sessao.c:580
+#: kernel/gui/sessao.c:513 kernel/gui/sessao.c:585
 msgid "No se puede comprobar la contraseña: el gestor de servicios no responde."
 msgstr "Cannot check the password: the service manager is not responding."
 
-#: kernel/gui/sessao.c:540
+#: kernel/gui/sessao.c:545
 msgid "Tu carpeta personal no es tuya o otros la pueden cambiar: avisa al administrador."
 msgstr "Your home folder is not yours or others can change it: tell the administrator."
 
-#: kernel/gui/sessao.c:570
+#: kernel/gui/sessao.c:575
 msgid "No se pudo guardar la contraseña."
 msgstr "The password could not be saved."
 
-#: kernel/gui/sessao.c:657
+#: kernel/gui/sessao.c:662
 msgid "Contraseña del administrador (root)"
 msgstr "Administrator (root) password"
 
-#: kernel/gui/sessao.c:658
+#: kernel/gui/sessao.c:663
 msgid "Este sistema guarda su configuración y root aún no"
 msgstr "This system keeps its settings and root has no"
 
-#: kernel/gui/sessao.c:659
+#: kernel/gui/sessao.c:664
 msgid "tiene contraseña. Elígela ahora: la pedirán el diálogo"
 msgstr "password yet. Choose it now: it will be asked by the"
 
-#: kernel/gui/sessao.c:660
+#: kernel/gui/sessao.c:665
 msgid "de permisos, admin y su. (Esc: más tarde)"
 msgstr "permissions dialog, admin and su. (Esc: later)"
 
-#: kernel/gui/sessao.c:661
+#: kernel/gui/sessao.c:666
 msgid "Contraseña nueva:"
 msgstr "New password:"
 
-#: kernel/gui/sessao.c:665
+#: kernel/gui/sessao.c:670
 msgid "Guardando..."
 msgstr "Saving..."
 
-#: kernel/gui/sessao.c:667
+#: kernel/gui/sessao.c:672
 msgid "Siguiente"
 msgstr "Next"
 
-#: kernel/gui/sessao.c:667
+#: kernel/gui/sessao.c:672
 msgid "Guardar"
 msgstr "Save"
 
-#: kernel/gui/sessao.c:681
+#: kernel/gui/sessao.c:686
 msgid "Cerrando la sesión..."
 msgstr "Signing out..."
 
-#: kernel/gui/sessao.c:681
+#: kernel/gui/sessao.c:686
 msgid "Iniciando la sesión..."
 msgstr "Signing in..."
 
-#: kernel/gui/sessao.c:692
+#: kernel/gui/sessao.c:697
 msgid "Pantalla bloqueada"
 msgstr "Screen locked"
 
-#: kernel/gui/sessao.c:692
+#: kernel/gui/sessao.c:697
 msgid "Iniciar sesión"
 msgstr "Sign in"
 
-#: kernel/gui/sessao.c:693
+#: kernel/gui/sessao.c:698
 msgid "Escribe tu contraseña para volver:"
 msgstr "Type your password to return:"
 
-#: kernel/gui/sessao.c:693
+#: kernel/gui/sessao.c:698
 msgid "Elige tu cuenta:"
 msgstr "Choose your account:"
 
-#: kernel/gui/sessao.c:705
+#: kernel/gui/sessao.c:710
 msgid "sin contraseña"
 msgstr "no password"
 
-#: kernel/gui/sessao.c:710
+#: kernel/gui/sessao.c:715
 msgid "Contraseña:"
 msgstr "Password:"
 
-#: kernel/gui/sessao.c:722
+#: kernel/gui/sessao.c:727
 msgid "Esta cuenta no tiene contraseña: pulsa Entrar."
 msgstr "This account has no password: press Sign in."
 
-#: kernel/gui/sessao.c:726
+#: kernel/gui/sessao.c:731
 msgid "Desbloquear"
 msgstr "Unlock"
 
-#: kernel/gui/sessao.c:726
+#: kernel/gui/sessao.c:731
 msgid "Entrar"
 msgstr "Sign in"
 
-#: kernel/gui/sessao.c:727
-msgid "Apagar"
-msgstr "Shut down"
-
-#: kernel/gui/sessao.c:728
+#: kernel/gui/sessao.c:733
 msgid "Reiniciar"
 msgstr "Restart"
 
-#: kernel/nucleo/energia.c:230
+#: kernel/nucleo/energia.c:232
 msgid "Ya puedes apagar el ordenador."
 msgstr "It is now safe to turn off the computer."
 
@@ -1106,30 +1607,3 @@ msgstr "It is now safe to turn off the computer."
 msgid "Parando los servicios..."
 msgstr "Stopping services..."
 
-
-#: kernel/gui/barra.c:1220
-msgid "Arara (diagramas)"
-msgstr "Arara (diagrams)"
-
-#: kernel/gui/barra.c:1250
-msgid "Quati (maquetación)"
-msgstr "Quati (page layout)"
-
-#: D483
-msgid "Siguiente fondo"
-msgstr "Next background"
-
-#: D485
-#, c-format
-msgid "Unidad de red %s: sin conexión"
-msgstr "Network drive %s: no connection"
-
-#: D485
-#, c-format
-msgid "Unidad de red %s: conectada"
-msgstr "Network drive %s: connected"
-
-#: D485
-#, c-format
-msgid "Unidades de red: %d (%d sin conexión)"
-msgstr "Network drives: %d (%d without connection)"

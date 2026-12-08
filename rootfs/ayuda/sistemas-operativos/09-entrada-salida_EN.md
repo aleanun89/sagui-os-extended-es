@@ -31,7 +31,10 @@ and the **IOAPIC** that distributes device lines among the CPUs.
 
 Copying data byte by byte with the CPU (programmed I/O, PIO) occupies the processor. With **DMA** (*direct memory access*) a
 controller copies data between the device and memory on its own, and signals the end with an interrupt. A DMA controller with
-**bus mastering** is a device that can read and write system memory.
+**bus mastering** is a device that can read and write system memory. A real case, the GPU, with command rings, fences and
+a page table of its own: [GPU appendix](anexo-gpu_EN.md).
+But DMA uses physical addresses and does not go through the CPU's paging: who controls it is the subject of section 1.13.
+
 
 ### 1.4 Command queues
 
@@ -118,20 +121,60 @@ does not include RAID.
   also turns Ctrl+C into an interrupt for the running program. In SaguiOS `userland/programas/terminal.c` does it (echo,
   Backspace, Enter, Ctrl+D and Ctrl+C), on top of the keyboard of `kernel/dispositivos/teclado.c`.
 
+### 1.12 Pin interrupt lines versus messages
+
+In the classic model, each device has an **interrupt line** (a pin of the chip, an IRQ). It has two problems: lines are few
+and, in PCI, several functions often **share** the same one, so the driver has to ask each device whether it was the one
+that raised the interrupt. Besides, the line goes through the controller (the 8259 or the IOAPIC) and its assignment depends
+on the board.
+
+**Message-signalled interrupts** (MSI, and its variant MSI-X) remove the line: the device writes a value to a reserved memory
+address, and the processor receives it as an interrupt on a particular vector. On today's PCs that address is the local APIC
+of a CPU. There are three advantages: there is no wire to share; each message has its own vector (MSI-X gives a table with
+several entries, one per queue or function); and the message goes straight to the chosen CPU. The cost: the driver must
+program the message table and check that the signal arrives.
+
+A real case: on the Fujitsu LIFEBOOK U7411 the firmware gave no interrupt line to USB or to sound, so everything went by
+polling. With MSI the signal arrives and the CPU stops asking (decision D519).
+
+### 1.13 The IOMMU: DMA also needs control
+
+With DMA, a device writes into system memory on its own, using physical addresses. The CPU's paging does not apply there: a
+driver with a bug in an address can overwrite the kernel or the memory of another process, and a faulty or malicious card can
+do the same without anyone noticing.
+
+The **IOMMU** places a translation table in front of the devices, as the MMU places one in front of the CPU. Each device has
+its own tables and reaches only the addresses it has been allowed; an access outside them is stopped and recorded as a fault.
+Intel calls it VT-d and AMD calls it AMD-Vi; many PCs have it, even when the BIOS leaves it off. The ideal case is a domain per
+driver with an exact map of each buffer, but that requires changing the drivers. A useful intermediate step for debugging is
+an **identity map** of all the legitimate memory: the driver does not change, and a DMA outside those areas is blocked and
+recorded; but inside RAM it does not protect against a driver that writes where it should not. That is the phase SaguiOS is
+in (section 2).
+
 ## 2. How SaguiOS does it
 
 ![Input and output: drivers, PCI bus, controllers and the kernel above them](img/es-drivers.png)
 
 - **Interrupts.** `kernel/arch/pic.c` (8259), `kernel/arch/lapic.c` (local APIC) and `kernel/arch/ioapic.c` (IOAPIC). The IOAPIC
   is optional (decision D166) and has a fallback: if something fails, the 8259 is used. The assignment of lines from the ACPI
-  `_PRT` table is decided in `kernel/arch/irq_rotas.c` (decision D211).
+  `_PRT` table is decided in `kernel/arch/irq_rotas.c` (decision D211). Message-signalled interrupts (MSI and MSI-X) are
+  handled by `kernel/arch/msi.c` (decision D519): xHCI and HDA sound use them, each with a self-test; if the signal does not
+  arrive, the driver goes back to its INTx line or to polling, so it is never worse off than without MSI.
+  They reach the local APIC of CPU 0, on vectors 0x40-0x4F (`kernel/inc/msi.h`).
+- **IOMMU (D632).** `kernel/arch/iommu.c` (header `kernel/inc/iommu.h`) reads the DMAR (Intel) and IVRS (AMD) tables before
+  paging and writes in the log (`[IOMMU]`) each unit, its devices and its reserved areas. By default it only reports. With
+  `modo vigilar` in `/sistema/conf/iommu.conf` it turns translation on with an identity map of the legitimate memory, and a
+  task called `iommu` logs each DMA outside that map as `[IOMMU] FALLO de DMA`. The documentation of the mode is in
+  `docs/iommu.md`.
 - **PCI bus.** `kernel/dispositivos/pci.c` enumerates the devices; `kernel/dispositivos/bar.c` manages each device's memory windows
   (BAR), and `kernel/dispositivos/pci_realoc.c` relocates 64-bit BARs below 4 GB.
 - **Disks.** `kernel/dispositivos/ata.c` is the IDE driver. Its header describes PIO I/O (decision D040); decision D281 added
   bus-master DMA and the block cache `kernel/fs/cache_disco.c`, which reads ahead and writes back. For the details, read the header
   of `ata.c` and the decision. `kernel/dispositivos/ahci.c` is SATA (decision D155), `kernel/dispositivos/nvme.c` is NVMe.
-- **Interrupts in NVMe.** The comment in `kernel/dispositivos/nvme.c` says the driver uses no interrupts: the kernel has no
-  MSI/MSI-X and works only with INTx and the IOAPIC. It is a documented design decision, not an oversight.
+- **Interrupts in NVMe.** The comment in `kernel/dispositivos/nvme.c` says the driver uses no interrupts: it
+  waits for each command to finish by polling with a deadline. With a single command in flight they are not needed, and using
+  MSI (which the kernel has had since D519) would require one vector per queue. It is a documented design decision, not an
+  oversight.
 - **USB.** `kernel/usb/usb.c` enumerates devices, hubs and hot plugging. The controllers are `kernel/usb/xhci.c`, `ehci.c`,
   `ohci.c` and `uhci.c`. The classes: `armazenamento.c` (pendrives, with SCSI commands), `hid.c` (keyboards and mice) and
   `usbaudio.c`. See `docs/usb3.md`.
@@ -159,8 +202,14 @@ does not include RAID.
   8259 if something fails.
 - **Decision: PCI routing from the ACPI `_PRT` table.** Decision **D211** uses the board's real table to know which line goes to
   each device.
-- **Limit: no MSI in the kernel.** NVMe does not use interrupts: the kernel has only INTx and IOAPIC (`nvme.c`). It is a conscious
-  limit, noted in the code as a possible improvement.
+- **Decision: MSI only where needed.** Decision **D519** added MSI/MSI-X for xHCI and HDA, because on recent UEFI laptops the
+  firmware gives no INTx line. NVMe still uses polling (`nvme.c`): it is a conscious limit, noted in the code as a possible
+  improvement.
+- **Decision: IOMMU first to see.** Decision **D632** leaves the IOMMU in report mode by default and turns it on only in watch
+  mode: an identity map that does not change the drivers and turns misdirected DMA into visible faults. It does not yet protect
+  one driver from another.
+- **Limit: no interrupt remapping.** MSI and the IOAPIC do not go through the IOMMU, and there are no per-device domains: that
+  is left for a later phase (D632).
 - **Limit: the ATA disk driver is the compatibility one.** For modern disks there is AHCI (D155) and NVMe; IDE is left for old
   machines.
 
@@ -194,6 +243,8 @@ driver file, its interrupt line and whether it uses PIO, DMA or interrupts accor
 8. With the arm at cylinder 40 and the requests 10, 70, 30 and 90, how many cylinders are crossed with FCFS and with SSTF?
 9. With four 2 TB disks, what usable capacity do RAID 0, RAID 1 (in two pairs) and RAID 5 give?
 10. Why must the interrupt handler be short, and where is the long work done?
+11. What is the difference between a shared interrupt line and an MSI-X vector? Why does a driver with MSI-X not have to ask each device who raised the interrupt?
+12. A network driver programs a DMA address wrongly and points to a page of the kernel. What happens without an IOMMU? And in SaguiOS's watch mode?
 
 ## 5. Answers
 
@@ -215,3 +266,10 @@ driver file, its interrupt line and whether it uses PIO, DMA or interrupts accor
 9. RAID 0: **8 TB**; RAID 1: **4 TB**; RAID 5: **6 TB** (the capacity of one disk is spent on parity).
 10. While the handler runs, the other interrupts (and sometimes the whole CPU) wait, and the latency of the whole system rises. The
     long work is left to a process or a kernel task that the handler wakes up, as the `ure` task does.
+11. A shared line is a wire that several functions use: the driver checks the status of each one to know who raised the
+    interrupt. With MSI-X, each vector arrives by its own message, so the vector already identifies the source. The driver
+    still reads its registers to learn what happened inside the device, but it does not have to guess which one raised it.
+12. Without an IOMMU, the card writes into that page and nobody notices, and the failure appears far from its cause. In watch
+    mode the DMA is stopped only if the address falls outside the legitimate memory (a gap or an undeclared area). An address
+    inside RAM goes through, because the identity map includes it: watch mode helps to find DMA aimed at unusual areas, but it
+    does not protect the kernel. That needs per-driver domains, which the current phase does not have.

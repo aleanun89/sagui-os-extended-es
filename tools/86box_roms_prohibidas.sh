@@ -50,6 +50,10 @@ GANCHO
         chmod +x "$h"; echo "gancho instalado en $h"; exit 0 ;;
     *) sed -n 2,14p "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
+# D603: el mismo gancho vigila la clave del túnel «llamar a casa» (sin tocar el gancho ya instalado)
+if [ "${1:-}" = --indice ] && [ -x "$RAIZ/tools/tunel_clave_prohibida.sh" ]; then
+    "$RAIZ/tools/tunel_clave_prohibida.sh" --indice || exit 1
+fi
 malos="$(echo "$malos" | sed '/^$/d')"
 if [ -n "$malos" ]; then
     echo "ROM DE 86BOX EN LO QUE SE VA A SUBIR (NO SE PUEDEN SUBIR NUNCA):" >&2

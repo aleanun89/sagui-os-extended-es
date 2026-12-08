@@ -35,7 +35,11 @@ from qemu import Maquina, FalhaTeste, verificar, imagem_de_teste, RAIZ, SAIDA  #
 DIR = os.path.join(SAIDA, "h362")
 GEN = {"S": 10, "C": 11, "V": 12, "G": 13}
 FAMILIAS = {"Tahiti": 10, "Pitcairn": 10, "Cape": 10, "Oland": 10, "Bonaire": 11, "Hawaii": 11, "Tonga": 12,
-            "Fiji": 12, "Polaris": 12, "Vega M": 12, "Vega 10": 13, "Vega 12": 13, "Vega 20": 13}
+            "Fiji": 12, "Polaris": 12, "Vega M": 12, "Vega 10": 13, "Vega 12": 13, "Vega 20": 13,
+            # D608: las APU de GCN 1.1-1.2
+            "Kaveri": 11, "Kabini": 11, "Mullins": 11, "Carrizo": 12, "Stoney": 12}
+# D608: las familias que van por el SDMA (acel_gcn_sdma.c); las demás de GCN 1.1+ siguen en acel_gcn (diagnóstico).
+SDMA = {"Bonaire", "Hawaii", "Kaveri", "Kabini", "Mullins", "Tonga", "Fiji", "Carrizo", "Stoney"}
 
 
 def ler(rel):
@@ -56,7 +60,7 @@ def tabela_comum():
 def modelos():
     s = ler("kernel/dispositivos/gcn_dma.c")
     return [(int(i, 16), GEN[g], int(c), n)
-            for i, g, c, n in re.findall(r"\{\s*0x([0-9A-Fa-f]{4}),\s*([SCVG]),\s*(\d),\s*\"([^\"]+)\"\s*\}", s)]
+            for i, g, c, n in re.findall(r"\{\s*0x([0-9A-Fa-f]{4}),\s*([SCVG]),\s*(\d),\s*\"([^\"]+)\"(?:,\s*\w+)?\s*\}", s)]
 
 
 def familia(nome):
@@ -68,31 +72,35 @@ def familia(nome):
 
 def fuentes():
     tab = tabela_comum()
-    novas = [f for f in tab if f[3] == "acel_gcn"]
-    verificar(len(novas) == 16 and all(f[0] == 0x1002 and 10 <= f[4] <= 13 for f in novas),
-              f"la tabla común lleva {len(novas)} filas GCN de AMD (generaciones 10-13)")
+    novas = [f for f in tab if f[3] in ("acel_gcn", "acel_gcn_sdma")]
+    verificar(len(novas) == 21 and all(f[0] == 0x1002 and 10 <= f[4] <= 13 for f in novas),
+              f"la tabla común lleva {len(novas)} filas GCN de AMD (generaciones 10-13; D608: 5 de APU)")
+    verificar(sum(1 for f in novas if f[3] == "acel_gcn_sdma") == 9, "D608: 9 filas por el SDMA (4 dedicadas y 5 de APU)")
     verificar(sum(1 for f in novas if f[4] == 10) == 4, "cuatro filas de GCN 1.0 (Tahiti, Pitcairn, Cape Verde, Oland)")
     for f in novas:
         outras = [g for g in tab if g is not f and g[0] == f[0] and g[1] <= f[2] and f[1] <= g[2]]
         verificar(not outras, f"la fila {f[1]:04x}-{f[2]:04x} no pisa ninguna otra")
     mods = modelos()
     ids = [m[0] for m in mods]
-    verificar(len(mods) == 160 and len(ids) == len(set(ids)), f"lista exacta de {len(mods)} modelos sin repetidos")
+    verificar(len(mods) == 220 and len(ids) == len(set(ids)), f"lista exacta de {len(mods)} modelos sin repetidos (D608: 60 de APU)")
     mal = []
     for i, g, c, n in mods:
         filas = [f for f in tab if f[0] == 0x1002 and f[1] <= i <= f[2]]
-        if not (len(filas) == 1 and filas[0][3] == "acel_gcn" and filas[0][4] == g):
-            mal.append(f"{i:04x} ({n}): fila")
         fam = familia(n)
+        drv = "acel_gcn_sdma" if fam in SDMA else "acel_gcn"
+        if not (len(filas) == 1 and filas[0][3] == drv and filas[0][4] == g):
+            mal.append(f"{i:04x} ({n}): fila")
         if not (fam and FAMILIAS[fam] == g):
             mal.append(f"{i:04x} ({n}): generación {g}")
-        if not ((c in (2, 6)) if g == 10 else c == 0):
+        if not ((c in (2, 6)) if g == 10 else (2 <= c <= 6) if fam in SDMA else c == 0):
             mal.append(f"{i:04x} ({n}): {c} controladores")
     verificar(not mal, "cada modelo cae en una sola fila (acel_gcn, su generación) y con sus controladores: " + ", ".join(mal[:8]))
     for fam in FAMILIAS:
         verificar(any(familia(n) == fam for _, _, _, n in mods), f"{fam} está en la lista")
     verificar(not any(0x6660 <= i <= 0x666F or 0x6900 <= i <= 0x6907 for i in ids), "sin Hainan ni Topaz (sin pantalla)")
-    verificar(not any(0x1300 <= i <= 0x131F or 0x9830 <= i <= 0x98FF or i in (0x15D8, 0x15DD) for i in ids), "sin las APU")
+    verificar(not any(i in (0x15D8, 0x15DD) for i in ids), "sin Raven (Vega integrada, PSP)")
+    verificar(sum(1 for i in ids if 0x1304 <= i <= 0x131D or 0x9830 <= i <= 0x985F or 0x9870 <= i <= 0x98E4) == 60,
+              "D608: las 60 APU de GCN 1.1-1.2 (Kaveri, Kabini, Mullins, Carrizo, Stoney)")
     verificar(0x684C not in ids, "1002:684C fuera (cae en la fila de Turks)")
     evg = {int(i, 16) for i in re.findall(r"\{\s*0x([0-9A-Fa-f]{4}),\s*[EC],\s*\d,", ler("kernel/dispositivos/evergreen_dma.c"))}
     verificar(not (evg & set(ids)), "ningún modelo está también en la lista de Evergreen/NI")

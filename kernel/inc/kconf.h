@@ -38,6 +38,9 @@ enum {
     KC_AVX,                          /* v8.5.5 (D381): 18 */
     KC_GPU_ENERGIA,                  /* v8.5.5 (D399): 19 */
     KC_MSI,                          /* v8.5.8 (D519): 20 */
+    KC_SDMA_GCN,                     /* v8.5.9r2 (D608): 21 */
+    KC_SMU_GCN,                      /* v8.5.9r3 (D618): 22 */
+    KC_GFX_GCN,                      /* v8.5.9r3c (D618): 23, el último hueco libre */
 };
 
 /* Al principio del arranque, con cabecalho_boot ya copiada y antes de la paginación: calcula los

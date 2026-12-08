@@ -162,8 +162,10 @@ def orden(m, texto):
 
 
 def salir_de_la_partida(m, esperar, marca):
+    # D582 (#52): las teclas llegan casi de golpe (un cuadro por software dura más que 0,2 s): la segunda «abajo» no se
+    # puede perder como «repetida», o Intro elige «volver al menú» y el juego sigue abierto
     for t in ("esc", "down", "down", "ret"):   # pausa > guardar y salir
-        m.tecla(t, 0.4)
+        m.tecla(t, 0.2)
     esperar(m, r"processo \d+ \(brumacanto\) terminou com codigo (\d+)", 300, desde=marca)
     esperar(m, r"sagui:/\$", 60, desde=marca)
     time.sleep(2)
@@ -240,9 +242,10 @@ def sesion(nome, extras, captura):
         esperar(m, r"BRUMA_GUARDADO (\S+)", 30, desde=marca)
         verificar(True, "F5 guarda la partida")
         for t in ("esc", "down", "down", "ret"):   # pausa > guardar y salir (con la GPU simulada cada cuadro tarda más de 1 s)
-            m.tecla(t, 3 if "gpu" in nome else 0.3)
+            m.tecla(t, 3 if "gpu" in nome else 0.2)   # D582: rápido a propósito, ver salir_de_la_partida
         esperar(m, r"processo \d+ \(brumacanto\) terminou com codigo (\d+)", 300, desde=marca)
         verificar(re.findall(r"\(brumacanto\) terminou com codigo (\d+)", m.serial()[marca:])[-1] == "0", "sale limpio (código 0)")
+        verificar("BRUMA_PAUSA opcion 2" in m.serial()[marca:], "D582: dos «abajo» seguidos llegan los dos (opción «guardar y salir», no «volver al menú»)")
         esperar(m, r"sagui:/\$", 60, desde=marca)
         time.sleep(2)
         marca, g = lanzar(m, "--seed Prueba --size 160x160x48 --view 64 --bench 30", r"BRUMA_MUNDO (nuevo|cargado) ")

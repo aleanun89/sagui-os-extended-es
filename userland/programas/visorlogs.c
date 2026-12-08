@@ -151,7 +151,7 @@ static const char *const et_audio[] = {
 };
 static const char *const et_apps[] = {
     "aoen", "sdl2", "rastro", "quake", "opentyrian", "openjazz", "recreativa", "dosbox", "gnuboy", "netsurf",
-    "conky", "captura", "conquer", "freeciv", "openttd", "brumacanto", "doom", NULL
+    "conky", "captura", "conquer", "freeciv", "openttd", "brumacanto", "cube", "doom", NULL
 };
 static const char *const et_sistema[] = {
     "gui", "sagui", "sesion", "servicos", "usuarios", "permisos", "arranque", "boot", "painel", "idioma", "conf",

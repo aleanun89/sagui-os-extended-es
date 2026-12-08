@@ -15,7 +15,7 @@ B. Arranque (IDE): la raíz se monta desde el disco; /bin es el del disco (no el
 C. Rescate: si la partición raíz no está, el sistema sigue con el initramfs y lo dice.
 D. Sin /etc/raiz.conf (la imagen normal) nada cambia: no hay línea [RAIZ].
 E. Instalar (R2): desde la raíz en disco, «instalar hdb» crea SAGUI-RAIZ (con /apps, sin SAGUI-APPS ni
-   SAGUI-CONF) copiada por ficheros, SAGUI-DATOS en /home y la cabecera con CAB_RAIZ_OPC = disco;
+   SAGUI-CONF) copiada por ficheros, con /home dentro (D617: sin SAGUI-DATOS) y la cabecera con CAB_RAIZ_OPC = disco;
    arrancado SOLO de hdb, la raíz es la de hdb, /home persiste y e2fsck queda limpio.
 F. Live (L1) desde un pendrive (EHCI): la raíz del medio de solo lectura con la capa en la RAM: se
    escribe, se borra, se cambia y se renombra lo de serie; al reiniciar todo vuelve a ser de serie y
@@ -26,7 +26,7 @@ H. Toram (T1) desde el CD: la ISO lleva la raíz dentro de la imagen El Torito; 
    la RAM (ram0) y la monta en «/»; se saca el CD y el sistema sigue (programas nuevos, escribir).
 D (M1). La imagen de serie (build/saguios.img) arranca así, en live, con SAGUI-CONF y sin SAGUI-APPS; una
    imagen con el ramdisk de siempre (clásica) no intenta montar otra raíz.
-I. Reinstalar sobre SAGUI-RAIZ (M1, requisito de la revisión): se instala, se pone contraseña a root, se crean
+I. Reinstalar sobre SAGUI-RAIZ (M1, requisito de la revisión): se instala (D617: con --clasico, para tener SAGUI-DATOS), se pone contraseña a root, se crean
    claves de sshd (con permisos mal puestos a propósito), algo en /root, se cambia /etc/crontab y se escribe en
    /home; se reinstala encima desde una live cuyo /etc/sagshrc es distinto (otra «versión» de serie): root sigue
    entrando con su contraseña (su), las claves son las mismas y quedan 0600, /root 0700 con lo suyo, el crontab
@@ -226,7 +226,7 @@ def parte_c():
 def parte_e(img):
     dest = os.path.join(SAIDA, "h387-dest.img")
     with open(dest, "wb") as f:
-        f.truncate(512 * 1024 * 1024)
+        f.truncate(1024 * 1024 * 1024)   # la raíz de la imagen ya pasa de 300 MB (SAGUI-RAIZ 554 MB): 512 MB no cabía
     extras = ["-drive", f"file={dest},if=ide,index=1,format=raw"]
     with Maquina("h387-e1", "ide", imagem=img, extras=extras, memoria="256M") as m:
         m.esperar_serial("sagui:", 180)
@@ -247,8 +247,8 @@ def parte_e(img):
             rotulos.append(f.read(16).split(b"\0")[0].decode("latin-1", "replace"))
     rotulos = " ".join(rotulos)
     print("rótulos:", rotulos.split())
-    verificar("SAGUI-DATOS" in rotulos and "SAGUI-APPS" not in rotulos and "SAGUI-CONF" not in rotulos,
-              "E: SAGUI-DATOS sí; SAGUI-APPS y SAGUI-CONF no (P2 A)")
+    verificar("SAGUI-DATOS" not in rotulos and "SAGUI-APPS" not in rotulos and "SAGUI-CONF" not in rotulos,
+              "E: sin SAGUI-DATOS, SAGUI-APPS ni SAGUI-CONF (P2 A; D617: /home dentro de la raíz)")
     ls = debugfs(p, "ls /apps/bin").decode("latin-1")
     verificar(len(ls.split()) > 5, "E: /apps dentro de SAGUI-RAIZ")
     with Maquina("h387-e2", "ide", imagem=dest, snapshot=False, memoria="256M") as m:
@@ -256,7 +256,7 @@ def parte_e(img):
         s = m.serial()
         verificar(re.search(r"\[RAIZ\] hda\d+ \(LABEL=SAGUI-RAIZ, ext2\) montada en / \[rw\]", s), "E: arranca del disco instalado con su raíz")
         out = m.comando("mount")
-        verificar(re.search(r"en /home\s+tipo ext2", out), "E: /home en SAGUI-DATOS")
+        verificar(not re.search(r"en /home\s+tipo", out), "E: /home dentro de la raíz (D617), no un montaje")
         verificar(len(re.findall(r"\d+ bytes", m.comando("ls -s /bin"))) > 100, "E: /bin del disco instalado")
         m.comando("echo instalado-h387 > /home/e.txt")
         m.comando("sync")
@@ -511,8 +511,8 @@ def parte_i():
     img, _ = gerar_imagem("h387-i", modo="live")
     dest = os.path.join(SAIDA, "h387-i-dest.img")
     with open(dest, "wb") as f:
-        f.truncate(512 * 1024 * 1024)
-    instalar_em(img, dest, "h387-i1", f"--clave-root {PW_I} -s")
+        f.truncate(1024 * 1024 * 1024)   # la raíz de la imagen ya pasa de 300 MB (SAGUI-RAIZ 554 MB): 512 MB no cabía
+    instalar_em(img, dest, "h387-i1", f"--clasico --clave-root {PW_I} -s")   # D617: el reparto de antes, con SAGUI-DATOS
     rot1 = rotulos_de(dest)
     verificar("SAGUI-RAIZ" in rot1 and "SAGUI-DATOS" in rot1, f"I: primera instalación con SAGUI-RAIZ y SAGUI-DATOS ({sorted(rot1)})")
     with Maquina("h387-i2", "ide", imagem=dest, snapshot=False, memoria="256M") as m:
@@ -603,7 +603,7 @@ def parte_k():
     clasica = imagem_de_teste("", ["--vesa", "--console", *opcoes_apps()], clasica=True)
     dest = os.path.join(SAIDA, "h387-k-dest.img")
     with open(dest, "wb") as f:
-        f.truncate(512 * 1024 * 1024)
+        f.truncate(1024 * 1024 * 1024)   # la raíz de la imagen ya pasa de 300 MB (SAGUI-RAIZ 554 MB): 512 MB no cabía
     instalar_em(clasica, dest, "h387-k1", f"--clave-root {PW_K} -s")
     rot1 = rotulos_de(dest)
     verificar("SAGUI-CONF" in rot1 and "SAGUI-APPS" in rot1 and "SAGUI-RAIZ" not in rot1,
@@ -655,7 +655,7 @@ def parte_l():
     img, _ = gerar_imagem("h387-l", modo="live")
     dest = os.path.join(SAIDA, "h387-l-dest.img")
     with open(dest, "wb") as f:
-        f.truncate(512 * 1024 * 1024)
+        f.truncate(1024 * 1024 * 1024)   # la raíz de la imagen ya pasa de 300 MB (SAGUI-RAIZ 554 MB): 512 MB no cabía
     sesion = ["echo de-la-sesion > /etc/sesion387.txt", "echo '# sesion-387' >> /etc/sagshrc"]
     out, serie = instalar_em(img, dest, "h387-l1", antes=sesion)
     verificar("Se copia el sistema de serie, sin lo cambiado en esta sesi" in out, "L: el instalador dice que copia el sistema de serie")
@@ -725,7 +725,7 @@ def parte_l():
               "chown sagui /lib/zz387a.so.1 /lib/zz387b.so.1 /apps/lib/zz387c.so.1",
               ("ls -l /lib/zz387a.so.1 /lib/zz387b.so.1 /apps/lib/zz387c.so.1",
                r"(?s)(sagui.*zz387[abc]\.so\.1.*){3}", "(D378) en la sesión hay tres .so de sagui en /lib y /apps/lib")]
-    out, serie = instalar_em(img, dest, "h387-l6", args="--con-cambios -s", antes=list(sesion) + ajenas)
+    out, serie = instalar_em(img, dest, "h387-l6", args="--con-cambios --formatear-home -s", antes=list(sesion) + ajenas)   # D617: reinstala encima
     verificar("con lo cambiado en esta sesi" in out, "L: con --con-cambios, el instalador lo dice")
     p = particao_raiz(dest)
     verificar(b"sesion387" in debugfs(p, "ls /etc") and b"sesion-387" in debugfs(p, "cat /etc/sagshrc"),

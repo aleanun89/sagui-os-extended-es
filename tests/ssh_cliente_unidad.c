@@ -489,6 +489,42 @@ static unsigned de_hex(const char *h, uint8_t *b, unsigned max)
     return n;
 }
 
+/* ------------------------------------------------------------ -R y -L (D603) */
+
+static void testar_redirecoes(void)
+{
+    ssh_redir_t r;
+    conferir("-R 2222:127.0.0.1:22", ssh_redir_ler("2222:127.0.0.1:22", &r) && r.escuta[0] == 0 && r.porta_escuta == 2222 &&
+             r.ip_destino == 0x7F000001u && r.porta_destino == 22);
+    conferir("-R 127.0.0.1:2222:localhost:22", ssh_redir_ler("127.0.0.1:2222:localhost:22", &r) &&
+             strcmp(r.escuta, "127.0.0.1") == 0 && r.ip_destino == 0x7F000001u);
+    conferir("-R 0:LocalHost:22 (puerto elegido por el servidor)", ssh_redir_ler("0:LocalHost:22", &r) && r.porta_escuta == 0);
+    conferir("-L *:8080:10.0.2.2:80", ssh_redir_ler("*:8080:10.0.2.2:80", &r) && r.ip_destino == 0x0A000202u &&
+             strcmp(r.escuta, "*") == 0);
+    conferir("destino con nombre: no", !ssh_redir_ler("2222:ejemplo.com:22", &r));
+    conferir("destino puerto 0: no", !ssh_redir_ler("2222:127.0.0.1:0", &r));
+    conferir("puerto 65536: no", !ssh_redir_ler("65536:127.0.0.1:22", &r));
+    conferir("dos campos: no", !ssh_redir_ler("2222:22", &r));
+    conferir("cinco campos: no", !ssh_redir_ler("a:1:b:2:3", &r));
+    conferir("vacío: no", !ssh_redir_ler("", &r));
+    conferir("puerto con letras: no", !ssh_redir_ler("22x:127.0.0.1:22", &r));
+    conferir("destino 0.0.0.0: no", !ssh_redir_ler("1:0.0.0.0:22", &r));
+    conferir("escucha con espacio: no", !ssh_redir_ler("a b:1:127.0.0.1:22", &r));
+    conferir("escucha local", ssh_redir_escuta_local("") && ssh_redir_escuta_local("localhost") && ssh_redir_escuta_local("127.0.0.1") &&
+             !ssh_redir_escuta_local("0.0.0.0") && !ssh_redir_escuta_local("*") && !ssh_redir_escuta_local("127.0.0.2"));
+    /* al azar: nunca se sale del búfer ni acepta un destino que no sea una dirección */
+    for (int i = 0; i < 20000; i++) {
+        char b[160];
+        unsigned n = aleat() % 150;
+        for (unsigned k = 0; k < n; k++) { static const char c[] = "0123456789:.ablocht*"; b[k] = c[aleat() % (sizeof c - 1)]; }
+        b[n] = 0;
+        if (ssh_redir_ler(b, &r) && (!r.ip_destino || !r.porta_destino || tam_texto(r.escuta) >= sizeof r.escuta)) {
+            conferir("al azar", false);
+            break;
+        }
+    }
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 4 && strcmp(argv[1], "escribir") == 0) {
@@ -521,6 +557,7 @@ int main(int argc, char **argv)
     testar_known_hosts();
     testar_chaves();
     testar_terminal();
+    testar_redirecoes();
     printf("ssh_cliente_unidad: %d/%d comprobaciones correctas\n", total - falhas, total);
     return falhas ? 1 : 0;
 }

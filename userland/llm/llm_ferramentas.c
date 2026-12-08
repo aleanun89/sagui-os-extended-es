@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/* llm_ferramentas.c - plantilla de chat de LFM3 con herramientas e imágenes, y lectura de las
- * llamadas a herramientas que genera el modelo (D380, fase 2). Ver llm_ferramentas.h.
+/* llm_ferramentas.c - plantillas de chat con herramientas e imágenes, y lectura de las
+ * llamadas a herramientas que genera el modelo (D380, fase 2; D616). Ver llm_ferramentas.h.
  *
- * La referencia es la plantilla jinja que trae el GGUF (tokenizer.chat_template de LFM3 y
- * LFM3-VL, que es la misma); tests/h412_ia_fase2.py la compara en el PC con jinja2. */
+ * La referencia es la plantilla jinja que trae cada GGUF (tokenizer.chat_template de LFM3 y
+ * LFM3-VL, que es la misma; la de Qwen3.5 de ggml-org y la de Gemma 3); tests/h412_ia_fase2.py
+ * y tests/h614_llm_qwen_gemma.py las comparan en el PC con jinja2. Qwen3.5 escribe las llamadas
+ * igual que LFM3 (<tool_call>\n<function=...>), así que la lectura es la misma; Gemma 3 no
+ * tiene herramientas: con él se ignoran. */
 #include "llm_ferramentas.h"
 /* El lector de JSON de los agentes (userland/ia/json.c, D295) entra aquí tal cual: así `llm`
  * no enlaza toda la biblioteca de IA (TLS incluido) solo por él. */
@@ -270,8 +273,23 @@ static void ferramenta_json(const char *t, const json_tok_t *tk, int fn, llm_buf
     llm_buf_add(o, "}", 1);
 }
 
-int llm_plantilla(const char *t, const json_tok_t *tk, const char *sistema, llm_segs_t *s,
-                  llm_plantilla_t *info, char *erro, int max)
+/* El prefijo de la respuesta si tool_choice obliga a llamar ("required" o una función). */
+static void prefixo_escolha(const char *t, const json_tok_t *tk, int tools, int escolha, llm_plantilla_t *info)
+{
+    if (tools < 0) return;
+    if (campo_igual(t, tk, escolha, "required")) llm_formatar(info->prefixo, sizeof info->prefixo, "<tool_call>\n<function=");
+    else if (escolha >= 0 && tk[escolha].tipo == JSON_OBJ) {   /* {"type":"function","function":{"name":X}} */
+        int fn = json_campo(t, tk, escolha, "function");
+        int nm = json_campo(t, tk, fn >= 0 ? fn : escolha, "name");
+        char nome[128];
+        if (nm >= 0 && json_texto(t, tk, nm, nome, sizeof nome) > 0 && !contem(nome, (int)llm_strlen(nome), ">")
+            && !contem(nome, (int)llm_strlen(nome), "\n"))
+            llm_formatar(info->prefixo, sizeof info->prefixo, "<tool_call>\n<function=%s>\n", nome);
+    }
+}
+
+static int plantilla_lfm(const char *t, const json_tok_t *tk, const char *sistema, llm_segs_t *s,
+                         llm_plantilla_t *info, char *erro, int max)
 {
     llm_memset(info, 0, sizeof *info);
     info->tools = -1;
@@ -282,17 +300,7 @@ int llm_plantilla(const char *t, const json_tok_t *tk, const char *sistema, llm_
     if (tools >= 0 && (tk[tools].tipo != JSON_ARR || tk[tools].n == 0)) tools = -1;
     if (campo_igual(t, tk, escolha, "none")) tools = -1;
     info->tools = tools;
-    if (tools >= 0) {
-        if (campo_igual(t, tk, escolha, "required")) llm_formatar(info->prefixo, sizeof info->prefixo, "<tool_call>\n<function=");
-        else if (escolha >= 0 && tk[escolha].tipo == JSON_OBJ) {   /* {"type":"function","function":{"name":X}} */
-            int fn = json_campo(t, tk, escolha, "function");
-            int nm = json_campo(t, tk, fn >= 0 ? fn : escolha, "name");
-            char nome[128];
-            if (nm >= 0 && json_texto(t, tk, nm, nome, sizeof nome) > 0 && !contem(nome, (int)llm_strlen(nome), ">")
-                && !contem(nome, (int)llm_strlen(nome), "\n"))
-                llm_formatar(info->prefixo, sizeof info->prefixo, "<tool_call>\n<function=%s>\n", nome);
-        }
-    }
+    prefixo_escolha(t, tk, tools, escolha, info);
 
     llm_buf_t b = { 0 };
     int ini = 0, n_img = 0;
@@ -373,6 +381,291 @@ int llm_plantilla(const char *t, const json_tok_t *tk, const char *sistema, llm_
     if (info->prefixo[0]) seg_txt(s, SEG_TEXTO, info->prefixo);
     info->n_imagens = n_img;
     return 0;
+}
+
+/* ------------------------------------------------------------ Qwen3.5 y Gemma 3 (D616) */
+
+static bool branco(char c) { return c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == '\f' || c == '\v'; }
+
+/* trim de jinja (str.strip) sobre [*a, *b) */
+static void aparar(const char *p, int *a, int *b)
+{
+    while (*a < *b && branco(p[*a])) (*a)++;
+    while (*b > *a && branco(p[*b - 1])) (*b)--;
+}
+
+/* El papel de un mensaje (nada de tokens metidos en «role»). */
+static const char *papel_de(const char *t, const json_tok_t *tk, int m)
+{
+    int pr = json_campo(t, tk, m, "role");
+    return campo_igual(t, tk, pr, "assistant") ? "assistant" : campo_igual(t, tk, pr, "tool") ? "tool" :
+           campo_igual(t, tk, pr, "system") ? "system" : "user";
+}
+
+/* Un argumento de una llamada como la plantilla de Qwen3.5: texto tal cual, objetos y listas en JSON
+ * y lo demás como str() de Python (True, False, None; los números, como vienen). */
+static void valor_arg_qwen(const char *t, const json_tok_t *tk, int i, llm_buf_t *o)
+{
+    if (tk[i].tipo == JSON_STR) { conteudo(t, tk, i, o, NULL, NULL); return; }
+    if (tk[i].tipo == JSON_LIT) {
+        const char *v = t + tk[i].ini;
+        llm_buf_txt(o, v[0] == 't' ? "True" : v[0] == 'f' ? "False" : "None");
+        return;
+    }
+    llm_json_reemitir(t, tk, i, o);
+}
+
+/* Los argumentos (texto JSON de OpenAI u objeto) -> <parameter=...>. 0 = ok */
+static int args_qwen(const char *t, const json_tok_t *tk, int ar, llm_buf_t *o, char *erro, int max)
+{
+    if (ar < 0) return 0;
+    if (tk[ar].tipo == JSON_OBJ) {
+        int j = ar + 1;
+        for (int p = 0; p < tk[ar].n; p++) {
+            llm_buf_txt(o, "<parameter=");
+            conteudo(t, tk, j, o, NULL, NULL);
+            llm_buf_txt(o, ">\n");
+            valor_arg_qwen(t, tk, j + 1, o);
+            llm_buf_txt(o, "\n</parameter>\n");
+            j = json_depois(tk, j + 1);
+        }
+        return 0;
+    }
+    if (tk[ar].tipo != JSON_STR) return 0;
+    int n;
+    char *d = texto_de(t, tk, ar, &n);
+    json_tok_t *at = d ? llm_aloca(sizeof(json_tok_t) * ARGS_TOKS) : NULL;
+    if (!d || !at) { llm_libera(d); llm_libera(at); llm_formatar(erro, (size_t)max, "sin memoria"); return -1; }
+    int na = json_analisar(d, n, at, ARGS_TOKS);
+    int r = 0;
+    if (na >= 1 && at[0].tipo == JSON_OBJ) r = args_qwen(d, at, 0, o, erro, max);
+    else {
+        int z = 0;
+        while (z < n && branco(d[z])) z++;
+        if (z < n && !(n - z == 4 && !llm_memcmp(d + z, "null", 4))) {
+            llm_formatar(erro, (size_t)max, "los argumentos de una llamada no son un objeto JSON");
+            r = -1;
+        }
+    }
+    llm_libera(d); llm_libera(at);
+    return r;
+}
+
+static const char QWEN_TOOLS_INSTR[] =
+    "\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n"
+    "<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n"
+    "<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n"
+    "</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified "
+    "format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n"
+    "- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural "
+    "language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question "
+    "like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>";
+
+/* La plantilla de Qwen3.5 (la del GGUF de ggml-org), sin pensar (enable_thinking falso). */
+static int plantilla_qwen(const char *t, const json_tok_t *tk, const char *sistema, llm_segs_t *s,
+                          llm_plantilla_t *info, char *erro, int max)
+{
+    llm_memset(info, 0, sizeof *info);
+    info->tools = -1;
+    int msgs = json_campo(t, tk, 0, "messages");
+    if (msgs < 0 || tk[msgs].tipo != JSON_ARR || tk[msgs].n == 0) { llm_formatar(erro, (size_t)max, "faltan los messages"); return -1; }
+    int tools = json_campo(t, tk, 0, "tools");
+    int escolha = json_campo(t, tk, 0, "tool_choice");
+    if (tools >= 0 && (tk[tools].tipo != JSON_ARR || tk[tools].n == 0)) tools = -1;
+    if (campo_igual(t, tk, escolha, "none")) tools = -1;
+    info->tools = tools;
+    prefixo_escolha(t, tk, tools, escolha, info);
+    const int nm = tk[msgs].n;
+    llm_buf_t b = { 0 };
+    int n_img = 0, r = 0;
+    /* el sistema: el primer mensaje si es «system» (si no, el de --sistema), con las herramientas delante */
+    int m0 = json_elem(tk, msgs, 0), ini = 0;
+    bool tem_sis = m0 >= 0 && !llm_strcmp(papel_de(t, tk, m0), "system");
+    if (tem_sis) { conteudo(t, tk, json_campo(t, tk, m0, "content"), &b, NULL, &n_img); ini = 1; }
+    else if (sistema && *sistema) { llm_buf_txt(&b, sistema); tem_sis = true; }
+    int a = 0, f = b.n;
+    aparar(b.p, &a, &f);
+    if (tools >= 0) {
+        llm_buf_t c = { 0 };
+        llm_buf_txt(&c, "# Tools\n\nYou have access to the following functions:\n\n<tools>");
+        for (int k = 0; k < tk[tools].n; k++) {
+            llm_buf_txt(&c, "\n");
+            llm_json_reemitir(t, tk, json_elem(tk, tools, k), &c);
+        }
+        llm_buf_txt(&c, "\n</tools>");
+        llm_buf_txt(&c, QWEN_TOOLS_INSTR);
+        if (tem_sis && f > a) { llm_buf_txt(&c, "\n\n"); llm_buf_add(&c, b.p + a, f - a); }
+        seg_txt(s, SEG_CONTROLE, "<|im_start|>system\n");
+        seg(s, SEG_TEXTO, c.p, c.n);
+        seg_txt(s, SEG_CONTROLE, "<|im_end|>\n");
+        llm_buf_libera(&c);
+    } else if (tem_sis) {
+        seg_txt(s, SEG_CONTROLE, "<|im_start|>system\n");
+        seg(s, SEG_TEXTO, b.p ? b.p + a : "", f - a);
+        seg_txt(s, SEG_CONTROLE, "<|im_end|>\n");
+    }
+    /* la última pregunta de verdad (no una respuesta de herramienta metida como «user») */
+    int ultima = -1;
+    for (int k = nm - 1; k >= 0 && ultima < 0; k--) {
+        int m = json_elem(tk, msgs, k);
+        if (tk[m].tipo != JSON_OBJ || llm_strcmp(papel_de(t, tk, m), "user")) continue;
+        b.n = 0;
+        conteudo(t, tk, json_campo(t, tk, m, "content"), &b, NULL, &n_img);
+        int x = 0, y = b.n;
+        aparar(b.p, &x, &y);
+        bool resp = y - x >= 31 && !llm_memcmp(b.p + x, "<tool_response>", 15) && !llm_memcmp(b.p + y - 16, "</tool_response>", 16);
+        if (!resp) ultima = k;
+    }
+    if (ultima < 0) { llm_buf_libera(&b); llm_formatar(erro, (size_t)max, "no hay ninguna pregunta del usuario"); return -1; }
+    n_img = 0;
+    for (int k = ini; k < nm && !r; k++) {
+        int m = json_elem(tk, msgs, k);
+        if (tk[m].tipo != JSON_OBJ) continue;
+        const char *papel = papel_de(t, tk, m);
+        int ct = json_campo(t, tk, m, "content");
+        b.n = 0;
+        if (!llm_strcmp(papel, "system")) continue;   /* solo vale el primero */
+        if (!llm_strcmp(papel, "user")) {
+            seg_txt(s, SEG_CONTROLE, "<|im_start|>user\n");
+            /* las imágenes salen aparte (sin proyector, el servidor contesta que no las ve) */
+            conteudo(t, tk, ct, &b, s, &n_img);
+            int x = 0, y = b.n;
+            aparar(b.p, &x, &y);
+            seg(s, SEG_TEXTO, b.p ? b.p + x : "", y - x);
+            seg_txt(s, SEG_CONTROLE, "<|im_end|>\n");
+        } else if (!llm_strcmp(papel, "assistant")) {
+            conteudo(t, tk, ct, &b, NULL, &n_img);
+            int x = 0, y = b.n;
+            aparar(b.p, &x, &y);
+            int rx = 0, ry = 0;   /* lo pensado */
+            llm_buf_t pens = { 0 };
+            int rc = json_campo(t, tk, m, "reasoning_content");
+            if (rc >= 0 && tk[rc].tipo == JSON_STR) conteudo(t, tk, rc, &pens, NULL, NULL);
+            else {
+                int fimp = -1;
+                for (int p = x; p + 8 <= y; p++) if (!llm_memcmp(b.p + p, "</think>", 8)) { if (fimp < 0) fimp = p; }
+                if (fimp >= 0) {
+                    /* content.split('</think>')[0].rstrip('\n').split('<think>')[-1].lstrip('\n') */
+                    int pa = x, pb = fimp;
+                    while (pb > pa && b.p[pb - 1] == '\n') pb--;
+                    for (int p = pa; p + 7 <= pb; p++) if (!llm_memcmp(b.p + p, "<think>", 7)) pa = p + 7;
+                    while (pa < pb && b.p[pa] == '\n') pa++;
+                    llm_buf_add(&pens, b.p + pa, pb - pa);
+                    /* content.split('</think>')[-1].lstrip('\n') */
+                    int ult = fimp;
+                    for (int p = fimp; p + 8 <= y; p++) if (!llm_memcmp(b.p + p, "</think>", 8)) ult = p;
+                    x = ult + 8;
+                    while (x < y && b.p[x] == '\n') x++;
+                }
+            }
+            ry = pens.n;
+            aparar(pens.p, &rx, &ry);
+            llm_buf_t c = { 0 };
+            if (k > ultima) {
+                llm_buf_txt(&c, "<think>\n");
+                if (ry > rx) llm_buf_add(&c, pens.p + rx, ry - rx);
+                llm_buf_txt(&c, "\n</think>\n\n");
+            }
+            if (y > x) llm_buf_add(&c, b.p + x, y - x);
+            int cx = x, cy = y;
+            aparar(b.p, &cx, &cy);
+            int tc = json_campo(t, tk, m, "tool_calls");
+            if (tc >= 0 && tk[tc].tipo == JSON_ARR) {
+                for (int q = 0; q < tk[tc].n && !r; q++) {
+                    int cl = json_elem(tk, tc, q);
+                    if (tk[cl].tipo != JSON_OBJ) continue;
+                    int fn = json_campo(t, tk, cl, "function");
+                    if (fn < 0) fn = cl;
+                    int nmf = json_campo(t, tk, fn, "name");
+                    if (nmf < 0 || tk[nmf].tipo != JSON_STR) { llm_formatar(erro, (size_t)max, "tool_calls sin nombre"); r = -1; break; }
+                    llm_buf_txt(&c, q ? "\n<tool_call>\n<function=" : cy > cx ? "\n\n<tool_call>\n<function=" : "<tool_call>\n<function=");
+                    conteudo(t, tk, nmf, &c, NULL, NULL);
+                    llm_buf_txt(&c, ">\n");
+                    r = args_qwen(t, tk, json_campo(t, tk, fn, "arguments"), &c, erro, max);
+                    llm_buf_txt(&c, "</function>\n</tool_call>");
+                }
+            }
+            seg_txt(s, SEG_CONTROLE, "<|im_start|>assistant\n");
+            seg(s, SEG_TEXTO, c.p, c.n);
+            seg_txt(s, SEG_CONTROLE, "<|im_end|>\n");
+            if (c.sem_memoria || pens.sem_memoria) { llm_formatar(erro, (size_t)max, "sin memoria"); r = -1; }
+            llm_buf_libera(&c);
+            llm_buf_libera(&pens);
+        } else {   /* tool */
+            conteudo(t, tk, ct, &b, NULL, &n_img);
+            int x = 0, y = b.n;
+            aparar(b.p, &x, &y);
+            int ma = k > 0 ? json_elem(tk, msgs, k - 1) : -1, mp = k + 1 < nm ? json_elem(tk, msgs, k + 1) : -1;
+            if (ma >= 0 && llm_strcmp(papel_de(t, tk, ma), "tool")) seg_txt(s, SEG_CONTROLE, "<|im_start|>user");
+            llm_buf_t c = { 0 };
+            llm_buf_txt(&c, "\n<tool_response>\n");
+            if (y > x) llm_buf_add(&c, b.p + x, y - x);
+            llm_buf_txt(&c, "\n</tool_response>");
+            seg(s, SEG_TEXTO, c.p, c.n);
+            llm_buf_libera(&c);
+            if (mp < 0 || llm_strcmp(papel_de(t, tk, mp), "tool")) seg_txt(s, SEG_CONTROLE, "<|im_end|>\n");
+        }
+        if (b.sem_memoria) { llm_formatar(erro, (size_t)max, "sin memoria"); r = -1; }
+    }
+    llm_buf_libera(&b);
+    if (r) return -1;
+    seg_txt(s, SEG_CONTROLE, "<|im_start|>assistant\n<think>\n\n</think>\n\n");
+    if (info->prefixo[0]) seg_txt(s, SEG_TEXTO, info->prefixo);
+    info->n_imagens = n_img;
+    return 0;
+}
+
+/* La plantilla de Gemma 3: el sistema va delante de la primera pregunta; sin herramientas. */
+static int plantilla_gemma(const char *t, const json_tok_t *tk, const char *sistema, llm_segs_t *s,
+                           llm_plantilla_t *info, char *erro, int max)
+{
+    llm_memset(info, 0, sizeof *info);
+    info->tools = -1;   /* Gemma 3 no sabe de herramientas: se ignoran */
+    int msgs = json_campo(t, tk, 0, "messages");
+    if (msgs < 0 || tk[msgs].tipo != JSON_ARR || tk[msgs].n == 0) { llm_formatar(erro, (size_t)max, "faltan los messages"); return -1; }
+    llm_buf_t pre = { 0 }, b = { 0 };
+    int n_img = 0, ini = 0;
+    int m0 = json_elem(tk, msgs, 0);
+    if (m0 >= 0 && !llm_strcmp(papel_de(t, tk, m0), "system")) {
+        int ct = json_campo(t, tk, m0, "content");
+        if (ct >= 0 && tk[ct].tipo == JSON_ARR) {   /* messages[0]['content'][0]['text'] */
+            int p0 = json_elem(tk, ct, 0);
+            conteudo(t, tk, p0 >= 0 ? json_campo(t, tk, p0, "text") : -1, &pre, NULL, NULL);
+        } else conteudo(t, tk, ct, &pre, NULL, NULL);
+        llm_buf_txt(&pre, "\n\n");
+        ini = 1;
+    } else if (sistema && *sistema) { llm_buf_txt(&pre, sistema); llm_buf_txt(&pre, "\n\n"); }
+    seg_txt(s, SEG_CONTROLE, "<bos>");
+    bool primeiro = true;
+    for (int k = ini; k < tk[msgs].n; k++) {
+        int m = json_elem(tk, msgs, k);
+        if (tk[m].tipo != JSON_OBJ) continue;
+        const char *papel = papel_de(t, tk, m);
+        if (!llm_strcmp(papel, "system")) continue;
+        seg_txt(s, SEG_CONTROLE, !llm_strcmp(papel, "assistant") ? "<start_of_turn>model\n" : "<start_of_turn>user\n");
+        if (primeiro && pre.n) seg(s, SEG_TEXTO, pre.p, pre.n);
+        primeiro = false;
+        b.n = 0;
+        conteudo(t, tk, json_campo(t, tk, m, "content"), &b, llm_strcmp(papel, "user") ? NULL : s, &n_img);
+        int x = 0, y = b.n;
+        aparar(b.p, &x, &y);
+        seg(s, SEG_TEXTO, b.p ? b.p + x : "", y - x);
+        seg_txt(s, SEG_CONTROLE, "<end_of_turn>\n");
+    }
+    bool sm = b.sem_memoria || pre.sem_memoria;
+    llm_buf_libera(&b); llm_buf_libera(&pre);
+    if (sm) { llm_formatar(erro, (size_t)max, "sin memoria"); return -1; }
+    seg_txt(s, SEG_CONTROLE, "<start_of_turn>model\n");
+    info->n_imagens = n_img;
+    return 0;
+}
+
+int llm_plantilla(int familia, const char *t, const json_tok_t *tk, const char *sistema, llm_segs_t *s,
+                  llm_plantilla_t *info, char *erro, int max)
+{
+    if (familia == LLM_ARQ_QWEN35) return plantilla_qwen(t, tk, sistema, s, info, erro, max);
+    if (familia == LLM_ARQ_GEMMA3) return plantilla_gemma(t, tk, sistema, s, info, erro, max);
+    return plantilla_lfm(t, tk, sistema, s, info, erro, max);
 }
 
 /* ------------------------------------------------------------ respuesta del modelo */

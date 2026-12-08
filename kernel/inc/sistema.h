@@ -4,6 +4,7 @@
 #define SAGUI_SISTEMA_H
 #include "tipos.h"
 #include "abi.h"
+#include "cpu.h"
 
 /* Valor especial devolvido por uma chamada que bloqueou e deve ser
  * executada de novo quando o processo acordar (D010). */
@@ -12,6 +13,12 @@
 typedef int32_t (*chamada_t)(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e);
 
 void sistema_iniciar(void);
+
+/* D633: las llamadas que no necesitan el cerrojo general (solo leen datos del propio proceso o un contador
+ * que se escribe de una vez): tratar_interrupcao las atiende antes de tomarlo, con las interrupciones
+ * apagadas. Devuelve true si la atendió (EAX ya tiene el resultado). */
+bool     sistema_rapida(quadro_t *q);
+uint32_t sistema_rapidas(uint32_t cpu);   /* cuántas ha atendido así esa CPU */
 bool sistema_tem_chamada(uint32_t n);   /* D255: para la autoprueba de permisos.c */
 
 /* Validação de ponteiros vindos do anel 3: o intervalo inteiro precisa estar
@@ -76,7 +83,10 @@ int32_t sis_abrir_tv(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
 int32_t sis_primeiro_plano(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
 int32_t sis_estilo_janela(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
 int32_t sis_acento(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);   /* D112 */
+int32_t sis_bandeja_app(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);   /* D542 */
 int32_t sis_cursor(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);   /* D482 */
+int32_t sis_tv_tamanho(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);   /* D627 */
+int32_t sis_arrastre(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);   /* D590 */
 int32_t sis_esquema(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);   /* D428 */
 int32_t sis_ponte(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);     /* D485: unidades de red (ponte.c) */
 int32_t sis_chaveiro(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);  /* D485: el llavero (chaveiro.c) */

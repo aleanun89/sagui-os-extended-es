@@ -62,9 +62,10 @@ static bool bar_tamanho(const pci_disp_t *d, uint8_t reg, bool par64, uint64_t *
     pci_escreve32(d, reg, original);
     if (par64) pci_escreve32(d, (uint8_t)(reg + 4), original_alto);
     pci_escreve32(d, BAR_COMANDO, comando);
-    if (baixo == 0xFFFFFFFFu && alto == 0xFFFFFFFFu) return false;   /* no implementado */
+    if (baixo == 0xFFFFFFFFu && (!par64 || alto == 0xFFFFFFFFu)) return false;   /* no implementado */
     uint64_t m = ((uint64_t)alto << 32) | baixo;
     m &= ~(uint64_t)0xF;    /* los cuatro bits bajos son el tipo del BAR, no dirección */
+    if (!par64) m |= 0xFFFFFFFF00000000ull;   /* un BAR de 32 bits no tiene parte alta: sin esto, ~m daba un tamaño de más de 4 GB (D510) y el límite lo rechazaba */
     uint64_t t = (~m) + 1;
     if (t == 0) return false;
     *tamanho = t;

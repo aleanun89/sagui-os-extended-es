@@ -74,7 +74,8 @@ def parte_a():
             p = extrair_particao(dest, v[0], v[1] // 2048)
             r = __import__("subprocess").run([os.path.join(h318.E2, "e2label"), p], capture_output=True, text=True).stdout.strip()
             rot[r] = p
-    home, conf = rot["SAGUI-DATOS"], rot.get("SAGUI-CONF") or rot["SAGUI-RAIZ"]   # D379 (M1): /etc en la raíz instalada
+    conf = rot.get("SAGUI-CONF") or rot["SAGUI-RAIZ"]   # D379 (M1): /etc en la raíz instalada
+    home, pre = (rot["SAGUI-DATOS"], "") if "SAGUI-DATOS" in rot else (rot["SAGUI-RAIZ"], "/home")   # D617: /home en la raíz
     usu = debugfs(conf, "cat /etc/usuarios")
     verificar(re.search(rb"^ana:1000:1000:/home/ana:/bin/sagsh:", usu, re.M) and not re.search(rb"^sagui:", usu, re.M),
               f"/etc/usuarios: ana es la cuenta principal, sin sagui ({usu!r})")
@@ -83,7 +84,7 @@ def parte_a():
               and CLAVE.encode() not in sombra, "la sombra: root y ana con PBKDF2")
     verificar(re.search(rb"^admin:10:ana$", debugfs(conf, "cat /etc/grupos"), re.M), "ana es administradora")
     verificar(b"Configuraci" in debugfs(conf, "cat /etc/sistema.conf"), "/etc/sistema.conf creado")
-    st = debugfs(home, "stat /ana")
+    st = debugfs(home, f"stat {pre}/ana")
     verificar(re.search(rb"User:\s+1000\b", st) and re.search(rb"Mode:\s+0700", st), f"/home/ana de uid 1000 y 0700 ({st[:300]!r})")
     quitar_sesion_root(dest)
     with Maquina("h381-arranca", "ide", imagem=dest, snapshot=True) as m:

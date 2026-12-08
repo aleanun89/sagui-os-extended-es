@@ -9,10 +9,11 @@
  *   ifconfig eth0 dhcp                pide dirección por DHCP (como el comando dhcp)
  *   ifconfig [eth0] dns 1.1.1.1       cambia solo el servidor DNS
  *   ifconfig eth1 metric 50           prioridad de su ruta por defecto (menor = preferida; D445)
- *   ifconfig eth0 experimental        activa el driver experimental (Realtek r8169 o Atheros alc)
+ *   ifconfig eth0 experimental        activa el driver experimental (Realtek r8169, Atheros alc, Broadcom bge o Intel e1000e)
  *   ifconfig eth0 down | up           apaga/vuelve a encender la interfaz (D079)
  * Sin nombre de interfaz, las órdenes van a la principal (la de la ruta por defecto). */
 #include "sagui.h"
+#include "conf_maquina.h"   /* D604: la métrica se guarda en rede.conf */
 
 #define MAXIF 8
 
@@ -376,6 +377,14 @@ int principal(int argc, char **argv)
         if (m < 0 || m > 9999) return uso();
         int r = config_em(REDE_METRICA, (void *)(unsigned)m, ifaz);   /* la métrica va en el lugar del puntero */
         if (r < 0) { imprimir_em(ERROS, "ifconfig: %s\n", nome_erro(r)); return 1; }
+        /* D604: y se guarda para los próximos arranques (rede.conf, por la MAC de la interfaz) */
+        ler_interfaces();
+        for (int k = 0; k < nifs; k++)
+            if (!ifs[k].loopback && (ifaz ? !compara_texto(ifs[k].nome, ifaz) : ifs[k].rota_padrao)) {
+                if (maquina_rede_metrica(ifs[k].nome, ifs[k].mac, (unsigned)m) < 0)
+                    imprimir_em(ERROS, "ifconfig: la prioridad vale hasta reiniciar: no se pudo guardar en rede.conf\n");
+                break;
+            }
         return mostrar_rotas();
     }
     if (i < argc && compara_texto(argv[i], "dns") == 0) {

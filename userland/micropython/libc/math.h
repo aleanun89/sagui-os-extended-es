@@ -39,7 +39,7 @@ typedef double double_t;
 double sqrt(double);
 double fabs(double);
 double nan(const char *);
-double floor(double), ceil(double), trunc(double), rint(double), nearbyint(double);
+double floor(double), ceil(double), trunc(double), rint(double), nearbyint(double), round(double);
 double fmod(double, double), modf(double, double *), copysign(double, double);
 double frexp(double, int *), ldexp(double, int), scalbn(double, int);
 double sin(double), cos(double), tan(double);

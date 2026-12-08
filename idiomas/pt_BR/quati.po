@@ -8,399 +8,647 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: userland/programas/quati.c:55
+#: userland/programas/quati.c:57
 msgid "Nuevo...\tCtrl+N"
 msgstr "Novo...\tCtrl+N"
 
-#: userland/programas/quati.c:55
+#: userland/programas/quati.c:57
 msgid "Nuevo desde una plantilla..."
 msgstr "Novo a partir de um modelo..."
 
-#: userland/programas/quati.c:55
+#: userland/programas/quati.c:57
 msgid "Abrir...\tCtrl+O"
 msgstr "Abrir...\tCtrl+O"
 
-#: userland/programas/quati.c:55
+#: userland/programas/quati.c:57
 msgid "Guardar\tCtrl+S"
 msgstr "Salvar\tCtrl+S"
 
-#: userland/programas/quati.c:56
+#: userland/programas/quati.c:58
 msgid "Guardar como..."
 msgstr "Salvar como..."
 
-#: userland/programas/quati.c:56
+#: userland/programas/quati.c:58
 msgid "Insertar imagen..."
 msgstr "Inserir imagem..."
 
-#: userland/programas/quati.c:56
+#: userland/programas/quati.c:58
 msgid "Incrustar las imágenes al guardar"
 msgstr "Incorporar as imagens ao salvar"
 
-#: userland/programas/quati.c:57
+#: userland/programas/quati.c:59
 msgid "Exportar a PDF..."
 msgstr "Exportar para PDF..."
 
-#: userland/programas/quati.c:57
+#: userland/programas/quati.c:59
 msgid "Exportar a PDF para imprenta..."
 msgstr "Exportar para PDF para gráfica..."
 
-#: userland/programas/quati.c:57
+#: userland/programas/quati.c:59
 msgid "Exportar la página a PNG..."
 msgstr "Exportar a página para PNG..."
 
-#: userland/programas/quati.c:57
+#: userland/programas/quati.c:59
 msgid "Comprobar antes de imprimir (preflight)..."
 msgstr "Verificar antes de imprimir (preflight)..."
 
-#: userland/programas/quati.c:58
+#: userland/programas/quati.c:59
+msgid "Comprobar un PDF ya escrito..."
+msgstr "Verificar um PDF já escrito..."
+
+#: userland/programas/quati.c:60
 msgid "Combinar correspondencia..."
 msgstr "Mala direta..."
 
-#: userland/programas/quati.c:58
+#: userland/programas/quati.c:60
 msgid "Imprimir...\tCtrl+P"
 msgstr "Imprimir...\tCtrl+P"
 
-#: userland/programas/quati.c:59
+#: userland/programas/quati.c:61
 msgid "Propiedades del documento..."
 msgstr "Propriedades do documento..."
 
-#: userland/programas/quati.c:59
+#: userland/programas/quati.c:61
 msgid "Salir"
 msgstr "Sair"
 
-#: userland/programas/quati.c:62
+#: userland/programas/quati.c:64
 msgid "Deshacer\tCtrl+Z"
 msgstr "Desfazer\tCtrl+Z"
 
-#: userland/programas/quati.c:62
+#: userland/programas/quati.c:64
 msgid "Rehacer\tCtrl+Y"
 msgstr "Refazer\tCtrl+Y"
 
-#: userland/programas/quati.c:62
+#: userland/programas/quati.c:64
 msgid "Cortar\tCtrl+X"
 msgstr "Recortar\tCtrl+X"
 
-#: userland/programas/quati.c:62
+#: userland/programas/quati.c:64
 msgid "Copiar\tCtrl+C"
 msgstr "Copiar\tCtrl+C"
 
-#: userland/programas/quati.c:63
+#: userland/programas/quati.c:65
 msgid "Pegar\tCtrl+V"
 msgstr "Colar\tCtrl+V"
 
-#: userland/programas/quati.c:63
+#: userland/programas/quati.c:65
 msgid "Duplicar\tCtrl+D"
 msgstr "Duplicar\tCtrl+D"
 
-#: userland/programas/quati.c:63
+#: userland/programas/quati.c:65
 msgid "Borrar\tSupr"
 msgstr "Apagar\tDel"
 
-#: userland/programas/quati.c:63
+#: userland/programas/quati.c:65
 msgid "Seleccionar todo\tCtrl+A"
 msgstr "Selecionar tudo\tCtrl+A"
 
-#: userland/programas/quati.c:66
+#: userland/programas/quati.c:68
 msgid "Cuadro de texto"
 msgstr "Quadro de texto"
 
-#: userland/programas/quati.c:66
+#: userland/programas/quati.c:68
 msgid "Imagen..."
 msgstr "Imagem..."
 
-#: userland/programas/quati.c:66 userland/programas/quati.c:1170 userland/programas/quati.c:2130
+#: userland/programas/quati.c:68 userland/programas/quati.c:1501 userland/programas/quati.c:2587
 msgid "Forma"
 msgstr "Forma"
 
-#: userland/programas/quati.c:66 userland/programas/quati.c:1151 userland/programas/quati.c:2130
+#: userland/programas/quati.c:68 userland/programas/quati.c:1468 userland/programas/quati.c:2587
 msgid "Línea"
 msgstr "Linha"
 
-#: userland/programas/quati.c:66 userland/programas/quati.c:1174
+#: userland/programas/quati.c:68 userland/programas/quati.c:1505
 msgid "WordArt"
 msgstr "WordArt"
 
-#: userland/programas/quati.c:67 userland/programas/quati.c:1179 userland/programas/quati.c:2130
+#: userland/programas/quati.c:69 userland/programas/quati.c:1510 userland/programas/quati.c:2587
 msgid "Tabla"
 msgstr "Tabela"
 
-#: userland/programas/quati.c:67
+#: userland/programas/quati.c:69
 msgid "Número de página (en la maestra)"
 msgstr "Número de página (na mestra)"
 
-#: userland/programas/quati.c:70 userland/programas/quati.c:620
+#: userland/programas/quati.c:72
+msgid "Párrafo..."
+msgstr "Parágrafo..."
+
+#: userland/programas/quati.c:72
+msgid "Tabuladores..."
+msgstr "Tabulações..."
+
+#: userland/programas/quati.c:73
+msgid "Sin viñetas ni numeración"
+msgstr "Sem marcadores nem numeração"
+
+#: userland/programas/quati.c:73
+msgid "Viñetas: disco"
+msgstr "Marcadores: disco"
+
+#: userland/programas/quati.c:73
+msgid "Viñetas: círculo"
+msgstr "Marcadores: círculo"
+
+#: userland/programas/quati.c:74
+msgid "Viñetas: cuadrado"
+msgstr "Marcadores: quadrado"
+
+#: userland/programas/quati.c:74
+msgid "Viñetas: guion"
+msgstr "Marcadores: traço"
+
+#: userland/programas/quati.c:74
+msgid "Viñetas: flecha"
+msgstr "Marcadores: seta"
+
+#: userland/programas/quati.c:75
+msgid "Numeración: 1. 2. 3."
+msgstr "Numeração: 1. 2. 3."
+
+#: userland/programas/quati.c:75
+msgid "Numeración: 1) 2) 3)"
+msgstr "Numeração: 1) 2) 3)"
+
+#: userland/programas/quati.c:75
+msgid "Numeración: a) b) c)"
+msgstr "Numeração: a) b) c)"
+
+#: userland/programas/quati.c:76
+msgid "Numeración: A. B. C."
+msgstr "Numeração: A. B. C."
+
+#: userland/programas/quati.c:76
+msgid "Numeración: i. ii. iii."
+msgstr "Numeração: i. ii. iii."
+
+#: userland/programas/quati.c:76
+msgid "Numeración: I. II. III."
+msgstr "Numeração: I. II. III."
+
+#: userland/programas/quati.c:77
+msgid "Subir de nivel\tMayús+Tab"
+msgstr "Subir de nível\tShift+Tab"
+
+#: userland/programas/quati.c:77
+msgid "Bajar de nivel\tTab"
+msgstr "Descer de nível\tTab"
+
+#: userland/programas/quati.c:78
+msgid "Crear estilo de párrafo desde el párrafo..."
+msgstr "Criar estilo de parágrafo a partir do parágrafo..."
+
+#: userland/programas/quati.c:78
+msgid "Actualizar el estilo del párrafo (todo el documento)"
+msgstr "Atualizar o estilo do parágrafo (documento todo)"
+
+#: userland/programas/quati.c:78
+msgid "Eliminar un estilo de párrafo..."
+msgstr "Excluir um estilo de parágrafo..."
+
+#: userland/programas/quati.c:79
+msgid "Tabla: unir celdas..."
+msgstr "Tabela: mesclar células..."
+
+#: userland/programas/quati.c:79
+msgid "Tabla: separar celdas..."
+msgstr "Tabela: dividir células..."
+
+#: userland/programas/quati.c:79
+msgid "Tabla: fondo y borde de una celda..."
+msgstr "Tabela: fundo e borda de uma célula..."
+
+#: userland/programas/quati.c:80
+msgid "Crear estilo de carácter desde el texto..."
+msgstr "Criar estilo de caractere a partir do texto..."
+
+#: userland/programas/quati.c:80
+msgid "Actualizar un estilo de carácter..."
+msgstr "Atualizar um estilo de caractere..."
+
+#: userland/programas/quati.c:80
+msgid "Eliminar un estilo de carácter..."
+msgstr "Excluir um estilo de caractere..."
+
+#: userland/programas/quati.c:83 userland/programas/quati.c:901
 msgid "Traer al frente"
 msgstr "Trazer para a frente"
 
-#: userland/programas/quati.c:70 userland/programas/quati.c:620
+#: userland/programas/quati.c:83 userland/programas/quati.c:901
 msgid "Enviar atrás"
 msgstr "Enviar para trás"
 
-#: userland/programas/quati.c:70
+#: userland/programas/quati.c:83
 msgid "Agrupar\tCtrl+G"
 msgstr "Agrupar\tCtrl+G"
 
-#: userland/programas/quati.c:70 userland/programas/quati.c:628
+#: userland/programas/quati.c:83 userland/programas/quati.c:909
 msgid "Desagrupar"
 msgstr "Desagrupar"
 
-#: userland/programas/quati.c:71
+#: userland/programas/quati.c:84
 msgid "Alinear a la izquierda"
 msgstr "Alinhar à esquerda"
 
-#: userland/programas/quati.c:71
+#: userland/programas/quati.c:84
 msgid "Alinear al centro"
 msgstr "Alinhar ao centro"
 
-#: userland/programas/quati.c:71
+#: userland/programas/quati.c:84
 msgid "Alinear a la derecha"
 msgstr "Alinhar à direita"
 
-#: userland/programas/quati.c:71
+#: userland/programas/quati.c:84
 msgid "Alinear arriba"
 msgstr "Alinhar em cima"
 
-#: userland/programas/quati.c:72
+#: userland/programas/quati.c:85
 msgid "Alinear al medio"
 msgstr "Alinhar ao meio"
 
-#: userland/programas/quati.c:72
+#: userland/programas/quati.c:85
 msgid "Alinear abajo"
 msgstr "Alinhar embaixo"
 
-#: userland/programas/quati.c:72
+#: userland/programas/quati.c:85
 msgid "Distribuir en horizontal"
 msgstr "Distribuir na horizontal"
 
-#: userland/programas/quati.c:72
+#: userland/programas/quati.c:85
 msgid "Distribuir en vertical"
 msgstr "Distribuir na vertical"
 
-#: userland/programas/quati.c:73
+#: userland/programas/quati.c:86
 msgid "Girar 90 grados"
 msgstr "Girar 90 graus"
 
-#: userland/programas/quati.c:73
+#: userland/programas/quati.c:86
 msgid "Enlazar con otro cuadro de texto"
 msgstr "Encadear com outro quadro de texto"
 
-#: userland/programas/quati.c:73 userland/programas/quati.c:711
+#: userland/programas/quati.c:86 userland/programas/quati.c:992
 msgid "Romper el enlace"
 msgstr "Quebrar o encadeamento"
 
-#: userland/programas/quati.c:73 userland/programas/quati.c:739
+#: userland/programas/quati.c:86 userland/programas/quati.c:1020
 msgid "Continuar en un cuadro nuevo"
 msgstr "Continuar em um quadro novo"
 
-#: userland/programas/quati.c:76
+#: userland/programas/quati.c:89
 msgid "Acercar\t+"
 msgstr "Aproximar\t+"
 
-#: userland/programas/quati.c:76
+#: userland/programas/quati.c:89
 msgid "Alejar\t-"
 msgstr "Afastar\t-"
 
-#: userland/programas/quati.c:76
+#: userland/programas/quati.c:89
 msgid "Tamaño real"
 msgstr "Tamanho real"
 
-#: userland/programas/quati.c:76
+#: userland/programas/quati.c:89
 msgid "Ajustar la página"
 msgstr "Ajustar a página"
 
-#: userland/programas/quati.c:76
+#: userland/programas/quati.c:89
 msgid "Ajustar al ancho"
 msgstr "Ajustar à largura"
 
-#: userland/programas/quati.c:77
+#: userland/programas/quati.c:90
 msgid "Dos páginas enfrentadas"
 msgstr "Páginas opostas"
 
-#: userland/programas/quati.c:77
+#: userland/programas/quati.c:90
 msgid "Mostrar guías y márgenes"
 msgstr "Mostrar guias e margens"
 
-#: userland/programas/quati.c:77
+#: userland/programas/quati.c:90
 msgid "Mostrar la retícula"
 msgstr "Mostrar a grade"
 
-#: userland/programas/quati.c:77
+#: userland/programas/quati.c:90
 msgid "Ajuste a la retícula y a las guías"
 msgstr "Ajuste à grade e às guias"
 
-#: userland/programas/quati.c:78
+#: userland/programas/quati.c:91
 msgid "Quitar todas las guías"
 msgstr "Remover todas as guias"
 
-#: userland/programas/quati.c:81 userland/programas/quati.c:800
+#: userland/programas/quati.c:94 userland/programas/quati.c:1081
 msgid "Página nueva"
 msgstr "Nova página"
 
-#: userland/programas/quati.c:81 userland/programas/quati.c:800
+#: userland/programas/quati.c:94 userland/programas/quati.c:1081
 msgid "Duplicar la página"
 msgstr "Duplicar a página"
 
-#: userland/programas/quati.c:81 userland/programas/quati.c:828
+#: userland/programas/quati.c:94 userland/programas/quati.c:1109
 msgid "Eliminar la página"
 msgstr "Excluir a página"
 
-#: userland/programas/quati.c:81
+#: userland/programas/quati.c:94
 msgid "Subir la página"
 msgstr "Subir a página"
 
-#: userland/programas/quati.c:82
+#: userland/programas/quati.c:95
 msgid "Bajar la página"
 msgstr "Descer a página"
 
-#: userland/programas/quati.c:82
+#: userland/programas/quati.c:95
 msgid "Editar la página maestra"
 msgstr "Editar a página mestra"
 
-#: userland/programas/quati.c:82 userland/programas/quati.c:774
+#: userland/programas/quati.c:95 userland/programas/quati.c:1055
 msgid "Maestra nueva"
 msgstr "Nova mestra"
 
-#: userland/programas/quati.c:82
+#: userland/programas/quati.c:95
 msgid "Volver a las páginas"
 msgstr "Voltar às páginas"
 
-#: userland/programas/quati.c:84
+#: userland/programas/quati.c:97
 msgid "Acerca de Quati"
 msgstr "Sobre o Quati"
 
-#: userland/programas/quati.c:85
+#: userland/programas/quati.c:98
 msgid "Archivo"
 msgstr "Arquivo"
 
-#: userland/programas/quati.c:85
+#: userland/programas/quati.c:98
 msgid "Edición"
 msgstr "Editar"
 
-#: userland/programas/quati.c:85
+#: userland/programas/quati.c:98
 msgid "Insertar"
 msgstr "Inserir"
 
-#: userland/programas/quati.c:85
+#: userland/programas/quati.c:98
+msgid "Formato"
+msgstr "Formatar"
+
+#: userland/programas/quati.c:98
 msgid "Organizar"
 msgstr "Organizar"
 
-#: userland/programas/quati.c:85
+#: userland/programas/quati.c:98
 msgid "Ver"
 msgstr "Exibir"
 
-#: userland/programas/quati.c:85 userland/programas/quati.c:1121 userland/programas/quati.c:1697
+#: userland/programas/quati.c:98 userland/programas/quati.c:1438 userland/programas/quati.c:2035
 msgid "Página"
 msgstr "Página"
 
-#: userland/programas/quati.c:85
+#: userland/programas/quati.c:98
 msgid "Ayuda"
 msgstr "Ajuda"
 
-#: userland/programas/quati.c:131
+#: userland/programas/quati.c:144
 msgid "Izquierda"
 msgstr "Esquerda"
 
-#: userland/programas/quati.c:131
+#: userland/programas/quati.c:144
 msgid "Centro"
 msgstr "Centro"
 
-#: userland/programas/quati.c:131
+#: userland/programas/quati.c:144
 msgid "Derecha"
 msgstr "Direita"
 
-#: userland/programas/quati.c:131
+#: userland/programas/quati.c:144
 msgid "Justificado"
 msgstr "Justificado"
 
-#: userland/programas/quati.c:132
-msgid "Rellenar"
-msgstr "Preencher"
+#: userland/programas/quati.c:145
+msgid "Ninguna"
+msgstr "Nenhum"
 
-#: userland/programas/quati.c:132
-msgid "Ajustar"
-msgstr "Ajustar"
+#: userland/programas/quati.c:145
+msgid "Disco"
+msgstr "Disco"
 
-#: userland/programas/quati.c:132
-msgid "Estirar"
-msgstr "Esticar"
+#: userland/programas/quati.c:145
+msgid "Círculo"
+msgstr "Círculo"
 
-#: userland/programas/quati.c:133
-msgid "Continua"
-msgstr "Contínua"
+#: userland/programas/quati.c:145
+msgid "Cuadrado"
+msgstr "Quadrado"
 
-#: userland/programas/quati.c:133
-msgid "Rayas"
-msgstr "Tracejada"
+#: userland/programas/quati.c:145
+msgid "Guion"
+msgstr "Traço"
 
-#: userland/programas/quati.c:133
-msgid "Puntos"
-msgstr "Pontilhada"
-
-#: userland/programas/quati.c:134
-msgid "Rectángulo"
-msgstr "Retângulo"
-
-#: userland/programas/quati.c:134
-msgid "Rectángulo redondeado"
-msgstr "Retângulo arredondado"
-
-#: userland/programas/quati.c:134
-msgid "Elipse"
-msgstr "Elipse"
-
-#: userland/programas/quati.c:134
-msgid "Triángulo"
-msgstr "Triângulo"
-
-#: userland/programas/quati.c:134
-msgid "Rombo"
-msgstr "Losango"
-
-#: userland/programas/quati.c:134
-msgid "Estrella"
-msgstr "Estrela"
-
-#: userland/programas/quati.c:134
+#: userland/programas/quati.c:145 userland/programas/quati.c:156
 msgid "Flecha"
 msgstr "Seta"
 
-#: userland/programas/quati.c:236
+#: userland/programas/quati.c:145
+msgid "a) b) c)"
+msgstr "a) b) c)"
+
+#: userland/programas/quati.c:145
+msgid "A. B. C."
+msgstr "A. B. C."
+
+#: userland/programas/quati.c:145
+msgid "i. ii. iii."
+msgstr "i. ii. iii."
+
+#: userland/programas/quati.c:145
+msgid "I. II. III."
+msgstr "I. II. III."
+
+#: userland/programas/quati.c:149 userland/programas/quati.c:149
+msgid "(ninguno)"
+msgstr "(nenhum)"
+
+#: userland/programas/quati.c:154
+msgid "Rellenar"
+msgstr "Preencher"
+
+#: userland/programas/quati.c:154
+msgid "Ajustar"
+msgstr "Ajustar"
+
+#: userland/programas/quati.c:154
+msgid "Estirar"
+msgstr "Esticar"
+
+#: userland/programas/quati.c:155
+msgid "Continua"
+msgstr "Contínua"
+
+#: userland/programas/quati.c:155
+msgid "Rayas"
+msgstr "Tracejada"
+
+#: userland/programas/quati.c:155
+msgid "Puntos"
+msgstr "Pontilhada"
+
+#: userland/programas/quati.c:156
+msgid "Rectángulo"
+msgstr "Retângulo"
+
+#: userland/programas/quati.c:156
+msgid "Rectángulo redondeado"
+msgstr "Retângulo arredondado"
+
+#: userland/programas/quati.c:156
+msgid "Elipse"
+msgstr "Elipse"
+
+#: userland/programas/quati.c:156
+msgid "Triángulo"
+msgstr "Triângulo"
+
+#: userland/programas/quati.c:156
+msgid "Rombo"
+msgstr "Losango"
+
+#: userland/programas/quati.c:156
+msgid "Estrella"
+msgstr "Estrela"
+
+#: userland/programas/quati.c:258
 msgid "Sin memoria para deshacer"
 msgstr "Sem memória para desfazer"
 
-#: userland/programas/quati.c:269
-msgid "Quita el giro del cuadro para escribir en él"
-msgstr "Remova o giro do quadro para escrever nele"
-
-#: userland/programas/quati.c:280
+#: userland/programas/quati.c:305
 msgid "Editar texto"
 msgstr "Editar texto"
 
-#: userland/programas/quati.c:393 userland/programas/quati.c:407
+#: userland/programas/quati.c:424 userland/programas/quati.c:438
 msgid "Formato del texto"
 msgstr "Formato do texto"
 
-#: userland/programas/quati.c:451 userland/programas/quati.c:1160
+#: userland/programas/quati.c:533 userland/programas/quati.c:1477
 msgid "Alineación"
 msgstr "Alinhamento"
 
-#: userland/programas/quati.c:460
+#: userland/programas/quati.c:537
 msgid "Interlineado"
 msgstr "Espaçamento entre linhas"
 
-#: userland/programas/quati.c:468
+#: userland/programas/quati.c:543
+msgid "Viñetas y numeración"
+msgstr "Marcadores e numeração"
+
+#: userland/programas/quati.c:543
+msgid "Quitar viñetas"
+msgstr "Remover marcadores"
+
+#: userland/programas/quati.c:547
+msgid "Nivel de la lista"
+msgstr "Nível da lista"
+
+#: userland/programas/quati.c:565 userland/programas/quati.c:1481 userland/programas/quati.c:1560
+msgid "Párrafo"
+msgstr "Parágrafo"
+
+#: userland/programas/quati.c:619 userland/programas/quati.c:620
+msgid "Tabuladores"
+msgstr "Tabulações"
+
+#: userland/programas/quati.c:619
+msgid "Posición en mm y tipo: i izquierda, c centro, d derecha, p decimal; punto, guion o subrayado tras la letra rellena. Ejemplo: 50c 120d."
+msgstr "Posição em mm e tipo: i esquerda, c centro, d direita, p decimal; ponto, hífen ou sublinhado após a letra preenche. Exemplo: 50c 120d."
+
+#: userland/programas/quati.c:645
+msgid "Aplicar estilo"
+msgstr "Aplicar estilo"
+
+#: userland/programas/quati.c:661
+msgid "Aplicar estilo de carácter"
+msgstr "Aplicar estilo de caractere"
+
+#: userland/programas/quati.c:672 userland/programas/quati.c:1490
+msgid "Estilo de párrafo"
+msgstr "Estilo de parágrafo"
+
+#: userland/programas/quati.c:672
+msgid "Nombre del estilo nuevo (si existe, se redefine):"
+msgstr "Nome do novo estilo (se existir, é redefinido):"
+
+#: userland/programas/quati.c:677 userland/programas/quati.c:695
+msgid "Elige un texto"
+msgstr "Escolha um texto"
+
+#: userland/programas/quati.c:683 userland/programas/quati.c:726
+msgid "Demasiados estilos"
+msgstr "Estilos demais"
+
+#: userland/programas/quati.c:686
+msgid "Crear estilo de párrafo"
+msgstr "Criar estilo de parágrafo"
+
+#: userland/programas/quati.c:687
+msgid "Estilo creado"
+msgstr "Estilo criado"
+
+#: userland/programas/quati.c:697
+msgid "Este párrafo no tiene estilo con nombre"
+msgstr "Este parágrafo não tem estilo com nome"
+
+#: userland/programas/quati.c:704
+msgid "Actualizar estilo de párrafo"
+msgstr "Atualizar estilo de parágrafo"
+
+#: userland/programas/quati.c:706
+msgid "Párrafos actualizados"
+msgstr "Parágrafos atualizados"
+
+#: userland/programas/quati.c:712 userland/programas/quati.c:716
+msgid "Eliminar estilo de párrafo"
+msgstr "Excluir estilo de parágrafo"
+
+#: userland/programas/quati.c:712
+msgid "Nombre del estilo a eliminar (los párrafos conservan su aspecto):"
+msgstr "Nome do estilo a excluir (os parágrafos mantêm a aparência):"
+
+#: userland/programas/quati.c:714 userland/programas/quati.c:724 userland/programas/quati.c:736
+msgid "No existe ese estilo"
+msgstr "Esse estilo não existe"
+
+#: userland/programas/quati.c:721 userland/programas/quati.c:729
+msgid "Actualizar estilo de carácter"
+msgstr "Atualizar estilo de caractere"
+
+#: userland/programas/quati.c:721 userland/programas/quati.c:1491
+msgid "Estilo de carácter"
+msgstr "Estilo de caractere"
+
+#: userland/programas/quati.c:721
+msgid "Nombre del estilo:"
+msgstr "Nome do estilo:"
+
+#: userland/programas/quati.c:729
+msgid "Crear estilo de carácter"
+msgstr "Criar estilo de caractere"
+
+#: userland/programas/quati.c:734 userland/programas/quati.c:738
+msgid "Eliminar estilo de carácter"
+msgstr "Excluir estilo de caractere"
+
+#: userland/programas/quati.c:734
+msgid "Nombre del estilo a eliminar:"
+msgstr "Nome do estilo a excluir:"
+
+#: userland/programas/quati.c:746
 msgid "Sin título"
 msgstr "Sem título"
 
-#: userland/programas/quati.c:476 userland/programas/quati.c:595 userland/programas/quati.c:729
+#: userland/programas/quati.c:754 userland/programas/quati.c:876 userland/programas/quati.c:1010
 msgid "La página está llena"
 msgstr "A página está cheia"
 
-#: userland/programas/quati.c:479
+#: userland/programas/quati.c:757
 msgid "Demasiados textos"
 msgstr "Textos demais"
 
-#: userland/programas/quati.c:483
+#: userland/programas/quati.c:761
 msgid ""
 "Columna 1\tColumna 2\tColumna 3\n"
 "\t\t\n"
@@ -410,123 +658,123 @@ msgstr ""
 "\t\t\n"
 "\t\t"
 
-#: userland/programas/quati.c:496
+#: userland/programas/quati.c:774
 msgid "Dibuja dentro de una página"
 msgstr "Desenhe dentro de uma página"
 
-#: userland/programas/quati.c:514 userland/programas/quati.c:2072
+#: userland/programas/quati.c:792 userland/programas/quati.c:2529
 msgid "Texto:"
 msgstr "Texto:"
 
-#: userland/programas/quati.c:520
+#: userland/programas/quati.c:798
 msgid "Insertar cuadro"
 msgstr "Inserir quadro"
 
-#: userland/programas/quati.c:530
+#: userland/programas/quati.c:808
 msgid "Borrar"
 msgstr "Apagar"
 
-#: userland/programas/quati.c:603 userland/programas/quati.c:1816
+#: userland/programas/quati.c:884 userland/programas/quati.c:2160
 msgid "Pegar"
 msgstr "Colar"
 
-#: userland/programas/quati.c:625
+#: userland/programas/quati.c:906
 msgid "Elige al menos dos cuadros"
 msgstr "Escolha pelo menos dois quadros"
 
-#: userland/programas/quati.c:628
+#: userland/programas/quati.c:909
 msgid "Agrupar"
 msgstr "Agrupar"
 
-#: userland/programas/quati.c:653
+#: userland/programas/quati.c:934
 msgid "Alinear"
 msgstr "Alinhar"
 
-#: userland/programas/quati.c:660
+#: userland/programas/quati.c:941
 msgid "Elige al menos tres cuadros"
 msgstr "Escolha pelo menos três quadros"
 
-#: userland/programas/quati.c:675
+#: userland/programas/quati.c:956
 msgid "Distribuir"
 msgstr "Distribuir"
 
-#: userland/programas/quati.c:682 userland/programas/quati.c:1568
+#: userland/programas/quati.c:963 userland/programas/quati.c:1906
 msgid "Girar"
 msgstr "Girar"
 
-#: userland/programas/quati.c:693
+#: userland/programas/quati.c:974
 msgid "Elige otro cuadro de texto"
 msgstr "Escolha outro quadro de texto"
 
-#: userland/programas/quati.c:694
+#: userland/programas/quati.c:975
 msgid "Ese cuadro ya continúa en otro"
 msgstr "Esse quadro já continua em outro"
 
-#: userland/programas/quati.c:695
+#: userland/programas/quati.c:976
 msgid "El cuadro de destino ya recibe texto de otro"
 msgstr "O quadro de destino já recebe texto de outro"
 
-#: userland/programas/quati.c:696
+#: userland/programas/quati.c:977
 msgid "El cuadro de destino debe estar vacío"
 msgstr "O quadro de destino deve estar vazio"
 
-#: userland/programas/quati.c:697
+#: userland/programas/quati.c:978
 msgid "Eso cerraría un círculo"
 msgstr "Isso fecharia um círculo"
 
-#: userland/programas/quati.c:701
+#: userland/programas/quati.c:982
 msgid "Enlazar cuadros"
 msgstr "Encadear quadros"
 
-#: userland/programas/quati.c:702
+#: userland/programas/quati.c:983
 msgid "Cuadros enlazados"
 msgstr "Quadros encadeados"
 
-#: userland/programas/quati.c:706
+#: userland/programas/quati.c:987
 msgid "Este cuadro no continúa en otro"
 msgstr "Este quadro não continua em outro"
 
-#: userland/programas/quati.c:722 userland/programas/quati.c:777
+#: userland/programas/quati.c:1003 userland/programas/quati.c:1058
 msgid "No caben más páginas"
 msgstr "Não cabem mais páginas"
 
-#: userland/programas/quati.c:772 userland/programas/quati.c:846 userland/programas/quati.c:1134 userland/programas/quati.c:1697
+#: userland/programas/quati.c:1053 userland/programas/quati.c:1127 userland/programas/quati.c:1451 userland/programas/quati.c:2035
 msgid "Maestra"
 msgstr "Mestra"
 
-#: userland/programas/quati.c:812
+#: userland/programas/quati.c:1093
 msgid "Eliminar maestra"
 msgstr "Excluir mestra"
 
-#: userland/programas/quati.c:815
+#: userland/programas/quati.c:1096
 msgid "Un documento necesita al menos una página"
 msgstr "Um documento precisa de pelo menos uma página"
 
-#: userland/programas/quati.c:817
+#: userland/programas/quati.c:1098
 msgid "¿Eliminar la página con todo su contenido?"
 msgstr "Excluir a página com todo o seu conteúdo?"
 
-#: userland/programas/quati.c:838
+#: userland/programas/quati.c:1119
 msgid "Mover la página"
 msgstr "Mover a página"
 
-#: userland/programas/quati.c:896
+#: userland/programas/quati.c:1177
 msgid "Guardar como"
 msgstr "Salvar como"
 
-#: userland/programas/quati.c:896 userland/programas/quati.c:927
+#: userland/programas/quati.c:1177 userland/programas/quati.c:1208
 msgid "Documentos de Quati (*.quati)|*.quati|Todos los archivos (*.*)|*"
 msgstr "Documentos do Quati (*.quati)|*.quati|Todos os arquivos (*.*)|*"
 
-#: userland/programas/quati.c:897 userland/programas/quati.c:904
+#: userland/programas/quati.c:1178 userland/programas/quati.c:1185
 msgid "No se ha podido guardar el archivo."
 msgstr "Não foi possível salvar o arquivo."
 
-#: userland/programas/quati.c:898 userland/programas/quati.c:905
+#: userland/programas/quati.c:1179 userland/programas/quati.c:1186
 msgid "Guardado"
 msgstr "Salvo"
 
-#: userland/programas/quati.c:911
+#: userland/programas/quati.c:1192
 msgid ""
 "El documento tiene cambios sin guardar.\n"
 "¿Guardar antes?"
@@ -534,87 +782,87 @@ msgstr ""
 "O documento tem alterações não salvas.\n"
 "Salvar antes?"
 
-#: userland/programas/quati.c:927
+#: userland/programas/quati.c:1208
 msgid "Abrir"
 msgstr "Abrir"
 
-#: userland/programas/quati.c:928
+#: userland/programas/quati.c:1209
 msgid "No se ha podido abrir el archivo."
 msgstr "Não foi possível abrir o arquivo."
 
-#: userland/programas/quati.c:937
+#: userland/programas/quati.c:1218
 msgid "Nuevo documento"
 msgstr "Novo documento"
 
-#: userland/programas/quati.c:939
+#: userland/programas/quati.c:1220
 msgid "¿Hoja apaisada (horizontal)?"
 msgstr "Folha paisagem (horizontal)?"
 
-#: userland/programas/quati.c:949
+#: userland/programas/quati.c:1230
 msgid "Nuevo desde una plantilla"
 msgstr "Novo a partir de um modelo"
 
-#: userland/programas/quati.c:959 userland/programas/quati.c:969
+#: userland/programas/quati.c:1240 userland/programas/quati.c:1250
 msgid "Insertar imagen"
 msgstr "Inserir imagem"
 
-#: userland/programas/quati.c:959
+#: userland/programas/quati.c:1240
 msgid "Imágenes (*.png;*.jpg;*.jpeg;*.gif;*.bmp)|*.png;*.jpg;*.jpeg;*.gif;*.bmp|Todos los archivos (*.*)|*"
 msgstr "Imagens (*.png;*.jpg;*.jpeg;*.gif;*.bmp)|*.png;*.jpg;*.jpeg;*.gif;*.bmp|Todos os arquivos (*.*)|*"
 
-#: userland/programas/quati.c:961
+#: userland/programas/quati.c:1242
 msgid "No se ha podido leer la imagen."
 msgstr "Não foi possível ler a imagem."
 
-#: userland/programas/quati.c:979
+#: userland/programas/quati.c:1260
 msgid "Comprobación previa para"
 msgstr "Verificação prévia para"
 
-#: userland/programas/quati.c:979
+#: userland/programas/quati.c:1260
 msgid "errores"
 msgstr "erros"
 
-#: userland/programas/quati.c:979
+#: userland/programas/quati.c:1260
 msgid "avisos"
 msgstr "avisos"
 
-#: userland/programas/quati.c:985
+#: userland/programas/quati.c:1266 userland/programas/quati.c:1299
 msgid "ERROR"
 msgstr "ERRO"
 
-#: userland/programas/quati.c:985
+#: userland/programas/quati.c:1266 userland/programas/quati.c:1299
 msgid "Aviso"
 msgstr "Aviso"
 
-#: userland/programas/quati.c:985
+#: userland/programas/quati.c:1266 userland/programas/quati.c:1299
 msgid "Nota"
 msgstr "Nota"
 
-#: userland/programas/quati.c:992
+#: userland/programas/quati.c:1273
 msgid "Exportar igualmente"
 msgstr "Exportar mesmo assim"
 
-#: userland/programas/quati.c:992
+#: userland/programas/quati.c:1273
 msgid "Exportar"
 msgstr "Exportar"
 
-#: userland/programas/quati.c:992 userland/programas/quati.c:998 userland/programas/quati.c:999 userland/programas/quati.c:1076
+#: userland/programas/quati.c:1273 userland/programas/quati.c:1279 userland/programas/quati.c:1280 userland/programas/quati.c:1392
 msgid "Cancelar"
 msgstr "Cancelar"
 
-#: userland/programas/quati.c:993
+#: userland/programas/quati.c:1274
 msgid "Comprobación previa (preflight)"
 msgstr "Verificação prévia (preflight)"
 
-#: userland/programas/quati.c:998
+#: userland/programas/quati.c:1279
 msgid "PDF normal"
 msgstr "PDF normal"
 
-#: userland/programas/quati.c:1001 userland/programas/quati.c:1002
+#: userland/programas/quati.c:1282 userland/programas/quati.c:1283
 msgid "Perfil de imprenta"
 msgstr "Perfil de gráfica"
 
-#: userland/programas/quati.c:1001
+#: userland/programas/quati.c:1282
 msgid ""
 "PDF/X-4: color RGB con perfil y transparencia (el de serie hoy).\n"
 "PDF/X-1a: solo CMYK y sin transparencia (la imprenta más exigente)."
@@ -622,11 +870,11 @@ msgstr ""
 "PDF/X-4: cor RGB com perfil e transparência (o padrão hoje).\n"
 "PDF/X-1a: só CMYK e sem transparência (a gráfica mais exigente)."
 
-#: userland/programas/quati.c:1001
+#: userland/programas/quati.c:1282
 msgid "Sobreimprimir el texto en negro (X-1a)"
 msgstr "Sobreimprimir o texto preto (X-1a)"
 
-#: userland/programas/quati.c:1002
+#: userland/programas/quati.c:1283
 msgid ""
 "PDF/X-4: color RGB con perfil y transparencia.\n"
 "PDF/X-1a: solo CMYK y sin transparencia."
@@ -634,67 +882,87 @@ msgstr ""
 "PDF/X-4: cor RGB com perfil e transparência.\n"
 "PDF/X-1a: só CMYK e sem transparência."
 
-#: userland/programas/quati.c:1017
-msgid "Exportar a PDF para imprenta"
-msgstr "Exportar para PDF para gráfica"
+#: userland/programas/quati.c:1302
+msgid "El PDF cumple la comprobación de estructura, fuentes y perfil."
+msgstr "O PDF passa na verificação de estrutura, fontes e perfil."
 
-#: userland/programas/quati.c:1017
-msgid "Sangrado en milímetros (0 = ninguno):"
-msgstr "Sangria em milímetros (0 = nenhuma):"
+#: userland/programas/quati.c:1303
+msgid "El PDF escrito tiene errores"
+msgstr "O PDF escrito tem erros"
 
-#: userland/programas/quati.c:1019 userland/programas/quati.c:1239
-msgid "Sangrado"
-msgstr "Sangria"
+#: userland/programas/quati.c:1308
+msgid "PDF a comprobar"
+msgstr "PDF a verificar"
 
-#: userland/programas/quati.c:1021
-msgid "¿Añadir marcas de corte?"
-msgstr "Adicionar marcas de corte?"
-
-#: userland/programas/quati.c:1027 userland/programas/quati.c:1035
-msgid "Perfil ICC de salida"
-msgstr "Perfil ICC de saída"
-
-#: userland/programas/quati.c:1027
-msgid "Ruta de un perfil ICC CMYK (por ejemplo, el FOGRA39 de tu imprenta). Vacío = el de Quati:"
-msgstr "Caminho de um perfil ICC CMYK (por exemplo, o FOGRA39 da sua gráfica). Vazio = o do Quati:"
-
-#: userland/programas/quati.c:1032
-msgid "No se ha podido leer el perfil ICC."
-msgstr "Não foi possível ler o perfil ICC."
-
-#: userland/programas/quati.c:1035
-msgid "Identificador de la condición de impresión (por ejemplo, FOGRA39; «Custom» si no está registrada):"
-msgstr "Identificador da condição de impressão (por exemplo, FOGRA39; «Custom» se não estiver registrada):"
-
-#: userland/programas/quati.c:1040
-msgid "Exportar a PDF"
-msgstr "Exportar para PDF"
-
-#: userland/programas/quati.c:1040 userland/programas/quati.c:1081
+#: userland/programas/quati.c:1308 userland/programas/quati.c:1353 userland/programas/quati.c:1397
 msgid "Documento PDF (*.pdf)|*.pdf"
 msgstr "Documento PDF (*.pdf)|*.pdf"
 
-#: userland/programas/quati.c:1042
+#: userland/programas/quati.c:1323
+msgid "Exportar a PDF para imprenta"
+msgstr "Exportar para PDF para gráfica"
+
+#: userland/programas/quati.c:1323
+msgid "Sangrado en milímetros (0 = ninguno):"
+msgstr "Sangria em milímetros (0 = nenhuma):"
+
+#: userland/programas/quati.c:1325 userland/programas/quati.c:1578
+msgid "Sangrado"
+msgstr "Sangria"
+
+#: userland/programas/quati.c:1327
+msgid "¿Añadir marcas de corte?"
+msgstr "Adicionar marcas de corte?"
+
+#: userland/programas/quati.c:1334
+msgid "Límite de tinta total"
+msgstr "Limite de tinta total"
+
+#: userland/programas/quati.c:1334
+msgid "Suma máxima de C+M+Y+K en %. Añade «r» para el negro enriquecido (por ejemplo, 280 r):"
+msgstr "Soma máxima de C+M+Y+K em %. Adicione «r» para o preto enriquecido (por exemplo, 280 r):"
+
+#: userland/programas/quati.c:1340 userland/programas/quati.c:1348
+msgid "Perfil ICC de salida"
+msgstr "Perfil ICC de saída"
+
+#: userland/programas/quati.c:1340
+msgid "Ruta de un perfil ICC CMYK (por ejemplo, el FOGRA39 de tu imprenta). Vacío = el de Quati:"
+msgstr "Caminho de um perfil ICC CMYK (por exemplo, o FOGRA39 da sua gráfica). Vazio = o do Quati:"
+
+#: userland/programas/quati.c:1345
+msgid "No se ha podido leer el perfil ICC."
+msgstr "Não foi possível ler o perfil ICC."
+
+#: userland/programas/quati.c:1348
+msgid "Identificador de la condición de impresión (por ejemplo, FOGRA39; «Custom» si no está registrada):"
+msgstr "Identificador da condição de impressão (por exemplo, FOGRA39; «Custom» se não estiver registrada):"
+
+#: userland/programas/quati.c:1353
+msgid "Exportar a PDF"
+msgstr "Exportar para PDF"
+
+#: userland/programas/quati.c:1355
 msgid "No se ha podido exportar el PDF."
 msgstr "Não foi possível exportar o PDF."
 
-#: userland/programas/quati.c:1043 userland/programas/quati.c:1061
+#: userland/programas/quati.c:1357 userland/programas/quati.c:1377
 msgid "Exportado"
 msgstr "Exportado"
 
-#: userland/programas/quati.c:1058
+#: userland/programas/quati.c:1374
 msgid "Exportar la página a PNG"
 msgstr "Exportar a página para PNG"
 
-#: userland/programas/quati.c:1058
+#: userland/programas/quati.c:1374
 msgid "Imagen PNG (*.png)|*.png"
 msgstr "Imagem PNG (*.png)|*.png"
 
-#: userland/programas/quati.c:1060
+#: userland/programas/quati.c:1376
 msgid "No se ha podido exportar la imagen."
 msgstr "Não foi possível exportar a imagem."
 
-#: userland/programas/quati.c:1066
+#: userland/programas/quati.c:1382
 msgid ""
 "Todavía no hay impresoras configuradas.\n"
 "¿Exportar el documento a PDF para imprimirlo desde otro equipo?"
@@ -702,31 +970,31 @@ msgstr ""
 "Ainda não há impressoras configuradas.\n"
 "Exportar o documento para PDF para imprimi-lo em outro computador?"
 
-#: userland/programas/quati.c:1073
+#: userland/programas/quati.c:1389
 msgid "Datos para combinar"
 msgstr "Dados para mesclar"
 
-#: userland/programas/quati.c:1073
+#: userland/programas/quati.c:1389
 msgid "Datos (*.csv;*.mxs)|*.csv;*.mxs|Todos los archivos (*.*)|*"
 msgstr "Dados (*.csv;*.mxs)|*.csv;*.mxs|Todos os arquivos (*.*)|*"
 
-#: userland/programas/quati.c:1075
+#: userland/programas/quati.c:1391
 msgid "No se han podido leer los datos."
 msgstr "Não foi possível ler os dados."
 
-#: userland/programas/quati.c:1076
+#: userland/programas/quati.c:1392
 msgid "Una copia por registro"
 msgstr "Uma cópia por registro"
 
-#: userland/programas/quati.c:1076
+#: userland/programas/quati.c:1392
 msgid "Varios por hoja"
 msgstr "Vários por folha"
 
-#: userland/programas/quati.c:1077
+#: userland/programas/quati.c:1393
 msgid "Combinar correspondencia"
 msgstr "Mala direta"
 
-#: userland/programas/quati.c:1077
+#: userland/programas/quati.c:1393
 msgid ""
 "Los campos {{nombre}} del documento se rellenan con las columnas de los datos.\n"
 "¿Cómo se reparten los registros?"
@@ -734,307 +1002,339 @@ msgstr ""
 "Os campos {{nombre}} do documento são preenchidos com as colunas dos dados.\n"
 "Como os registros são distribuídos?"
 
-#: userland/programas/quati.c:1081
+#: userland/programas/quati.c:1397
 msgid "Guardar el PDF combinado"
 msgstr "Salvar o PDF mesclado"
 
-#: userland/programas/quati.c:1086
+#: userland/programas/quati.c:1402
 msgid "No se ha podido combinar."
 msgstr "Não foi possível mesclar."
 
-#: userland/programas/quati.c:1088
+#: userland/programas/quati.c:1404
 msgid "Combinado"
 msgstr "Mesclado"
 
-#: userland/programas/quati.c:1088
+#: userland/programas/quati.c:1404
 msgid "variantes"
 msgstr "variantes"
 
-#: userland/programas/quati.c:1088
+#: userland/programas/quati.c:1404
 msgid "páginas"
 msgstr "páginas"
 
-#: userland/programas/quati.c:1104
+#: userland/programas/quati.c:1421
 msgid "Vertical"
 msgstr "Retrato"
 
-#: userland/programas/quati.c:1104
+#: userland/programas/quati.c:1421
 msgid "Horizontal"
 msgstr "Paisagem"
 
-#: userland/programas/quati.c:1121
+#: userland/programas/quati.c:1438
 msgid "Página maestra"
 msgstr "Página mestra"
 
-#: userland/programas/quati.c:1122
+#: userland/programas/quati.c:1439
 msgid "Nombre"
 msgstr "Nome"
 
-#: userland/programas/quati.c:1123
+#: userland/programas/quati.c:1440
 msgid "Papel"
 msgstr "Papel"
 
-#: userland/programas/quati.c:1124
+#: userland/programas/quati.c:1441
 msgid "Orientación"
 msgstr "Orientação"
 
-#: userland/programas/quati.c:1125
+#: userland/programas/quati.c:1442
 msgid "Margen sup. mm"
 msgstr "Margem sup. mm"
 
-#: userland/programas/quati.c:1126
+#: userland/programas/quati.c:1443
 msgid "Margen inf. mm"
 msgstr "Margem inf. mm"
 
-#: userland/programas/quati.c:1127
+#: userland/programas/quati.c:1444
 msgid "Margen izq. mm"
 msgstr "Margem esq. mm"
 
-#: userland/programas/quati.c:1128
+#: userland/programas/quati.c:1445
 msgid "Margen der. mm"
 msgstr "Margem dir. mm"
 
-#: userland/programas/quati.c:1129
+#: userland/programas/quati.c:1446
 msgid "Sangrado mm"
 msgstr "Sangria mm"
 
-#: userland/programas/quati.c:1130 userland/programas/quati.c:1240 userland/programas/quati.c:1849
+#: userland/programas/quati.c:1447 userland/programas/quati.c:1579 userland/programas/quati.c:2193
 msgid "Dos páginas"
 msgstr "Páginas opostas"
 
-#: userland/programas/quati.c:1132
+#: userland/programas/quati.c:1449
 msgid "(ninguna)"
 msgstr "(nenhuma)"
 
-#: userland/programas/quati.c:1136
+#: userland/programas/quati.c:1453
 msgid "Retícula mm"
 msgstr "Grade mm"
 
-#: userland/programas/quati.c:1137
+#: userland/programas/quati.c:1454
 msgid "Documento"
 msgstr "Documento"
 
-#: userland/programas/quati.c:1138 userland/programas/quati.c:1243
+#: userland/programas/quati.c:1455 userland/programas/quati.c:1582
 msgid "Título"
 msgstr "Título"
 
-#: userland/programas/quati.c:1139 userland/programas/quati.c:1244
+#: userland/programas/quati.c:1456 userland/programas/quati.c:1583
 msgid "Autor"
 msgstr "Autor"
 
-#: userland/programas/quati.c:1141
+#: userland/programas/quati.c:1458
 msgid "Cuadro"
 msgstr "Quadro"
 
-#: userland/programas/quati.c:1143
+#: userland/programas/quati.c:1460
 msgid "X mm"
 msgstr "X mm"
 
-#: userland/programas/quati.c:1144
+#: userland/programas/quati.c:1461
 msgid "Y mm"
 msgstr "Y mm"
 
-#: userland/programas/quati.c:1145
+#: userland/programas/quati.c:1462
 msgid "Ancho mm"
 msgstr "Largura mm"
 
-#: userland/programas/quati.c:1146
+#: userland/programas/quati.c:1463
 msgid "Alto mm"
 msgstr "Altura mm"
 
-#: userland/programas/quati.c:1147
+#: userland/programas/quati.c:1464
 msgid "Giro grados"
 msgstr "Giro graus"
 
-#: userland/programas/quati.c:1149 userland/programas/quati.c:1176
+#: userland/programas/quati.c:1466 userland/programas/quati.c:1507
 msgid "Estilo"
 msgstr "Estilo"
 
-#: userland/programas/quati.c:1150
+#: userland/programas/quati.c:1467
 msgid "Relleno"
 msgstr "Preenchimento"
 
-#: userland/programas/quati.c:1152
+#: userland/programas/quati.c:1469
 msgid "Grosor mm"
 msgstr "Espessura mm"
 
-#: userland/programas/quati.c:1153
+#: userland/programas/quati.c:1470
 msgid "Trazo"
 msgstr "Traço"
 
-#: userland/programas/quati.c:1156 userland/programas/quati.c:1175 userland/programas/quati.c:2130
+#: userland/programas/quati.c:1473 userland/programas/quati.c:1506 userland/programas/quati.c:2587
 msgid "Texto"
 msgstr "Texto"
 
-#: userland/programas/quati.c:1157 userland/programas/quati.c:1181
+#: userland/programas/quati.c:1474 userland/programas/quati.c:1512
 msgid "Columnas"
 msgstr "Colunas"
 
-#: userland/programas/quati.c:1158
+#: userland/programas/quati.c:1475
 msgid "Canal mm"
 msgstr "Calha mm"
 
-#: userland/programas/quati.c:1159
+#: userland/programas/quati.c:1476
 msgid "Margen mm"
 msgstr "Margem mm"
 
-#: userland/programas/quati.c:1161
+#: userland/programas/quati.c:1478
 msgid "Interlineado %"
 msgstr "Espaçamento %"
 
-#: userland/programas/quati.c:1164 userland/programas/quati.c:2130
+#: userland/programas/quati.c:1482
+msgid "Sangría izq. mm"
+msgstr "Recuo esq. mm"
+
+#: userland/programas/quati.c:1483
+msgid "Primera línea mm"
+msgstr "Primeira linha mm"
+
+#: userland/programas/quati.c:1484
+msgid "Sangría der. mm"
+msgstr "Recuo dir. mm"
+
+#: userland/programas/quati.c:1485
+msgid "Antes mm"
+msgstr "Antes mm"
+
+#: userland/programas/quati.c:1486
+msgid "Después mm"
+msgstr "Depois mm"
+
+#: userland/programas/quati.c:1487
+msgid "Viñetas"
+msgstr "Marcadores"
+
+#: userland/programas/quati.c:1488
+msgid "Nivel"
+msgstr "Nível"
+
+#: userland/programas/quati.c:1495 userland/programas/quati.c:2587
 msgid "Imagen"
 msgstr "Imagem"
 
-#: userland/programas/quati.c:1165
+#: userland/programas/quati.c:1496
 msgid "Ajuste"
 msgstr "Ajuste"
 
-#: userland/programas/quati.c:1166
+#: userland/programas/quati.c:1497
 msgid "Recorte x %"
 msgstr "Recorte x %"
 
-#: userland/programas/quati.c:1167
+#: userland/programas/quati.c:1498
 msgid "Recorte y %"
 msgstr "Recorte y %"
 
-#: userland/programas/quati.c:1171
+#: userland/programas/quati.c:1502
 msgid "Tipo"
 msgstr "Tipo"
 
-#: userland/programas/quati.c:1180
+#: userland/programas/quati.c:1511
 msgid "Filas"
 msgstr "Linhas"
 
-#: userland/programas/quati.c:1182
+#: userland/programas/quati.c:1513
 msgid "Cuerpo pt"
 msgstr "Corpo pt"
 
-#: userland/programas/quati.c:1183
+#: userland/programas/quati.c:1514
 msgid "Fila de títulos"
 msgstr "Linha de títulos"
 
-#: userland/programas/quati.c:1223
+#: userland/programas/quati.c:1554
 msgid "Propiedad"
 msgstr "Propriedade"
 
-#: userland/programas/quati.c:1226
+#: userland/programas/quati.c:1565
 msgid "Nombre de la página"
 msgstr "Nome da página"
 
-#: userland/programas/quati.c:1232
+#: userland/programas/quati.c:1571
 msgid "Tamaño de la hoja"
 msgstr "Tamanho da folha"
 
-#: userland/programas/quati.c:1235 userland/programas/quati.c:1236 userland/programas/quati.c:1237 userland/programas/quati.c:1238
+#: userland/programas/quati.c:1574 userland/programas/quati.c:1575 userland/programas/quati.c:1576 userland/programas/quati.c:1577
 msgid "Márgenes"
 msgstr "Margens"
 
-#: userland/programas/quati.c:1241
+#: userland/programas/quati.c:1580
 msgid "Aplicar maestra"
 msgstr "Aplicar mestra"
 
-#: userland/programas/quati.c:1540 userland/programas/quati.c:1917
+#: userland/programas/quati.c:1878 userland/programas/quati.c:2275
 msgid "Mover"
 msgstr "Mover"
 
-#: userland/programas/quati.c:1561
+#: userland/programas/quati.c:1899
 msgid "Cambiar tamaño"
 msgstr "Redimensionar"
 
-#: userland/programas/quati.c:1695
+#: userland/programas/quati.c:2033
 msgid "Zoom"
 msgstr "Zoom"
 
-#: userland/programas/quati.c:1701
+#: userland/programas/quati.c:2039
 msgid "seleccionados"
 msgstr "selecionados"
 
-#: userland/programas/quati.c:1703
+#: userland/programas/quati.c:2042 userland/programas/quati.c:2422 userland/programas/quati.c:2503
+msgid "La tabla es más alta que su cuadro: agranda el cuadro o quita texto"
+msgstr "A tabela é mais alta que o quadro: aumente o quadro ou remova texto"
+
+#: userland/programas/quati.c:2043
 msgid "Haz clic en el cuadro de texto que continúa este"
 msgstr "Clique no quadro de texto que continua este"
 
-#: userland/programas/quati.c:1703
+#: userland/programas/quati.c:2043
 msgid "Arrastra en la página para dibujar el cuadro"
 msgstr "Arraste na página para desenhar o quadro"
 
-#: userland/programas/quati.c:1703
+#: userland/programas/quati.c:2043
 msgid "Escribiendo: Esc termina"
 msgstr "Escrevendo: Esc termina"
 
-#: userland/programas/quati.c:1703
+#: userland/programas/quati.c:2043
 msgid "Doble clic en un cuadro de texto para escribir"
 msgstr "Clique duplo num quadro de texto para escrever"
 
-#: userland/programas/quati.c:1740
+#: userland/programas/quati.c:2083
 msgid "Nueva"
 msgstr "Nova"
 
-#: userland/programas/quati.c:1740
+#: userland/programas/quati.c:2083
 msgid "Dup."
 msgstr "Dup."
 
-#: userland/programas/quati.c:1740
+#: userland/programas/quati.c:2083
 msgid "Borr."
 msgstr "Excl."
 
-#: userland/programas/quati.c:1740
+#: userland/programas/quati.c:2083
 msgid "Subir"
 msgstr "Subir"
 
-#: userland/programas/quati.c:1740
+#: userland/programas/quati.c:2083
 msgid "Bajar"
 msgstr "Descer"
 
-#: userland/programas/quati.c:1801
+#: userland/programas/quati.c:2145
 msgid "Las imágenes se guardarán dentro del documento"
 msgstr "As imagens serão salvas dentro do documento"
 
-#: userland/programas/quati.c:1801
+#: userland/programas/quati.c:2145
 msgid "Las imágenes se guardarán solo por su ruta"
 msgstr "As imagens serão salvas apenas pelo caminho"
 
-#: userland/programas/quati.c:1812
+#: userland/programas/quati.c:2156
 msgid "No hay nada que deshacer"
 msgstr "Nada para desfazer"
 
-#: userland/programas/quati.c:1813
+#: userland/programas/quati.c:2157
 msgid "No hay nada que rehacer"
 msgstr "Nada para refazer"
 
-#: userland/programas/quati.c:1814
+#: userland/programas/quati.c:2158
 msgid "Cortar"
 msgstr "Recortar"
 
-#: userland/programas/quati.c:1831
+#: userland/programas/quati.c:2175
 msgid "El número de página se pone en una página maestra"
 msgstr "O número de página vai em uma página mestra"
 
-#: userland/programas/quati.c:1831
+#: userland/programas/quati.c:2175
 msgid "Número de página"
 msgstr "Número de página"
 
-#: userland/programas/quati.c:1831
+#: userland/programas/quati.c:2175
 msgid "Entra en un cuadro de texto de la maestra"
 msgstr "Entre em um quadro de texto da mestra"
 
-#: userland/programas/quati.c:1841
+#: userland/programas/quati.c:2185
 msgid "Elige un cuadro de texto"
 msgstr "Escolha um quadro de texto"
 
-#: userland/programas/quati.c:1852
+#: userland/programas/quati.c:2196
 msgid "Ajuste activado"
 msgstr "Ajuste ativado"
 
-#: userland/programas/quati.c:1852
+#: userland/programas/quati.c:2196
 msgid "Ajuste desactivado"
 msgstr "Ajuste desativado"
 
-#: userland/programas/quati.c:1853
+#: userland/programas/quati.c:2197
 msgid "Quitar guías"
 msgstr "Remover guias"
 
-#: userland/programas/quati.c:1862
+#: userland/programas/quati.c:2206
 msgid ""
 "Quati: maquetación al estilo de Publisher, sencilla.\n"
 "Páginas con cuadros de texto enlazados, imágenes, formas, WordArt y tablas;\n"
@@ -1048,132 +1348,248 @@ msgstr ""
 "(fontes incorporadas, sangria e marcas de corte).\n"
 "Software livre, licença GPL v3."
 
-#: userland/programas/quati.c:1870
+#: userland/programas/quati.c:2214
 msgid "Color del texto"
 msgstr "Cor do texto"
 
-#: userland/programas/quati.c:2006
+#: userland/programas/quati.c:2370
 msgid "Guía"
 msgstr "Guia"
 
-#: userland/programas/quati.c:2007
+#: userland/programas/quati.c:2371
 msgid "Quitar guía"
 msgstr "Remover guia"
 
-#: userland/programas/quati.c:2038
+#: userland/programas/quati.c:2412
 msgid "Celda de la tabla"
 msgstr "Célula da tabela"
 
-#: userland/programas/quati.c:2038
-msgid "Texto de la celda:"
-msgstr "Texto da célula:"
+#: userland/programas/quati.c:2412
+msgid "Texto de la celda (¶ = salto de línea; el texto se ajusta solo al ancho):"
+msgstr "Texto da célula (¶ = quebra de linha; o texto se ajusta sozinho à largura):"
 
-#: userland/programas/quati.c:2046
+#: userland/programas/quati.c:2421
 msgid "Editar la tabla"
 msgstr "Editar a tabela"
 
-#: userland/programas/quati.c:2072
+#: userland/programas/quati.c:2445
+msgid "Elige una tabla"
+msgstr "Escolha uma tabela"
+
+#: userland/programas/quati.c:2454
+msgid "Celdas a unir: fila, columna, número de filas y de columnas (desde 1). Ejemplo: 1 1 1 2"
+msgstr "Células a mesclar: linha, coluna, número de linhas e de colunas (a partir de 1). Exemplo: 1 1 1 2"
+
+#: userland/programas/quati.c:2455
+msgid "Celda a separar (cualquiera de las unidas): fila y columna. Ejemplo: 1 1"
+msgstr "Célula a dividir (qualquer das mescladas): linha e coluna. Exemplo: 1 1"
+
+#: userland/programas/quati.c:2456
+msgid "Fondo y borde de una celda: fila, columna, fondo RRGGBB (- = ninguno) y grosor del borde en décimas de mm con su color RRGGBB. Ejemplo: 2 1 ffd0d0 20 aa0000"
+msgstr "Fundo e borda de uma célula: linha, coluna, fundo RRGGBB (- = nenhum) e espessura da borda em décimos de mm com sua cor RRGGBB. Exemplo: 2 1 ffd0d0 20 aa0000"
+
+#: userland/programas/quati.c:2458 userland/programas/quati.c:2502
+msgid "Unir celdas"
+msgstr "Mesclar células"
+
+#: userland/programas/quati.c:2458 userland/programas/quati.c:2502
+msgid "Separar celdas"
+msgstr "Dividir células"
+
+#: userland/programas/quati.c:2458 userland/programas/quati.c:2502
+msgid "Formato de celda"
+msgstr "Formato da célula"
+
+#: userland/programas/quati.c:2484
+msgid "Esa celda no existe"
+msgstr "Essa célula não existe"
+
+#: userland/programas/quati.c:2487
+msgid "Las celdas no caben en la tabla"
+msgstr "As células não cabem na tabela"
+
+#: userland/programas/quati.c:2529
 msgid "Editar WordArt"
 msgstr "Editar WordArt"
 
-#: userland/programas/quati.c:2130
+#: userland/programas/quati.c:2587
 msgid "Elegir"
 msgstr "Escolher"
 
-#: userland/programas/quati.c:2130
+#: userland/programas/quati.c:2587
 msgid "Frente"
 msgstr "Frente"
 
-#: userland/programas/quati.c:2130
+#: userland/programas/quati.c:2587
 msgid "Atrás"
 msgstr "Trás"
 
-#: userland/programas/quati.c:2130
+#: userland/programas/quati.c:2587
 msgid "2 pág."
 msgstr "2 pág."
 
-#: userland/programas/quati.c:2151
+#: userland/programas/quati.c:2608
 msgid "Quati"
 msgstr "Quati"
 
-#: userland/programas/quati.c:2172
+#: userland/programas/quati.c:2629
 msgid "Archivo nuevo"
 msgstr "Arquivo novo"
 
-#: userland/programas/quati_pdf.h:248
+#: userland/programas/quati_pdf.h:274
 msgid "El documento no tiene título (PDF/X lo pide en los metadatos): ponlo en Propiedades del documento"
 msgstr "O documento não tem título (o PDF/X o pede nos metadados): defina-o em Propriedades do documento"
 
-#: userland/programas/quati_pdf.h:249
+#: userland/programas/quati_pdf.h:275
 msgid "Sin sangrado: los fondos y las fotos que llegan al borde dejarán un filo blanco al cortar (suelen pedirse 3 mm)"
 msgstr "Sem sangria: fundos e fotos que chegam à borda deixarão um fio branco ao cortar (costumam pedir 3 mm)"
 
-#: userland/programas/quati_pdf.h:270
+#: userland/programas/quati_pdf.h:296
 #, c-format
 msgid "La fuente «%s» no es una fuente del sistema y no se puede incrustar (PDF/X exige todas las fuentes incrustadas)"
 msgstr "A fonte «%s» não é uma fonte do sistema e não pode ser incorporada (o PDF/X exige todas as fontes incorporadas)"
 
-#: userland/programas/quati_pdf.h:287
+#: userland/programas/quati_pdf.h:313
 #, c-format
 msgid "Página %d: un cuadro está fuera de la hoja y no se imprimirá"
 msgstr "Página %d: um quadro está fora da folha e não será impresso"
 
-#: userland/programas/quati_pdf.h:290
+#: userland/programas/quati_pdf.h:316
 #, c-format
 msgid "Página %d: un cuadro sobresale del sangrado y se recortará"
 msgstr "Página %d: um quadro passa da sangria e será cortado"
 
-#: userland/programas/quati_pdf.h:303
+#: userland/programas/quati_pdf.h:329
 #, c-format
 msgid "Página %d: la imagen «%s» tiene solo %d ppp efectivos (mínimo recomendado 150, ideal 300)"
 msgstr "Página %d: a imagem «%s» tem só %d ppp efetivos (mínimo recomendado 150, ideal 300)"
 
-#: userland/programas/quati_pdf.h:311
+#: userland/programas/quati_pdf.h:337
+#, c-format
+msgid "%d tabla(s) son más altas que su cuadro: sobresalen y pueden salirse de la página"
+msgstr "%d tabela(s) são mais altas que o quadro: ultrapassam e podem sair da página"
+
+#: userland/programas/quati_pdf.h:338
 #, c-format
 msgid "%d imagen(es) del documento no se encuentran: salen como un aspa gris"
 msgstr "%d imagem(ns) do documento não foram encontradas: saem como um X cinza"
 
-#: userland/programas/quati_pdf.h:312
+#: userland/programas/quati_pdf.h:339
 #, c-format
 msgid "Hay texto de menos de 5 pt (el más pequeño, %d pt): puede no leerse al imprimir"
 msgstr "Há texto menor que 5 pt (o menor, %d pt): pode não ficar legível na impressão"
 
-#: userland/programas/quati_pdf.h:313
+#: userland/programas/quati_pdf.h:340
 #, c-format
 msgid "Hay texto pequeño (menos de 8 pt, hasta %d pt) en color de cuatricromía: un fallo de registro lo desenfoca; ponlo en negro"
 msgstr "Há texto pequeno (menor que 8 pt, até %d pt) em quadricromia: um erro de registro o desfoca; deixe-o preto"
 
-#: userland/programas/quati_pdf.h:314
+#: userland/programas/quati_pdf.h:341
 #, c-format
 msgid "%d línea(s) más finas de 0,1 mm: pueden no salir en imprenta"
 msgstr "%d linha(s) mais finas que 0,1 mm: podem não sair na gráfica"
 
-#: userland/programas/quati_pdf.h:315
+#: userland/programas/quati_pdf.h:342
 #, c-format
 msgid "%d cuadro(s) con fondo o imagen llegan al borde de la hoja y el sangrado es menor de 3 mm"
 msgstr "%d quadro(s) com fundo ou imagem chegam à borda da folha e a sangria é menor que 3 mm"
 
-#: userland/programas/quati_pdf.h:316
+#: userland/programas/quati_pdf.h:343
 #, c-format
 msgid "PDF/X-1a no admite transparencia: %d objeto(s) se aplanarán (se rasterizan a 300 ppp junto con lo que tengan debajo)"
 msgstr "O PDF/X-1a não admite transparência: %d objeto(s) serão achatados (rasterizados a 300 ppp junto com o que houver embaixo)"
 
-#: userland/programas/quati_pdf.h:317
+#: userland/programas/quati_pdf.h:344
 #, c-format
 msgid "PDF/X-1a es solo CMYK: %d imagen(es) se convertirán a CMYK (los JPEG se recomprimen)"
 msgstr "O PDF/X-1a é só CMYK: %d imagem(ns) serão convertidas para CMYK (os JPEG são recomprimidos)"
 
-#: userland/programas/quati_pdf.h:318
+#: userland/programas/quati_pdf.h:345
 msgid "Los colores RGB se convierten a CMYK con la conversión sencilla de Quati (el negro puro sale como K 100 %%)"
 msgstr "As cores RGB são convertidas para CMYK com a conversão simples do Quati (o preto puro sai como K 100 %%)"
 
-#: userland/programas/quati_pdf.h:319
+#: userland/programas/quati_pdf.h:346
 msgid "PDF/X-4: el color RGB queda como sRGB con su perfil y el perfil de salida describe la impresión"
 msgstr "PDF/X-4: a cor RGB fica como sRGB com seu perfil e o perfil de saída descreve a impressão"
 
-#: userland/programas/quati_pdf.h:320
+#: userland/programas/quati_pdf.h:347
 msgid "Perfil de salida: «Quati CMYK sencillo» (aproximación propia, no FOGRA39); para una imprenta concreta, usa el perfil que te den"
 msgstr "Perfil de saída: «Quati CMYK sencillo» (aproximação própria, não FOGRA39); para uma gráfica específica, use o perfil que ela fornecer"
+
+#: userland/programas/quati_pdf.h:374
+msgid "No es un PDF (falta la cabecera)"
+msgstr "Não é um PDF (falta o cabeçalho)"
+
+#: userland/programas/quati_pdf.h:375
+#, c-format
+msgid "La versión del PDF no es la de %s"
+msgstr "A versão do PDF não é a de %s"
+
+#: userland/programas/quati_pdf.h:378
+msgid "Falta startxref: el PDF está cortado"
+msgstr "Falta startxref: o PDF está cortado"
+
+#: userland/programas/quati_pdf.h:380
+msgid "startxref no apunta a la tabla de referencias"
+msgstr "startxref não aponta para a tabela de referências"
+
+#: userland/programas/quati_pdf.h:396
+#, c-format
+msgid "%d entrada(s) de la tabla xref no apuntan a su objeto"
+msgstr "%d entrada(s) da tabela xref não apontam para o objeto"
+
+#: userland/programas/quati_pdf.h:398
+msgid "El trailer no tiene /Root"
+msgstr "O trailer não tem /Root"
+
+#: userland/programas/quati_pdf.h:399
+msgid "PDF/X pide /ID en el trailer"
+msgstr "PDF/X exige /ID no trailer"
+
+#: userland/programas/quati_pdf.h:432
+#, c-format
+msgid "%d flujo(s) con /Length que no coincide con su contenido"
+msgstr "%d fluxo(s) com /Length que não coincide com o conteúdo"
+
+#: userland/programas/quati_pdf.h:433
+msgid "Hay fuentes estándar sin incrustar"
+msgstr "Há fontes padrão sem incorporar"
+
+#: userland/programas/quati_pdf.h:434
+msgid "Alguna fuente estándar no está incrustada"
+msgstr "Alguma fonte padrão não está incorporada"
+
+#: userland/programas/quati_pdf.h:436
+msgid "Falta el OutputIntent de PDF/X"
+msgstr "Falta o OutputIntent do PDF/X"
+
+#: userland/programas/quati_pdf.h:437
+msgid "Falta GTS_PDFXVersion en Info"
+msgstr "Falta GTS_PDFXVersion em Info"
+
+#: userland/programas/quati_pdf.h:438
+msgid "Falta el XMP de PDF/X"
+msgstr "Falta o XMP do PDF/X"
+
+#: userland/programas/quati_pdf.h:439
+msgid "Faltan TrimBox y BleedBox"
+msgstr "Faltam TrimBox e BleedBox"
+
+#: userland/programas/quati_pdf.h:440
+msgid "PDF/X no admite cifrado, JavaScript ni anotaciones"
+msgstr "PDF/X não admite criptografia, JavaScript nem anotações"
+
+#: userland/programas/quati_pdf.h:443
+msgid "PDF/X-1a no admite color RGB"
+msgstr "PDF/X-1a não admite cor RGB"
+
+#: userland/programas/quati_pdf.h:444
+msgid "PDF/X-1a no admite transparencia"
+msgstr "PDF/X-1a não admite transparência"
+
+#: userland/programas/quati_pdf.h:452
+msgid "No se pudo leer el PDF"
+msgstr "Não foi possível ler o PDF"
 
 #: userland/programas/quati_plantillas.h:10
 msgid "Folleto"
@@ -1211,3 +1627,30 @@ msgstr "Calendário"
 msgid "Etiquetas (24 por hoja)"
 msgstr "Etiquetas (24 por folha)"
 
+#: userland/programas/quati.c:68
+msgid "Formas..."
+msgstr "Formas..."
+
+#: userland/programas/quati.c:68
+msgid "Iconos..."
+msgstr "Ícones..."
+
+#: userland/programas/quati.c:68
+msgid "Imágenes prediseñadas..."
+msgstr "Imagens prontas..."
+
+#: userland/programas/quati.c:960
+msgid "Insertar formas"
+msgstr "Inserir formas"
+
+#: userland/programas/quati.c:960
+msgid "Insertar iconos"
+msgstr "Inserir ícones"
+
+#: userland/programas/quati.c:960
+msgid "Insertar imágenes prediseñadas"
+msgstr "Inserir imagens prontas"
+
+#: userland/programas/quati.c:975
+msgid "Insertar de la galería"
+msgstr "Inserir da galeria"

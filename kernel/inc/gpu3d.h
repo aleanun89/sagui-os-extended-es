@@ -228,6 +228,9 @@ extern const gpu3d_driver_t gpu3d_r500;    /* Radeon R5xx: X1300 a X1950 (gpu3d_
 extern const gpu3d_driver_t gpu3d_evergreen; /* Radeon Evergreen y NI sin Cayman: HD 5000-6000, HD 7500M/7600M (gpu3d_evergreen.c, D427) */
 extern const gpu3d_driver_t gpu3d_intel9;  /* Intel Gen9 (Skylake ... Comet Lake) por el RCS con execlists (gpu3d_intel9.c, D438): no se enciende solo */
 extern const gpu3d_driver_t gpu3d_virgl;   /* VirGL de la virtio-gpu (QEMU, Proxmox): la GPU del anfitrión (gpu3d_virgl.c, D474) */
+extern const gpu3d_driver_t gpu3d_gcn;     /* Radeon GCN Carrizo (1002:9874) por el anillo GFX (gpu3d_gcn.c, D638): solo con kconfig gfx_gcn=3d */
+/* 0: no se pidió (kconfig gfx_gcn distinto de 3d); 1: el anillo GFX no está en marcha; 2: la escena del arranque falló; 3: lista. */
+int gpu3d_gcn_disponible(void);
 extern const gpu3d_driver_t gpu3d_sim;     /* de mentira, por la CPU (gpu3d_sim.c): solo pruebas */
 
 /* D358: lo que quedó en marcha en la Intel (GPU3D_VAR_*) y los KB de RAM en el GTT. */

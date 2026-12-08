@@ -7,9 +7,10 @@ static const char *const ev_id[SON_EV_N] = {
     "arranque", "apagar", "reiniciar", "aviso", "error", "pregunta", "usb_conectar", "usb_desconectar", "bateria", "papelera",
     /* D484: las ventanas las detecta el vigilante (/bin/sonidos --vigilar); correo y captura los avisan sus programas. */
     "ventana_abrir", "ventana_cerrar", "minimizar", "maximizar", "correo", "captura",
+    "mensaje",   /* D542: Abubilla */
 };
 /* Con los sonidos activados suenan todos menos el arranque, el apagado y el reinicio (esos retrasan o molestan: se piden). */
-static const unsigned char ev_defecto[SON_EV_N] = { 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1 };   /* las de ventana, apagadas: se piden */
+static const unsigned char ev_defecto[SON_EV_N] = { 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1 };   /* las de ventana, apagadas: se piden */
 
 const char *sonidos_evento_id(int i) { return i >= 0 && i < SON_EV_N ? ev_id[i] : NULL; }
 int sonidos_evento_defecto(int i) { return i >= 0 && i < SON_EV_N ? ev_defecto[i] : 0; }
@@ -238,7 +239,12 @@ int sonidos_ruta_accion(const sonidos_conf_t *c, int i, char *dst, int max)
         return 0;
     }
     if (!c->esquema[0] || compara_texto(c->esquema, "ninguno") == 0) return ERRO_NAO_EXISTE;
-    return sonidos_ruta(c->esquema, ev_id[i], dst, max);
+    int r = sonidos_ruta(c->esquema, ev_id[i], dst, max);
+    if (r < 0 && compara_texto(ev_id[i], "mensaje") == 0) {   /* D542: ningún esquema lo trae: el canto de la abubilla */
+        info_arquivo_t inf;
+        if (info_arquivo(SON_ARQ_MENSAJE, &inf) == 0) { copia_texto(dst, SON_ARQ_MENSAJE, (size_t)max); return 0; }
+    }
+    return r;
 }
 
 int sonidos_volumen_accion(const sonidos_conf_t *c, int i)

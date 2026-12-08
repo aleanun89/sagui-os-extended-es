@@ -3,10 +3,13 @@
  *
  *   frecuencia                      estado: mecanismo, P-states, política y
  *                                   límite de temperatura
- *   frecuencia rendimiento|ahorro|demanda
- *                                   cambia la política (rendimiento = de serie)
- *   frecuencia --limite N           límite de temperatura en °C, de 40 a 79
- *                                   (se puede bajar, nunca subir de 79)
+ *   frecuencia automatica|rendimiento|ahorro|demanda
+ *                                   cambia la política (automática = de serie,
+ *                                   D613: a demanda con batería y sin cargador,
+ *                                   rendimiento con cargador o sin batería)
+ *   frecuencia --limite N           límite de temperatura en °C, de 40 al máximo
+ *                                   de la CPU (79; 82 en AMD 15h modelo 60h, D613;
+ *                                   se puede bajar, nunca subir de ahí)
  *   frecuencia --desactivar         deja la CPU como la dejó la BIOS y no la toca
  *   frecuencia --activar            vuelve a activarlo
  *   frecuencia --forzar | --no-forzar
@@ -43,9 +46,11 @@ static void linha(const info_frequencia_t *f)
     memset(&d, 0, sizeof d);
     ler_data(&d);
     int a = f->atual;
-    imprimir("%02u:%02u:%02u  %-4s %-9s temp. %-11s uso %3u%%  %s%s\n", d.hora, d.minuto, d.segundo,
+    char r[24] = "";
+    if (f->versao >= 3 && f->real_khz) sensores_mhz(r, sizeof r, f->real_khz);   /* D613: la efectiva (con boost) */
+    imprimir("%02u:%02u:%02u  %-4s %-9s efectiva %-9s temp. %-11s uso %3u%%  %s%s\n", d.hora, d.minuto, d.segundo,
              a >= 0 ? f->estado_nome[a] : "?", a >= 0 && f->estado_khz[a] ? sensores_mhz(m, sizeof m, f->estado_khz[a]) : "?",
-             f->temp_mc != FREQ_TEMP_ND ? sensores_grau(t, sizeof t, f->temp_mc) : "sin lectura", f->uso_cpu,
+             r[0] ? r : "?", f->temp_mc != FREQ_TEMP_ND ? sensores_grau(t, sizeof t, f->temp_mc) : "sin lectura", f->uso_cpu,
              frequencia_politica(f->politica), f->limitada ? "  LIMITADA POR TEMPERATURA" : "");
     if (f->versao >= 2 && f->cpus > 1) {   /* D175: el estado de cada CPU */
         info_freq_nucleo_t v[8];
@@ -53,7 +58,10 @@ static void linha(const info_frequencia_t *f)
         imprimir("          ");
         for (int i = 0; i < n; i++)
             if (v[i].ligada)
+            {
                 imprimir(" CPU%u %s", v[i].cpu, v[i].atual >= 0 && v[i].atual < (int)f->qtd_estados ? f->estado_nome[v[i].atual] : "?");
+                if (f->versao >= 3 && v[i].real_khz) imprimir(" (%u)", v[i].real_khz / 1000);
+            }
         imprimir("\n");
     }
 }
@@ -64,7 +72,8 @@ static int guardar(const info_frequencia_t *f)
     int n = formatar_texto(buf, sizeof buf,
                            "# Driver de frecuencia (D106): se lee al arrancar\npolitica=%s\nlimite=%d\ndesactivar=%s\n"
                            "coordinacion=%s\n",
-                           f->politica == FREQ_POL_ECONOMIA ? "ahorro" : f->politica == FREQ_POL_DEMANDA ? "demanda" : "rendimiento",
+                           f->versao >= 3 && f->automatica ? "automatica"
+                           : f->politica == FREQ_POL_ECONOMIA ? "ahorro" : f->politica == FREQ_POL_DEMANDA ? "demanda" : "rendimiento",
                            f->limite_mc / 1000, f->estado == FREQ_EST_DESATIVADO ? "si" : "no",
                            f->coordenacao == FREQ_COORD_PAQUETE ? "paquete" : "nucleo");
     if (maquina_separada()) {   /* D371: es de la máquina: /etc/frecuencia en SAGUI-CONF, como administrador */
@@ -104,18 +113,20 @@ int principal(int argc, char **argv)
         const char *a = argv[i];
         int pol = compara_texto(a, "rendimiento") == 0 ? FREQ_POL_RENDIMENTO
                 : compara_texto(a, "ahorro") == 0 ? FREQ_POL_ECONOMIA
-                : compara_texto(a, "demanda") == 0 || compara_texto(a, "a-demanda") == 0 ? FREQ_POL_DEMANDA : -1;
+                : compara_texto(a, "demanda") == 0 || compara_texto(a, "a-demanda") == 0 ? FREQ_POL_DEMANDA
+                : compara_texto(a, "automatica") == 0 || compara_texto(a, "automática") == 0 ? FREQ_POL_AUTOMATICA : -1;
         if (pol >= 0) {
             if ((r = frequencia_controlar(FREQ_OP_POLITICA, pol)) < 0) return erro(a, r);
             imprimir("Política: %s\n", frequencia_politica((unsigned)pol));
             mudou = true;
         } else if (compara_texto(a, "--limite") == 0 && i + 1 < argc) {
             int g = texto_para_int(argv[++i]);
-            if (g > 79) {
-                imprimir_em(ERROS, "frecuencia: el límite no puede pasar de 79 °C (solo se puede bajar)\n");
+            int max = f.versao >= 3 && f.limite_max_mc >= 40000 ? f.limite_max_mc / 1000 : 79;   /* D613: según la CPU */
+            if (g > max) {
+                imprimir_em(ERROS, "frecuencia: el límite no puede pasar de %d °C (solo se puede bajar)\n", max);
                 return 1;
             }
-            if ((r = frequencia_controlar(FREQ_OP_LIMITE, g * 1000)) < 0) return erro("--limite (de 40 a 79 °C)", r);
+            if ((r = frequencia_controlar(FREQ_OP_LIMITE, g * 1000)) < 0) return erro("--limite (de 40 al máximo de la CPU)", r);
             imprimir("Límite de temperatura: %d °C (vuelve a subir por debajo de %d °C)\n", g, g - 7);
             mudou = true;
         } else if (compara_texto(a, "--desactivar") == 0) {
@@ -171,12 +182,14 @@ int principal(int argc, char **argv)
         } else if (compara_texto(a, "-n") == 0 && i + 1 < argc) {
             vezes = texto_para_int(argv[++i]);
         } else {
-            imprimir("Uso: frecuencia [rendimiento|ahorro|demanda] [--limite N] [--desactivar|--activar]\n"
+            imprimir("Uso: frecuencia [automatica|rendimiento|ahorro|demanda] [--limite N] [--desactivar|--activar]\n"
                      "                  [--forzar|--no-forzar] [--guardar] [-c [-n N]]\n"
                      "  sin opciones: mecanismo, P-states, política y límite de temperatura\n"
-                     "  rendimiento   el estado más rápido (de serie); ahorro: el más lento;\n"
-                     "  demanda       sube con carga y baja en reposo\n"
-                     "  --limite N    límite de temperatura (40-79 °C; nunca más de 79): al llegar,\n"
+                     "  automatica    de serie: a demanda con batería y sin cargador; si no, rendimiento\n"
+                     "  rendimiento   el estado más rápido; ahorro: el más lento;\n"
+                     "  demanda       sube con carga (cada 100 ms) y baja en reposo (un estado por segundo)\n"
+                     "  --limite N    límite de temperatura (de 40 °C al máximo de la CPU: 79, u 82 en\n"
+                     "                AMD 15h modelo 60h; nunca más): al llegar,\n"
                      "                el estado más lento hasta bajar 7 °C\n"
                      "  --desactivar  la CPU como la dejó la BIOS\n"
                      "  --guardar     en /home/.frecuencia (también: desactivar=si para arrancar sin él)\n"
@@ -201,6 +214,9 @@ int principal(int argc, char **argv)
     escrever_tudo(SAIDA, buf, (unsigned)n);
     registrar("frecuencia: estado %u mec %u pol %u atual %d bios %d temp %d limite %d limitada %u", f.estado, f.mecanismo,
               f.politica, f.atual, f.bios, f.temp_mc, f.limite_mc, f.limitada);
+    if (f.versao >= 3)   /* D613: para las pruebas */
+        registrar("frecuencia: auto %u bateria %u real %u boost %u cpb %u limite_max %d fonte %u periodo %u", f.automatica,
+                  f.bateria, f.real_khz, f.boost_khz, f.cpb, f.limite_max_mc, f.fonte_temp, f.periodo_ms);
     if (f.versao >= 2 && f.cpus > 1) {   /* D175: una línea por CPU para las pruebas */
         info_freq_nucleo_t v[8];
         int q = frequencia_nucleos(v, 8);
@@ -209,6 +225,11 @@ int principal(int argc, char **argv)
                 registrar("frecuencia: cpu %u atual %d pedido %d alvo %d bios %d uso %u escritas %u pendente %u coord %u",
                           v[i].cpu, v[i].atual, v[i].pedido, v[i].alvo, v[i].bios, v[i].uso, v[i].escritas, v[i].pendente,
                           f.coordenacao);
+        if (f.versao >= 3)   /* D613 */
+            for (int i = 0; i < q; i++)
+                if (v[i].ligada)
+                    registrar("frecuencia: cpu %u real %u rapido %d difere %u", v[i].cpu, v[i].real_khz, v[i].rapido,
+                              v[i].estado_difere);
     }
     return 0;
 }

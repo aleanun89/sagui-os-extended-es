@@ -170,7 +170,10 @@ int main(void)
               "VI: Tonga, Fiji, Polaris 10/11/12 y Vega M");
     COMPROBAR(contar(GCN_GEN_GFX9, "Vega 10") == 15 && contar(GCN_GEN_GFX9, "Vega 12") == 5 && contar(GCN_GEN_GFX9, "Vega 20") == 7,
               "Vega 10/12/20");
-    COMPROBAR(gcn_n_modelos() == 160, "160 modelos en total");
+    /* D608: más las APU de GCN 1.1 (22 Kaveri, 16 Kabini, 16 Mullins) y 1.2 (5 Carrizo, 1 Stoney). */
+    COMPROBAR(contar(GCN_GEN_CIK, "Kaveri") == 22 && contar(GCN_GEN_CIK, "Kabini") == 16 && contar(GCN_GEN_CIK, "Mullins") == 16 &&
+              contar(GCN_GEN_VI, "Carrizo") == 5 && contar(GCN_GEN_VI, "Stoney") == 1, "D608: APU Kaveri, Kabini, Mullins, Carrizo y Stoney");
+    COMPROBAR(gcn_n_modelos() == 220, "220 modelos en total (160 de la D360 y 60 APU de la D608)");
     {
         const gcn_modelo_t *m = gcn_modelo(0x6818);
         COMPROBAR(m && m->gen == GCN_GEN_SI && m->crtcs == 6 && !strcmp(m->nome, "Pitcairn"), "1002:6818 (HD 7870) es Pitcairn");
@@ -188,19 +191,24 @@ int main(void)
         for (int i = 0; i < gcn_n_modelos(); i++) {
             const gcn_modelo_t *a = gcn_modelo_n(i);
             if (gcn_modelo(a->id) != a) bien = false;                     /* sin repetidos */
-            if (a->gen == GCN_GEN_SI ? (a->crtcs != 2 && a->crtcs != 6) : a->crtcs != 0) bien = false;
+            /* SI: 2 o 6; D608: las familias del SDMA, los de su DCE (2 a 6); Polaris y Vega, 0 (no se leen). */
+            bool sdma = a->fam >= GCN_FAM_BONAIRE && a->fam <= GCN_FAM_STONEY;
+            if (a->gen == GCN_GEN_SI ? ((a->crtcs != 2 && a->crtcs != 6) || a->fam) : sdma ? (a->crtcs < 2 || a->crtcs > 6) : a->crtcs != 0)
+                bien = false;
+            if (a->gen != GCN_GEN_SI && !a->fam) bien = false;
             if (a->gen < GCN_GEN_SI || a->gen > GCN_GEN_GFX9) bien = false;
         }
         COMPROBAR(bien, "sin repetidos, controladores y generaciones coherentes");
     }
     {
-        /* Ni Hainan ni Topaz (sin pantalla), ni las APU, ni Evergreen/NI, ni 684C. */
-        static const uint16_t fora[] = { 0x6660, 0x6663, 0x666F, 0x6900, 0x6907, 0x9830, 0x9850, 0x1304, 0x9874, 0x98E4,
+        /* Ni Hainan ni Topaz (sin pantalla), ni Raven (15DD, 15D8), ni Evergreen/NI, ni 684C. D608: las APU de GCN
+         * 1.1-1.2 sí están (las comprueba gcn_sdma_unidad.c); los huecos de sus listas, no. */
+        static const uint16_t fora[] = { 0x6660, 0x6663, 0x666F, 0x6900, 0x6907, 0x1308, 0x1314, 0x9871, 0x98E5,
                                          0x15DD, 0x15D8, 0x684C, 0x68E0, 0x6738, 0x6700, 0x9553, 0x0000, 0xFFFF };
         bool bien = true;
         for (unsigned i = 0; i < sizeof fora / sizeof fora[0]; i++)
             if (gcn_modelo(fora[i])) bien = false;
-        COMPROBAR(bien, "ni Hainan/Topaz, ni APU, ni HD 5000-6000, ni 684C");
+        COMPROBAR(bien, "ni Hainan/Topaz, ni Raven, ni huecos de las APU, ni HD 5000-6000, ni 684C");
     }
     COMPROBAR(gcn_modelo_n(-1) == NULL && gcn_modelo_n(gcn_n_modelos()) == NULL, "gcn_modelo_n fuera de rango");
 

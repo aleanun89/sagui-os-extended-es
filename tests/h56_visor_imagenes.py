@@ -248,7 +248,7 @@ def main():
         time.sleep(0.5)
         a = janela(m.serial(), "Archivos")
         i = NOMES.index("mandelbrot.png")
-        m.clique(a["x"] + 146 + 120, a["y"] + 70 + 2 + i * 20 + 8, duplo=True)
+        m.clique(a["x"] + 146 + 120, a["y"] + 98 + 2 + i * 20 + 8, duplo=True)
         esperar(m, r"visor: aberto /imagenes/mandelbrot.png", 20, ini)
         verificar(True, "duplo clique numa .png no Archivos abre o visor")
     return 0

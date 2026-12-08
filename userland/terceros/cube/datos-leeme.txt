@@ -1,0 +1,26 @@
+Cube en SaguiOS: los datos del juego
+====================================
+
+Cube (Inicio > Juegos) es el motor y juego de Wouter van Oortmerssen (Aardappel), versión final de
+agosto de 2005. El CÓDIGO tiene licencia zlib y es libre. Los DATOS (mapas, texturas, modelos,
+sonidos y música) los hicieron decenas de autores y llevan condiciones propias: muchos solo
+permiten el uso no comercial, otros exigen no modificar o pedir permiso para redistribuir. Por eso
+los datos del paquete original NO van en git ni en las imágenes públicas del SaguiOS.
+
+El lanzador busca una carpeta con data/newchars.png y packages/ dentro de cada subcarpeta de /jogos
+(y de jogos/ de los discos montados). Cómo conseguirla:
+
+  - Al compilar el sistema: tools/cube_datos.sh baja el paquete de agosto de 2005 (SourceForge,
+    proyecto «cube», con su suma SHA-256) y lo prepara en input_share/games/Cube, que el make
+    copia a /jogos/Cube. Es para uso propio: input_share no se publica (docs/input_share.md).
+  - O copie a mano esa carpeta (data/ y packages/ del juego) a /jogos/Cube desde el SaguiOS.
+
+Lo que SÍ es libre y puede ir a las imágenes públicas (docs/cube.md, docs/terceros.md): el código
+(zlib), ENet (MIT) y, preparado por nosotros, el «paquete libre»: texturas y sonidos del propio
+Aardappel (dominio público o de uso libre) y elementos de la interfaz dibujados para SaguiOS.
+
+La configuración (config.cfg), las partidas y las capturas se guardan en la misma carpeta del
+juego (la partición de juegos es de lectura y escritura).
+
+Teclas: las flechas o WASD para moverse, el ratón para mirar, clic izquierdo dispara, clic derecho
+salta, la rueda cambia de arma, Esc sale, la tecla de la izquierda del 1 («º») abre la consola.

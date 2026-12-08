@@ -69,6 +69,19 @@ segundo** (entrada e saída), cerca de 0,1 % de um processador de 2 GHz. Por iss
 | MS-DOS | `int 21h` (modo real) | Não há anéis: qualquer programa mexe em todo o hardware |
 | SaguiOS | só `int 0x80` | Não há `sysenter` no código do núcleo |
 
+### 1.8 Chamadas que não precisam do núcleo inteiro
+
+Entrar no núcleo tem dois custos: a mudança de anel e, com várias CPUs, esperar que as outras saiam do núcleo. Se o núcleo
+é protegido por uma única trava geral (capítulo 7, seção 1.5), cada chamada espera a sua vez mesmo quando não toca em
+nada compartilhado. Uma otimização comum é **responder na própria porta** as chamadas que cumprem três condições:
+
+- só leem dados que não mudam enquanto são lidos (a hora, o número do processo);
+- não bloqueiam, não acordam outro processo e não mudam o escalonamento;
+- não tocam a memória do programa: o resultado vai num registrador.
+
+Uma chamada que devolve os milissegundos desde o arranque cumpre as três. Escrever num pipe não: altera o pipe, pode pôr o
+processo para dormir e lê um buffer do programa. O capítulo 7 explica por que cada condição é necessária.
+
 ## 2. Como o SaguiOS faz
 
 - **GDT e IDT próprias.** `kernel/arch/gdt.c` define os segmentos do núcleo (anel 0) e de usuário (anel 3). Tem também a **TSS** de cada
@@ -86,6 +99,10 @@ segundo** (entrada e saída), cerca de 0,1 % de um processador de 2 GHz. Por iss
 - **Várias CPUs.** Cada CPU tem a sua TSS e entra pela mesma porta `0x80`: `tratar_interrupcao()` pega a trava geral
   (`kernel/nucleo/trava_geral.c`, decisão D165) ao entrar e a solta ao voltar ao modo usuário, de modo que o despachante continua
   sendo código de um só processador (capítulo 7).
+- **Caminho rápido sem a trava (D633).** `tratar_interrupcao()` (`kernel/arch/idt.c`) oferece a chamada a `sistema_rapida()`
+  (`kernel/nucleo/sistema.c`) antes de pegar a trava geral. Só a atende ali se for `SIS_TEMPO` (milissegundos desde o
+  arranque), `SIS_PID`, `SIS_HILO_ID` ou `SIS_CEDER` (ceder a CPU, e só se ninguém mais espera CPU). Senão segue o caminho de
+  sempre. Os números estão em `kernel/inc/abi.h`.
 - **libc e libsagui.** `userland/libc/posix.c` e `userland/libsagui/chamadas.c` colocam os números nos registradores.
 
 ![Anéis de proteção: núcleo no anel 0 e programas no anel 3, com a porta int 0x80](img/anillos.png)
@@ -109,7 +126,9 @@ kernel (anillo 0)    IDT, puerta 0x80         kernel/arch/idt.c -> tratar_interr
 - **Decisão: a chamada é `int 0x80`.** É o caminho mais simples de ler e depurar, e funciona em todos os i686. O contrato está em `kernel/inc/abi.h`.
 - **Decisão: uma TSS por CPU.** A decisão **D157** dá a cada processador a sua TSS, assim a pilha de núcleo é trocada em cada CPU sem interferir nas outras (`kernel/arch/gdt.c`).
 - **Decisão: os MSR não derrubam o núcleo.** A decisão **D092** lê os registradores especiais com segurança: se um MSR não existe, o monitor de hardware o informa em vez de cair.
-- **Limite: sem chamadas rápidas.** Sem `sysenter`, cada chamada paga a porta de interrupção completa. É um custo aceitável para um sistema educativo, e pode ser medido com o experimento abaixo.
+- **Limite: sem `sysenter`.** Cada chamada paga a porta de interrupção completa. O caminho rápido da D633 tira a trava, não a
+  porta: `int 0x80` continua sendo a via de entrada. É um custo aceitável para um sistema educativo, e pode ser medido com o
+  experimento abaixo.
 - **Limite: validação de ponteiros.** `usuario_ok` verifica o intervalo de cada ponteiro; não verifica o conteúdo, que é responsabilidade de cada chamada.
 
 ## 3. Experimento no SaguiOS
@@ -135,6 +154,7 @@ de registradores (EAX, EBX, ECX, EDX) para essa chamada com um exemplo concreto.
 4. Explique por que `eip -= 2` faz uma chamada bloqueada ser repetida.
 5. Uma IDT de 256 entradas de 8 bytes ocupa 2048 bytes. Quantas páginas de 4 KB ocupa? E se cada entrada ocupasse 16 bytes (como no modo de 64 bits)?
 6. Por que a porta `0x80` pode ser chamada a partir do anel 3 e as portas de exceção normalmente não? Explique qual campo da entrada controla isso.
+7. Por que `SIS_TEMPO` pode ser atendido na porta, sem a trava geral, e `SIS_ESCREVER` não?
 
 ## 5. Respostas
 
@@ -145,3 +165,6 @@ de registradores (EAX, EBX, ECX, EDX) para essa chamada com um exemplo concreto.
 4. O processador deixa o ponteiro de instrução em `int 0x80`, então, ao executar de novo a instrução, a chamada se repete. Recuar dois bytes é exatamente o tamanho de `int 0x80`.
 5. 256 × 8 = 2048 bytes, meia página (uma página, arredondando). Com 16 bytes por entrada seriam 4096 bytes: exatamente uma página. A diferença é pequena, mas mostra por que as tabelas de 64 bits crescem.
 6. O campo DPL (nível de privilégio da porta): a porta `0x80` tem DPL 3, então um programa de anel 3 pode usar `int 0x80`. As exceções têm DPL 0: um programa não pode disparar exceções à vontade.
+7. `SIS_TEMPO` só lê um contador que muda a cada tique e devolve um número: não toca a memória do programa, não espera e não
+   altera nada compartilhado. `SIS_ESCREVER` modifica o arquivo ou o pipe (estado compartilhado), pode pôr o processo para
+   dormir e lê um buffer da sua memória. Por isso precisa da trava geral e do caminho normal.

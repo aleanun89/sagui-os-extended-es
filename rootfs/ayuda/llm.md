@@ -1,12 +1,13 @@
 # IA local: `llm`
 
 `llm` ejecuta **modelos de lenguaje en este equipo**, sin red ni servidores: el motor es
-propio de SaguiOS (D380, desde la v8.5.4.4) y lee modelos GGUF. El primero que sabe ejecutar es **LFM3 1.7B**
-de Liquid AI (Q4_K_M, ~1 GB).
+propio de SaguiOS (D380, desde la v8.5.4.4) y lee modelos GGUF. Sabe ejecutar **LFM3 1.7B** de Liquid AI
+(Q4_K_M, ~1 GB) y, para equipos lentos, dos más pequeños (D616): **Qwen3.5 0.8B** (Q4_0, 563 MB, con
+herramientas) y **Gemma 3 270M** (Q8_0, 292 MB, el más rápido; solo texto).
 
 ## Qué hace falta
 
-- **Más de 1,8 GB de memoria.** Con menos, `llm` lo dice y no carga nada.
+- **Más de 1,5 GB de memoria.** Con menos, `llm` lo dice y no carga nada.
 - **Un modelo** (`.gguf`) en `/home/compartido/modelos` o en `~/modelos`. Los modelos nunca
   vienen con el sistema ni se guardan dentro de él: se bajan en Configuración > IA o se copian
   ahí desde un pendrive.
@@ -25,7 +26,8 @@ Cuando las dos cosas se cumplen, el escritorio muestra el logo **IA Powered** ab
 ## Bajar modelos
 
 En **Configuración > IA > IA local: modelos** está la lista de modelos que se pueden bajar
-(LFM3 1.7B y LFM3-VL 2B en Q4_K_M, Q4_0 y Q8_0, y el proyector de imágenes del VL): elige uno y
+(LFM3 1.7B y LFM3-VL 2B en Q4_K_M, Q4_0 y Q8_0, el proyector de imágenes del VL, Qwen3.5 0.8B y
+Gemma 3 270M): elige uno y
 pulsa **Descargar**; la barra enseña el avance. **Usar este modelo** lo deja como el activo. Lo
 mismo en el terminal:
 
@@ -37,6 +39,11 @@ La descarga va por HTTPS desde Hugging Face, comprueba antes que haya sitio en e
 final la **suma SHA-256** (si no coincide, borra lo bajado). Si se corta (o la cancelas), lo bajado
 se queda en `NOMBRE.gguf.parte` y la próxima vez **sigue desde ahí**. Los Q8_0 aún no caben en la
 memoria de `llm` (hará falta otra fase). La lista está en `/etc/ia/modelos.lista`.
+
+**Licencias.** LFM3 usa la LFM Open License y Qwen3.5 la Apache-2.0. **Gemma 3** usa los *Gemma Terms
+of Use* de Google, que no son una licencia libre: antes de bajarlo, Configuración enseña el aviso con
+el enlace (https://ai.google.dev/gemma/terms) y hay que pulsar **Descargar** otra vez para aceptarlos;
+en el terminal, `ia descargar gemma-3-270m-it-q8_0 --acepto-licencia`. Ningún modelo viene con SaguiOS.
 
 ## Imágenes (modelos VL)
 

@@ -8,2535 +8,2925 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: userland/programas/configuracion.c:64
+#: userland/programas/configuracion.c:77
 msgid "Degradado"
 msgstr ""
 
-#: userland/programas/configuracion.c:64
+#: userland/programas/configuracion.c:77
 msgid "Centrado"
 msgstr ""
 
-#: userland/programas/configuracion.c:64
+#: userland/programas/configuracion.c:77
 msgid "Ajustado"
 msgstr ""
 
-#: userland/programas/configuracion.c:64
+#: userland/programas/configuracion.c:77
 msgid "Rellenar"
 msgstr ""
 
-#: userland/programas/configuracion.c:64
+#: userland/programas/configuracion.c:77
 msgid "Estirado"
 msgstr ""
 
-#: userland/programas/configuracion.c:64
+#: userland/programas/configuracion.c:77
 msgid "Mosaico"
 msgstr ""
 
-#: userland/programas/configuracion.c:103
+#: userland/programas/configuracion.c:126
 msgid "Verde"
 msgstr ""
 
-#: userland/programas/configuracion.c:103
+#: userland/programas/configuracion.c:126
 msgid "Verde claro"
 msgstr ""
 
-#: userland/programas/configuracion.c:103 userland/programas/configuracion.c:4265
+#: userland/programas/configuracion.c:126 userland/programas/configuracion.c:4831
 msgid "Azul"
 msgstr ""
 
-#: userland/programas/configuracion.c:103
+#: userland/programas/configuracion.c:126
 msgid "Azul marino"
 msgstr ""
 
-#: userland/programas/configuracion.c:104
+#: userland/programas/configuracion.c:127
 msgid "Cian"
 msgstr ""
 
-#: userland/programas/configuracion.c:104
+#: userland/programas/configuracion.c:127
 msgid "Turquesa"
 msgstr ""
 
-#: userland/programas/configuracion.c:104
+#: userland/programas/configuracion.c:127
 msgid "Rojo"
 msgstr ""
 
-#: userland/programas/configuracion.c:104
+#: userland/programas/configuracion.c:127
 msgid "Naranja"
 msgstr ""
 
-#: userland/programas/configuracion.c:105
+#: userland/programas/configuracion.c:128
 msgid "Ámbar"
 msgstr ""
 
-#: userland/programas/configuracion.c:105
+#: userland/programas/configuracion.c:128
 msgid "Marrón"
 msgstr ""
 
-#: userland/programas/configuracion.c:105
+#: userland/programas/configuracion.c:128
 msgid "Violeta"
 msgstr ""
 
-#: userland/programas/configuracion.c:105
+#: userland/programas/configuracion.c:128
 msgid "Rosa"
 msgstr ""
 
-#: userland/programas/configuracion.c:106
+#: userland/programas/configuracion.c:129
 msgid "Rosa claro"
 msgstr ""
 
-#: userland/programas/configuracion.c:106
+#: userland/programas/configuracion.c:129
 msgid "Gris"
 msgstr ""
 
-#: userland/programas/configuracion.c:106 userland/programas/configuracion.c:4866
+#: userland/programas/configuracion.c:129 userland/programas/configuracion.c:5968
 msgid "Grafito"
 msgstr ""
 
-#: userland/programas/configuracion.c:106 userland/programas/configuracion.c:4265
+#: userland/programas/configuracion.c:129 userland/programas/configuracion.c:4831
 msgid "Negro"
 msgstr ""
 
-#: userland/programas/configuracion.c:190
+#: userland/programas/configuracion.c:214
 msgid "guardar la configuración de las pantallas"
 msgstr ""
 
-#: userland/programas/configuracion.c:631
+#: userland/programas/configuracion.c:683
 msgid "cambiar la zona horaria del sistema"
 msgstr ""
 
-#: userland/programas/configuracion.c:816
+#: userland/programas/configuracion.c:1160
 msgid "activo (la GPU copia y rellena)"
 msgstr ""
 
-#: userland/programas/configuracion.c:817
+#: userland/programas/configuracion.c:1161
 msgid "apagado a mano (la CPU hace todo)"
 msgstr ""
 
-#: userland/programas/configuracion.c:818
+#: userland/programas/configuracion.c:1162
 msgid "apagado por el vigilante: la GPU no respondió"
 msgstr ""
 
-#: userland/programas/configuracion.c:819
+#: userland/programas/configuracion.c:1163
 msgid "desactivado (la CPU hace todo)"
 msgstr ""
 
-#: userland/programas/configuracion.c:820
+#: userland/programas/configuracion.c:1164
 msgid "CPU (sin acelerador o la autoprueba falló)"
 msgstr ""
 
-#: userland/programas/configuracion.c:826
+#: userland/programas/configuracion.c:1170
 msgid "disponible, sin probar (se prueba con el primer uso)"
 msgstr ""
 
-#: userland/programas/configuracion.c:827 userland/programas/configuracion.c:2780
+#: userland/programas/configuracion.c:1171 userland/programas/configuracion.c:3202
 msgid "activo"
 msgstr ""
 
-#: userland/programas/configuracion.c:828
+#: userland/programas/configuracion.c:1172
 msgid "falló: SaguiGL va por software"
 msgstr ""
 
-#: userland/programas/configuracion.c:829
+#: userland/programas/configuracion.c:1173
 msgid "apagado (SaguiGL por software)"
 msgstr ""
 
-#: userland/programas/configuracion.c:830
+#: userland/programas/configuracion.c:1174
 msgid "desactivado en el arranque (software)"
 msgstr ""
 
-#: userland/programas/configuracion.c:831
+#: userland/programas/configuracion.c:1175
 msgid "sin driver 3D para esta tarjeta (software)"
 msgstr ""
 
-#: userland/programas/configuracion.c:1613 userland/programas/configuracion.c:1622 userland/programas/configuracion.c:5172
+#: userland/programas/configuracion.c:2035 userland/programas/configuracion.c:2044 userland/programas/configuracion.c:6277
 msgid "Aplicar"
 msgstr ""
 
-#: userland/programas/configuracion.c:1622
+#: userland/programas/configuracion.c:2044
 msgid "Aplicar y guardar"
 msgstr ""
 
-#: userland/programas/configuracion.c:1628
+#: userland/programas/configuracion.c:2050
 msgid "Extender"
 msgstr ""
 
-#: userland/programas/configuracion.c:1628
+#: userland/programas/configuracion.c:2050
 msgid "Espejo"
 msgstr ""
 
-#: userland/programas/configuracion.c:1633 userland/programas/configuracion.c:3667 userland/programas/configuracion.c:3755
+#: userland/programas/configuracion.c:2055 userland/programas/configuracion.c:4233 userland/programas/configuracion.c:4321
 msgid "Silenciar"
 msgstr ""
 
-#: userland/programas/configuracion.c:1640
+#: userland/programas/configuracion.c:2062
 msgid "Plano"
 msgstr ""
 
-#: userland/programas/configuracion.c:1640
+#: userland/programas/configuracion.c:2062
 msgid "Graves"
 msgstr ""
 
-#: userland/programas/configuracion.c:1641
+#: userland/programas/configuracion.c:2063
 msgid "Voz"
 msgstr ""
 
-#: userland/programas/configuracion.c:1641
+#: userland/programas/configuracion.c:2063
 msgid "Agudos"
 msgstr ""
 
-#: userland/programas/configuracion.c:1647
+#: userland/programas/configuracion.c:2069
 msgid "Centro"
 msgstr ""
 
-#: userland/programas/configuracion.c:1648
+#: userland/programas/configuracion.c:2070
 msgid "Probar izq."
 msgstr ""
 
-#: userland/programas/configuracion.c:1648
+#: userland/programas/configuracion.c:2070
 msgid "Probar der."
 msgstr ""
 
-#: userland/programas/configuracion.c:1653 userland/programas/configuracion.c:3727 userland/programas/configuracion.c:3866
+#: userland/programas/configuracion.c:2075 userland/programas/configuracion.c:4293 userland/programas/configuracion.c:4432
 msgid "Silenciar micrófono"
 msgstr ""
 
-#: userland/programas/configuracion.c:1732
+#: userland/programas/configuracion.c:2154
 msgid "Para documentos"
 msgstr ""
 
-#: userland/programas/configuracion.c:1733
+#: userland/programas/configuracion.c:2155
 msgid "Para títulos"
 msgstr ""
 
-#: userland/programas/configuracion.c:1734
+#: userland/programas/configuracion.c:2156
 msgid "Quitar"
 msgstr ""
 
-#: userland/programas/configuracion.c:1735
+#: userland/programas/configuracion.c:2157
 msgid "Instalar fuentes..."
 msgstr ""
 
-#: userland/programas/configuracion.c:1807
+#: userland/programas/configuracion.c:2229
 msgid "No hay fuentes instaladas."
 msgstr ""
 
-#: userland/programas/configuracion.c:1810
+#: userland/programas/configuracion.c:2232
 #, c-format
 msgid "Se buscan ficheros .otf y .ttf en %s y en %s."
 msgstr ""
 
-#: userland/programas/configuracion.c:1813
+#: userland/programas/configuracion.c:2235
 msgid "Las de Typodermic (CC0) vienen en la partición SAGUI-APPS."
 msgstr ""
 
-#: userland/programas/configuracion.c:1817
+#: userland/programas/configuracion.c:2239
 #, c-format
 msgid "%d fuentes (%s, %s)"
 msgstr ""
 
-#: userland/programas/configuracion.c:1825
+#: userland/programas/configuracion.c:2247
 msgid "No se pudo cargar esta fuente."
 msgstr ""
 
-#: userland/programas/configuracion.c:1826
+#: userland/programas/configuracion.c:2248
 #, c-format
 msgid "Documentos: %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:1826 userland/programas/configuracion.c:1828
+#: userland/programas/configuracion.c:2248 userland/programas/configuracion.c:2250
 msgid "(ninguna)"
 msgstr ""
 
-#: userland/programas/configuracion.c:1828
+#: userland/programas/configuracion.c:2250
 #, c-format
 msgid "Títulos:     %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:1847
+#: userland/programas/configuracion.c:2269
 msgid "Modelo por omisión"
 msgstr ""
 
-#: userland/programas/configuracion.c:1847 userland/programas/configuracion.c:1860 userland/programas/configuracion.c:4866
+#: userland/programas/configuracion.c:2269 userland/programas/configuracion.c:2282 userland/programas/configuracion.c:5968
 msgid "Terminal"
 msgstr ""
 
-#: userland/programas/configuracion.c:1847 userland/programas/configuracion.c:1861
+#: userland/programas/configuracion.c:2269 userland/programas/configuracion.c:2283
 msgid "Chat"
 msgstr ""
 
-#: userland/programas/configuracion.c:1847 userland/programas/configuracion.c:1862
+#: userland/programas/configuracion.c:2269 userland/programas/configuracion.c:2284
 msgid "Mico"
 msgstr ""
 
-#: userland/programas/configuracion.c:1856
+#: userland/programas/configuracion.c:2278 userland/programas/configuracion.c:5145 userland/programas/configuracion.c:5893
 msgid "Guardar"
 msgstr ""
 
-#: userland/programas/configuracion.c:1857
+#: userland/programas/configuracion.c:2279
 msgid "Cargar modelos"
 msgstr ""
 
-#: userland/programas/configuracion.c:1859
+#: userland/programas/configuracion.c:2281
 msgid "General"
 msgstr ""
 
-#: userland/programas/configuracion.c:1879
+#: userland/programas/configuracion.c:2301
 msgid "  (actual)"
 msgstr ""
 
-#: userland/programas/configuracion.c:1879
+#: userland/programas/configuracion.c:2301
 msgid "  (al reiniciar)"
 msgstr ""
 
-#: userland/programas/configuracion.c:1889
+#: userland/programas/configuracion.c:2311
 #, c-format
 msgid "Principal: %u"
 msgstr ""
 
-#: userland/programas/configuracion.c:1890
+#: userland/programas/configuracion.c:2312
 #, c-format
 msgid "Lado: %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:1890
+#: userland/programas/configuracion.c:2312
 msgid "abajo"
 msgstr ""
 
-#: userland/programas/configuracion.c:1890 userland/programas/configuracion.c:3686
+#: userland/programas/configuracion.c:2312 userland/programas/configuracion.c:4252
 msgid "derecha"
 msgstr ""
 
-#: userland/programas/configuracion.c:1891
+#: userland/programas/configuracion.c:2313
 #, c-format
 msgid "Resolución de: pantalla %d"
 msgstr ""
 
-#: userland/programas/configuracion.c:1944
+#: userland/programas/configuracion.c:2366
 msgid "Aplicado. /home no es persistente: no se recordará al reiniciar."
 msgstr ""
 
-#: userland/programas/configuracion.c:1945
+#: userland/programas/configuracion.c:2367
 #, c-format
 msgid "Aplicado, pero no se pudo guardar: %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:1946
+#: userland/programas/configuracion.c:2368
 msgid "Aplicado y guardado en /home/.config/sagui.conf."
 msgstr ""
 
-#: userland/programas/configuracion.c:1959 userland/programas/configuracion.c:2037
+#: userland/programas/configuracion.c:2381 userland/programas/configuracion.c:2459
 msgid "Activar y arrancar"
 msgstr ""
 
-#: userland/programas/configuracion.c:1960
+#: userland/programas/configuracion.c:2382
 msgid "Reiniciar"
 msgstr ""
 
-#: userland/programas/configuracion.c:1961
+#: userland/programas/configuracion.c:2383
 msgid "Fijar contraseña"
 msgstr ""
 
-#: userland/programas/configuracion.c:1965
+#: userland/programas/configuracion.c:2387 userland/programas/configuracion.c:5127
 msgid "Desconectar"
 msgstr ""
 
-#: userland/programas/configuracion.c:2033
+#: userland/programas/configuracion.c:2455
 #, c-format
 msgid "%s - hace %u:%02u%s"
 msgstr ""
 
-#: userland/programas/configuracion.c:2033
+#: userland/programas/configuracion.c:2455
 msgid " - solo ver"
 msgstr ""
 
-#: userland/programas/configuracion.c:2037
+#: userland/programas/configuracion.c:2459
 msgid "Desactivar y parar"
 msgstr ""
 
-#: userland/programas/configuracion.c:2038
+#: userland/programas/configuracion.c:2460
 msgid "Solo ver: sí"
 msgstr ""
 
-#: userland/programas/configuracion.c:2038
+#: userland/programas/configuracion.c:2460
 msgid "Solo ver: no"
 msgstr ""
 
-#: userland/programas/configuracion.c:2039
+#: userland/programas/configuracion.c:2461
 msgid "Escuchar: red local (sin cifrar)"
 msgstr ""
 
-#: userland/programas/configuracion.c:2039
+#: userland/programas/configuracion.c:2461
 msgid "Escuchar: solo esta máquina (por SSH)"
 msgstr ""
 
-#: userland/programas/configuracion.c:2062
+#: userland/programas/configuracion.c:2484
 msgid "Sin permisos de administrador no se puede cambiar el escritorio remoto."
 msgstr ""
 
-#: userland/programas/configuracion.c:2073
+#: userland/programas/configuracion.c:2495
 msgid "configurar el escritorio remoto (servidor VNC)"
 msgstr ""
 
-#: userland/programas/configuracion.c:2080
+#: userland/programas/configuracion.c:2502
 msgid "Escritorio remoto desactivado y parado."
 msgstr ""
 
-#: userland/programas/configuracion.c:2082
+#: userland/programas/configuracion.c:2504
 msgid "Antes de activarlo, pon una contraseña (nadie podría entrar sin ella)."
 msgstr ""
 
-#: userland/programas/configuracion.c:2086
+#: userland/programas/configuracion.c:2508
 msgid "Escritorio remoto activado: arrancará solo y ya está en marcha."
 msgstr ""
 
-#: userland/programas/configuracion.c:2086
+#: userland/programas/configuracion.c:2508
 msgid "Activado, pero no se pudo iniciar (mira /logs/vncd.log)."
 msgstr ""
 
-#: userland/programas/configuracion.c:2089
+#: userland/programas/configuracion.c:2511
 msgid "Servicio reiniciado."
 msgstr ""
 
-#: userland/programas/configuracion.c:2089
+#: userland/programas/configuracion.c:2511
 msgid "No se pudo reiniciar (¿está activado?)."
 msgstr ""
 
-#: userland/programas/configuracion.c:2091
+#: userland/programas/configuracion.c:2513
 msgid "Escribe la contraseña en el cuadro."
 msgstr ""
 
-#: userland/programas/configuracion.c:2096
+#: userland/programas/configuracion.c:2518
 #, c-format
 msgid "Contraseña fijada%s."
 msgstr ""
 
-#: userland/programas/configuracion.c:2096
+#: userland/programas/configuracion.c:2518
 msgid " (solo cuentan los 8 primeros caracteres)"
 msgstr ""
 
-#: userland/programas/configuracion.c:2099
+#: userland/programas/configuracion.c:2521
 msgid "No se pudo fijar la contraseña."
 msgstr ""
 
-#: userland/programas/configuracion.c:2107
+#: userland/programas/configuracion.c:2529
 #, c-format
 msgid "Guardado: %s%s."
 msgstr ""
 
-#: userland/programas/configuracion.c:2107
+#: userland/programas/configuracion.c:2529
 msgid " (servicio reiniciado)"
 msgstr ""
 
-#: userland/programas/configuracion.c:2109
+#: userland/programas/configuracion.c:2531
 msgid "No se pudo guardar la opción."
 msgstr ""
 
-#: userland/programas/configuracion.c:2116
+#: userland/programas/configuracion.c:2538
 msgid "Elige a alguien de la lista."
 msgstr ""
 
-#: userland/programas/configuracion.c:2117
+#: userland/programas/configuracion.c:2539
 msgid "desconectar a alguien del escritorio remoto"
 msgstr ""
 
-#: userland/programas/configuracion.c:2121
+#: userland/programas/configuracion.c:2543
 msgid "Sesión desconectada."
 msgstr ""
 
-#: userland/programas/configuracion.c:2121
+#: userland/programas/configuracion.c:2543
 msgid "No se pudo desconectar."
 msgstr ""
 
-#: userland/programas/configuracion.c:2128
+#: userland/programas/configuracion.c:2550
 msgid "Servidor de escritorio remoto (VNC)"
 msgstr ""
 
-#: userland/programas/configuracion.c:2129
+#: userland/programas/configuracion.c:2551
 #, c-format
 msgid "Servicio vncd: %s%s, puerto %d, arranque automático: %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:2129
+#: userland/programas/configuracion.c:2551
 msgid "en marcha"
 msgstr ""
 
-#: userland/programas/configuracion.c:2129
+#: userland/programas/configuracion.c:2551
 msgid "parado"
 msgstr ""
 
-#: userland/programas/configuracion.c:2130
+#: userland/programas/configuracion.c:2552
 msgid " (iniciando)"
 msgstr ""
 
-#: userland/programas/configuracion.c:2130 userland/programas/configuracion.c:2864 userland/programas/configuracion.c:4346
+#: userland/programas/configuracion.c:2552 userland/programas/configuracion.c:3286 userland/programas/configuracion.c:4925
 msgid "sí"
 msgstr ""
 
-#: userland/programas/configuracion.c:2130 userland/programas/configuracion.c:2864
+#: userland/programas/configuracion.c:2552 userland/programas/configuracion.c:3286
 msgid "no"
 msgstr ""
 
-#: userland/programas/configuracion.c:2133
+#: userland/programas/configuracion.c:2555
 #, c-format
 msgid "Contraseña (como mucho 8 caracteres): %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:2133
+#: userland/programas/configuracion.c:2555
 msgid "ya hay una puesta"
 msgstr ""
 
-#: userland/programas/configuracion.c:2133
+#: userland/programas/configuracion.c:2555
 msgid "SIN PONER"
 msgstr ""
 
-#: userland/programas/configuracion.c:2139
+#: userland/programas/configuracion.c:2561
 #, c-format
 msgid "Conectados ahora: %d"
 msgstr ""
 
-#: userland/programas/configuracion.c:2145
+#: userland/programas/configuracion.c:2567
 msgid "«Solo esta máquina»: se entra por un túnel SSH (ssh -L 5900:localhost:5900 root@IP) y el tráfico va cifrado. «Red local» deja entrar sin túnel, pero el tráfico VNC no se cifra. Mientras haya alguien conectado se ve una ventana «Escritorio remoto» en la barra de tareas."
 msgstr ""
 
-#: userland/programas/configuracion.c:2159
+#: userland/programas/configuracion.c:2581
 msgid "Buscar joystick"
 msgstr ""
 
-#: userland/programas/configuracion.c:2160
+#: userland/programas/configuracion.c:2582
 msgid "Calibrar puerto"
 msgstr ""
 
-#: userland/programas/configuracion.c:2161
+#: userland/programas/configuracion.c:2583
 msgid "Calibración automática"
 msgstr ""
 
-#: userland/programas/configuracion.c:2219
+#: userland/programas/configuracion.c:2641
 msgid "No se ha movido ningún eje: la calibración no cambia."
 msgstr ""
 
-#: userland/programas/configuracion.c:2232
+#: userland/programas/configuracion.c:2654
 msgid "El joystick del puerto de juegos ha desaparecido."
 msgstr ""
 
-#: userland/programas/configuracion.c:2251
+#: userland/programas/configuracion.c:2673
 msgid "Ahora suelta el joystick en el centro..."
 msgstr ""
 
-#: userland/programas/configuracion.c:2253
+#: userland/programas/configuracion.c:2675
 #, c-format
 msgid "Mueve el joystick hasta las cuatro esquinas, varias veces (%d s)"
 msgstr ""
 
-#: userland/programas/configuracion.c:2284
+#: userland/programas/configuracion.c:2706
 msgid "Mandos y joysticks conectados"
 msgstr ""
 
-#: userland/programas/configuracion.c:2286
+#: userland/programas/configuracion.c:2708
 msgid "Ninguno (USB, Xbox 360 o puerto de juegos)."
 msgstr ""
 
-#: userland/programas/configuracion.c:2288
+#: userland/programas/configuracion.c:2710
 msgid "El joystick del puerto de juegos (0x201) se busca al arrancar y con «Buscar»."
 msgstr ""
 
-#: userland/programas/configuracion.c:2293
+#: userland/programas/configuracion.c:2715
 msgid "Prueba en vivo"
 msgstr ""
 
-#: userland/programas/configuracion.c:2295
+#: userland/programas/configuracion.c:2717
 #, c-format
 msgid "%s, %04x:%04x: %u ejes, %u botones, %u hats"
 msgstr ""
 
-#: userland/programas/configuracion.c:2297
+#: userland/programas/configuracion.c:2719
 #, c-format
 msgid "%s: %u ejes, %u botones, %u hats"
 msgstr ""
 
-#: userland/programas/configuracion.c:2302
+#: userland/programas/configuracion.c:2724
 msgid "Stick izq."
 msgstr ""
 
-#: userland/programas/configuracion.c:2302
+#: userland/programas/configuracion.c:2724
 msgid "Stick der."
 msgstr ""
 
-#: userland/programas/configuracion.c:2302
+#: userland/programas/configuracion.c:2724
 msgid "Gatillos"
 msgstr ""
 
-#: userland/programas/configuracion.c:2318
+#: userland/programas/configuracion.c:2740
 #, c-format
 msgid "Ejes %d y %d"
 msgstr ""
 
-#: userland/programas/configuracion.c:2319
+#: userland/programas/configuracion.c:2741
 #, c-format
 msgid "Eje %d"
 msgstr ""
 
-#: userland/programas/configuracion.c:2324
+#: userland/programas/configuracion.c:2746
 msgid "Botones:"
 msgstr ""
 
-#: userland/programas/configuracion.c:2335
+#: userland/programas/configuracion.c:2757
 #, c-format
 msgid "Hat %d"
 msgstr ""
 
-#: userland/programas/configuracion.c:2343
+#: userland/programas/configuracion.c:2765
 msgid "Tiempos (us):"
 msgstr ""
 
-#: userland/programas/configuracion.c:2348
+#: userland/programas/configuracion.c:2770
 #, c-format
 msgid "Calibración %s: X %u-%u-%u, Y %u-%u-%u us"
 msgstr ""
 
-#: userland/programas/configuracion.c:2348
+#: userland/programas/configuracion.c:2770
 msgid "guardada"
 msgstr ""
 
-#: userland/programas/configuracion.c:2348
+#: userland/programas/configuracion.c:2770
 msgid "automática"
 msgstr ""
 
-#: userland/programas/configuracion.c:2362
+#: userland/programas/configuracion.c:2784
 msgid "Hay un joystick en el puerto de juegos."
 msgstr ""
 
-#: userland/programas/configuracion.c:2362
+#: userland/programas/configuracion.c:2784
 msgid "No hay joystick en el puerto de juegos."
 msgstr ""
 
-#: userland/programas/configuracion.c:2368
+#: userland/programas/configuracion.c:2790
 msgid "No hay joystick en el puerto de juegos: pulsa «Buscar joystick»."
 msgstr ""
 
-#: userland/programas/configuracion.c:2373
+#: userland/programas/configuracion.c:2795
 msgid "Mueve el joystick hasta las cuatro esquinas, varias veces (6 s)"
 msgstr ""
 
-#: userland/programas/configuracion.c:2398
+#: userland/programas/configuracion.c:2820
 msgid "Nueva cuenta..."
 msgstr ""
 
-#: userland/programas/configuracion.c:2399
+#: userland/programas/configuracion.c:2821
 msgid "Cambiar la contraseña..."
 msgstr ""
 
-#: userland/programas/configuracion.c:2400
+#: userland/programas/configuracion.c:2822
 msgid "Cambiar el nombre..."
 msgstr ""
 
-#: userland/programas/configuracion.c:2401
+#: userland/programas/configuracion.c:2823
 msgid "Administrador: sí / no"
 msgstr ""
 
-#: userland/programas/configuracion.c:2402
+#: userland/programas/configuracion.c:2824
 msgid "Borrar la cuenta..."
 msgstr ""
 
-#: userland/programas/configuracion.c:2409
+#: userland/programas/configuracion.c:2831
 msgid " (administrador)"
 msgstr ""
 
-#: userland/programas/configuracion.c:2424
+#: userland/programas/configuracion.c:2846
 msgid "Cuentas de usuario de este ordenador"
 msgstr ""
 
-#: userland/programas/configuracion.c:2428
+#: userland/programas/configuracion.c:2850
 msgid "Cada cuenta tiene su carpeta /home/<nombre>, con su configuración."
 msgstr ""
 
-#: userland/programas/configuracion.c:2429
+#: userland/programas/configuracion.c:2851
 msgid "La cuenta principal (sagui) sigue usando /home."
 msgstr ""
 
-#: userland/programas/configuracion.c:2430
+#: userland/programas/configuracion.c:2852
 msgid "Un administrador autoriza los cambios del sistema con su propia contraseña."
 msgstr ""
 
-#: userland/programas/configuracion.c:2431
+#: userland/programas/configuracion.c:2853
 msgid "Los cambios piden permisos de administrador."
 msgstr ""
 
-#: userland/programas/configuracion.c:2433
+#: userland/programas/configuracion.c:2855
 msgid "Aviso: /home no guarda dueños (FAT32): no se pueden crear cuentas."
 msgstr ""
 
-#: userland/programas/configuracion.c:2440
+#: userland/programas/configuracion.c:2862
 msgid "administrar las cuentas de usuario"
 msgstr ""
 
-#: userland/programas/configuracion.c:2442
+#: userland/programas/configuracion.c:2864
 msgid "No se concedieron los permisos de administrador."
 msgstr ""
 
-#: userland/programas/configuracion.c:2449
+#: userland/programas/configuracion.c:2871
 msgid "No se puede: es una cuenta del sistema, la principal o la de esta sesión."
 msgstr ""
 
-#: userland/programas/configuracion.c:2450
+#: userland/programas/configuracion.c:2872
 msgid "Ya hay una cuenta (o una carpeta en /home) con ese nombre."
 msgstr ""
 
-#: userland/programas/configuracion.c:2451
+#: userland/programas/configuracion.c:2873
 msgid "/home no guarda dueños ni permisos (FAT32): no se pueden crear cuentas."
 msgstr ""
 
-#: userland/programas/configuracion.c:2452
+#: userland/programas/configuracion.c:2874
 msgid "Nombre o contraseña no válidos (contraseña: al menos 4 caracteres)."
 msgstr ""
 
-#: userland/programas/configuracion.c:2453 userland/programas/configuracion.c:2597 userland/programas/configuracion.c:3382 userland/programas/configuracion.c:3542
+#: userland/programas/configuracion.c:2875 userland/programas/configuracion.c:3019 userland/programas/configuracion.c:3769 userland/programas/configuracion.c:3876
 #, c-format
 msgid "No se pudo: %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:2461
+#: userland/programas/configuracion.c:2883
 msgid "Contraseña (vacía = sin contraseña; al menos 4 caracteres):"
 msgstr ""
 
-#: userland/programas/configuracion.c:2462
+#: userland/programas/configuracion.c:2884
 msgid "Contraseña nueva (al menos 4 caracteres):"
 msgstr ""
 
-#: userland/programas/configuracion.c:2465
+#: userland/programas/configuracion.c:2887
 msgid "Repite la contraseña:"
 msgstr ""
 
-#: userland/programas/configuracion.c:2467
+#: userland/programas/configuracion.c:2889 userland/programas/configuracion.c:5078
 msgid "Las dos contraseñas no coinciden."
 msgstr ""
 
-#: userland/programas/configuracion.c:2473
+#: userland/programas/configuracion.c:2895
 msgid "Nueva cuenta"
 msgstr ""
 
-#: userland/programas/configuracion.c:2475
+#: userland/programas/configuracion.c:2897
 msgid "Nombre de la cuenta (minúsculas, números, _ y -):"
 msgstr ""
 
-#: userland/programas/configuracion.c:2476
+#: userland/programas/configuracion.c:2898
 msgid "Nombre no válido: minúsculas, números, _ y -, hasta 31."
 msgstr ""
 
-#: userland/programas/configuracion.c:2477
+#: userland/programas/configuracion.c:2899
 msgid "Nombre completo o descripción (opcional):"
 msgstr ""
 
-#: userland/programas/configuracion.c:2479
+#: userland/programas/configuracion.c:2901
 msgid ""
 "¿Será administrador?\n"
 "(Podrá autorizar cambios del sistema con su contraseña.)"
 msgstr ""
 
-#: userland/programas/configuracion.c:2485
+#: userland/programas/configuracion.c:2907
 msgid "Cuenta creada. Puede entrar desde «Cerrar sesión» o al reiniciar."
 msgstr ""
 
-#: userland/programas/configuracion.c:2492
+#: userland/programas/configuracion.c:2914
 msgid "Cambiar la contraseña"
 msgstr ""
 
-#: userland/programas/configuracion.c:2498
+#: userland/programas/configuracion.c:2920
 msgid "Contraseña cambiada."
 msgstr ""
 
-#: userland/programas/configuracion.c:2505
+#: userland/programas/configuracion.c:2927
 msgid "Cambiar el nombre"
 msgstr ""
 
-#: userland/programas/configuracion.c:2505
+#: userland/programas/configuracion.c:2927
 msgid "Nombre nuevo de la cuenta (su carpeta cambia con él):"
 msgstr ""
 
-#: userland/programas/configuracion.c:2511
+#: userland/programas/configuracion.c:2933
 msgid "Nombre cambiado."
 msgstr ""
 
-#: userland/programas/configuracion.c:2521
+#: userland/programas/configuracion.c:2943
 msgid "Ya no es administrador."
 msgstr ""
 
-#: userland/programas/configuracion.c:2521
+#: userland/programas/configuracion.c:2943
 msgid "Ahora es administrador."
 msgstr ""
 
-#: userland/programas/configuracion.c:2528
+#: userland/programas/configuracion.c:2950
 #, c-format
 msgid ""
 "¿Borrar la cuenta %s?\n"
 "Ya no podrá entrar."
 msgstr ""
 
-#: userland/programas/configuracion.c:2529 userland/programas/configuracion.c:2531
+#: userland/programas/configuracion.c:2951 userland/programas/configuracion.c:2953
 msgid "Borrar la cuenta"
 msgstr ""
 
-#: userland/programas/configuracion.c:2530
+#: userland/programas/configuracion.c:2952
 #, c-format
 msgid ""
 "¿Borrar también su carpeta /home/%s con todos sus archivos?\n"
 "(No = se conservan.)"
 msgstr ""
 
-#: userland/programas/configuracion.c:2538
+#: userland/programas/configuracion.c:2960
 msgid "Cuenta y carpeta borradas."
 msgstr ""
 
-#: userland/programas/configuracion.c:2538
+#: userland/programas/configuracion.c:2960
 msgid "Cuenta borrada; su carpeta se conserva."
 msgstr ""
 
-#: userland/programas/configuracion.c:2549
+#: userland/programas/configuracion.c:2971
 msgid "Elige una cuenta de la lista."
 msgstr ""
 
-#: userland/programas/configuracion.c:2588
+#: userland/programas/configuracion.c:3010
 msgid "BIOS (sin tocar)"
 msgstr ""
 
-#: userland/programas/configuracion.c:2588
+#: userland/programas/configuracion.c:3010
 msgid "bajo"
 msgstr ""
 
-#: userland/programas/configuracion.c:2588
+#: userland/programas/configuracion.c:3010
 msgid "alto"
 msgstr ""
 
-#: userland/programas/configuracion.c:2588
+#: userland/programas/configuracion.c:3010
 msgid "automático"
 msgstr ""
 
-#: userland/programas/configuracion.c:2588
+#: userland/programas/configuracion.c:3010
 msgid "manual"
 msgstr ""
 
-#: userland/programas/configuracion.c:2592
+#: userland/programas/configuracion.c:3014
 msgid "cambiar el modo de energía de la tarjeta"
 msgstr ""
 
-#: userland/programas/configuracion.c:2597
+#: userland/programas/configuracion.c:3019
 #, c-format
 msgid "Energía de la GPU: %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:2605
+#: userland/programas/configuracion.c:3027
 msgid "Energía: sin driver de energía para esta tarjeta (relojes y temperatura no se leen)."
 msgstr ""
 
-#: userland/programas/configuracion.c:2611
+#: userland/programas/configuracion.c:3033
 #, c-format
 msgid "Relojes: motor %s (BIOS %s), memoria %s (BIOS %s)%s"
 msgstr ""
 
-#: userland/programas/configuracion.c:2612
+#: userland/programas/configuracion.c:3034
 msgid "; sin leer: los de por defecto"
 msgstr ""
 
-#: userland/programas/configuracion.c:2614
+#: userland/programas/configuracion.c:3036
 #, c-format
 msgid "Temperatura de la tarjeta: %d °C"
 msgstr ""
 
-#: userland/programas/configuracion.c:2615
+#: userland/programas/configuracion.c:3037
 #, c-format
 msgid "Temperatura de la tarjeta: %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:2618
+#: userland/programas/configuracion.c:3040
 #, c-format
 msgid "; zonas del ACPI: %s %d °C"
 msgstr ""
 
-#: userland/programas/configuracion.c:2623
+#: userland/programas/configuracion.c:3045
 #, c-format
 msgid "VRAM usada por SaguiOS: unos %u de %u MB"
 msgstr ""
 
-#: userland/programas/configuracion.c:2626
+#: userland/programas/configuracion.c:3048
 #, c-format
 msgid "estado %d"
 msgstr ""
 
-#: userland/programas/configuracion.c:2627
+#: userland/programas/configuracion.c:3049
 msgid "relojes de la BIOS"
 msgstr ""
 
-#: userland/programas/configuracion.c:2628
+#: userland/programas/configuracion.c:3050
 #, c-format
 msgid "Energía: %s, %s%s"
 msgstr ""
 
-#: userland/programas/configuracion.c:2629
+#: userland/programas/configuracion.c:3051
 msgid " (bloqueado tras un fallo hasta reiniciar)"
 msgstr ""
 
-#: userland/programas/configuracion.c:2633
+#: userland/programas/configuracion.c:3055
 msgid "Cambiar modo"
 msgstr ""
 
-#: userland/programas/configuracion.c:2636
+#: userland/programas/configuracion.c:3058
 msgid "Cambiar los relojes en esta tarjeta está sin confirmar: «acel2d energia» como administrador."
 msgstr ""
 
-#: userland/programas/configuracion.c:2722
+#: userland/programas/configuracion.c:3144
 msgid "2D por la GPU"
 msgstr ""
 
-#: userland/programas/configuracion.c:2722
+#: userland/programas/configuracion.c:3144
 msgid "3D por la GPU"
 msgstr ""
 
-#: userland/programas/configuracion.c:2722
+#: userland/programas/configuracion.c:3144
 msgid "SDL 2 por la GPU"
 msgstr ""
 
-#: userland/programas/configuracion.c:2722
+#: userland/programas/configuracion.c:3144
 msgid "Disco: DMA y caché"
 msgstr ""
 
-#: userland/programas/configuracion.c:2723
+#: userland/programas/configuracion.c:3145
 msgid "Automático"
 msgstr ""
 
-#: userland/programas/configuracion.c:2723
+#: userland/programas/configuracion.c:3145
 msgid "Activado"
 msgstr ""
 
-#: userland/programas/configuracion.c:2723
+#: userland/programas/configuracion.c:3145
 msgid "Desactivado"
 msgstr ""
 
-#: userland/programas/configuracion.c:2741 userland/programas/configuracion.c:4673
+#: userland/programas/configuracion.c:3163 userland/programas/configuracion.c:5498
 msgid "Probar ahora"
 msgstr ""
 
-#: userland/programas/configuracion.c:2743
+#: userland/programas/configuracion.c:3165
 msgid "Mezcla en Sistema > Kernel: DMA y caché de disco con valores distintos."
 msgstr ""
 
-#: userland/programas/configuracion.c:2758
+#: userland/programas/configuracion.c:3180
 #, c-format
 msgid "Tarjeta: %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:2758
+#: userland/programas/configuracion.c:3180
 msgid "sin acelerador reconocido"
 msgstr ""
 
-#: userland/programas/configuracion.c:2762
+#: userland/programas/configuracion.c:3184
 #, c-format
 msgid "Memoria de vídeo: %u MB"
 msgstr ""
 
-#: userland/programas/configuracion.c:2764
+#: userland/programas/configuracion.c:3186
 #, c-format
 msgid " (la BIOS anuncia %u MB)"
 msgstr ""
 
-#: userland/programas/configuracion.c:2767
+#: userland/programas/configuracion.c:3189
 #, c-format
 msgid "Memoria de vídeo: %u MB (anunciada por la BIOS)"
 msgstr ""
 
-#: userland/programas/configuracion.c:2768
+#: userland/programas/configuracion.c:3190
 msgid "Memoria de vídeo: no informada"
 msgstr ""
 
-#: userland/programas/configuracion.c:2770
+#: userland/programas/configuracion.c:3192
 #, c-format
 msgid "; 3D: %u de %u MB usados"
 msgstr ""
 
-#: userland/programas/configuracion.c:2774
+#: userland/programas/configuracion.c:3196
 #, c-format
 msgid "2D (driver %s): %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:2776
+#: userland/programas/configuracion.c:3198
 #, c-format
 msgid "3D (driver %s): %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:2777
+#: userland/programas/configuracion.c:3199
 #, c-format
 msgid "; puntuación %u"
 msgstr ""
 
-#: userland/programas/configuracion.c:2780
+#: userland/programas/configuracion.c:3202
 msgid "no disponible"
 msgstr ""
 
-#: userland/programas/configuracion.c:2780
+#: userland/programas/configuracion.c:3202
 msgid "apagado (kconfig)"
 msgstr ""
 
-#: userland/programas/configuracion.c:2780
+#: userland/programas/configuracion.c:3202
 msgid "apagado a mano"
 msgstr ""
 
-#: userland/programas/configuracion.c:2780
+#: userland/programas/configuracion.c:3202
 msgid "falló"
 msgstr ""
 
-#: userland/programas/configuracion.c:2781
+#: userland/programas/configuracion.c:3203
 msgid "más lento que la CPU"
 msgstr ""
 
-#: userland/programas/configuracion.c:2782
+#: userland/programas/configuracion.c:3204
 #, c-format
 msgid "Volcado por la GPU: %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:2784
+#: userland/programas/configuracion.c:3206
 #, c-format
 msgid "; %u volcados (%u kpíxeles)"
 msgstr ""
 
-#: userland/programas/configuracion.c:2791
+#: userland/programas/configuracion.c:3213
 #, c-format
 msgid "2D: GPU %u copias y %u rellenos; software %u mover, %u consola, %u rellenos, %u volcados"
 msgstr ""
 
-#: userland/programas/configuracion.c:2794
+#: userland/programas/configuracion.c:3216
 msgid "Tarjeta gráfica"
 msgstr ""
 
-#: userland/programas/configuracion.c:2826
+#: userland/programas/configuracion.c:3248
 msgid "cambiar las opciones del kernel"
 msgstr ""
 
-#: userland/programas/configuracion.c:2827
+#: userland/programas/configuracion.c:3249
 msgid "Sin permisos de administrador no se pueden cambiar las opciones del kernel."
 msgstr ""
 
-#: userland/programas/configuracion.c:2833
+#: userland/programas/configuracion.c:3255
 msgid "Arranque desde CD: no se puede guardar."
 msgstr ""
 
-#: userland/programas/configuracion.c:2834 userland/programas/configuracion.c:4041
+#: userland/programas/configuracion.c:3256 userland/programas/configuracion.c:4607 userland/programas/configuracion.c:5054
 #, c-format
 msgid "No se pudo guardar: %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:2836
+#: userland/programas/configuracion.c:3258
 msgid "Borrado lo guardado: al reiniciar, los valores de la imagen."
 msgstr ""
 
-#: userland/programas/configuracion.c:2841
+#: userland/programas/configuracion.c:3263
 #, c-format
 msgid "%s: %s; se aplica al reiniciar"
 msgstr ""
 
-#: userland/programas/configuracion.c:2841
+#: userland/programas/configuracion.c:3263
 #, c-format
 msgid "%s: %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:2854
+#: userland/programas/configuracion.c:3276
 #, c-format
 msgid "No se puede: %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:2894
+#: userland/programas/configuracion.c:3316
 msgid "Memoria"
 msgstr ""
 
-#: userland/programas/configuracion.c:2894
+#: userland/programas/configuracion.c:3316
 msgid "Caché y discos"
 msgstr ""
 
-#: userland/programas/configuracion.c:2894
+#: userland/programas/configuracion.c:3316
 msgid "Procesador"
 msgstr ""
 
-#: userland/programas/configuracion.c:2894
+#: userland/programas/configuracion.c:3316
 msgid "Otras opciones"
 msgstr ""
 
-#: userland/programas/configuracion.c:2898
+#: userland/programas/configuracion.c:3320
 msgid "Modo rescate: lo guardado no se aplica en este arranque."
 msgstr ""
 
-#: userland/programas/configuracion.c:2899
+#: userland/programas/configuracion.c:3321
 msgid "Arranque desde CD: no se puede guardar nada."
 msgstr ""
 
-#: userland/programas/configuracion.c:2900
+#: userland/programas/configuracion.c:3322
 msgid "Lo guardado está dañado y no se aplica."
 msgstr ""
 
-#: userland/programas/configuracion.c:2903
+#: userland/programas/configuracion.c:3325
 msgid "Se aplican al reiniciar. Si no arranca: Ctrl al arrancar y «kconfig --por-defecto»."
 msgstr ""
 
-#: userland/programas/configuracion.c:2906
+#: userland/programas/configuracion.c:3328
 msgid "Este kernel no tiene opciones guardables."
 msgstr ""
 
-#: userland/programas/configuracion.c:2926
+#: userland/programas/configuracion.c:3348
 msgid "(al reiniciar)"
 msgstr ""
 
-#: userland/programas/configuracion.c:2932
+#: userland/programas/configuracion.c:3354
 msgid "Cambiar"
 msgstr ""
 
-#: userland/programas/configuracion.c:2938
+#: userland/programas/configuracion.c:3360
 msgid "De la imagen"
 msgstr ""
 
-#: userland/programas/configuracion.c:2951
+#: userland/programas/configuracion.c:3373
 msgid "* = cambia al reiniciar"
 msgstr ""
 
-#: userland/programas/configuracion.c:3010
+#: userland/programas/configuracion.c:3432
 msgid "Proveedor elegido. Escribe la clave y pulsa Guardar."
 msgstr ""
 
-#: userland/programas/configuracion.c:3011
+#: userland/programas/configuracion.c:3433
 msgid "Proveedor elegido (no necesita clave). Pulsa Guardar."
 msgstr ""
 
-#: userland/programas/configuracion.c:3014
+#: userland/programas/configuracion.c:3436
 msgid "Personalizado: escribe la dirección del servidor."
 msgstr ""
 
-#: userland/programas/configuracion.c:3022
+#: userland/programas/configuracion.c:3444
 msgid "Primero pon la dirección del servidor."
-msgstr ""
-
-#: userland/programas/configuracion.c:3026
-#, c-format
-msgid "No se pudieron pedir los modelos: %s"
-msgstr ""
-
-#: userland/programas/configuracion.c:3044
-#, c-format
-msgid "%d modelos del servidor. Elige uno: va a la casilla donde está el cursor."
-msgstr ""
-
-#: userland/programas/configuracion.c:3056
-msgid "Modelo puesto. Pulsa Guardar para que lo usen los programas."
-msgstr ""
-
-#: userland/programas/configuracion.c:3079
-msgid "Proveedor"
-msgstr ""
-
-#: userland/programas/configuracion.c:3081
-msgid "Elige uno y pon su URL."
-msgstr ""
-
-#: userland/programas/configuracion.c:3085
-msgid "Dirección del servidor (URL)"
-msgstr ""
-
-#: userland/programas/configuracion.c:3087
-#, c-format
-msgid "Clave de API (%s)"
-msgstr ""
-
-#: userland/programas/configuracion.c:3087
-msgid "definida"
-msgstr ""
-
-#: userland/programas/configuracion.c:3087
-msgid "sin clave"
-msgstr ""
-
-#: userland/programas/configuracion.c:3102
-msgid "Modelo para:"
-msgstr ""
-
-#: userland/programas/configuracion.c:3168
-#, c-format
-msgid "Reconocido: %s, en uso %s."
-msgstr ""
-
-#: userland/programas/configuracion.c:3169
-msgid "con gestos (modo absoluto)"
-msgstr ""
-
-#: userland/programas/configuracion.c:3169
-msgid "como ratón PS/2 (sin gestos)"
-msgstr ""
-
-#: userland/programas/configuracion.c:3171
-msgid "No se ha reconocido ningún panel táctil Synaptics, ALPS o Elantech: el ratón funciona como siempre."
-msgstr ""
-
-#: userland/programas/configuracion.c:3174
-msgid "Tocar para hacer clic (dos dedos: botón derecho; tres: central)"
-msgstr ""
-
-#: userland/programas/configuracion.c:3175
-msgid "Desplazamiento con dos dedos (vertical y horizontal)"
-msgstr ""
-
-#: userland/programas/configuracion.c:3176
-msgid "Desplazamiento por el borde derecho e inferior"
-msgstr ""
-
-#: userland/programas/configuracion.c:3177
-msgid "Sentido natural (el contenido sigue a los dedos)"
-msgstr ""
-
-#: userland/programas/configuracion.c:3180
-msgid "Desactivar mientras se escribe"
-msgstr ""
-
-#: userland/programas/configuracion.c:3188
-msgid "Desactivar el panel si hay un ratón USB"
-msgstr ""
-
-#: userland/programas/configuracion.c:3189
-msgid "Sensibilidad"
-msgstr ""
-
-#: userland/programas/configuracion.c:3199
-msgid "Usar como ratón PS/2 de siempre (sin gestos; si el panel va mal)"
-msgstr ""
-
-#: userland/programas/configuracion.c:3201
-msgid "Panel táctil"
-msgstr ""
-
-#: userland/programas/configuracion.c:3208
-msgid "Español (ES)"
-msgstr ""
-
-#: userland/programas/configuracion.c:3208
-msgid "Portugués de Brasil (ABNT2)"
-msgstr ""
-
-#: userland/programas/configuracion.c:3217
-msgid "Prueba: la ñ, la ç y los acentos cambian según la distribución."
-msgstr ""
-
-#: userland/programas/configuracion.c:3218
-msgid "Distribución del teclado"
-msgstr ""
-
-#: userland/programas/configuracion.c:3239
-msgid "Se aplica a los programas que abras después y al escritorio."
-msgstr ""
-
-#: userland/programas/configuracion.c:3240
-msgid "Idioma de la interfaz"
-msgstr ""
-
-#: userland/programas/configuracion.c:3268
-msgid "Carpeta de las capturas de pantalla (Impr Pant). Vacía = /home/capturas (o /tmp/capturas si /home no deja escribir)."
-msgstr ""
-
-#: userland/programas/configuracion.c:3279
-msgid "Pulsa Intro o Aplicar para usar esta carpeta."
-msgstr ""
-
-#: userland/programas/configuracion.c:3280
-msgid "Carpeta"
-msgstr ""
-
-#: userland/programas/configuracion.c:3283
-msgid "Sonido al capturar"
-msgstr ""
-
-#: userland/programas/configuracion.c:3288
-msgid "Opciones"
-msgstr ""
-
-#: userland/programas/configuracion.c:3295
-msgid "Elige una imagen de la lista."
-msgstr ""
-
-#: userland/programas/configuracion.c:3297
-msgid "Aplicando el fondo..."
-msgstr ""
-
-#: userland/programas/configuracion.c:3320
-msgid "Color de la barra de título y de la barra de tareas."
-msgstr ""
-
-#: userland/programas/configuracion.c:3344
-#, c-format
-msgid "Elegido: %s"
-msgstr ""
-
-#: userland/programas/configuracion.c:3344
-msgid "otro"
-msgstr ""
-
-#: userland/programas/configuracion.c:3348
-msgid "Color de acento"
-msgstr ""
-
-#: userland/programas/configuracion.c:3363
-msgid "Imagen (BMP o PNG de /imagenes y de /home):"
-msgstr ""
-
-#: userland/programas/configuracion.c:3375
-msgid "Aplicar fondo"
-msgstr ""
-
-#: userland/programas/configuracion.c:3390
-msgid "Fondo del escritorio"
-msgstr ""
-
-#: userland/programas/configuracion.c:3398
-msgid "cambiar el bloqueo de publicidad y rastreadores"
-msgstr ""
-
-#: userland/programas/configuracion.c:3416
-#, c-format
-msgid "Red: IP %s, DNS %s"
-msgstr ""
-
-#: userland/programas/configuracion.c:3416 userland/programas/configuracion.c:3546
-msgid "ninguno"
-msgstr ""
-
-#: userland/programas/configuracion.c:3417
-msgid "Red: sin dirección IP"
-msgstr ""
-
-#: userland/programas/configuracion.c:3419
-msgid "Conexión"
-msgstr ""
-
-#: userland/programas/configuracion.c:3425
-msgid "Bloquear publicidad y rastreo por DNS"
-msgstr ""
-
-#: userland/programas/configuracion.c:3426
-msgid "Un momento..."
-msgstr ""
-
-#: userland/programas/configuracion.c:3429
-msgid "No se pudo cambiar el bloqueo (mira «bloqueo estado» en el terminal)."
-msgstr ""
-
-#: userland/programas/configuracion.c:3430
-msgid "Bloqueo desactivado."
-msgstr ""
-
-#: userland/programas/configuracion.c:3430
-msgid "Bloqueo activado."
-msgstr ""
-
-#: userland/programas/configuracion.c:3435
-#, c-format
-msgid "Activado: %u dominios bloqueados, %u permitidos (%u KB)."
-msgstr ""
-
-#: userland/programas/configuracion.c:3437
-msgid "Desactivado: no hay tabla (pulsa Actualizar listas)."
-msgstr ""
-
-#: userland/programas/configuracion.c:3437
-msgid "Desactivado: se resuelven todos los nombres."
-msgstr ""
-
-#: userland/programas/configuracion.c:3439
-msgid "Actualizar listas"
-msgstr ""
-
-#: userland/programas/configuracion.c:3440
-msgid "Descargando las listas..."
-msgstr ""
-
-#: userland/programas/configuracion.c:3443
-msgid "Listas actualizadas."
-msgstr ""
-
-#: userland/programas/configuracion.c:3443
-msgid "No se pudieron actualizar las listas (¿hay red?)."
 msgstr ""
 
 #: userland/programas/configuracion.c:3448
 #, c-format
-msgid "Consultas: %u   Bloqueadas: %u"
+msgid "No se pudieron pedir los modelos: %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:3453
-msgid "Últimos bloqueados:"
+#: userland/programas/configuracion.c:3466
+#, c-format
+msgid "%d modelos del servidor. Elige uno: va a la casilla donde está el cursor."
 msgstr ""
 
-#: userland/programas/configuracion.c:3456
-msgid "Bloqueo de publicidad y rastreo por DNS"
+#: userland/programas/configuracion.c:3478
+msgid "Modelo puesto. Pulsa Guardar para que lo usen los programas."
 msgstr ""
 
-#: userland/programas/configuracion.c:3458
-msgid "Los dominios de las listas responden 0.0.0.0 a todos los programas."
-msgstr ""
-
-#: userland/programas/configuracion.c:3459
-msgid "Permitir o bloquear a mano, y el servidor para la red: bloqueo --ayuda, dnsbloqueo."
-msgstr ""
-
-#: userland/programas/configuracion.c:3472
-msgid "cambiar la configuración de la red"
-msgstr ""
-
-#: userland/programas/configuracion.c:3491
-msgid "No hay ninguna tarjeta de red con driver."
-msgstr ""
-
-#: userland/programas/configuracion.c:3492 userland/programas/configuracion.c:3512 userland/programas/configuracion.c:5142
-msgid "Interfaces"
-msgstr ""
-
-#: userland/programas/configuracion.c:3499
-msgid "desactivada"
-msgstr ""
-
-#: userland/programas/configuracion.c:3499 userland/programas/configuracion.c:3500
-msgid "sin conectar"
-msgstr ""
-
-#: userland/programas/configuracion.c:3499
-msgid "sin driver"
-msgstr ""
-
-#: userland/programas/configuracion.c:3500
-msgid "sin cable"
+#: userland/programas/configuracion.c:3501
+msgid "Proveedor"
 msgstr ""
 
 #: userland/programas/configuracion.c:3503
+msgid "Elige uno y pon su URL."
+msgstr ""
+
+#: userland/programas/configuracion.c:3507
+msgid "Dirección del servidor (URL)"
+msgstr ""
+
+#: userland/programas/configuracion.c:3509
+#, c-format
+msgid "Clave de API (%s)"
+msgstr ""
+
+#: userland/programas/configuracion.c:3509
+msgid "definida"
+msgstr ""
+
+#: userland/programas/configuracion.c:3509
+msgid "sin clave"
+msgstr ""
+
+#: userland/programas/configuracion.c:3524
+msgid "Modelo para:"
+msgstr ""
+
+#: userland/programas/configuracion.c:3590
+#, c-format
+msgid "Reconocido: %s, en uso %s."
+msgstr ""
+
+#: userland/programas/configuracion.c:3591
+msgid "con gestos (modo absoluto)"
+msgstr ""
+
+#: userland/programas/configuracion.c:3591
+msgid "como ratón PS/2 (sin gestos)"
+msgstr ""
+
+#: userland/programas/configuracion.c:3593
+msgid "No se ha reconocido ningún panel táctil Synaptics, ALPS o Elantech: el ratón funciona como siempre."
+msgstr ""
+
+#: userland/programas/configuracion.c:3596
+msgid "Tocar para hacer clic (dos dedos: botón derecho; tres: central)"
+msgstr ""
+
+#: userland/programas/configuracion.c:3597
+msgid "Desplazamiento con dos dedos (vertical y horizontal)"
+msgstr ""
+
+#: userland/programas/configuracion.c:3598
+msgid "Desplazamiento por el borde derecho e inferior"
+msgstr ""
+
+#: userland/programas/configuracion.c:3599
+msgid "Sentido natural (el contenido sigue a los dedos)"
+msgstr ""
+
+msgid "Desplazamiento con inercia (sigue un momento al levantar los dedos)"
+msgstr ""
+
+#: userland/programas/configuracion.c:3602
+msgid "Desactivar mientras se escribe"
+msgstr ""
+
+#: userland/programas/configuracion.c:3610
+msgid "Desactivar el panel si hay un ratón USB"
+msgstr ""
+
+#: userland/programas/configuracion.c:3611
+msgid "Sensibilidad"
+msgstr ""
+
+#: userland/programas/configuracion.c:3621
+msgid "Usar como ratón PS/2 de siempre (sin gestos; si el panel va mal)"
+msgstr ""
+
+#: userland/programas/configuracion.c:3623
+msgid "Panel táctil"
+msgstr ""
+
+#: userland/programas/configuracion.c:3630
+msgid "Español (ES)"
+msgstr ""
+
+#: userland/programas/configuracion.c:3630
+msgid "Portugués de Brasil (ABNT2)"
+msgstr ""
+
+#: userland/programas/configuracion.c:3639
+msgid "Prueba: la ñ, la ç y los acentos cambian según la distribución."
+msgstr ""
+
+#: userland/programas/configuracion.c:3640
+msgid "Distribución del teclado"
+msgstr ""
+
+#: userland/programas/configuracion.c:3661
+msgid "Se aplica a los programas que abras después y al escritorio."
+msgstr ""
+
+#: userland/programas/configuracion.c:3662
+msgid "Idioma de la interfaz"
+msgstr ""
+
+#: userland/programas/configuracion.c:3690
+msgid "Carpeta de las capturas de pantalla (Impr Pant). Vacía = /home/capturas (o /tmp/capturas si /home no deja escribir)."
+msgstr ""
+
+#: userland/programas/configuracion.c:3701
+msgid "Pulsa Intro o Aplicar para usar esta carpeta."
+msgstr ""
+
+#: userland/programas/configuracion.c:3702
+msgid "Carpeta"
+msgstr ""
+
+#: userland/programas/configuracion.c:3705
+msgid "Sonido al capturar"
+msgstr ""
+
+#: userland/programas/configuracion.c:3710
+msgid "Opciones"
+msgstr ""
+
+#: userland/programas/configuracion.c:3717 userland/programas/configuracion.c:3777
+msgid "Elige una imagen de la lista."
+msgstr ""
+
+#: userland/programas/configuracion.c:3719
+msgid "Aplicando el fondo..."
+msgstr ""
+
+#: userland/programas/configuracion.c:3737
+msgid "Esa carpeta no tiene imágenes (BMP, PNG...)."
+msgstr ""
+
+#: userland/programas/configuracion.c:3810 userland/programas/configuracion.c:3920
+msgid "Color"
+msgstr ""
+
+#: userland/programas/configuracion.c:3810 userland/programas/configuracion.c:3920
+msgid "Imagen"
+msgstr ""
+
+#: userland/programas/configuracion.c:3810
+msgid "Presentación (rotativo)"
+msgstr ""
+
+#: userland/programas/configuracion.c:3815
+msgid "Tipo de fondo"
+msgstr ""
+
+#: userland/programas/configuracion.c:3820
+msgid "Degradado de siempre"
+msgstr ""
+
+#: userland/programas/configuracion.c:3827
+msgid "Color sólido"
+msgstr ""
+
+#: userland/programas/configuracion.c:3857
+msgid "Imagen (BMP o PNG de /imagenes y de /home):"
+msgstr ""
+
+#: userland/programas/configuracion.c:3869
+msgid "Aplicar fondo"
+msgstr ""
+
+#: userland/programas/configuracion.c:3885
+msgid "Carpeta de imágenes (Intro para usarla):"
+msgstr ""
+
+#: userland/programas/configuracion.c:3896
+msgid "Pulsa Intro para usar esta carpeta."
+msgstr ""
+
+#: userland/programas/configuracion.c:3898
+msgid "Cada 1 min"
+msgstr ""
+
+#: userland/programas/configuracion.c:3898
+msgid "Cada 5 min"
+msgstr ""
+
+#: userland/programas/configuracion.c:3898
+msgid "Cada 10 min"
+msgstr ""
+
+#: userland/programas/configuracion.c:3898
+msgid "Cada 30 min"
+msgstr ""
+
+#: userland/programas/configuracion.c:3898
+msgid "Cada 60 min"
+msgstr ""
+
+#: userland/programas/configuracion.c:3906
+msgid "En orden"
+msgstr ""
+
+#: userland/programas/configuracion.c:3907
+msgid "Al azar"
+msgstr ""
+
+#: userland/programas/configuracion.c:3909
+msgid "Fundido entre un fondo y otro"
+msgstr ""
+
+#: userland/programas/configuracion.c:3911
+msgid "Siguiente fondo"
+msgstr ""
+
+#: userland/programas/configuracion.c:3912
+msgid "Cambiando el fondo..."
+msgstr ""
+
+#: userland/programas/configuracion.c:3920
+msgid "Presentación"
+msgstr ""
+
+#: userland/programas/configuracion.c:3925
+msgid "Tomar el color de acento del fondo"
+msgstr ""
+
+#: userland/programas/configuracion.c:3934
+msgid "El acento sale del color dominante de cada fondo (con un color sólido, de ese color) y se recalcula al cambiarlo."
+msgstr ""
+
+#: userland/programas/configuracion.c:3936
+msgid "Color de la barra de título y de la barra de tareas."
+msgstr ""
+
+#: userland/programas/configuracion.c:3951
+#, c-format
+msgid "Elegido: %s"
+msgstr ""
+
+#: userland/programas/configuracion.c:3951
+msgid "otro"
+msgstr ""
+
+#: userland/programas/configuracion.c:3956
+msgid "Color de acento"
+msgstr ""
+
+#: userland/programas/configuracion.c:3964
+msgid "cambiar el bloqueo de publicidad y rastreadores"
+msgstr ""
+
+#: userland/programas/configuracion.c:3982
+#, c-format
+msgid "Red: IP %s, DNS %s"
+msgstr ""
+
+#: userland/programas/configuracion.c:3982 userland/programas/configuracion.c:4112
+msgid "ninguno"
+msgstr ""
+
+#: userland/programas/configuracion.c:3983
+msgid "Red: sin dirección IP"
+msgstr ""
+
+#: userland/programas/configuracion.c:3985
+msgid "Conexión"
+msgstr ""
+
+#: userland/programas/configuracion.c:3991
+msgid "Bloquear publicidad y rastreo por DNS"
+msgstr ""
+
+#: userland/programas/configuracion.c:3992
+msgid "Un momento..."
+msgstr ""
+
+#: userland/programas/configuracion.c:3995
+msgid "No se pudo cambiar el bloqueo (mira «bloqueo estado» en el terminal)."
+msgstr ""
+
+#: userland/programas/configuracion.c:3996
+msgid "Bloqueo desactivado."
+msgstr ""
+
+#: userland/programas/configuracion.c:3996
+msgid "Bloqueo activado."
+msgstr ""
+
+#: userland/programas/configuracion.c:4001
+#, c-format
+msgid "Activado: %u dominios bloqueados, %u permitidos (%u KB)."
+msgstr ""
+
+#: userland/programas/configuracion.c:4003
+msgid "Desactivado: no hay tabla (pulsa Actualizar listas)."
+msgstr ""
+
+#: userland/programas/configuracion.c:4003
+msgid "Desactivado: se resuelven todos los nombres."
+msgstr ""
+
+#: userland/programas/configuracion.c:4005
+msgid "Actualizar listas"
+msgstr ""
+
+#: userland/programas/configuracion.c:4006
+msgid "Descargando las listas..."
+msgstr ""
+
+#: userland/programas/configuracion.c:4009
+msgid "Listas actualizadas."
+msgstr ""
+
+#: userland/programas/configuracion.c:4009
+msgid "No se pudieron actualizar las listas (¿hay red?)."
+msgstr ""
+
+#: userland/programas/configuracion.c:4014
+#, c-format
+msgid "Consultas: %u   Bloqueadas: %u"
+msgstr ""
+
+#: userland/programas/configuracion.c:4019
+msgid "Últimos bloqueados:"
+msgstr ""
+
+#: userland/programas/configuracion.c:4022
+msgid "Bloqueo de publicidad y rastreo por DNS"
+msgstr ""
+
+#: userland/programas/configuracion.c:4024
+msgid "Los dominios de las listas responden 0.0.0.0 a todos los programas."
+msgstr ""
+
+#: userland/programas/configuracion.c:4025
+msgid "Permitir o bloquear a mano, y el servidor para la red: bloqueo --ayuda, dnsbloqueo."
+msgstr ""
+
+#: userland/programas/configuracion.c:4038
+msgid "cambiar la configuración de la red"
+msgstr ""
+
+#: userland/programas/configuracion.c:4057
+msgid "No hay ninguna tarjeta de red con driver."
+msgstr ""
+
+#: userland/programas/configuracion.c:4058 userland/programas/configuracion.c:4078 userland/programas/configuracion.c:6246
+msgid "Interfaces"
+msgstr ""
+
+#: userland/programas/configuracion.c:4065
+msgid "desactivada"
+msgstr ""
+
+#: userland/programas/configuracion.c:4065 userland/programas/configuracion.c:4066
+msgid "sin conectar"
+msgstr ""
+
+#: userland/programas/configuracion.c:4065
+msgid "sin driver"
+msgstr ""
+
+#: userland/programas/configuracion.c:4066
+msgid "sin cable"
+msgstr ""
+
+#: userland/programas/configuracion.c:4069
 msgid "fija"
 msgstr ""
 
-#: userland/programas/configuracion.c:3505
+#: userland/programas/configuracion.c:4071
 msgid "sin dirección"
 msgstr ""
 
-#: userland/programas/configuracion.c:3508
+#: userland/programas/configuracion.c:4074
 #, c-format
 msgid "Prioridad (métrica) %u%s"
 msgstr ""
 
-#: userland/programas/configuracion.c:3508
+#: userland/programas/configuracion.c:4074
 msgid " - ruta por defecto"
 msgstr ""
 
-#: userland/programas/configuracion.c:3517
+#: userland/programas/configuracion.c:4083
 msgid "Renovar DHCP"
 msgstr ""
 
-#: userland/programas/configuracion.c:3518
+#: userland/programas/configuracion.c:4084
 msgid "Activar"
 msgstr ""
 
-#: userland/programas/configuracion.c:3518
+#: userland/programas/configuracion.c:4084
 msgid "Desactivar"
 msgstr ""
 
-#: userland/programas/configuracion.c:3526
+#: userland/programas/configuracion.c:4092
 msgid "Preferir esta"
 msgstr ""
 
-#: userland/programas/configuracion.c:3544
+#: userland/programas/configuracion.c:4110
 msgid "Hecho."
 msgstr ""
 
-#: userland/programas/configuracion.c:3546
+#: userland/programas/configuracion.c:4112
 #, c-format
 msgid "DNS %s, puerta de enlace %s."
 msgstr ""
 
-#: userland/programas/configuracion.c:3547
+#: userland/programas/configuracion.c:4113
 msgid "ninguna"
 msgstr ""
 
-#: userland/programas/configuracion.c:3550
+#: userland/programas/configuracion.c:4116
 #, c-format
 msgid "Interfaz %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:3553
+#: userland/programas/configuracion.c:4119
 msgid "La ruta por defecto sale por la interfaz con enlace de prioridad menor (cable 100, Wi-Fi 600). Si se cae, pasa a la siguiente. Dirección fija: ifconfig eth1 10.0.3.5/24 gw 10.0.3.1 en el Terminal."
 msgstr ""
 
-#: userland/programas/configuracion.c:3659
+#: userland/programas/configuracion.c:4225
 msgid "No hay tarjeta de sonido (solo el altavoz del PC)."
 msgstr ""
 
-#: userland/programas/configuracion.c:3665
+#: userland/programas/configuracion.c:4231
 #, c-format
 msgid "Volumen general: %u %%%s"
 msgstr ""
 
-#: userland/programas/configuracion.c:3665
+#: userland/programas/configuracion.c:4231
 msgid " (silencio)"
 msgstr ""
 
-#: userland/programas/configuracion.c:3673
+#: userland/programas/configuracion.c:4239
 #, c-format
 msgid "Tarjeta: %s (%s)"
 msgstr ""
 
-#: userland/programas/configuracion.c:3676 userland/programas/configuracion.c:4301 userland/programas/configuracion.c:4840
+#: userland/programas/configuracion.c:4242 userland/programas/configuracion.c:4867
 msgid "Volumen"
 msgstr ""
 
-#: userland/programas/configuracion.c:3678
+#: userland/programas/configuracion.c:4244
 msgid "Balance"
 msgstr ""
 
-#: userland/programas/configuracion.c:3686
+#: userland/programas/configuracion.c:4252
 msgid "centro"
 msgstr ""
 
-#: userland/programas/configuracion.c:3686
+#: userland/programas/configuracion.c:4252
 msgid "izquierda"
 msgstr ""
 
-#: userland/programas/configuracion.c:3692
+#: userland/programas/configuracion.c:4258
 #, c-format
 msgid "Latencia: %u ms"
 msgstr ""
 
-#: userland/programas/configuracion.c:3698
+#: userland/programas/configuracion.c:4264
 #, c-format
 msgid "Salida: %s (pulsa para cambiar)"
 msgstr ""
 
-#: userland/programas/configuracion.c:3702
+#: userland/programas/configuracion.c:4268
 msgid "Balance y salida"
 msgstr ""
 
-#: userland/programas/configuracion.c:3705
+#: userland/programas/configuracion.c:4271
 msgid "Esta tarjeta no tiene entrada de sonido que podamos usar."
 msgstr ""
 
-#: userland/programas/configuracion.c:3706 userland/programas/configuracion.c:3728
+#: userland/programas/configuracion.c:4272 userland/programas/configuracion.c:4294
 msgid "Micrófono"
 msgstr ""
 
-#: userland/programas/configuracion.c:3725
+#: userland/programas/configuracion.c:4291
 msgid "Habla para probar el nivel."
 msgstr ""
 
-#: userland/programas/configuracion.c:3725
+#: userland/programas/configuracion.c:4291
 msgid "Micrófono en uso por otro programa."
 msgstr ""
 
-#: userland/programas/configuracion.c:3745
+#: userland/programas/configuracion.c:4311
 msgid "Ecualizador (dB)"
 msgstr ""
 
-#: userland/programas/configuracion.c:3897
+#: userland/programas/configuracion.c:4463
 #, c-format
 msgid "Zona horaria actual: %s   (%02d:%02d)"
 msgstr ""
 
-#: userland/programas/configuracion.c:3916
+#: userland/programas/configuracion.c:4482
 msgid "No se pudo cambiar la zona horaria."
 msgstr ""
 
-#: userland/programas/configuracion.c:3940
+#: userland/programas/configuracion.c:4506
 #, c-format
 msgid "Resolución actual: %ux%u, %u bits"
 msgstr ""
 
-#: userland/programas/configuracion.c:3942
+#: userland/programas/configuracion.c:4508
 msgid "Esta tarjeta cambia al reiniciar."
 msgstr ""
 
-#: userland/programas/configuracion.c:3949
+#: userland/programas/configuracion.c:4515
 #, c-format
 msgid "%u pantallas: escritorio de %ux%u"
 msgstr ""
 
-#: userland/programas/configuracion.c:3968
+#: userland/programas/configuracion.c:4534
 msgid "Pantallas cambiadas y guardadas"
 msgstr ""
 
-#: userland/programas/configuracion.c:3984
+#: userland/programas/configuracion.c:4550
 #, c-format
 msgid "Pantalla %d: %ux%u"
 msgstr ""
 
-#: userland/programas/configuracion.c:3987
+#: userland/programas/configuracion.c:4553
 msgid "La pantalla ya está en esa resolución."
 msgstr ""
 
-#: userland/programas/configuracion.c:3990
+#: userland/programas/configuracion.c:4556
 msgid "Arranque desde CD: no se puede guardar la resolución."
 msgstr ""
 
-#: userland/programas/configuracion.c:3992
+#: userland/programas/configuracion.c:4558
 msgid ", guardada"
 msgstr ""
 
-#: userland/programas/configuracion.c:3993
+#: userland/programas/configuracion.c:4559
 #, c-format
 msgid "%ux%u al reiniciar"
 msgstr ""
 
-#: userland/programas/configuracion.c:4016
+#: userland/programas/configuracion.c:4582
 msgid "Elige una fuente de la lista."
 msgstr ""
 
-#: userland/programas/configuracion.c:4042
+#: userland/programas/configuracion.c:4608
 msgid "Guardado solo en esta sesión: /home no es un disco."
 msgstr ""
 
-#: userland/programas/configuracion.c:4043
+#: userland/programas/configuracion.c:4609
 msgid "Guardado en /home/.config/ia. Los programas ya lo usan."
 msgstr ""
 
-#: userland/programas/configuracion.c:4260 userland/programas/configuracion.c:4312
+#: userland/programas/configuracion.c:4826 userland/programas/configuracion.c:4878
 msgid "Arriba"
 msgstr ""
 
-#: userland/programas/configuracion.c:4260 userland/programas/configuracion.c:4312
+#: userland/programas/configuracion.c:4826 userland/programas/configuracion.c:4878
 msgid "Abajo"
 msgstr ""
 
-#: userland/programas/configuracion.c:4261
+#: userland/programas/configuracion.c:4827 userland/programas/configuracion.c:4890
 msgid "Pequeños (16)"
 msgstr ""
 
-#: userland/programas/configuracion.c:4261
+#: userland/programas/configuracion.c:4827 userland/programas/configuracion.c:4890
 msgid "Grandes (32)"
 msgstr ""
 
-#: userland/programas/configuracion.c:4262
+#: userland/programas/configuracion.c:4828
 msgid "Icono y texto"
 msgstr ""
 
-#: userland/programas/configuracion.c:4262
+#: userland/programas/configuracion.c:4828
 msgid "Solo icono"
 msgstr ""
 
-#: userland/programas/configuracion.c:4262 userland/programas/configuracion.c:4263
+#: userland/programas/configuracion.c:4828 userland/programas/configuracion.c:4829
 msgid "Solo texto"
 msgstr ""
 
-#: userland/programas/configuracion.c:4263
+#: userland/programas/configuracion.c:4829
 msgid "Logo y texto"
 msgstr ""
 
-#: userland/programas/configuracion.c:4263
+#: userland/programas/configuracion.c:4829
 msgid "Solo logo"
 msgstr ""
 
-#: userland/programas/configuracion.c:4264
+#: userland/programas/configuracion.c:4830
 msgid "Automática"
 msgstr ""
 
-#: userland/programas/configuracion.c:4264
+#: userland/programas/configuracion.c:4830
 msgid "Con fecha"
 msgstr ""
 
-#: userland/programas/configuracion.c:4264
+#: userland/programas/configuracion.c:4830
 msgid "Solo la hora"
 msgstr ""
 
-#: userland/programas/configuracion.c:4265 userland/programas/configuracion.c:4865
+#: userland/programas/configuracion.c:4831 userland/programas/configuracion.c:5607 userland/programas/configuracion.c:5967
 msgid "Oscuro"
 msgstr ""
 
-#: userland/programas/configuracion.c:4265
+#: userland/programas/configuracion.c:4831
 msgid "Claro"
 msgstr ""
 
-#: userland/programas/configuracion.c:4265
+#: userland/programas/configuracion.c:4831
 msgid "Acento"
 msgstr ""
 
-#: userland/programas/configuracion.c:4266 userland/programas/configuracion.c:4864
+#: userland/programas/configuracion.c:4832 userland/programas/configuracion.c:5966
 msgid "SaguiOS"
 msgstr ""
 
-#: userland/programas/configuracion.c:4266
+#: userland/programas/configuracion.c:4832
 msgid "Clásico"
 msgstr ""
 
-#: userland/programas/configuracion.c:4266
+#: userland/programas/configuracion.c:4832
 msgid "Dos columnas"
 msgstr ""
 
-#: userland/programas/configuracion.c:4266
+#: userland/programas/configuracion.c:4832
 msgid "Moderno"
 msgstr ""
 
-#: userland/programas/configuracion.c:4272
+#: userland/programas/configuracion.c:4838
 msgid "Se aplica al momento. La vista previa dibuja la barra y el menú Inicio elegidos."
 msgstr ""
 
-#: userland/programas/configuracion.c:4273
+#: userland/programas/configuracion.c:4839 userland/programas/configuracion.c:5655
 msgid "Vista previa"
 msgstr ""
 
-#: userland/programas/configuracion.c:4277
+#: userland/programas/configuracion.c:4843
 msgid "Posición"
 msgstr ""
 
-#: userland/programas/configuracion.c:4278
+#: userland/programas/configuracion.c:4844
 msgid "Altura"
 msgstr ""
 
-#: userland/programas/configuracion.c:4283
+#: userland/programas/configuracion.c:4849
 msgid "Iconos"
 msgstr ""
 
-#: userland/programas/configuracion.c:4284
+#: userland/programas/configuracion.c:4850
 msgid "Ocultar sola"
 msgstr ""
 
-#: userland/programas/configuracion.c:4285
+#: userland/programas/configuracion.c:4851
 msgid "Agrupar ventanas"
 msgstr ""
 
-#: userland/programas/configuracion.c:4286
+#: userland/programas/configuracion.c:4852
 msgid "Posición y tamaño"
 msgstr ""
 
-#: userland/programas/configuracion.c:4290
+#: userland/programas/configuracion.c:4856
 msgid "Botones de tareas"
 msgstr ""
 
-#: userland/programas/configuracion.c:4291
+#: userland/programas/configuracion.c:4857
 msgid "Botón Inicio"
 msgstr ""
 
-#: userland/programas/configuracion.c:4292 userland/programas/configuracion.c:4658
+#: userland/programas/configuracion.c:4858 userland/programas/configuracion.c:5483
 msgid "Reloj"
 msgstr ""
 
-#: userland/programas/configuracion.c:4293
+#: userland/programas/configuracion.c:4859
 msgid "Fecha"
 msgstr ""
 
-#: userland/programas/configuracion.c:4294
+#: userland/programas/configuracion.c:4860
 msgid "Segundos"
 msgstr ""
 
-#: userland/programas/configuracion.c:4295
+#: userland/programas/configuracion.c:4861
 msgid "Botones de tareas y reloj"
 msgstr ""
 
-#: userland/programas/configuracion.c:4299
+#: userland/programas/configuracion.c:4865
 msgid "Bandeja"
 msgstr ""
 
-#: userland/programas/configuracion.c:4301 userland/programas/configuracion.c:5141
+#: userland/programas/configuracion.c:4867 userland/programas/configuracion.c:6245
 msgid "Red"
 msgstr ""
 
-#: userland/programas/configuracion.c:4301
+#: userland/programas/configuracion.c:4867
 msgid "Temperatura"
 msgstr ""
 
-#: userland/programas/configuracion.c:4301 userland/programas/configuracion.c:4729
+#: userland/programas/configuracion.c:4867 userland/programas/configuracion.c:5554
 msgid "Batería"
 msgstr ""
 
-#: userland/programas/configuracion.c:4306
+#: userland/programas/configuracion.c:4872
 msgid "Color de la barra"
 msgstr ""
 
-#: userland/programas/configuracion.c:4307
+#: userland/programas/configuracion.c:4873
 msgid "Bandeja y color"
 msgstr ""
 
-#: userland/programas/configuracion.c:4311 userland/programas/configuracion.c:4314
+#: userland/programas/configuracion.c:4877 userland/programas/configuracion.c:4880
 msgid "Menú Inicio"
 msgstr ""
 
-#: userland/programas/configuracion.c:4312
+#: userland/programas/configuracion.c:4878
 msgid "Buscador"
 msgstr ""
 
-#: userland/programas/configuracion.c:4313
+#: userland/programas/configuracion.c:4879
 msgid "Translúcido"
 msgstr ""
 
-#: userland/programas/configuracion.c:4321
+#: userland/programas/configuracion.c:4884
+msgid "Documentos recientes (por programa y al buscar)"
+msgstr ""
+
+#: userland/programas/configuracion.c:4885
+msgid "Programas más usados"
+msgstr ""
+
+#: userland/programas/configuracion.c:4890
+msgid "Iconos del menú"
+msgstr ""
+
+#: userland/programas/configuracion.c:4891
+msgid "Por grupos"
+msgstr ""
+
+#: userland/programas/configuracion.c:4891
+msgid "Alfabético"
+msgstr ""
+
+#: userland/programas/configuracion.c:4891
+msgid "Ver programas"
+msgstr ""
+
+#: userland/programas/configuracion.c:4892
+msgid "Animación al abrir"
+msgstr ""
+
+#: userland/programas/configuracion.c:4893
+msgid "Contenido del menú (Dos columnas y Moderno)"
+msgstr ""
+
+#: userland/programas/configuracion.c:4900
 msgid "Los widgets de escritorio son pequeñas ventanas siempre a la vista (reloj, notas, monitor...). Se eligen y se colocan en su gestor."
 msgstr ""
 
-#: userland/programas/configuracion.c:4322
+#: userland/programas/configuracion.c:4901
 msgid "Widgets de escritorio..."
 msgstr ""
 
-#: userland/programas/configuracion.c:4328 userland/programas/configuracion.c:5133
+#: userland/programas/configuracion.c:4907 userland/programas/configuracion.c:6235
 msgid "Widgets"
 msgstr ""
 
-#: userland/programas/configuracion.c:4345
+#: userland/programas/configuracion.c:4924
 #, c-format
 msgid "Encendida: %s, %s. Último saludo: %s."
 msgstr ""
 
-#: userland/programas/configuracion.c:4346
+#: userland/programas/configuracion.c:4925
 msgid "todavía no"
 msgstr ""
 
-#: userland/programas/configuracion.c:4347
+#: userland/programas/configuracion.c:4926
 msgid "Apagada. Importa un .conf o genera tus claves en la ventana de la VPN."
 msgstr ""
 
-#: userland/programas/configuracion.c:4349
+#: userland/programas/configuracion.c:4928
 msgid "VPN (WireGuard)..."
 msgstr ""
 
-#: userland/programas/configuracion.c:4351 userland/programas/configuracion.c:5144
+#: userland/programas/configuracion.c:4930 userland/programas/configuracion.c:6248
 msgid "VPN (WireGuard)"
 msgstr ""
 
-#: userland/programas/configuracion.c:4415
+#: userland/programas/configuracion.c:5030
+msgid "Nombre no válido: letras, números, - y _ (hasta 24)."
+msgstr ""
+
+#: userland/programas/configuracion.c:5031
+msgid "La dirección empieza por https:// (o http://)."
+msgstr ""
+
+#: userland/programas/configuracion.c:5036
+msgid "Ya tienes el máximo de unidades."
+msgstr ""
+
+#: userland/programas/configuracion.c:5050
+msgid "El llavero está cerrado: ábrelo abajo."
+msgstr ""
+
+#: userland/programas/configuracion.c:5050
+msgid "No se pudo guardar la contraseña."
+msgstr ""
+
+#: userland/programas/configuracion.c:5055
+#, c-format
+msgid "Guardada «%s». Las contraseñas van cifradas en el llavero."
+msgstr ""
+
+#: userland/programas/configuracion.c:5076
+msgid "Llavero abierto."
+msgstr ""
+
+#: userland/programas/configuracion.c:5076
+msgid "Esa contraseña no abre el llavero."
+msgstr ""
+
+#: userland/programas/configuracion.c:5081
+msgid "No se pudo cambiar."
+msgstr ""
+
+#: userland/programas/configuracion.c:5081
+msgid "El llavero tiene ahora su propia contraseña."
+msgstr ""
+
+#: userland/programas/configuracion.c:5082
+msgid "El llavero vuelve a la contraseña de la cuenta."
+msgstr ""
+
+#: userland/programas/configuracion.c:5115
+msgid "Todavía no tienes unidades de red. Rellena el formulario de abajo."
+msgstr ""
+
+#: userland/programas/configuracion.c:5127
+msgid "Conectar"
+msgstr ""
+
+#: userland/programas/configuracion.c:5131
+msgid "Editar"
+msgstr ""
+
+#: userland/programas/configuracion.c:5132 userland/programas/configuracion.c:5909 userland/programas/configuracion.c:6153
+msgid "Borrar"
+msgstr ""
+
+#: userland/programas/configuracion.c:5135
+msgid "Tus unidades"
+msgstr ""
+
+#: userland/programas/configuracion.c:5139
+msgid "Nombre"
+msgstr ""
+
+#: userland/programas/configuracion.c:5140
+msgid "Dirección (URL)"
+msgstr ""
+
+#: userland/programas/configuracion.c:5141
+msgid "Usuario"
+msgstr ""
+
+#: userland/programas/configuracion.c:5142
+msgid "Contraseña (vacía: la de antes)"
+msgstr ""
+
+#: userland/programas/configuracion.c:5142 userland/programas/configuracion.c:5168
+msgid "Contraseña"
+msgstr ""
+
+#: userland/programas/configuracion.c:5143
+msgid "Conectar al iniciar la sesión"
+msgstr ""
+
+#: userland/programas/configuracion.c:5146
+msgid "Guardar y probar"
+msgstr ""
+
+#: userland/programas/configuracion.c:5151
+msgid "Nueva"
+msgstr ""
+
+#: userland/programas/configuracion.c:5154
+msgid "Se montan en /red/<nombre>: solo las ve tu cuenta y desde ellas no se ejecuta nada. Usa https:// salvo en tu red de casa."
+msgstr ""
+
+#: userland/programas/configuracion.c:5156
+msgid "Unidad"
+msgstr ""
+
+#: userland/programas/configuracion.c:5160
+msgid "Cerrado: escribe su contraseña para abrirlo."
+msgstr ""
+
+#: userland/programas/configuracion.c:5161
+msgid "El fichero del llavero está dañado."
+msgstr ""
+
+#: userland/programas/configuracion.c:5164
+msgid "Tu cuenta no tiene contraseña: quien copie el fichero lo abre. Ponle una contraseña propia al llavero."
+msgstr ""
+
+#: userland/programas/configuracion.c:5169
+msgid "Abrir el llavero"
+msgstr ""
+
+#: userland/programas/configuracion.c:5171
+msgid "Contraseña nueva"
+msgstr ""
+
+#: userland/programas/configuracion.c:5172
+msgid "Repítela"
+msgstr ""
+
+#: userland/programas/configuracion.c:5173
+msgid "Cambiar la del llavero"
+msgstr ""
+
+#: userland/programas/configuracion.c:5176
+msgid "Llavero"
+msgstr ""
+
+#: userland/programas/configuracion.c:5240
 #, c-format
 msgid "Bajado y comprobado: %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:4416
+#: userland/programas/configuracion.c:5241
 #, c-format
 msgid "No se pudo bajar: %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:4417 userland/programas/configuracion.c:4454
+#: userland/programas/configuracion.c:5242 userland/programas/configuracion.c:5279
 msgid "Cancelado: lo bajado se guarda y la próxima vez sigue desde ahí."
 msgstr ""
 
-#: userland/programas/configuracion.c:4418
+#: userland/programas/configuracion.c:5243
 msgid "La descarga terminó sin decir cómo (mira «ia descargar» en el terminal)."
 msgstr ""
 
-#: userland/programas/configuracion.c:4437
+#: userland/programas/configuracion.c:5262
 #, c-format
 msgid "No se pudo lanzar «ia descargar»: %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:4442
+#: userland/programas/configuracion.c:5267
 msgid "Conectando..."
 msgstr ""
 
-#: userland/programas/configuracion.c:4462
+#: userland/programas/configuracion.c:5287
 msgid "Ese modelo aún no está bajado."
 msgstr ""
 
-#: userland/programas/configuracion.c:4472
+#: userland/programas/configuracion.c:5297
 msgid "No se pudo guardar el modelo activo."
 msgstr ""
 
-#: userland/programas/configuracion.c:4476
+#: userland/programas/configuracion.c:5301
 #, c-format
 msgid "Modelo activo: %s. «llm» y «llm --servidor» lo usan sin -m."
 msgstr ""
 
-#: userland/programas/configuracion.c:4484
+#: userland/programas/configuracion.c:5309
 #, c-format
 msgid "Se bajan de Hugging Face (HTTPS) a %s, se comprueba su suma SHA-256 y una descarga cortada sigue donde iba. Este equipo: %u MB de RAM, %u MB libres en el disco. La lista está en %s."
 msgstr ""
 
-#: userland/programas/configuracion.c:4488
+#: userland/programas/configuracion.c:5313
 msgid "No se puede leer la lista de modelos."
 msgstr ""
 
-#: userland/programas/configuracion.c:4495
+#: userland/programas/configuracion.c:5320
 msgid " - bajado"
 msgstr ""
 
-#: userland/programas/configuracion.c:4496
+#: userland/programas/configuracion.c:5321
 #, c-format
 msgid " - a medias (%u MB)"
 msgstr ""
 
-#: userland/programas/configuracion.c:4501
+#: userland/programas/configuracion.c:5326
 msgid "¡Necesita más memoria! "
 msgstr ""
 
-#: userland/programas/configuracion.c:4511
+#: userland/programas/configuracion.c:5336
 msgid "Descargar"
 msgstr ""
 
-#: userland/programas/configuracion.c:4512 userland/programas/configuracion.c:5171
+#: userland/programas/configuracion.c:5337 userland/programas/configuracion.c:5840 userland/programas/configuracion.c:6276
 msgid "Cancelar"
 msgstr ""
 
-#: userland/programas/configuracion.c:4513
+#: userland/programas/configuracion.c:5338
 msgid "Usar este modelo"
 msgstr ""
 
-#: userland/programas/configuracion.c:4534
+#: userland/programas/configuracion.c:5359
 #, c-format
 msgid "Comprobando la suma SHA-256: %d%% (%s de %s MB)"
 msgstr ""
 
-#: userland/programas/configuracion.c:4535
+#: userland/programas/configuracion.c:5360
 #, c-format
 msgid "Bajando: %d%% (%s de %s MB, %s KB/s)"
 msgstr ""
 
-#: userland/programas/configuracion.c:4541
+#: userland/programas/configuracion.c:5366
 #, c-format
 msgid "Modelo activo: %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:4541
+#: userland/programas/configuracion.c:5366
 msgid "ninguno (llm usa el único que haya)"
 msgstr ""
 
-#: userland/programas/configuracion.c:4544
+#: userland/programas/configuracion.c:5369
 msgid "Modelos para la IA local"
 msgstr ""
 
-#: userland/programas/configuracion.c:4598
+#: userland/programas/configuracion.c:5423
 #, c-format
 msgid "No se pudo guardar la energía y pantalla: %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:4599
+#: userland/programas/configuracion.c:5424
 msgid "Guardado en /etc/energia.conf (configuración de la máquina)."
 msgstr ""
 
-#: userland/programas/configuracion.c:4622
+#: userland/programas/configuracion.c:5447
 #, c-format
 msgid "%d min"
 msgstr ""
 
-#: userland/programas/configuracion.c:4652
+#: userland/programas/configuracion.c:5477
 msgid "Rendimiento"
 msgstr ""
 
-#: userland/programas/configuracion.c:4652
+#: userland/programas/configuracion.c:5477
 msgid "Ahorro"
 msgstr ""
 
-#: userland/programas/configuracion.c:4652
+#: userland/programas/configuracion.c:5477
 msgid "A demanda"
 msgstr ""
 
-#: userland/programas/configuracion.c:4652
+#: userland/programas/configuracion.c:5477
 msgid "Sin cambiar"
 msgstr ""
 
-#: userland/programas/configuracion.c:4658
+#: userland/programas/configuracion.c:5483
 msgid "Pantalla negra"
 msgstr ""
 
-#: userland/programas/configuracion.c:4658
+#: userland/programas/configuracion.c:5483
 msgid "Estrellas"
 msgstr ""
 
-#: userland/programas/configuracion.c:4658
+#: userland/programas/configuracion.c:5483
 msgid "Logotipo SaguiOS"
 msgstr ""
 
-#: userland/programas/configuracion.c:4658
+#: userland/programas/configuracion.c:5483
 msgid "Tuberías"
 msgstr ""
 
-#: userland/programas/configuracion.c:4668
+#: userland/programas/configuracion.c:5493
 msgid "Empezar tras:"
 msgstr ""
 
-#: userland/programas/configuracion.c:4675
+#: userland/programas/configuracion.c:5500
 msgid "Se muestra el salvapantallas: toca una tecla o mueve el ratón para volver."
 msgstr ""
 
-#: userland/programas/configuracion.c:4681
+#: userland/programas/configuracion.c:5506
 msgid "Salvapantallas"
 msgstr ""
 
-#: userland/programas/configuracion.c:4686
+#: userland/programas/configuracion.c:5511
 msgid "No bloquear"
 msgstr ""
 
-#: userland/programas/configuracion.c:4687
+#: userland/programas/configuracion.c:5512
 msgid "Bloquear tras"
 msgstr ""
 
-#: userland/programas/configuracion.c:4692
+#: userland/programas/configuracion.c:5517
 msgid "Al salir del salvapantallas"
 msgstr ""
 
-#: userland/programas/configuracion.c:4694
+#: userland/programas/configuracion.c:5519
 msgid "Solo se bloquea si la cuenta tiene contraseña: sin contraseña no hay nada que pedir para volver y la pantalla no se bloquea."
 msgstr ""
 
-#: userland/programas/configuracion.c:4695
+#: userland/programas/configuracion.c:5520
 msgid "Bloqueo de pantalla por inactividad"
 msgstr ""
 
-#: userland/programas/configuracion.c:4700
+#: userland/programas/configuracion.c:5525
 msgid "Con batería:"
 msgstr ""
 
-#: userland/programas/configuracion.c:4701 userland/programas/configuracion.c:4703
+#: userland/programas/configuracion.c:5526 userland/programas/configuracion.c:5528
 msgid "Nunca"
 msgstr ""
 
-#: userland/programas/configuracion.c:4702
+#: userland/programas/configuracion.c:5527
 msgid "Enchufado:"
 msgstr ""
 
-#: userland/programas/configuracion.c:4704
+#: userland/programas/configuracion.c:5529
 msgid "La pantalla se pone en negro y se despierta con cualquier tecla o movimiento (esa primera pulsación no llega a los programas)."
 msgstr ""
 
-#: userland/programas/configuracion.c:4705
+#: userland/programas/configuracion.c:5530
 msgid "Apagar la pantalla"
 msgstr ""
 
-#: userland/programas/configuracion.c:4711
+#: userland/programas/configuracion.c:5536
 msgid "Este equipo no tiene batería (o no se detecta): los valores se guardan por si lo usas en un portátil."
 msgstr ""
 
-#: userland/programas/configuracion.c:4713
+#: userland/programas/configuracion.c:5538
 msgid "Avisar de batería baja al:"
 msgstr ""
 
-#: userland/programas/configuracion.c:4714
+#: userland/programas/configuracion.c:5539
 msgid "No avisar"
 msgstr ""
 
-#: userland/programas/configuracion.c:4718
+#: userland/programas/configuracion.c:5543
 msgid "Batería crítica al:"
 msgstr ""
 
-#: userland/programas/configuracion.c:4723
+#: userland/programas/configuracion.c:5548
 msgid "Apagar el equipo al llegar a crítico (avisa 30 s antes)"
 msgstr ""
 
-#: userland/programas/configuracion.c:4724
+#: userland/programas/configuracion.c:5549
 msgid "Perfil de la CPU con batería:"
 msgstr ""
 
-#: userland/programas/configuracion.c:4726
+#: userland/programas/configuracion.c:5551
 msgid "Perfil de la CPU enchufado:"
 msgstr ""
 
-#: userland/programas/configuracion.c:4728
+#: userland/programas/configuracion.c:5553
 msgid "El perfil cambia al enchufar o desenchufar el cargador (necesita el driver de frecuencia). Suspender (S3) aún no está disponible."
 msgstr ""
 
-#: userland/programas/configuracion.c:4776
+#: userland/programas/configuracion.c:5598
+msgid "No hay impresoras instaladas. SaguiOS todavía no tiene soporte de impresión: de momento los documentos se pueden exportar a PDF desde los programas que lo ofrecen."
+msgstr ""
+
+#: userland/programas/configuracion.c:5600 userland/programas/configuracion.c:6244
+msgid "Impresoras"
+msgstr ""
+
+#: userland/programas/configuracion.c:5607
+msgid "Clásico (negro y blanco)"
+msgstr ""
+
+#: userland/programas/configuracion.c:5607
+msgid "Moderno (azul translúcido)"
+msgstr ""
+
+#: userland/programas/configuracion.c:5608
+msgid "Normal"
+msgstr ""
+
+#: userland/programas/configuracion.c:5608
+msgid "Grande"
+msgstr ""
+
+#: userland/programas/configuracion.c:5608
+msgid "Muy grande"
+msgstr ""
+
+#: userland/programas/configuracion.c:5627
+msgid "Elige el aspecto y el tamaño de la flecha del ratón. El cambio se ve al momento; los tamaños grandes ayudan en pantallas grandes o si cuesta ver el cursor."
+msgstr ""
+
+#: userland/programas/configuracion.c:5632
+msgid "Tema"
+msgstr ""
+
+#: userland/programas/configuracion.c:5638
+msgid "Tamaño"
+msgstr ""
+
+#: userland/programas/configuracion.c:5668
 msgid "Arranque del sistema"
 msgstr ""
 
-#: userland/programas/configuracion.c:4776
+#: userland/programas/configuracion.c:5668
 msgid "Apagar el equipo"
 msgstr ""
 
-#: userland/programas/configuracion.c:4776
+#: userland/programas/configuracion.c:5668
 msgid "Reiniciar el equipo"
 msgstr ""
 
-#: userland/programas/configuracion.c:4776
+#: userland/programas/configuracion.c:5668
 msgid "Aviso"
 msgstr ""
 
-#: userland/programas/configuracion.c:4776
+#: userland/programas/configuracion.c:5668
 msgid "Error"
 msgstr ""
 
-#: userland/programas/configuracion.c:4777
+#: userland/programas/configuracion.c:5669
 msgid "Pregunta o confirmación"
 msgstr ""
 
-#: userland/programas/configuracion.c:4777
+#: userland/programas/configuracion.c:5669
 msgid "Conectar un USB"
 msgstr ""
 
-#: userland/programas/configuracion.c:4777
+#: userland/programas/configuracion.c:5669
 msgid "Desconectar un USB"
 msgstr ""
 
-#: userland/programas/configuracion.c:4777
+#: userland/programas/configuracion.c:5669
 msgid "Batería baja"
 msgstr ""
 
-#: userland/programas/configuracion.c:4777
-msgid "Vaciar la papelera"
+#: userland/programas/configuracion.c:5669
+msgid "Borrar archivos"
 msgstr ""
 
-#: userland/programas/configuracion.c:4813
-msgid "Activar los sonidos del sistema"
+#: userland/programas/configuracion.c:5670
+msgid "Abrir una ventana"
 msgstr ""
 
-#: userland/programas/configuracion.c:4814
-msgid "Apagados de serie. Suenan al arrancar y apagar, en avisos, errores, preguntas, USB y batería baja."
+#: userland/programas/configuracion.c:5670
+msgid "Cerrar una ventana"
 msgstr ""
 
-#: userland/programas/configuracion.c:4819
+#: userland/programas/configuracion.c:5670
+msgid "Minimizar una ventana"
+msgstr ""
+
+#: userland/programas/configuracion.c:5670
+msgid "Maximizar una ventana"
+msgstr ""
+
+#: userland/programas/configuracion.c:5671
+msgid "Correo nuevo"
+msgstr ""
+
+#: userland/programas/configuracion.c:5671
+msgid "Captura de pantalla"
+msgstr ""
+
+#: userland/programas/configuracion.c:5689
+msgid "   (esquema, solo lectura)"
+msgstr ""
+
+#: userland/programas/configuracion.c:5731 userland/programas/configuracion.c:5735 userland/programas/configuracion.c:5746
 msgid "Ninguno"
 msgstr ""
 
-#: userland/programas/configuracion.c:4831
-msgid "Esquema de sonidos"
+#: userland/programas/configuracion.c:5745
+msgid "Del esquema activo"
 msgstr ""
 
-#: userland/programas/configuracion.c:4836
+#: userland/programas/configuracion.c:5749
 #, c-format
-msgid "Volumen de los sonidos: %d %%"
+msgid "Esquema %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:4849
+#: userland/programas/configuracion.c:5752
+msgid "Archivo propio..."
+msgstr ""
+
+#: userland/programas/configuracion.c:5770
+msgid "Elegir un sonido"
+msgstr ""
+
+#: userland/programas/configuracion.c:5782
+msgid "Nombre no válido: solo letras, cifras, - y _."
+msgstr ""
+
+#: userland/programas/configuracion.c:5783
+msgid "Ese nombre es de un esquema (solo lectura)."
+msgstr ""
+
+#: userland/programas/configuracion.c:5784
+msgid "Ya existe un preset con ese nombre."
+msgstr ""
+
+#: userland/programas/configuracion.c:5785
+msgid "No se pudo."
+msgstr ""
+
+#: userland/programas/configuracion.c:5793
+#, c-format
+msgid "Volumen general: %d %%"
+msgstr ""
+
+#: userland/programas/configuracion.c:5807
+msgid "Elegir..."
+msgstr ""
+
+#: userland/programas/configuracion.c:5816 userland/programas/configuracion.c:5845
 msgid "Probar"
 msgstr ""
 
-#: userland/programas/configuracion.c:4853
-msgid "Eventos"
+#: userland/programas/configuracion.c:5820
+msgid "Acciones: sonido, volumen y prueba"
 msgstr ""
 
-#: userland/programas/configuracion.c:4854
-msgid "Arranque, apagado y reinicio van desactivados de serie: el apagado espera hasta 3 s a que termine el sonido."
+#: userland/programas/configuracion.c:5821
+msgid "«[esquema]» = el sonido del esquema; «Elegir...» pone el de otro esquema o un archivo propio (WAV, MP3, FLAC, MIDI). Las acciones de ventana van desactivadas de serie y no suenan más de 3 veces por segundo."
 msgstr ""
 
-#: userland/programas/configuracion.c:4864
-msgid "SaguiOS clásico"
+#: userland/programas/configuracion.c:5829
+#, c-format
+msgid "Sonido para: %s"
 msgstr ""
 
-#: userland/programas/configuracion.c:4864
-msgid "Desierto"
-msgstr ""
-
-#: userland/programas/configuracion.c:4864
-msgid "Berenjena"
-msgstr ""
-
-#: userland/programas/configuracion.c:4864
-msgid "Pizarra"
-msgstr ""
-
-#: userland/programas/configuracion.c:4864
-msgid "Marino"
-msgstr ""
-
-#: userland/programas/configuracion.c:4864
-msgid "Ladrillo"
-msgstr ""
-
-#: userland/programas/configuracion.c:4865
-msgid "Lluvia"
-msgstr ""
-
-#: userland/programas/configuracion.c:4865
-msgid "Bosque"
-msgstr ""
-
-#: userland/programas/configuracion.c:4865
-msgid "Alto contraste negro"
-msgstr ""
-
-#: userland/programas/configuracion.c:4865
-msgid "Alto contraste blanco"
-msgstr ""
-
-#: userland/programas/configuracion.c:4865
-msgid "Arce"
-msgstr ""
-
-#: userland/programas/configuracion.c:4865
-msgid "Lavanda"
-msgstr ""
-
-#: userland/programas/configuracion.c:4866
-msgid "Océano"
-msgstr ""
-
-#: userland/programas/configuracion.c:4866
-msgid "Cereza"
-msgstr ""
-
-#: userland/programas/configuracion.c:4866
-msgid "Nórdico"
-msgstr ""
-
-#: userland/programas/configuracion.c:4866
-msgid "Solarizado claro"
-msgstr ""
-
-#: userland/programas/configuracion.c:4866
-msgid "Solarizado oscuro"
-msgstr ""
-
-#: userland/programas/configuracion.c:4867
-msgid "Alto contraste amarillo"
-msgstr ""
-
-#: userland/programas/configuracion.c:4869
-msgid "Normal (SaguiOS)"
-msgstr ""
-
-#: userland/programas/configuracion.c:4869
-msgid "Terminus"
-msgstr ""
-
-#: userland/programas/configuracion.c:4869
-msgid "Terminus negrita"
-msgstr ""
-
-#: userland/programas/configuracion.c:4869
-msgid "Fixed"
-msgstr ""
-
-#: userland/programas/configuracion.c:4871
-msgid "Escritorio (arriba)"
-msgstr ""
-
-#: userland/programas/configuracion.c:4871
-msgid "Escritorio (abajo)"
-msgstr ""
-
-#: userland/programas/configuracion.c:4871
-msgid "Título activo (color 1)"
-msgstr ""
-
-#: userland/programas/configuracion.c:4871
-msgid "Título activo (color 2)"
-msgstr ""
-
-#: userland/programas/configuracion.c:4872
-msgid "Texto del título activo"
-msgstr ""
-
-#: userland/programas/configuracion.c:4872
-msgid "Título inactivo (color 1)"
-msgstr ""
-
-#: userland/programas/configuracion.c:4872
-msgid "Título inactivo (color 2)"
-msgstr ""
-
-#: userland/programas/configuracion.c:4872
-msgid "Texto del título inactivo"
-msgstr ""
-
-#: userland/programas/configuracion.c:4873
-msgid "Marco de la ventana"
-msgstr ""
-
-#: userland/programas/configuracion.c:4873
-msgid "Ventana"
-msgstr ""
-
-#: userland/programas/configuracion.c:4873
-msgid "Texto"
-msgstr ""
-
-#: userland/programas/configuracion.c:4873
-msgid "Controles"
-msgstr ""
-
-#: userland/programas/configuracion.c:4873
-msgid "Campo y lista"
-msgstr ""
-
-#: userland/programas/configuracion.c:4873
-msgid "Texto del campo"
-msgstr ""
-
-#: userland/programas/configuracion.c:4874
-msgid "Selección"
-msgstr ""
-
-#: userland/programas/configuracion.c:4874
-msgid "Texto de la selección"
-msgstr ""
-
-#: userland/programas/configuracion.c:4874
-msgid "Menú"
-msgstr ""
-
-#: userland/programas/configuracion.c:4874
-msgid "Texto del menú"
-msgstr ""
-
-#: userland/programas/configuracion.c:4874
-msgid "Resaltado del menú"
-msgstr ""
-
-#: userland/programas/configuracion.c:4874
-msgid "Barra de tareas"
-msgstr ""
-
-#: userland/programas/configuracion.c:4875
-msgid "Texto de la barra"
-msgstr ""
-
-#: userland/programas/configuracion.c:4875
-msgid "Acento y foco"
-msgstr ""
-
-#: userland/programas/configuracion.c:4875
-msgid "Información (tooltip)"
-msgstr ""
-
-#: userland/programas/configuracion.c:4875
-msgid "Texto de información"
-msgstr ""
-
-#: userland/programas/configuracion.c:4875
-msgid "Texto deshabilitado"
-msgstr ""
-
-#: userland/programas/configuracion.c:4876
-msgid "Barra de desplazamiento"
-msgstr ""
-
-#: userland/programas/configuracion.c:4918
-msgid "Estilo aplicado."
-msgstr ""
-
-#: userland/programas/configuracion.c:4919
-msgid "Estilo personalizado aplicado."
-msgstr ""
-
-#: userland/programas/configuracion.c:4939
-msgid "Escribe un nombre para el estilo."
-msgstr ""
-
-#: userland/programas/configuracion.c:4940
-msgid "Ese nombre es de un estilo incluido."
-msgstr ""
-
-#: userland/programas/configuracion.c:4941
-msgid "Hay demasiados estilos guardados: borra alguno."
-msgstr ""
-
-#: userland/programas/configuracion.c:4944
-msgid "Estilo guardado."
-msgstr ""
-
-#: userland/programas/configuracion.c:4956
-msgid "Estilo borrado."
-msgstr ""
-
-#: userland/programas/configuracion.c:4965
-msgid "No se pudo guardar el estilo de la pantalla de inicio."
-msgstr ""
-
-#: userland/programas/configuracion.c:4967
-msgid "Este estilo también se usa en la pantalla de inicio de sesión."
-msgstr ""
-
-#: userland/programas/configuracion.c:4973
-msgid "Un estilo cambia a la vez las ventanas, los menús, los botones, los campos, la barra de tareas y el escritorio. Se aplica al elegirlo."
-msgstr ""
-
-#: userland/programas/configuracion.c:4994
-msgid "Cerrar personalizar"
-msgstr ""
-
-#: userland/programas/configuracion.c:4994
-msgid "Personalizar..."
-msgstr ""
-
-#: userland/programas/configuracion.c:4995
-msgid "Usar en el inicio de sesión"
-msgstr ""
-
-#: userland/programas/configuracion.c:4998
-msgid "Fuente del sistema (se aplica en vivo):"
-msgstr ""
-
-#: userland/programas/configuracion.c:5006
-msgid "Fuente aplicada."
-msgstr ""
-
-#: userland/programas/configuracion.c:5012 userland/programas/configuracion.c:5131
-msgid "Estilos"
-msgstr ""
-
-#: userland/programas/configuracion.c:5031
-msgid "Cambiar color..."
-msgstr ""
-
-#: userland/programas/configuracion.c:5033
-msgid "Color del elemento"
-msgstr ""
-
-#: userland/programas/configuracion.c:5044
-msgid "Nombre del estilo:"
-msgstr ""
-
-#: userland/programas/configuracion.c:5048
-msgid "Guardar estilo"
-msgstr ""
-
-#: userland/programas/configuracion.c:5051
-msgid "Borrar"
-msgstr ""
-
-#: userland/programas/configuracion.c:5054
-msgid "Personalizado"
-msgstr ""
-
-#: userland/programas/configuracion.c:5121
-msgid "Sistema"
-msgstr ""
-
-#: userland/programas/configuracion.c:5122
-msgid "Pantalla"
-msgstr ""
-
-#: userland/programas/configuracion.c:5123
-msgid "Aceleración gráfica"
-msgstr ""
-
-#: userland/programas/configuracion.c:5124
-msgid "Energía y pantalla"
-msgstr ""
-
-#: userland/programas/configuracion.c:5125
-msgid "Kernel"
-msgstr ""
-
-#: userland/programas/configuracion.c:5126
-msgid "Fecha y hora"
-msgstr ""
-
-#: userland/programas/configuracion.c:5127
-msgid "Idioma"
-msgstr ""
-
-#: userland/programas/configuracion.c:5128
-msgid "Usuarios"
-msgstr ""
-
-#: userland/programas/configuracion.c:5129
-msgid "Escritorio"
-msgstr ""
-
-#: userland/programas/configuracion.c:5130
-msgid "Colores y fondo"
-msgstr ""
-
-#: userland/programas/configuracion.c:5132
-msgid "Barra y menú Inicio"
-msgstr ""
-
-#: userland/programas/configuracion.c:5134
-msgid "Fuentes"
-msgstr ""
-
-#: userland/programas/configuracion.c:5135
-msgid "Capturas"
-msgstr ""
-
-#: userland/programas/configuracion.c:5136
-msgid "Sonidos del sistema"
-msgstr ""
-
-#: userland/programas/configuracion.c:5137
-msgid "Dispositivos"
-msgstr ""
-
-#: userland/programas/configuracion.c:5138
-msgid "Teclado"
-msgstr ""
-
-#: userland/programas/configuracion.c:5139
-msgid "Mandos"
-msgstr ""
-
-#: userland/programas/configuracion.c:5140
-msgid "Sonido"
-msgstr ""
-
-#: userland/programas/configuracion.c:5143
-msgid "Publicidad (DNS)"
-msgstr ""
-
-#: userland/programas/configuracion.c:5145
-msgid "Escritorio remoto"
-msgstr ""
-
-#: userland/programas/configuracion.c:5146
-msgid "IA"
-msgstr ""
-
-#: userland/programas/configuracion.c:5147
-msgid "IA local: modelos"
-msgstr ""
-
-#: userland/programas/configuracion.c:5170
+#: userland/programas/configuracion.c:5839 userland/programas/configuracion.c:6275
 msgid "Aceptar"
 msgstr ""
 
-#: userland/programas/configuracion.c:5173
+#: userland/programas/configuracion.c:5861
+msgid "Un preset guarda la combinación actual: el sonido, el volumen y el interruptor de cada acción. Los esquemas instalados son presets de partida (solo lectura)."
+msgstr ""
+
+#: userland/programas/configuracion.c:5871 userland/programas/configuracion.c:5888
+msgid "Preset cargado."
+msgstr ""
+
+#: userland/programas/configuracion.c:5877
+msgid "Nombre:"
+msgstr ""
+
+#: userland/programas/configuracion.c:5887
+msgid "Cargar"
+msgstr ""
+
+#: userland/programas/configuracion.c:5896
+msgid "Preset guardado."
+msgstr ""
+
+#: userland/programas/configuracion.c:5902
+msgid "Renombrar"
+msgstr ""
+
+#: userland/programas/configuracion.c:5905
+msgid "Preset renombrado."
+msgstr ""
+
+#: userland/programas/configuracion.c:5910
+msgid "Borrar preset"
+msgstr ""
+
+#: userland/programas/configuracion.c:5910
+msgid "¿Borrar este preset y sus audios propios?"
+msgstr ""
+
+#: userland/programas/configuracion.c:5911
+msgid "Preset borrado."
+msgstr ""
+
+#: userland/programas/configuracion.c:5918
+msgid "Exportar..."
+msgstr ""
+
+#: userland/programas/configuracion.c:5921
+msgid "Exportar preset"
+msgstr ""
+
+#: userland/programas/configuracion.c:5923
+msgid "Preset exportado (los audios propios, junto al archivo)."
+msgstr ""
+
+#: userland/programas/configuracion.c:5928
+msgid "Importar..."
+msgstr ""
+
+#: userland/programas/configuracion.c:5930
+msgid "Importar preset"
+msgstr ""
+
+#: userland/programas/configuracion.c:5932
+msgid "Preset importado."
+msgstr ""
+
+#: userland/programas/configuracion.c:5938
+#, c-format
+msgid "Preset en uso: %s"
+msgstr ""
+
+#: userland/programas/configuracion.c:5938
+msgid "(ninguno; combinación propia)"
+msgstr ""
+
+#: userland/programas/configuracion.c:5949
+msgid "Activar los sonidos del sistema"
+msgstr ""
+
+#: userland/programas/configuracion.c:5951
+msgid "Acciones"
+msgstr ""
+
+#: userland/programas/configuracion.c:5952
+msgid "Presets"
+msgstr ""
+
+#: userland/programas/configuracion.c:5966
+msgid "SaguiOS clásico"
+msgstr ""
+
+#: userland/programas/configuracion.c:5966
+msgid "Desierto"
+msgstr ""
+
+#: userland/programas/configuracion.c:5966
+msgid "Berenjena"
+msgstr ""
+
+#: userland/programas/configuracion.c:5966
+msgid "Pizarra"
+msgstr ""
+
+#: userland/programas/configuracion.c:5966
+msgid "Marino"
+msgstr ""
+
+#: userland/programas/configuracion.c:5966
+msgid "Ladrillo"
+msgstr ""
+
+#: userland/programas/configuracion.c:5967
+msgid "Lluvia"
+msgstr ""
+
+#: userland/programas/configuracion.c:5967
+msgid "Bosque"
+msgstr ""
+
+#: userland/programas/configuracion.c:5967
+msgid "Alto contraste negro"
+msgstr ""
+
+#: userland/programas/configuracion.c:5967
+msgid "Alto contraste blanco"
+msgstr ""
+
+#: userland/programas/configuracion.c:5967
+msgid "Arce"
+msgstr ""
+
+#: userland/programas/configuracion.c:5967
+msgid "Lavanda"
+msgstr ""
+
+#: userland/programas/configuracion.c:5968
+msgid "Océano"
+msgstr ""
+
+#: userland/programas/configuracion.c:5968
+msgid "Cereza"
+msgstr ""
+
+#: userland/programas/configuracion.c:5968
+msgid "Nórdico"
+msgstr ""
+
+#: userland/programas/configuracion.c:5968
+msgid "Solarizado claro"
+msgstr ""
+
+#: userland/programas/configuracion.c:5968
+msgid "Solarizado oscuro"
+msgstr ""
+
+#: userland/programas/configuracion.c:5969
+msgid "Alto contraste amarillo"
+msgstr ""
+
+#: userland/programas/configuracion.c:5971
+msgid "Normal (SaguiOS)"
+msgstr ""
+
+#: userland/programas/configuracion.c:5971
+msgid "Terminus"
+msgstr ""
+
+#: userland/programas/configuracion.c:5971
+msgid "Terminus negrita"
+msgstr ""
+
+#: userland/programas/configuracion.c:5971
+msgid "Fixed"
+msgstr ""
+
+#: userland/programas/configuracion.c:5973
+msgid "Escritorio (arriba)"
+msgstr ""
+
+#: userland/programas/configuracion.c:5973
+msgid "Escritorio (abajo)"
+msgstr ""
+
+#: userland/programas/configuracion.c:5973
+msgid "Título activo (color 1)"
+msgstr ""
+
+#: userland/programas/configuracion.c:5973
+msgid "Título activo (color 2)"
+msgstr ""
+
+#: userland/programas/configuracion.c:5974
+msgid "Texto del título activo"
+msgstr ""
+
+#: userland/programas/configuracion.c:5974
+msgid "Título inactivo (color 1)"
+msgstr ""
+
+#: userland/programas/configuracion.c:5974
+msgid "Título inactivo (color 2)"
+msgstr ""
+
+#: userland/programas/configuracion.c:5974
+msgid "Texto del título inactivo"
+msgstr ""
+
+#: userland/programas/configuracion.c:5975
+msgid "Marco de la ventana"
+msgstr ""
+
+#: userland/programas/configuracion.c:5975
+msgid "Ventana"
+msgstr ""
+
+#: userland/programas/configuracion.c:5975
+msgid "Texto"
+msgstr ""
+
+#: userland/programas/configuracion.c:5975
+msgid "Controles"
+msgstr ""
+
+#: userland/programas/configuracion.c:5975
+msgid "Campo y lista"
+msgstr ""
+
+#: userland/programas/configuracion.c:5975
+msgid "Texto del campo"
+msgstr ""
+
+#: userland/programas/configuracion.c:5976
+msgid "Selección"
+msgstr ""
+
+#: userland/programas/configuracion.c:5976
+msgid "Texto de la selección"
+msgstr ""
+
+#: userland/programas/configuracion.c:5976
+msgid "Menú"
+msgstr ""
+
+#: userland/programas/configuracion.c:5976
+msgid "Texto del menú"
+msgstr ""
+
+#: userland/programas/configuracion.c:5976
+msgid "Resaltado del menú"
+msgstr ""
+
+#: userland/programas/configuracion.c:5976
+msgid "Barra de tareas"
+msgstr ""
+
+#: userland/programas/configuracion.c:5977
+msgid "Texto de la barra"
+msgstr ""
+
+#: userland/programas/configuracion.c:5977
+msgid "Acento y foco"
+msgstr ""
+
+#: userland/programas/configuracion.c:5977
+msgid "Información (tooltip)"
+msgstr ""
+
+#: userland/programas/configuracion.c:5977
+msgid "Texto de información"
+msgstr ""
+
+#: userland/programas/configuracion.c:5977
+msgid "Texto deshabilitado"
+msgstr ""
+
+#: userland/programas/configuracion.c:5978
+msgid "Barra de desplazamiento"
+msgstr ""
+
+#: userland/programas/configuracion.c:6020
+msgid "Estilo aplicado."
+msgstr ""
+
+#: userland/programas/configuracion.c:6021
+msgid "Estilo personalizado aplicado."
+msgstr ""
+
+#: userland/programas/configuracion.c:6041
+msgid "Escribe un nombre para el estilo."
+msgstr ""
+
+#: userland/programas/configuracion.c:6042
+msgid "Ese nombre es de un estilo incluido."
+msgstr ""
+
+#: userland/programas/configuracion.c:6043
+msgid "Hay demasiados estilos guardados: borra alguno."
+msgstr ""
+
+#: userland/programas/configuracion.c:6046
+msgid "Estilo guardado."
+msgstr ""
+
+#: userland/programas/configuracion.c:6058
+msgid "Estilo borrado."
+msgstr ""
+
+#: userland/programas/configuracion.c:6067
+msgid "No se pudo guardar el estilo de la pantalla de inicio."
+msgstr ""
+
+#: userland/programas/configuracion.c:6069
+msgid "Este estilo también se usa en la pantalla de inicio de sesión."
+msgstr ""
+
+#: userland/programas/configuracion.c:6075
+msgid "Un estilo cambia a la vez las ventanas, los menús, los botones, los campos, la barra de tareas y el escritorio. Se aplica al elegirlo."
+msgstr ""
+
+#: userland/programas/configuracion.c:6096
+msgid "Cerrar personalizar"
+msgstr ""
+
+#: userland/programas/configuracion.c:6096
+msgid "Personalizar..."
+msgstr ""
+
+#: userland/programas/configuracion.c:6097
+msgid "Usar en el inicio de sesión"
+msgstr ""
+
+#: userland/programas/configuracion.c:6100
+msgid "Fuente del sistema (se aplica en vivo):"
+msgstr ""
+
+#: userland/programas/configuracion.c:6108
+msgid "Fuente aplicada."
+msgstr ""
+
+#: userland/programas/configuracion.c:6114 userland/programas/configuracion.c:6233
+msgid "Estilos"
+msgstr ""
+
+#: userland/programas/configuracion.c:6133
+msgid "Cambiar color..."
+msgstr ""
+
+#: userland/programas/configuracion.c:6135
+msgid "Color del elemento"
+msgstr ""
+
+#: userland/programas/configuracion.c:6146
+msgid "Nombre del estilo:"
+msgstr ""
+
+#: userland/programas/configuracion.c:6150
+msgid "Guardar estilo"
+msgstr ""
+
+#: userland/programas/configuracion.c:6156
+msgid "Personalizado"
+msgstr ""
+
+#: userland/programas/configuracion.c:6223
+msgid "Sistema"
+msgstr ""
+
+#: userland/programas/configuracion.c:6224
+msgid "Pantalla"
+msgstr ""
+
+#: userland/programas/configuracion.c:6225
+msgid "Aceleración gráfica"
+msgstr ""
+
+#: userland/programas/configuracion.c:6226
+msgid "Energía y pantalla"
+msgstr ""
+
+#: userland/programas/configuracion.c:6227
+msgid "Kernel"
+msgstr ""
+
+#: userland/programas/configuracion.c:6228
+msgid "Fecha y hora"
+msgstr ""
+
+#: userland/programas/configuracion.c:6229
+msgid "Idioma"
+msgstr ""
+
+#: userland/programas/configuracion.c:6230
+msgid "Usuarios"
+msgstr ""
+
+#: userland/programas/configuracion.c:6231
+msgid "Escritorio"
+msgstr ""
+
+#: userland/programas/configuracion.c:6232
+msgid "Colores y fondo"
+msgstr ""
+
+#: userland/programas/configuracion.c:6234
+msgid "Barra y menú Inicio"
+msgstr ""
+
+#: userland/programas/configuracion.c:6236
+msgid "Fuentes"
+msgstr ""
+
+#: userland/programas/configuracion.c:6237
+msgid "Capturas"
+msgstr ""
+
+#: userland/programas/configuracion.c:6238
+msgid "Sonidos del sistema"
+msgstr ""
+
+#: userland/programas/configuracion.c:6239
+msgid "Cursor del ratón"
+msgstr ""
+
+#: userland/programas/configuracion.c:6240
+msgid "Dispositivos"
+msgstr ""
+
+#: userland/programas/configuracion.c:6241
+msgid "Teclado"
+msgstr ""
+
+#: userland/programas/configuracion.c:6242
+msgid "Mandos"
+msgstr ""
+
+#: userland/programas/configuracion.c:6243
+msgid "Sonido"
+msgstr ""
+
+#: userland/programas/configuracion.c:6247
+msgid "Publicidad (DNS)"
+msgstr ""
+
+#: userland/programas/configuracion.c:6249
+msgid "Unidades de red"
+msgstr ""
+
+#: userland/programas/configuracion.c:6250
+msgid "Escritorio remoto"
+msgstr ""
+
+#: userland/programas/configuracion.c:6251
+msgid "IA"
+msgstr ""
+
+#: userland/programas/configuracion.c:6252
+msgid "IA local: modelos"
+msgstr ""
+
+#: userland/programas/configuracion.c:6278
 msgid "Predeterminado"
 msgstr ""
 
-#: userland/programas/configuracion.c:5251 userland/programas/configuracion.c:5457
+#: userland/programas/configuracion.c:6356 userland/programas/configuracion.c:6570
 msgid "Configuración"
 msgstr ""
 
-#: userland/programas/configuracion.c:5402
+#: userland/programas/configuracion.c:6515
 msgid "Aviso: /home no es un disco persistente: los cambios no se recordarán."
 msgstr ""
 
-#: userland/programas/configuracion.c:5433
+#: userland/programas/configuracion.c:6546
 msgid "Los cambios de esta sección ya están aplicados."
 msgstr ""
 
-#: userland/programas/configuracion.c:5493
+#: userland/programas/configuracion.c:6608
 msgid "Sin /home persistente los cambios se aplican, pero no se recordarán."
-msgstr ""
-
-
-#: D483
-msgid "Esa carpeta no tiene imágenes (BMP, PNG...)."
 msgstr ""
 
 #: D483
 msgid "Cambiar de fondo automáticamente"
-msgstr ""
-
-#: D483
-msgid "Carpeta de imágenes (Intro para usarla):"
-msgstr ""
-
-#: D483
-msgid "Pulsa Intro para usar esta carpeta."
-msgstr ""
-
-#: D483
-msgid "Cada 1 min"
-msgstr ""
-
-#: D483
-msgid "Cada 5 min"
-msgstr ""
-
-#: D483
-msgid "Cada 10 min"
-msgstr ""
-
-#: D483
-msgid "Cada 30 min"
-msgstr ""
-
-#: D483
-msgid "Cada 60 min"
-msgstr ""
-
-#: D483
-msgid "En orden"
-msgstr ""
-
-#: D483
-msgid "Al azar"
-msgstr ""
-
-#: D483
-msgid "Fundido entre un fondo y otro"
-msgstr ""
-
-#: D483
-msgid "Siguiente fondo"
-msgstr ""
-
-#: D483
-msgid "Cambiando el fondo..."
 msgstr ""
 
 #: D483
@@ -2551,38 +2941,592 @@ msgstr ""
 msgid "Fondo rotativo y acento automático"
 msgstr ""
 
-#: D483
-msgid "Color"
+#: D542
+msgid "Mensaje nuevo (Abubilla)"
 msgstr ""
 
-#: D483
-msgid "Imagen"
+#: userland/programas/configuracion.c:4918
+msgid "Lince muestra el estado de tus repositorios de GitHub (CI, issues, PR, versiones y commits) en un icono de la bandeja, un widget y una ventana. Es una aplicación opcional: deshabilitada no arranca, no usa la red y no aparece en ninguna parte."
 msgstr ""
 
-#: D483
-msgid "Presentación (rotativo)"
+#: userland/programas/configuracion.c:4920
+msgid "Lince no está instalada (la aplicación va en la partición de aplicaciones)."
 msgstr ""
 
-#: D483
-msgid "Presentación"
+#: userland/programas/configuracion.c:4922
+msgid "Habilitar Lince"
 msgstr ""
 
-#: D483
-msgid "Degradado de siempre"
+#: userland/programas/configuracion.c:4924
+msgid "Abrir al iniciar la sesión"
 msgstr ""
 
-#: D483
-msgid "Color sólido"
+#: userland/programas/configuracion.c:4927
+msgid "Abrir Lince..."
 msgstr ""
 
-#: D483
-msgid "Tipo de fondo"
+#: userland/programas/configuracion.c:4931
+msgid "Lince"
 msgstr ""
 
-#: D483
-msgid "Tomar el color de acento del fondo"
+#: userland/programas/configuracion.c:5054
+msgid "Nombre no válido: letras, números, - y _ (hasta 24)."
 msgstr ""
 
-#: D483
-msgid "El acento sale del color dominante de cada fondo (con un color sólido, de ese color) y se recalcula al cambiarlo."
+#: userland/programas/configuracion.c:5055
+msgid "La dirección empieza por https:// (o http://)."
+msgstr ""
+
+#: userland/programas/configuracion.c:5060
+msgid "Ya tienes el máximo de unidades."
+msgstr ""
+
+#: userland/programas/configuracion.c:5074
+msgid "El llavero está cerrado: ábrelo abajo."
+msgstr ""
+
+#: userland/programas/configuracion.c:5074
+msgid "No se pudo guardar la contraseña."
+msgstr ""
+
+#: userland/programas/configuracion.c:5079
+#, c-format
+msgid "Guardada «%s». Las contraseñas van cifradas en el llavero."
+msgstr ""
+
+#: userland/programas/configuracion.c:5100
+msgid "Llavero abierto."
+msgstr ""
+
+#: userland/programas/configuracion.c:5100
+msgid "Esa contraseña no abre el llavero."
+msgstr ""
+
+#: userland/programas/configuracion.c:5105
+msgid "No se pudo cambiar."
+msgstr ""
+
+#: userland/programas/configuracion.c:5105
+msgid "El llavero tiene ahora su propia contraseña."
+msgstr ""
+
+#: userland/programas/configuracion.c:5106
+msgid "El llavero vuelve a la contraseña de la cuenta."
+msgstr ""
+
+#: userland/programas/configuracion.c:5139
+msgid "Todavía no tienes unidades de red. Rellena el formulario de abajo."
+msgstr ""
+
+#: userland/programas/configuracion.c:5151
+msgid "Conectar"
+msgstr ""
+
+#: userland/programas/configuracion.c:5155
+msgid "Editar"
+msgstr ""
+
+#: userland/programas/configuracion.c:5159
+msgid "Tus unidades"
+msgstr ""
+
+#: userland/programas/configuracion.c:5163
+msgid "Nombre"
+msgstr ""
+
+#: userland/programas/configuracion.c:5164
+msgid "Dirección (URL)"
+msgstr ""
+
+#: userland/programas/configuracion.c:5165
+msgid "Usuario"
+msgstr ""
+
+#: userland/programas/configuracion.c:5166
+msgid "Contraseña (vacía: la de antes)"
+msgstr ""
+
+#: userland/programas/configuracion.c:5166 userland/programas/configuracion.c:5192
+msgid "Contraseña"
+msgstr ""
+
+#: userland/programas/configuracion.c:5167
+msgid "Conectar al iniciar la sesión"
+msgstr ""
+
+#: userland/programas/configuracion.c:5170
+msgid "Guardar y probar"
+msgstr ""
+
+#: userland/programas/configuracion.c:5175
+msgid "Nueva"
+msgstr ""
+
+#: userland/programas/configuracion.c:5178
+msgid "Se montan en /red/<nombre>: solo las ve tu cuenta y desde ellas no se ejecuta nada. Usa https:// salvo en tu red de casa."
+msgstr ""
+
+#: userland/programas/configuracion.c:5180
+msgid "Unidad"
+msgstr ""
+
+#: userland/programas/configuracion.c:5184
+msgid "Cerrado: escribe su contraseña para abrirlo."
+msgstr ""
+
+#: userland/programas/configuracion.c:5185
+msgid "El fichero del llavero está dañado."
+msgstr ""
+
+#: userland/programas/configuracion.c:5188
+msgid "Tu cuenta no tiene contraseña: quien copie el fichero lo abre. Ponle una contraseña propia al llavero."
+msgstr ""
+
+#: userland/programas/configuracion.c:5193
+msgid "Abrir el llavero"
+msgstr ""
+
+#: userland/programas/configuracion.c:5195
+msgid "Contraseña nueva"
+msgstr ""
+
+#: userland/programas/configuracion.c:5196
+msgid "Repítela"
+msgstr ""
+
+#: userland/programas/configuracion.c:5197
+msgid "Cambiar la del llavero"
+msgstr ""
+
+#: userland/programas/configuracion.c:5200
+msgid "Llavero"
+msgstr ""
+
+#: userland/programas/configuracion.c:5622
+msgid "Clásico (negro y blanco)"
+msgstr ""
+
+#: userland/programas/configuracion.c:5622
+msgid "Moderno (azul translúcido)"
+msgstr ""
+
+#: userland/programas/configuracion.c:5623
+msgid "Normal"
+msgstr ""
+
+#: userland/programas/configuracion.c:5623
+msgid "Grande"
+msgstr ""
+
+#: userland/programas/configuracion.c:5623
+msgid "Muy grande"
+msgstr ""
+
+#: userland/programas/configuracion.c:5642
+msgid "Elige el aspecto y el tamaño de la flecha del ratón. El cambio se ve al momento; los tamaños grandes ayudan en pantallas grandes o si cuesta ver el cursor."
+msgstr ""
+
+#: userland/programas/configuracion.c:5647
+msgid "Tema"
+msgstr ""
+
+#: userland/programas/configuracion.c:5653
+msgid "Tamaño"
+msgstr ""
+
+#: userland/programas/configuracion.c:5684
+msgid "Borrar archivos"
+msgstr ""
+
+#: userland/programas/configuracion.c:5685
+msgid "Abrir una ventana"
+msgstr ""
+
+#: userland/programas/configuracion.c:5685
+msgid "Cerrar una ventana"
+msgstr ""
+
+#: userland/programas/configuracion.c:5685
+msgid "Minimizar una ventana"
+msgstr ""
+
+#: userland/programas/configuracion.c:5685
+msgid "Maximizar una ventana"
+msgstr ""
+
+#: userland/programas/configuracion.c:5686
+msgid "Correo nuevo"
+msgstr ""
+
+#: userland/programas/configuracion.c:5686
+msgid "Captura de pantalla"
+msgstr ""
+
+#: userland/programas/configuracion.c:5704
+msgid "   (esquema, solo lectura)"
+msgstr ""
+
+#: userland/programas/configuracion.c:5760
+msgid "Del esquema activo"
+msgstr ""
+
+#: userland/programas/configuracion.c:5764
+#, c-format
+msgid "Esquema %s"
+msgstr ""
+
+#: userland/programas/configuracion.c:5767
+msgid "Archivo propio..."
+msgstr ""
+
+#: userland/programas/configuracion.c:5785
+msgid "Elegir un sonido"
+msgstr ""
+
+#: userland/programas/configuracion.c:5797
+msgid "Nombre no válido: solo letras, cifras, - y _."
+msgstr ""
+
+#: userland/programas/configuracion.c:5798
+msgid "Ese nombre es de un esquema (solo lectura)."
+msgstr ""
+
+#: userland/programas/configuracion.c:5799
+msgid "Ya existe un preset con ese nombre."
+msgstr ""
+
+#: userland/programas/configuracion.c:5800
+msgid "No se pudo."
+msgstr ""
+
+#: userland/programas/configuracion.c:5808
+#, c-format
+msgid "Volumen general: %d %%"
+msgstr ""
+
+#: userland/programas/configuracion.c:5822
+msgid "Elegir..."
+msgstr ""
+
+#: userland/programas/configuracion.c:5835
+msgid "Acciones: sonido, volumen y prueba"
+msgstr ""
+
+#: userland/programas/configuracion.c:5836
+msgid "«[esquema]» = el sonido del esquema; «Elegir...» pone el de otro esquema o un archivo propio (WAV, MP3, FLAC, MIDI). Las acciones de ventana van desactivadas de serie y no suenan más de 3 veces por segundo."
+msgstr ""
+
+#: userland/programas/configuracion.c:5844
+#, c-format
+msgid "Sonido para: %s"
+msgstr ""
+
+#: userland/programas/configuracion.c:5876
+msgid "Un preset guarda la combinación actual: el sonido, el volumen y el interruptor de cada acción. Los esquemas instalados son presets de partida (solo lectura)."
+msgstr ""
+
+#: userland/programas/configuracion.c:5886 userland/programas/configuracion.c:5903
+msgid "Preset cargado."
+msgstr ""
+
+#: userland/programas/configuracion.c:5892
+msgid "Nombre:"
+msgstr ""
+
+#: userland/programas/configuracion.c:5902
+msgid "Cargar"
+msgstr ""
+
+#: userland/programas/configuracion.c:5911
+msgid "Preset guardado."
+msgstr ""
+
+#: userland/programas/configuracion.c:5917
+msgid "Renombrar"
+msgstr ""
+
+#: userland/programas/configuracion.c:5920
+msgid "Preset renombrado."
+msgstr ""
+
+#: userland/programas/configuracion.c:5925
+msgid "Borrar preset"
+msgstr ""
+
+#: userland/programas/configuracion.c:5925
+msgid "¿Borrar este preset y sus audios propios?"
+msgstr ""
+
+#: userland/programas/configuracion.c:5926
+msgid "Preset borrado."
+msgstr ""
+
+#: userland/programas/configuracion.c:5933
+msgid "Exportar..."
+msgstr ""
+
+#: userland/programas/configuracion.c:5936
+msgid "Exportar preset"
+msgstr ""
+
+#: userland/programas/configuracion.c:5938
+msgid "Preset exportado (los audios propios, junto al archivo)."
+msgstr ""
+
+#: userland/programas/configuracion.c:5943
+msgid "Importar..."
+msgstr ""
+
+#: userland/programas/configuracion.c:5945
+msgid "Importar preset"
+msgstr ""
+
+#: userland/programas/configuracion.c:5947
+msgid "Preset importado."
+msgstr ""
+
+#: userland/programas/configuracion.c:5953
+#, c-format
+msgid "Preset en uso: %s"
+msgstr ""
+
+#: userland/programas/configuracion.c:5953
+msgid "(ninguno; combinación propia)"
+msgstr ""
+
+#: userland/programas/configuracion.c:5966
+msgid "Acciones"
+msgstr ""
+
+#: userland/programas/configuracion.c:5967
+msgid "Presets"
+msgstr ""
+
+#: userland/programas/configuracion.c:6251
+msgid "Lince (GitHub)"
+msgstr ""
+
+#: userland/programas/configuracion.c:6255
+msgid "Cursor del ratón"
+msgstr ""
+
+#: userland/programas/configuracion.c:6264
+msgid "Unidades de red"
+msgstr ""
+
+#: userland/programas/configuracion.c:5302
+#, c-format
+msgid "%s usa la licencia %s, que no es libre: sus pesos no van con SaguiOS. Léela en %s antes de bajarlo."
+msgstr ""
+
+#: userland/programas/configuracion.c:5302 userland/programas/configuracion.c:5314
+msgid "propia"
+msgstr ""
+
+#: userland/programas/configuracion.c:5312
+#, c-format
+msgid "Para bajar %s hay que aceptar la licencia %s (%s). Pulsa «Descargar» otra vez para aceptarla y bajarlo."
+msgstr ""
+
+#: userland/programas/configuracion.c:4111
+msgid "sin enlace"
+msgstr ""
+
+#: userland/programas/configuracion.c:4112 userland/programas/configuracion.c:4184
+msgid "conectada"
+msgstr ""
+
+#: userland/programas/configuracion.c:4112
+msgid "pidiendo dirección (DHCP)..."
+msgstr ""
+
+#: userland/programas/configuracion.c:4113
+msgid "Cable"
+msgstr ""
+
+#: userland/programas/configuracion.c:4117
+#, c-format
+msgid "Estado: %s, red %s (%d dBm, %u %%)%s"
+msgstr ""
+
+#: userland/programas/configuracion.c:4118 userland/programas/configuracion.c:4119
+msgid " - principal"
+msgstr ""
+
+#: userland/programas/configuracion.c:4119
+#, c-format
+msgid "Estado: %s%s"
+msgstr ""
+
+#: userland/programas/configuracion.c:4122
+#, c-format
+msgid "IP %s/%d (%s), puerta %s, DNS %s"
+msgstr ""
+
+#: userland/programas/configuracion.c:4125
+msgid "Sin dirección IP"
+msgstr ""
+
+#: userland/programas/configuracion.c:4130
+#, c-format
+msgid "MAC %02x:%02x:%02x:%02x:%02x:%02x, tasa %u,%u Mb/s; recibido %s, enviado %s"
+msgstr ""
+
+#: userland/programas/configuracion.c:4132
+#, c-format
+msgid "MAC %02x:%02x:%02x:%02x:%02x:%02x; recibido %s, enviado %s"
+msgstr ""
+
+#: userland/programas/configuracion.c:4136
+#, c-format
+msgid "Prioridad %u"
+msgstr ""
+
+#: userland/programas/configuracion.c:4152
+msgid "Renovar IP"
+msgstr ""
+
+#: userland/programas/configuracion.c:4176
+msgid "nunca"
+msgstr ""
+
+#: userland/programas/configuracion.c:4179
+#, c-format
+msgid "hace %u s"
+msgstr ""
+
+#: userland/programas/configuracion.c:4180
+#, c-format
+msgid "hace %u min"
+msgstr ""
+
+#: userland/programas/configuracion.c:4182
+#, c-format
+msgid "Par %s:%u, último saludo %s%s"
+msgstr ""
+
+#: userland/programas/configuracion.c:4183
+msgid " - lleva la ruta por defecto"
+msgstr ""
+
+#: userland/programas/configuracion.c:4184
+#, c-format
+msgid "Estado: %s"
+msgstr ""
+
+#: userland/programas/configuracion.c:4184
+msgid "esperando al servidor"
+msgstr ""
+
+#: userland/programas/configuracion.c:4188
+#, c-format
+msgid "IP %s/%d; recibido %s, enviado %s (dentro del túnel)"
+msgstr ""
+
+#: userland/programas/configuracion.c:4190
+msgid "Ventana de la VPN"
+msgstr ""
+
+#: userland/programas/configuracion.c:4200
+msgid "La ruta por defecto y el DNS van por la interfaz con enlace de prioridad menor (cable 100, Wi-Fi 600); las demás quedan de respaldo y, si la principal se cae, pasa a la siguiente. La prioridad se guarda para los próximos arranques. Nunca se reenvía tráfico entre interfaces. Dirección fija: ifconfig eth1 10.0.3.5/24 gw 10.0.3.1 en el Terminal."
+msgstr ""
+
+#: D603
+msgid "cambiar el acceso remoto de pruebas"
+msgstr ""
+
+#: D603
+msgid "Guardado."
+msgstr ""
+
+#: D603
+msgid "No se pudo guardar: revisa el servidor, el usuario y los puertos."
+msgstr ""
+
+#: D603
+msgid "Antes de activarlo, escribe el servidor y el usuario y pulsa Guardar."
+msgstr ""
+
+#: D603
+msgid "Falta la clave del túnel: instálala con «tunel --instalar-clave ARCHIVO»."
+msgstr ""
+
+#: D603
+msgid "Acceso remoto de pruebas desactivado."
+msgstr ""
+
+#: D603
+msgid "No se pudo desactivar."
+msgstr ""
+
+#: D603
+msgid "Activado: este equipo llamará al servidor y le abrirá la entrada a su SSH."
+msgstr ""
+
+#: D603
+msgid "No se pudo activar (mira /logs/servicios/tunel.log)."
+msgstr ""
+
+#: D603
+msgid "Abre un túnel SSH inverso hacia un servidor de pruebas: desde ese servidor podrán entrar en el SSH de este equipo (que sigue pidiendo su clave) aunque esté en otra red, para probar en el hardware real. Actívalo solo si te lo han pedido y confías en quien administra ese servidor."
+msgstr ""
+
+#: D603
+msgid "Permitir acceso remoto de pruebas (túnel a casa)"
+msgstr ""
+
+#: D603
+#, c-format
+msgid "Estado: conectado a %s (%d conexiones por el túnel ahora)."
+msgstr ""
+
+#: D603
+msgid "Estado: desactivado. No se conecta a nada."
+msgstr ""
+
+#: D603
+#, c-format
+msgid "Estado: conectando con %s..."
+msgstr ""
+
+#: D603
+#, c-format
+msgid "Estado: desconectado. %s"
+msgstr ""
+
+#: D603
+msgid "Acceso remoto de pruebas"
+msgstr ""
+
+#: D603
+msgid "Servidor"
+msgstr ""
+
+#: D603
+msgid "Puerto"
+msgstr ""
+
+#: D603
+msgid "Puerto en el servidor"
+msgstr ""
+
+#: D603
+#, c-format
+msgid "Clave del túnel (/etc/ssh/tunel_ed25519): %s"
+msgstr ""
+
+#: D603
+msgid "puesta"
+msgstr ""
+
+#: D603
+msgid "no hay"
+msgstr ""
+
+#: D603
+msgid "El servidor escucha en su 127.0.0.1 y ese puerto, y lo lleva al SSH de este equipo: nada más. La clave se instala con «tunel --instalar-clave ARCHIVO»; el registro está en /logs/servicios/tunel.log."
+msgstr ""
+
+#: D603
+msgid "Servidor de pruebas"
 msgstr ""

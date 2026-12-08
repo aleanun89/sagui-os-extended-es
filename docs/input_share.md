@@ -140,7 +140,7 @@ En una copia de trabajo (`miniOS_master_os_*`) se puede usar la del árbol princ
 
 El tamaño de la partición de juegos: `saguios.img` (y `-smp`, `-uacpi`) la llevan del tamaño justo
 para lo que contiene (`JOGOS_IMG_MB=0`); las persistentes, la de particiones y el instalador, de
-800 MB (`JOGOS_MB=800`), con sitio para meter más juegos desde el propio SaguiOS.
+2253 MB (`JOGOS_MB=2253`; el instalador, 4096 MB), con sitio para meter más juegos desde el propio SaguiOS.
 
 ## Licencias: es responsabilidad de quien compila
 

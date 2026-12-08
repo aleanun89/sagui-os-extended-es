@@ -48,6 +48,8 @@ struct pdfw {
     int      caja[4], sangrado;
     int      pdfx;                              /* PDFW_X_*: perfil de PDF/X (D498) */
     bool     cmyk;                              /* X-1a: todo el color sale en DeviceCMYK */
+    int      tac;                               /* límite de tinta total en % (0 = sin límite) */
+    bool     negro_rico;                        /* el negro puro sale enriquecido con CMY */
     uint8_t *icc_sal, *icc_rgb;                 /* perfil de salida (CMYK) y perfil del espacio RGB por defecto (X-4) */
     int      n_icc_sal, n_icc_rgb;
     char     cond_id[64], cond_txt[128], cond_reg[64];
@@ -106,10 +108,27 @@ void pdfw_rgb_a_cmyk(int r, int g, int b, int *c, int *m, int *y, int *k)
     if (*y < 0) *y = 0;
 }
 
-static int fmt_cor_cmyk(char *d, uint32_t c)
+/* Conversión con las opciones de imprenta: negro enriquecido (K 100 % con CMY 60/40/40) y límite de tinta total (TAC, D537): si C + M + Y + K pasa
+ * del límite se quita tinta a CMY en proporción (el negro de K no se toca); si ni así cabe, se baja K. Valores 0..1000. */
+static void cmyk_conv(const pdfw_t *w, int r, int g, int b, int *c, int *m, int *y, int *k)
+{
+    pdfw_rgb_a_cmyk(r, g, b, c, m, y, k);
+    if (w->negro_rico && *k >= 1000 && *c == 0 && *m == 0 && *y == 0) { *c = 600; *m = 400; *y = 400; }
+    if (w->tac > 0) {
+        int lim = w->tac * 10, tot = *c + *m + *y + *k;
+        if (tot > lim) {
+            int cmy = *c + *m + *y, exceso = tot - lim;
+            if (cmy > exceso) { int q = cmy - exceso; *c = *c * q / cmy; *m = *m * q / cmy; *y = *y * q / cmy; }
+            else { *c = *m = *y = 0; *k = lim < *k ? lim : *k; }
+        }
+    }
+}
+void pdfw_tinta(pdfw_t *w, int tac_pct, bool negro_rico) { w->tac = tac_pct < 0 ? 0 : tac_pct > 400 ? 400 : tac_pct; w->negro_rico = negro_rico; }
+
+static int fmt_cor_cmyk_t(char *d, const pdfw_t *w, uint32_t c)
 {
     int cc, mm, yy, kk;
-    pdfw_rgb_a_cmyk((int)((c >> 16) & 255), (int)((c >> 8) & 255), (int)(c & 255), &cc, &mm, &yy, &kk);
+    cmyk_conv(w, (int)((c >> 16) & 255), (int)((c >> 8) & 255), (int)(c & 255), &cc, &mm, &yy, &kk);
     return formatar_texto(d, 60, "%d.%03d %d.%03d %d.%03d %d.%03d", cc / 1000, cc % 1000, mm / 1000, mm % 1000, yy / 1000, yy % 1000, kk / 1000, kk % 1000);
 }
 
@@ -190,7 +209,7 @@ bool pdfw_pagina(pdfw_t *w)
 static void cor_rellenar(pdfw_t *w, bufer_t *b, uint32_t cor, bool trazo)
 {
     char t[64];
-    int n = w->cmyk ? fmt_cor_cmyk(t, cor) : fmt_cor(t, cor);
+    int n = w->cmyk ? fmt_cor_cmyk_t(t, w, cor) : fmt_cor(t, cor);
     b_poner(b, t, n, &w->fallo);
     b_texto(b, w->cmyk ? (trazo ? " K\n" : " k\n") : (trazo ? " RG\n" : " rg\n"), &w->fallo);
 }
@@ -375,7 +394,7 @@ bool pdfw_imagem_rgb(pdfw_t *w, int x, int y, int l, int a, const uint32_t *px, 
     if (w->cmyk) {
         for (long i = 0, k = 0; i < (long)pw * ph; i++) {
             int c, m, yy, kk;
-            pdfw_rgb_a_cmyk((int)((px[i] >> 16) & 255), (int)((px[i] >> 8) & 255), (int)(px[i] & 255), &c, &m, &yy, &kk);
+            cmyk_conv(w, (int)((px[i] >> 16) & 255), (int)((px[i] >> 8) & 255), (int)(px[i] & 255), &c, &m, &yy, &kk);
             raw[k++] = (uint8_t)((c * 255 + 500) / 1000); raw[k++] = (uint8_t)((m * 255 + 500) / 1000);
             raw[k++] = (uint8_t)((yy * 255 + 500) / 1000); raw[k++] = (uint8_t)((kk * 255 + 500) / 1000);
         }

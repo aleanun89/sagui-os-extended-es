@@ -11,7 +11,11 @@ sistema. Código: `kernel/dispositivos/nvme.c`. Decisión y detalles: D265 en `d
 - **Sin interrupciones:** el driver sondea la cola de finalización con plazo (5 s por orden). No hay MSI en el
   kernel. Si el controlador no contesta, se apaga y el disco falla en lugar de colgar el sistema.
 - **El número de serie no se lee ni se muestra.**
-- **Límites:** sin TRIM, una sola cola de E/S con una orden a la vez, 2 TB como máximo (la capa de discos usa 32 bits), no se arranca desde NVMe (eso es del cargador UEFI).
+- **TRIM (D621):** si el controlador anuncia Dataset Management (Identify Controller, ONCS bit 2), el disco queda como `TRIM_SIM` y el driver manda
+  el opcode 0x09 con el atributo AD (desasignar): rangos de 16 bytes, hasta 256 por orden, en el búfer de rebote. Los sectores de 512 se traducen a bloques
+  del namespace y cada rango se encoge hacia dentro (en un namespace de 4096 jamás se desasigna un bloque a medias). Sin ONCS bit 2, el disco no manda TRIM.
+  Se usa con `particiones trim /punto` (espacio libre de lo montado) y con `particiones trim <disco>` (D179).
+- **Límites:** una sola cola de E/S con una orden a la vez, 2 TB como máximo (la capa de discos usa 32 bits), no se arranca desde NVMe (eso es del cargador UEFI).
 - **Mirar en un PC real:** `dmesg`/log del kernel (`[NVME] controlador ..., versión ...`, `[NVME] namespace 1: ...`),
   `discos`, `infopc -t`.
 - **Prueba:** `python3 tests/h265_nvme.py` (QEMU con `-device nvme`).

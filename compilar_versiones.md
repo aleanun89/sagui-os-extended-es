@@ -119,7 +119,7 @@ Se pasan en la línea de `make`: `make NETSURF=0 B=build-mia -j8`. Si cambias un
 | `CNC_VIDEOS` | `0` | `1` mete también las películas de C&C (840 MB más: sube `JOGOS_MB`, por ejemplo `JOGOS_MB=2000`) |
 | `INPUT_SHARE` | `input_share` | carpeta con tus juegos y apps (ver 6). `INPUT_SHARE=` (vacío) la ignora; también vale otra ruta |
 | `JOGOS` | `1` | `0` quita la partición de juegos `SAGUI-JOGOS` de todas las imágenes |
-| `JOGOS_MB` | `800` | tamaño de `SAGUI-JOGOS` en las imágenes persistentes, la de particiones y lo que crea el instalador (`0` = el justo) |
+| `JOGOS_MB` | `2253` | tamaño de `SAGUI-JOGOS` en las imágenes persistentes y la de particiones (`0` = el justo; el instalador propone 4096 MB) |
 | `JOGOS_IMG_MB` | `0` | lo mismo para `saguios.img`, `-smp` y `-uacpi` (`0` = el justo para lo que lleva) |
 | `APPS`, `APPS_MB` | `1`, `0` | `APPS=0` mete las aplicaciones dentro del ramdisk (`/apps`, imagen de un solo bloque); `APPS_MB` es el tamaño de la partición `SAGUI-APPS` (`0` = lo justo más un margen). `convertir-audio`, `traductor` y los exploradores de bases de datos van en la partición de aplicaciones (`/apps`); los exploradores ejecutan `/apps/bin/python`. |
 | `RAIZ_DISCO` | `1` | (D379, desde la v8.5.3.1) las imágenes arrancan con un initramfs mínimo (`build/initramfs.sgfs`, < 1 MB) y el sistema entero, con `/apps`, en la partición `SAGUI-RAIZ` (ext2): live desde el medio (raíz de solo lectura y los cambios en la RAM, o en `SAGUI-PERSIST` en las persistentes); la ISO la copia a la RAM (toram). `0`: todas con el ramdisk de siempre (como hasta la v8.5.3) |
@@ -145,6 +145,7 @@ Se pasan en la línea de `make`: `make NETSURF=0 B=build-mia -j8`. Si cambias un
 | `FFMPEG` | `1` | FFmpeg (`/apps/bin/ffmpeg` y `ffprobe`, D458): solo entra si están las fuentes (`tools/ffmpeg_fuentes.sh`, ver 1 y 5). `FFMPEG=0` lo quita; con `SEM_GPL=1` tampoco entra |
 | `VALKEY_DENTRO` | `1` | Valkey (`/apps/bin/valkey-server` y `valkey-cli`, D477): solo entra si están las fuentes (`tools/valkey_fuentes.sh`, ver 1 y 5). `VALKEY_DENTRO=0` lo quita; también entra con `SEM_GPL=1`. |
 | `GLMARK2` | `1` | glmark2-es2 (`/apps/bin/glmark2-es2`, D481): solo entra si están las fuentes (`tools/glmark2_fuentes.sh`, ver 1 y 5). `GLMARK2=0` lo quita; con `SEM_GPL=1` tampoco entra |
+| `RAYLIB` | `1` | raylib 5.5 (zlib, D639): la biblioteca (`build/raylib/libraylib.a`) y 22 ejemplos oficiales, uno de raygui y rFXGen en `/apps/bin` con sus recursos en `/apps/raylib`; las fuentes van en git (`userland/terceros/raylib/`), no hace falta descargar nada. `RAYLIB=0` lo quita; entra también con `SEM_GPL=1` |
 | `GO` | `1` | programas en Go con TinyGo (`/apps/go/`, ver 1). Sin TinyGo instalado se saltan con un aviso; `GO=0` los desactiva |
 | `OPENTTD_REPO`, `OPENTTD_URL` | `../openttd-saguios` | solo para `make priv_descargas`: dónde está el repositorio de OpenTTD (o de dónde clonarlo). Sin él, la imagen privada no lleva OpenTTD (ver 5) |
 
@@ -160,6 +161,7 @@ Se pasan en la línea de `make`: `make NETSURF=0 B=build-mia -j8`. Si cambias un
 | `--smp` | no | añade `saguios-smp.img` y, con `--ext2`/`--fat32`, las persistentes multinúcleo |
 | `--uacpi` | no | añade `saguios-uacpi.img` y, con `--smp` y `--ext2`, `saguios-persistente-smp-uacpi.img` |
 | `--particiones` | no | añade el disco con `/home`, `/tmp` y `/logs` en particiones (`.img.xz`) |
+| `--solo-portatil` | no | solo la imagen de los portátiles (persistente ext2 + SMP + uACPI) y la básica, sin la VDI ni las demás variantes: la más rápida |
 | `--sin-gpl` | no | añade la variante sin ports GPL (pasa antes `tools/auditar_licencias.py`) |
 | `--todas` | no | todo lo anterior |
 | `--variante V` | `gpl` | variante de la imagen principal: `gpl`, `sem-gpl` o `sem-firmware` |
@@ -319,7 +321,7 @@ input_share/
 
 Detalles: el `Makefile` vigila `input_share/games` y `input_share/apps` y rehace las particiones cuando cambian los nombres, tamaños o fechas; las marcas `*:Zone.Identifier` de Windows no se copian. Otra carpeta: `make INPUT_SHARE=/ruta/a/mi_input_share`; ninguna: `make INPUT_SHARE=`. La referencia completa es `docs/input_share.md`.
 
-**Tamaños.** `SAGUI-JOGOS` es ext2 de lectura y escritura, montada en `/jogos`. En `saguios.img`, `-smp` y `-uacpi` mide lo justo para lo que contiene (`JOGOS_IMG_MB=0`): con Quake completo, Jazz y C&C salen imágenes de unos 250 MB. En las persistentes, la de particiones y el instalador mide **800 MB** (`JOGOS_MB=800`): sube el valor si tus juegos pesan más.
+**Tamaños.** `SAGUI-JOGOS` es ext2 de lectura y escritura, montada en `/jogos`. En `saguios.img`, `-smp` y `-uacpi` mide lo justo para lo que contiene (`JOGOS_IMG_MB=0`): con Quake completo, Jazz y C&C salen imágenes de unos 250 MB. En las persistentes y la de particiones mide **2253 MB** (`JOGOS_MB=2253`), y el instalador propone **4096 MB**: sube el valor si tus juegos pesan más.
 
 **Copiarlos después a un SaguiOS ya instalado.** Desde dentro de SaguiOS, copia la carpeta del juego a `/jogos/<carpeta>` (con **Archivos** o `cp`) desde un pendrive FAT32 o desde `/home`. Los juegos también buscan en `jogos/<carpeta>` de cada disco montado (`/usb`...). En Windows, la unidad `SAGUI-DATOS` de una imagen persistente FAT32 es `/home`: sirve para pasar ficheros.
 
@@ -510,7 +512,7 @@ They go on the `make` command line: `make NETSURF=0 B=build-mia -j8`. If you cha
 | `CNC_VIDEOS` | `0` | `1` also adds the C&C movies (840 MB more: raise `JOGOS_MB`, for example `JOGOS_MB=2000`) |
 | `INPUT_SHARE` | `input_share` | folder with your games and apps (see 6). `INPUT_SHARE=` (empty) ignores it; another path also works |
 | `JOGOS` | `1` | `0` removes the `SAGUI-JOGOS` games partition from every image |
-| `JOGOS_MB` | `800` | size of `SAGUI-JOGOS` in the persistent images, the partitioned one and what the installer creates (`0` = just enough) |
+| `JOGOS_MB` | `2253` | size of `SAGUI-JOGOS` in the persistent images and the partitioned one (`0` = just enough; the installer proposes 4096 MB) |
 | `JOGOS_IMG_MB` | `0` | the same for `saguios.img`, `-smp` and `-uacpi` (`0` = just enough for what it holds) |
 | `APPS`, `APPS_MB` | `1`, `0` | `APPS=0` puts the applications inside the ramdisk (`/apps`, single-block image); `APPS_MB` is the size of the `SAGUI-APPS` partition (`0` = just enough plus a margin). `convertir-audio`, `traductor` and the database explorers go in the applications partition (`/apps`); the explorers run `/apps/bin/python`. |
 | `RAIZ_DISCO` | `1` | (D379, since v8.5.3.1) the images boot with a minimal initramfs (`build/initramfs.sgfs`, < 1 MB) and the whole system, `/apps` included, in the `SAGUI-RAIZ` partition (ext2): live from the medium (read-only root with the changes in RAM, or in `SAGUI-PERSIST` on the persistent images); the ISO copies it to RAM (toram). `0`: all of them with the old ramdisk (as up to v8.5.3) |
@@ -536,6 +538,7 @@ They go on the `make` command line: `make NETSURF=0 B=build-mia -j8`. If you cha
 | `FFMPEG` | `1` | FFmpeg (`/apps/bin/ffmpeg` and `ffprobe`, D458): only included if its sources are there (`tools/ffmpeg_fuentes.sh`, see 1 and 5). `FFMPEG=0` removes it; with `SEM_GPL=1` it is not included either |
 | `VALKEY_DENTRO` | `1` | Valkey (`/apps/bin/valkey-server` and `valkey-cli`, D477): only included if its sources are there (`tools/valkey_fuentes.sh`, see 1 and 5). `VALKEY_DENTRO=0` removes it; it is also included with `SEM_GPL=1`. |
 | `GLMARK2` | `1` | glmark2-es2 (`/apps/bin/glmark2-es2`, D481): only included if its sources are there (`tools/glmark2_fuentes.sh`, see 1 and 5). `GLMARK2=0` removes it; with `SEM_GPL=1` it is not included either |
+| `RAYLIB` | `1` | raylib 5.5 (zlib, D639): the library (`build/raylib/libraylib.a`) and 22 official examples, one for raygui and rFXGen in `/apps/bin` with their resources in `/apps/raylib`; the sources are in git (`userland/terceros/raylib/`), nothing to download. `RAYLIB=0` removes it; it is also included with `SEM_GPL=1` |
 | `GO` | `1` | programs in Go with TinyGo (`/apps/go/`, see 1). Without TinyGo installed they are skipped with a notice; `GO=0` disables them |
 | `OPENTTD_REPO`, `OPENTTD_URL` | `../openttd-saguios` | only for `make priv_descargas`: where the OpenTTD repository is (or where to clone it from). Without it the private image does not carry OpenTTD (see 5) |
 
@@ -551,6 +554,7 @@ They go on the `make` command line: `make NETSURF=0 B=build-mia -j8`. If you cha
 | `--smp` | no | adds `saguios-smp.img` and, with `--ext2`/`--fat32`, the multicore persistent ones |
 | `--uacpi` | no | adds `saguios-uacpi.img` and, with `--smp` and `--ext2`, `saguios-persistente-smp-uacpi.img` |
 | `--particiones` | no | adds the disk with `/home`, `/tmp` and `/logs` as partitions (`.img.xz`) |
+| `--solo-portatil` | no | only the laptop image (persistent ext2 + SMP + uACPI) and the basic one, without the VDI or the other variants: the fastest |
 | `--sin-gpl` | no | adds the variant without GPL ports (it first runs `tools/auditar_licencias.py`) |
 | `--todas` | no | everything above |
 | `--variante V` | `gpl` | variant of the main image: `gpl`, `sem-gpl` or `sem-firmware` |
@@ -710,7 +714,7 @@ input_share/
 
 Details: the `Makefile` watches `input_share/games` and `input_share/apps` and rebuilds the partitions when names, sizes or dates change; Windows `*:Zone.Identifier` marks are not copied. Another folder: `make INPUT_SHARE=/path/to/my_input_share`; none: `make INPUT_SHARE=`. The full reference is `docs/input_share.md`.
 
-**Sizes.** `SAGUI-JOGOS` is read-write ext2 mounted on `/jogos`. In `saguios.img`, `-smp` and `-uacpi` it is just big enough for its contents (`JOGOS_IMG_MB=0`): with full Quake, Jazz and C&C the images come out around 250 MB. In the persistent ones, the partitioned one and the installer it is **800 MB** (`JOGOS_MB=800`): raise the value if your games are bigger.
+**Sizes.** `SAGUI-JOGOS` is read-write ext2 mounted on `/jogos`. In `saguios.img`, `-smp` and `-uacpi` it is just big enough for its contents (`JOGOS_IMG_MB=0`): with full Quake, Jazz and C&C the images come out around 250 MB. In the persistent ones and the partitioned one it is **2253 MB** (`JOGOS_MB=2253`), and the installer proposes **4096 MB**: raise the value if your games are bigger.
 
 **Copying them later to an already installed SaguiOS.** From inside SaguiOS, copy the game's folder to `/jogos/<folder>` (with **Archivos** or `cp`) from a FAT32 stick or from `/home`. The games also look in `jogos/<folder>` on every mounted disk (`/usb`...). On Windows, the `SAGUI-DATOS` drive of a FAT32 persistent image is `/home`: handy for moving files.
 
@@ -901,7 +905,7 @@ Vão na linha do `make`: `make NETSURF=0 B=build-mia -j8`. Se mudar uma opção,
 | `CNC_VIDEOS` | `0` | `1` inclui também os filmes do C&C (840 MB a mais: aumente `JOGOS_MB`, por exemplo `JOGOS_MB=2000`) |
 | `INPUT_SHARE` | `input_share` | pasta com seus jogos e apps (veja 6). `INPUT_SHARE=` (vazio) a ignora; outro caminho também serve |
 | `JOGOS` | `1` | `0` tira a partição de jogos `SAGUI-JOGOS` de todas as imagens |
-| `JOGOS_MB` | `800` | tamanho da `SAGUI-JOGOS` nas imagens persistentes, na de partições e no que o instalador cria (`0` = o justo) |
+| `JOGOS_MB` | `2253` | tamanho da `SAGUI-JOGOS` nas imagens persistentes e na de partições (`0` = o justo; o instalador propõe 4096 MB) |
 | `JOGOS_IMG_MB` | `0` | o mesmo para `saguios.img`, `-smp` e `-uacpi` (`0` = o justo para o que ela leva) |
 | `APPS`, `APPS_MB` | `1`, `0` | `APPS=0` coloca os aplicativos dentro do ramdisk (`/apps`, imagem de um só bloco); `APPS_MB` é o tamanho da partição `SAGUI-APPS` (`0` = o justo mais uma margem). `convertir-audio`, `traductor` e os exploradores de bancos de dados ficam na partição de aplicativos (`/apps`); os exploradores executam `/apps/bin/python`. |
 | `RAIZ_DISCO` | `1` | (D379, desde a v8.5.3.1) as imagens iniciam com um initramfs mínimo (`build/initramfs.sgfs`, < 1 MB) e o sistema inteiro, com `/apps`, na partição `SAGUI-RAIZ` (ext2): live a partir da mídia (raiz somente leitura e as mudanças na RAM, ou na `SAGUI-PERSIST` nas persistentes); a ISO a copia para a RAM (toram). `0`: todas com o ramdisk de sempre (como até a v8.5.3) |
@@ -927,6 +931,7 @@ Vão na linha do `make`: `make NETSURF=0 B=build-mia -j8`. Se mudar uma opção,
 | `FFMPEG` | `1` | o FFmpeg (`/apps/bin/ffmpeg` e `ffprobe`, D458): só entra se as fontes estiverem (`tools/ffmpeg_fuentes.sh`, ver 1 e 5). `FFMPEG=0` o tira; com `SEM_GPL=1` também não entra |
 | `VALKEY_DENTRO` | `1` | o Valkey (`/apps/bin/valkey-server` e `valkey-cli`, D477): só entra se as fontes estiverem (`tools/valkey_fuentes.sh`, ver 1 e 5). `VALKEY_DENTRO=0` o remove; também entra com `SEM_GPL=1`. |
 | `GLMARK2` | `1` | o glmark2-es2 (`/apps/bin/glmark2-es2`, D481): só entra se as fontes estiverem (`tools/glmark2_fuentes.sh`, ver 1 e 5). `GLMARK2=0` o tira; com `SEM_GPL=1` também não entra |
+| `RAYLIB` | `1` | raylib 5.5 (zlib, D639): a biblioteca (`build/raylib/libraylib.a`) e 22 exemplos oficiais, um do raygui e o rFXGen em `/apps/bin` com os recursos em `/apps/raylib`; as fontes estão no git (`userland/terceros/raylib/`), não precisa baixar nada. `RAYLIB=0` o tira; entra também com `SEM_GPL=1` |
 | `GO` | `1` | programas em Go com TinyGo (`/apps/go/`, veja 1). Sem o TinyGo instalado são pulados com um aviso; `GO=0` os desativa |
 | `OPENTTD_REPO`, `OPENTTD_URL` | `../openttd-saguios` | só para `make priv_descargas`: onde está o repositório do OpenTTD (ou de onde cloná-lo). Sem ele, a imagem privada não leva o OpenTTD (veja 5) |
 
@@ -942,6 +947,7 @@ Vão na linha do `make`: `make NETSURF=0 B=build-mia -j8`. Se mudar uma opção,
 | `--smp` | não | inclui `saguios-smp.img` e, com `--ext2`/`--fat32`, as persistentes multinúcleo |
 | `--uacpi` | não | inclui `saguios-uacpi.img` e, com `--smp` e `--ext2`, `saguios-persistente-smp-uacpi.img` |
 | `--particiones` | não | inclui o disco com `/home`, `/tmp` e `/logs` em partições (`.img.xz`) |
+| `--solo-portatil` | não | só a imagem dos notebooks (persistente ext2 + SMP + uACPI) e a básica, sem a VDI nem as outras variantes: a mais rápida |
 | `--sin-gpl` | não | inclui a variante sem ports GPL (antes executa `tools/auditar_licencias.py`) |
 | `--todas` | não | tudo o que está acima |
 | `--variante V` | `gpl` | variante da imagem principal: `gpl`, `sem-gpl` ou `sem-firmware` |
@@ -1101,7 +1107,7 @@ input_share/
 
 Detalhes: o `Makefile` vigia `input_share/games` e `input_share/apps` e refaz as partições quando mudam nomes, tamanhos ou datas; as marcas `*:Zone.Identifier` do Windows não são copiadas. Outra pasta: `make INPUT_SHARE=/caminho/para/meu_input_share`; nenhuma: `make INPUT_SHARE=`. A referência completa é `docs/input_share.md`.
 
-**Tamanhos.** A `SAGUI-JOGOS` é ext2 de leitura e escrita, montada em `/jogos`. Em `saguios.img`, `-smp` e `-uacpi` tem o justo para o que contém (`JOGOS_IMG_MB=0`): com Quake completo, Jazz e C&C saem imagens de uns 250 MB. Nas persistentes, na de partições e no instalador tem **800 MB** (`JOGOS_MB=800`): aumente o valor se seus jogos forem maiores.
+**Tamanhos.** A `SAGUI-JOGOS` é ext2 de leitura e escrita, montada em `/jogos`. Em `saguios.img`, `-smp` e `-uacpi` tem o justo para o que contém (`JOGOS_IMG_MB=0`): com Quake completo, Jazz e C&C saem imagens de uns 250 MB. Nas persistentes e na de partições tem **2253 MB** (`JOGOS_MB=2253`), e o instalador propõe **4096 MB**: aumente o valor se seus jogos forem maiores.
 
 **Copiá-los depois para um SaguiOS já instalado.** De dentro do SaguiOS, copie a pasta do jogo para `/jogos/<pasta>` (com o **Archivos** ou `cp`) a partir de um pendrive FAT32 ou de `/home`. Os jogos também procuram em `jogos/<pasta>` de cada disco montado (`/usb`...). No Windows, a unidade `SAGUI-DATOS` de uma imagem persistente FAT32 é o `/home`: serve para passar arquivos.
 

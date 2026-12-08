@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# iwlwifi_firmware.sh - baja y comprueba el firmware de las Intel iwlwifi (AX201 y familia, D516).
+# iwlwifi_firmware.sh - baja y comprueba el firmware de las Intel iwlwifi (AX201 y familia, D516; 7265, D612).
 #
 # Viene de linux-firmware con COMMIT FIJO y SHA-256 comprobado. No va en git: se deja en
 # $INPUT_SHARE/firmware/iwlwifi/ (por omision input_share/ de esta copia), y el Makefile lo mete en
@@ -23,6 +23,8 @@ intel/iwlwifi/iwlwifi-QuZ-a0-hr-b0-77.ucode|8f1b9bb98739a402d8414b7855b2c4225655
 intel/iwlwifi/iwlwifi-Qu-c0-hr-b0-77.ucode|71bfd1f64299dcc32a6b3ff068a3b7c189f56a78d9d90add4b79cd463506700e
 intel/iwlwifi/iwlwifi-Qu-b0-hr-b0-77.ucode|5e53c77a19f0cfabe039541bad814f90f47a6fec75ca6e3274610167c25897de
 intel/iwlwifi/iwlwifi-ty-a0-gf-a0-77.ucode|fd8977dbfacfe50b8a6601479aa9ffd21d01e274e4a9efd13935dd9d667fd45b
+intel/iwlwifi/iwlwifi-7265D-29.ucode|c52bcaa0595f64d5fb32b7db3dd4b832ea7bf78f1037bcafc19d9c0f5c5c617e
+intel/iwlwifi/iwlwifi-7265-17.ucode|91f699308f102a9ed90217d813bfdb355464ece958a4f8ac96bba5e9d77fe870
 intel/iwlwifi/iwlwifi-ty-a0-gf-a0.pnvm|9ec7f36114c68d518f6c34212c3e7959ff60be0d1fae8e774a70cf6d9b7159fd
 LICENSES/LICENCE.iwlwifi_firmware|16d5040c7cf851fc693b7542e20870935b99802533ea1bfd231c377a2305e5c5
 intel/ibt-19-0-4.sfi|2e6a2027b9eeb3aa94255f10752bb828077739104b8be6769c7500322edddfd6

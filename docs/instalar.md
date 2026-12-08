@@ -64,32 +64,53 @@ particiones a mano está **Discos > Particiones**.
 
 ![Avanzado](capturas/H318-13-avanzado.png)
 
-### 4. Tamaños
+### 4. Reparto del disco (D617)
 
-![Tamaños](capturas/H318-4-tamanos.png)
+![Reparto](capturas/H318-4-tamanos.png)
 
-Las particiones de datos, cada una con su tamaño en MB y su sistema de archivos (pulsa **ext2/FAT32** para
-cambiarlo: FAT32 se lee también desde Windows; ext2 guarda mejor los permisos):
+**Por defecto todo va en `/`**: una sola partición `SAGUI-RAIZ` (ext2) que ocupa el disco y guarda el sistema,
+`/home`, los juegos (`/jogos`) y las aplicaciones (`/apps`). Además solo están la partición de SaguiOS (la que
+arranca, 64 MB) y, si se arranca por UEFI, la partición EFI. No hay particiones obligatorias aparte ni nada
+de 0 MB, y el espacio no queda atado de antemano a `/home` ni a los juegos.
 
-| Partición | Etiqueta | Para qué |
-| --- | --- | --- |
-| `/home` | `SAGUI-DATOS` | tus archivos y tu configuración |
-| `/apps` | `SAGUI-APPS` | las aplicaciones que no van en la memoria (D194) |
-| juegos | `SAGUI-JOGOS` | `/jogos`, un juego por carpeta (D181, D228) |
-| `/tmp` | `SAGUI-TMP` | temporales en disco (si no, en la memoria) |
-| `/logs` | `SAGUI-LOGS` | los registros del sistema, que sobreviven a un reinicio |
+- **Libre al final del disco**: un margen sin repartir (por defecto el 1 % del disco, como mucho 1 GB, y nada en
+  discos de menos de 8 GB). Se puede cambiar (0 = nada) y no puede pasar de la mitad del disco.
+- **Una carpeta con su propio sitio** (opcional, «Añadir carpeta»): `/home`, `/jogos`, `/apps`,
+  `/home/compartido`, `/tmp`, `/logs` u otra que escribas (no las del sistema: `/bin`, `/etc`, `/sistema`...).
+  Para cada una, **dónde** (pulsa para cambiar):
+  - una **partición nueva de este disco**, con su tamaño en MB (16 MB como poco; 34 MB en FAT32);
+  - **otro disco entero** (se borra entero, también si tenía GPT);
+  - **una partición de otro disco**: se formatea, o se usa **tal cual** si es ext2/3/4 o FAT32 y tiene una
+    etiqueta propia (no se escribe nada en ella).
+  
+  y el formato: ext2, FAT32 (se lee desde Windows) o «tal cual». El disco de arranque, un CD y lo que esté
+  montado no se pueden elegir.
+- Con **GPT** el sistema solo ve las cuatro primeras particiones (EFI, SaguiOS, la raíz y una más): como mucho
+  una carpeta en una partición nueva del disco de destino; las demás, en otro disco (o instala con MBR).
 
-Además siempre se crean la partición de SaguiOS (el doble de lo que ocupa el sistema, al menos 64 MB) y
-`SAGUI-CONF` (16 MB, la configuración del sistema: usuarios, contraseñas, claves; D256). Los valores por
-defecto salen del tamaño del disco; **Usar el espacio restante para /home** le da a `/home` todo lo que sobra.
-Abajo se ve el plan entero, o en rojo por qué no cabe.
+El sistema instalado las monta por su etiqueta desde el `/etc/fstab` de la raíz: en el disco de destino
+`SAGUI-DATOS` (`/home`), `SAGUI-JOGOS`, `SAGUI-APPS`, `SAGUI-TMP`, `SAGUI-LOGS` o `SAGUI-P-NOMBRE`; en otro
+disco `SG<identificador de la instalación>-NOMBRE` (las `SAGUI-*` solo valen en el disco de arranque). Si `/tmp`
+no tiene sitio propio, va en la memoria, como siempre.
+
+Abajo se ve el plan entero, o en rojo por qué no cabe. El **resumen dice qué se borra en cada disco**,
+también en los otros discos elegidos.
+
+**Reinstalar** sobre un disco que ya tiene SaguiOS con todo en `/` borra también su `/home` (está dentro de la raíz):
+el resumen lo dice. Copia antes lo que quieras guardar; en el Terminal hace falta `--formatear-home`.
+
+**El reparto de antes** (particiones `/home`, juegos, `/apps`, `/tmp`, `/logs` y una raíz pequeña) se sigue
+usando al **conservar el `/home` de una instalación anterior** (reinstalar sin perder los datos), cuando el
+sistema que corre no tiene la raíz en disco, y en el Terminal con `--clasico` (o con `--home-mb`, `--jogos-mb`,
+`--apps-mb`, `--tmp-mb`, `--logs-mb`, `--fat32` o `--sin-home`). Las instalaciones hechas así siguen
+arrancando igual.
 
 ### 5. Opciones
 
 ![Opciones](capturas/H318-5-opciones.png)
 
-- **Arranque**: *BIOS (MBR)*, *UEFI (GPT)* —solo con el disco entero: EFI, SaguiOS, `/home` y la
-  configuración, sin `/apps` ni juegos— o *BIOS y UEFI* (MBR con partición EFI, como la imagen: arranca de
+- **Arranque**: *BIOS (MBR)*, *UEFI (GPT)* —solo con el disco entero: EFI, SaguiOS y la raíz (con
+  `/home`, juegos y `/apps` dentro), más una carpeta con su propio sitio si se pide— o *BIOS y UEFI* (MBR con partición EFI, como la imagen: arranca de
   las dos maneras; es la opción por defecto). Ver [uefi.md](uefi.md).
 - **Idioma** (por ahora, español) y **teclado** (español o ABNT2).
 - **Zona horaria**.
@@ -97,13 +118,18 @@ Abajo se ve el plan entero, o en rojo por qué no cabe.
   `SAGUI-CONF`; vacías, se fijan al entrar por primera vez.
 - **Nombre del equipo** (lo que dice `hostname`).
 - **Servicios**: el servidor SSH y el escritorio remoto (VNC), apagados por defecto.
+- **Sistema de archivos (raíz y /home)** (D628): *ext2* (por defecto, recomendado), *ext3 (beta)* o *ext4 (beta)*, con diario JBD2. Con
+  ext3/ext4 siguen funcionando el arranque, el TRIM y las copias, pero **«ampliar /home», «reparar» y el redimensionado de la
+  partición solo existen para ext2** (el asistente de ampliar lo dice y no toca nada). La partición pequeña SAGUI-CONF y las de
+  juegos, /apps, /tmp y /logs siguen en ext2 (o FAT32).
 - **Qué copiar**: las aplicaciones de `/apps` y los datos de juegos de este sistema.
 
 ### 6. Configuración de esta sesión
 
 ![Configuración](capturas/H318-6-configuracion.png)
 
-Lo marcado se copia al `/home` del disco instalado, con su tamaño al lado: las preferencias del escritorio y
+Lo marcado se copia a la carpeta de la cuenta en el disco instalado (`/home/<cuenta>`, también `/home/sagui`; D617:
+`/home` es de root y `/home/compartido` la carpeta común), con su tamaño al lado: las preferencias del escritorio y
 de Configuración, las redes Wi-Fi guardadas, las claves SSH (son secretas: piensa si quieres llevarlas), las
 cuentas de correo con sus mensajes, los agentes de IA (la clave de la API solo si marcas también esa casilla)
 y los documentos de `/home`.
@@ -129,7 +155,7 @@ Las fases, una barra y el registro de lo que va haciendo. El orden protege el di
 3. la tabla nueva y los formatos;
 4. se copia el sistema y **se relee entero** para compararlo con el original; cada archivo copiado se relee
    también;
-5. `/home`, juegos, `/apps`, la configuración y las opciones;
+5. las carpetas con su propio sitio, `/home`, juegos, `/apps`, el `/etc/fstab`, la configuración y las opciones;
 6. solo al final, el disco se hace arrancable.
 
 Si algo falla, el asistente dice en qué fase y que el disco **ha quedado no arrancable** (se puede repetir la
@@ -143,6 +169,10 @@ instalado; si arrancaste de un CD, sácalo.
 ![El disco instalado arrancando](capturas/H318-11-arranca.png)
 
 ## Ampliar /home (pendrive o disco mayor que la imagen)
+
+> En un disco instalado con el reparto nuevo (D617), `/home` está dentro de la raíz y ya usa todo el disco:
+> `ampliar-home` y `particiones ampliar /home` lo dicen y no hacen nada. Lo de abajo es para las imágenes
+> grabadas en un pendrive y para las instalaciones con el reparto de antes.
 
 Si grabas la imagen de SaguiOS en un pendrive o un disco mucho mayor que ella, el resto queda sin usar. En el
 **primer arranque** SaguiOS lo ve y pregunta (una sola vez) si quieres **ampliar /home para usar todo el
@@ -191,16 +221,23 @@ El modo de terminal hace lo mismo que el asistente (es el que usan las pruebas):
 
 ```
 instalar                                  los discos y si se puede instalar en cada uno
-instalar hdb                              disco entero, con lo de por defecto (pregunta el nombre del disco)
+instalar hdb                              disco entero: todo en / (pregunta el nombre del disco)
+instalar hdb --reserva 0                  sin margen libre al final (por defecto 1 %, como mucho 1 GB)
+instalar hdb --montar /home=4096          /home en una partición nueva de 4 GB de hdb
+instalar hdb --montar /jogos=hdc          /jogos en el disco hdc entero (se borra)
+instalar hdb --montar /datos=hdc2,fat32   /datos en hdc2, formateada en FAT32 (,conservar: tal cual)
+instalar hdb --clasico                    el reparto de antes (/home, juegos, /apps... en particiones)
 instalar hdb --reducir 1:4096             reduce hdb1 a 4 GB e instala en el hueco
 instalar hdb --hueco 2048                 en el espacio libre que empieza en el MB 2048
 instalar hdb --gpt                        disco entero con GPT (UEFI)
+instalar hdb --fs-raiz ext4               la raíz (y con ella /home) en ext4 (beta; también ext3; por defecto ext2)
+instalar hdb --clasico --fs-home ext3     SAGUI-DATOS (/home) en ext3 (beta) con el reparto de antes
 instalar hdb --esp                        MBR con partición EFI (BIOS y UEFI)
-  --home-mb N --apps-mb N --jogos-mb N --tmp-mb N --logs-mb N --fat32 home,tmp
+  --home-mb N --apps-mb N --jogos-mb N --tmp-mb N --logs-mb N --fat32 home,tmp   (implican --clasico)
   --nombre EQUIPO --zona Europe/Madrid --teclado es|abnt2 --clave-root X --clave-usuario X
   --sshd --vncd --copiar-config prefs,wifi,ssh,correo,ia,ia-clave,docs|todo
   --sin-jogos --sin-apps --copiar-jogos --formatear-conf --sin-home -s
 ```
 
 Detalles técnicos y decisiones: D179 (instalador), D213 (redimensionar), D256 (SAGUI-CONF), D266/D270 (GPT y
-UEFI) y **D318** en [decisoes.md](decisoes.md).
+UEFI), **D318** y **D617** (todo en `/` y carpetas con su propio sitio), **D628** (ext3/ext4 beta) en [decisoes.md](decisoes.md).

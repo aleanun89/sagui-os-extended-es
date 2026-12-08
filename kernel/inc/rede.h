@@ -54,16 +54,23 @@ bool r8169_procurar(placa_t *p, bool ativar);
 /* Atheros AR8131/8132/8151/8152 (alc, D200): igual, experimental: con
  * ativar=false solo detecta (y lee la MAC que dejó la BIOS). */
 bool alc_procurar(placa_t *p, bool ativar);
+/* Broadcom NetXtreme BCM5762 (bge, D611; HP EliteBook 745 G3): igual, experimental; con
+ * ativar=false solo detecta y lee (sin escribir nada en la tarjeta). */
+bool bge_procurar(placa_t *p, bool ativar);
+/* Intel I219 de los PCH Tiger Lake/Alder Lake y 82574L (e1000e, D619): igual, experimental; con
+ * ativar=false solo detecta y lee el estado que dejó la BIOS (sin escribir nada en la tarjeta). */
+bool e1000e_procurar(placa_t *p, bool ativar);
 
 /* D215: la interfaz wlan0 (pincho Wi-Fi, kernel/rede/wifi.c). D445: conectada, funciona a la vez
  * que la eth0 (antes la aparcaba); la ruta por defecto va por el cable mientras tenga enlace
  * (métrica 100 frente a 600). registrar(NULL) = el pincho se retiró. */
-void rede_wifi_registrar(placa_t *p);
+void rede_wifi_registrar_n(int idx, placa_t *p);   /* D604: la interfaz wlan<idx> (un adaptador Wi-Fi cada una) */
 /* D433: Ethernet USB (kernel/rede/ure.c). D445: una interfaz más (eth0 sin tarjeta PCI, si no eth1); p NULL = el
  * adaptador se retiró. Puede llegar antes de rede_iniciar() (el USB arranca primero): entonces se activa al final de esta. */
 void rede_usb_eth_registrar(placa_t *p);
 bool ure_usb_visto(void);   /* kernel/rede/ure.c: hay un adaptador reconocido (lo usa URE_PREFERIR=1) */
-void rede_wifi_conectada(bool sim);
+void rede_wifi_conectada_n(int idx, bool sim);
+uint32_t rede_wifi_metrica(int idx);   /* D604: la métrica de wlan<idx> (la de la Wi-Fi si aún no tiene interfaz) */
 /* D238: la wlan0 dejó tramas para la pila: la tarea de la red no espera al tic. */
 void rede_acordar(void);
 
@@ -90,6 +97,15 @@ uint32_t    rede_tsc_khz(void);
 /* Bandeja de la barra (D114): resumen de eth0 y renovación del DHCP sin esperar. */
 bool        rede_bandeja(info_rede_t *v);   /* true = hay tarjeta (soportada o no) */
 void        rede_renovar_dhcp(void);
+/* D604: una línea por interfaz para el panel de red de la bandeja (las físicas en orden y wg0). */
+typedef struct {
+    char     nome[8];
+    uint8_t  wifi, vpn, ligada, enlace, desativada, principal, dhcp_estado;
+    int8_t   wslot;               /* las wlan: el adaptador de wifi.c */
+    uint32_t ip;
+} rede_linha_t;
+int         rede_bandeja_lista(rede_linha_t *v, int max);
+void        rede_renovar_dhcp_de(const char *nome);
 
 uint8_t *rede_carga(void);             /* onde montar o conteúdo do próximo pacote IP */
 /* Manda o pacote montado em rede_carga() (n bytes). false = sem rota/placa. */

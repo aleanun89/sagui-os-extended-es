@@ -1636,6 +1636,10 @@ static void secao_gpu(texto_t *t)
         else ad(t, "Acelerador 2D:    por software (CPU): %s\n", ac.motivo);
         if (ac.modelo) ad(t, "  Tarjeta:         %s; espera máxima de la GPU %u ms\n", ac.confirmada ? "confirmada" : "por autoprueba", ac.prazo_ms);
         if (ac.apagado) ad(t, "  Apagado:         %s (acel2d encender lo repite)\n", ac.apagado == 2 ? "a mano" : "por el vigilante: la GPU no respondió a tiempo");
+        /* D608: Radeon GCN 1.1-1.2 por el SDMA: qué mirar en el registro (dmesg | grep gcnsdma) */
+        if (ac.gcn_sdma)
+            ad(t, "  SDMA GCN 1.1-1.2: driver gcnsdma (D608, sin confirmar en hardware); microcódigo de /lib/firmware/amdgpu; "
+                  "detalle en «dmesg | grep gcnsdma»; se apaga con «kconfig sdma_gcn=no»\n");
         if (ac.ativo)
             ad(t, "  Órdenes de la GPU: %u copias, %u rellenos, %u fallos\n", ac.copias, ac.rellenos, ac.falhas);
         /* D346: el reparto (sin ser administrador) */
@@ -1743,7 +1747,7 @@ typedef struct {
 } conhecido_t;
 
 static const conhecido_t conhecidos[] = {
-    /* Red (D046): e1000, RTL8139 y los experimentales r8169 y alc (REDE_EXPERIMENTAL). */
+    /* Red (D046): e1000, RTL8139 y los experimentales r8169, alc, bge y e1000e (REDE_EXPERIMENTAL; bge: D611, e1000e: D619). */
     { 0x8086, 0x100E, 0, 0, 0, SUPORTADO, "e1000" }, { 0x8086, 0x100F, 0, 0, 0, SUPORTADO, "e1000" },
     { 0x8086, 0x1004, 0, 0, 0, SUPORTADO, "e1000" }, { 0x8086, 0x1015, 0, 0, 0, SUPORTADO, "e1000" },
     { 0x8086, 0x1016, 0, 0, 0, SUPORTADO, "e1000" }, { 0x8086, 0x1017, 0, 0, 0, SUPORTADO, "e1000" },
@@ -1757,6 +1761,17 @@ static const conhecido_t conhecidos[] = {
     { 0x1969, 0x2060, 0, 0, 0, EXPERIMENTAL, "alc" }, { 0x1969, 0x2062, 0, 0, 0, EXPERIMENTAL, "alc" },
     { 0x1969, 0x1073, 0, 0, 0, EXPERIMENTAL, "alc" }, { 0x1969, 0x1083, 0, 0, 0, EXPERIMENTAL, "alc" },
     { 0x1969, 0x1063, 0, 0, 0, EXPERIMENTAL, "alc" }, { 0x1969, 0x1062, 0, 0, 0, EXPERIMENTAL, "alc" },
+    { 0x14E4, 0x1687, 0, 0, 0, SUPORTADO, "bge (BCM5762)" },
+    /* D619: e1000e, I219 de los PCH Tiger Lake/Alder Lake/Raptor Lake y la 82574L (la «e1000e» del QEMU). */
+    { 0x8086, 0x10D3, 0, 0, 0, EXPERIMENTAL, "e1000e (82574L)" },
+    { 0x8086, 0x15FB, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" }, { 0x8086, 0x15FC, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" },
+    { 0x8086, 0x15F9, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" }, { 0x8086, 0x15FA, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" },
+    { 0x8086, 0x15F4, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" }, { 0x8086, 0x15F5, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" },
+    { 0x8086, 0x1A1E, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" }, { 0x8086, 0x1A1F, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" },
+    { 0x8086, 0x1A1C, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" }, { 0x8086, 0x1A1D, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" },
+    { 0x8086, 0x550C, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" }, { 0x8086, 0x550D, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" },
+    { 0x8086, 0x0DC7, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" }, { 0x8086, 0x0DC8, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" },
+    { 0x8086, 0x0DC5, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" }, { 0x8086, 0x0DC6, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" },
     /* Redes de la época, previstas en la fase B de la mejora 036. */
     { 0x8086, 0x1229, 0, 0, 0, PLANEJADO, "mejora 036 (Intel e100)" },
     { 0x8086, 0x1209, 0, 0, 0, PLANEJADO, "mejora 036 (Intel e100)" },

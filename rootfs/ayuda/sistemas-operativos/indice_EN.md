@@ -13,19 +13,20 @@ repository (`kernel/`, `userland/`, `boot/`); the decisions (`D...`) are in `doc
 ## Chapters
 
 1. [What an operating system is](01-que-es-un-so_EN.md): functions, monolithic kernel versus microkernel, where SaguiOS is.
-2. [Boot](02-arranque_EN.md): BIOS and UEFI, MBR, stage 2, protected mode, handover to the kernel, initramfs and services.
-3. [Kernel mode and user mode](03-modo-nucleo-usuario_EN.md): x86 rings, interrupts, exceptions, IDT and system calls (`int 0x80`).
+2. [Boot](02-arranque_EN.md): BIOS and UEFI, MBR, stage 2, protected mode, handover to the kernel, initramfs, services and test kernel.
+3. [Kernel mode and user mode](03-modo-nucleo-usuario_EN.md): x86 rings, interrupts, exceptions, IDT, system calls (`int 0x80`) and the fast path that skips the lock.
 4. [Processes and threads](04-procesos_EN.md): PCB, states, `fork`, `execve`, `waitpid`, signals and zombies.
-5. [Scheduling](05-planificacion_EN.md): quantum, priorities, multilevel queues, preemption, audio priority and SMP with a kernel-wide lock.
+5. [Scheduling](05-planificacion_EN.md): quantum, priorities, multilevel queues, preemption, audio priority, per-CPU schedulers and SMP with a kernel-wide lock.
 6. [Memory](06-memoria_EN.md): 32-bit paging, TLB, page faults, replacement, working set, shared libraries and dynamic linking, PAE.
-7. [Concurrency and synchronization](07-concurrencia_EN.md): race conditions, critical sections, locks, monitors, classic problems, futex, the kernel-wide lock, deadlocks and priority inversion.
+7. [Concurrency and synchronization](07-concurrencia_EN.md): race conditions, critical sections, locks, monitors, classic problems, futex, the kernel-wide lock and how it is split (fast path, with measurements), deadlocks and priority inversion.
 8. [File systems](08-sistemas-de-archivos_EN.md): VFS, inodes and blocks, ext2 and ext4 with journal, read-only XFS, FAT32, exFAT, SGFS, block cache, directories and permissions.
-9. [Input/output and drivers](09-entrada-salida_EN.md): interrupts (PIC, APIC, MSI), DMA, polling versus interrupts, disk drivers and arm scheduling, RAID, USB, sound and the SaguiOS driver model.
+9. [Input/output and drivers](09-entrada-salida_EN.md): pin interrupt lines versus MSI and MSI-X, IOMMU, DMA, polling versus interrupts, disk drivers and arm scheduling, RAID, USB, sound and the SaguiOS driver model.
 10. [Networking](10-redes_EN.md): TCP/IP stack, sockets, ARP, DHCP, several interfaces and routes, USB Ethernet, reliability over UDP and distributed systems.
-11. [Graphics](11-graficos_EN.md): framebuffer, window compositor, 2D and 3D acceleration (gpu3d v3), fallback to the CPU.
+11. [Graphics](11-graficos_EN.md): framebuffer, window compositor, 2D and 3D acceleration (gpu3d v3 and v4), shaders and fallback to the CPU.
 12. [Security, power and shutdown](12-seguridad-energia_EN.md): users, passwords, permissions, ACLs, attacks, ACPI, CPU power and orderly reboot with deadlines (D450).
 13. [Appendix: the SDL library in SaguiOS](anexo-sdl_EN.md): SaguiOS's own SDL 2 over libsagui, threads, locks, audio on its own thread and priorities, with C examples.
-14. [Appendix: x86 assembler](anexo-ensamblador_EN.md): 16 and 32 bits, GDT, IDT, `int 0x80`, ring 3, paging and inline assembly, with examples.
+14. [Appendix: how a GPU is really programmed](anexo-gpu_EN.md): GPU engines, command rings and fences, microcode, the GART, clocks and power, when the GPU pays off, shaders and security, with examples from the code.
+15. [Appendix: x86 assembler](anexo-ensamblador_EN.md): 16 and 32 bits, GDT, IDT, `int 0x80`, ring 3, paging and inline assembly, with examples.
 
 ## Correspondence with the reference book
 
@@ -40,7 +41,7 @@ repository (`kernel/`, `userland/`, `boot/`); the decisions (`D...`) are in `doc
 | 7. Case study of UNIX and 8. Case study of MS-DOS | 3, 4, 8 (Unix-style calls, processes and files); comparisons in 1 and 3 |
 | Part 2. Distributed systems (communication, multiprocessors and multicomputers) | 5, 7, 10 (section "Distributed systems") |
 
-What the book does not have and the course does: the assembly and SDL appendices, power and shutdown, and GPU graphics
+What the book does not have and the course does: the assembly, SDL and GPU appendices, power and shutdown, and GPU graphics
 acceleration.
 
 ## Reference bibliography

@@ -152,22 +152,21 @@ def solapan(a, b):
 
 
 def comprobar_diseno(m, nome, moderno):
-    """El buscador y los botones de energía no se solapan, ni entre sí ni con la lista, y cada uno queda en su columna."""
-    g = re.findall(r"inicio diseno busca=\(([-\d,]+)\) lista=\(([-\d,]+)\) dir=\(([-\d,]+)\) botoes=(.*)", m.serial())[-1]
-    busca, lista, dire = (tuple(int(v) for v in x.split(",")) for x in g[:3])
-    botoes = [tuple(int(v) for v in b.split(",")) for b in re.findall(r"\(([-\d,]+)\)", g[3])]
-    verificar(len(botoes) >= 2, f"{nome}: hay botones de energía ({len(botoes)})")
-    for i, b in enumerate(botoes):
-        verificar(b[2] == b[3] <= 30, f"{nome}: el botón {i} es cuadrado y pequeño ({b[2]}x{b[3]})")
-        verificar(not solapan(b, lista), f"{nome}: el botón {i} no pisa la lista")
-        for c in botoes[i + 1:]:
-            verificar(not solapan(b, c) and abs(b[0] - c[0]) >= b[2] + 4, f"{nome}: los botones no se tocan y tienen separación")
-        if moderno:
-            verificar(dire[0] <= b[0] and b[0] + b[2] <= dire[0] + dire[2], f"{nome}: el botón {i} está dentro de la columna derecha")
-            verificar(not solapan(b, busca), f"{nome}: el botón {i} no pisa el buscador")
+    """El buscador y el botón de apagado no se solapan ni con la lista ni con el buscador, y cada uno queda en su columna (D540: un solo botón, con menú)."""
+    g = re.findall(r"inicio diseno busca=\(([-\d,]+)\) lista=\(([-\d,]+)\) dir=\(([-\d,]+)\) botoes=\(([-\d,]+)\) cuenta=\(([-\d,]+)\)", m.serial())[-1]
+    busca, lista, dire, boton, cuenta = (tuple(int(v) for v in x.split(",")) for x in g)
+    verificar(boton[3] <= 30 and boton[2] <= 60, f"{nome}: el botón de apagado es pequeño ({boton[2]}x{boton[3]})")
+    verificar(not solapan(boton, lista), f"{nome}: el botón de apagado no pisa la lista")
+    verificar(not solapan(boton, cuenta), f"{nome}: ni el botón de la cuenta")
+    if moderno:
+        verificar(dire[0] <= boton[0] and boton[0] + boton[2] <= dire[0] + dire[2], f"{nome}: el botón de apagado está dentro de la columna derecha")
+        verificar(not solapan(boton, busca), f"{nome}: el botón de apagado no pisa el buscador")
+        verificar(dire[0] <= cuenta[0] and cuenta[0] + cuenta[2] <= dire[0] + dire[2], f"{nome}: el botón de la cuenta está dentro de la columna derecha")
     if moderno:
         verificar(lista[0] <= busca[0] and busca[0] + busca[2] <= lista[0] + lista[2] - 4, f"{nome}: el buscador queda dentro de la columna izquierda, con margen")
         verificar(busca[0] + busca[2] < dire[0], f"{nome}: el buscador no invade la columna derecha")
+    else:
+        verificar(not solapan(busca, cuenta), f"{nome}: el buscador no pisa el botón de la cuenta")
 
 
 def cfg_log(m, desde):
@@ -234,23 +233,30 @@ def principal():
         k = len(m.serial())
         png = abrir_inicio(m, 2, "menu-dos-columnas")
         r = painel(m)
-        verificar(r["menu"] == 1 and (r["mx"], r["my"]) == (2, 24) and r["ml"] == 470, f"dos columnas: rectángulo {r}")
+        verificar(r["menu"] == 1 and (r["mx"], r["my"]) == (2, 24) and r["ml"] == 500, f"dos columnas: rectángulo {r}")
         mx, my, ml, ma = r["mx"], r["my"], r["ml"], r["ma"]
         c = cor_do_pixel(png, mx + 300, my + 10)
-        verificar(c[2] > c[0] + 60, f"dos columnas: cabecera azul {c}")
-        verificar(cor_do_pixel(png, mx + 350, my + 120) == (0xD3, 0xE5, 0xFA), "dos columnas: columna de la derecha clara")
+        verificar(sum(c) < 520 and max(c) - min(c) > 40, f"dos columnas: cabecera con el color del acento (D540) {c}")
+        c = cor_do_pixel(png, mx + 350, my + 120)
+        verificar(min(c) > 190 and c[2] >= c[0], f"dos columnas: columna de la derecha clara, con el tono del acento {c}")
         comprobar_diseno(m, "dos columnas", False)
         verificar(cor_do_pixel(png, mx + 20, my + 300) == (0xFF, 0xFF, 0xFF), "dos columnas: columna de programas blanca")
         cont = regiao(png, mx + 8, my + 8, 38, 38)
         verificar(len(cont) > 6, "dos columnas: la imagen de la cuenta (el sagui) en la cabecera")
-        # «Todos los programas» (clic) y un grupo
+        # «Todos los programas» (por teclado: Fin llega a esa línea) y un grupo (con la vista por grupos)
         k = len(m.serial())
-        m.clique(mx + 60, my + 54 + 4 * 24 + 9 + 14)
+        m.tecla("end")
+        m.tecla("ret")
         esperar(m, r"inicio: todos os programas", 10, k)
         time.sleep(0.6)
         m.captura("H363-menu-dos-columnas-todos")
         k = len(m.serial())
-        m.clique(mx + 60, my + 54 + 28 + 11)
+        m.tecla("down")
+        m.tecla("ret")
+        esperar(m, r"inicio: todos os programas por grupos", 10, k)
+        k = len(m.serial())
+        m.tecla("down")
+        m.tecla("ret")
         esperar(m, r"inicio: grupo 0 aberto", 10, k)
         time.sleep(0.6)
         m.captura("H363-menu-dos-columnas-grupo")
@@ -267,7 +273,7 @@ def principal():
         ajustar(m, "inicio_menu=3")
         png = abrir_inicio(m, 3, "menu-moderno")
         r = painel(m)
-        verificar(r["menu"] == 1 and r["ml"] == 510, f"moderno: rectángulo {r}")
+        verificar(r["menu"] == 1 and r["ml"] == 540, f"moderno: rectángulo {r}")
         mx, my, ml, ma = r["mx"], r["my"], r["ml"], r["ma"]
         verificar(cor_do_pixel(png, mx + 200, my + ma - 15) == (255, 255, 255), "moderno: buscador abajo (caja blanca)")
         comprobar_diseno(m, "moderno (buscador abajo)", True)
@@ -449,9 +455,9 @@ def principal():
         verificar(c[0] == 1, f"Configuración: «Abajo» puso la barra abajo ({c})")
         k = len(m.serial())
         # Menú Inicio > Moderno: la última fila del panel; con el estilo de serie (buscador y translúcido en gris con su motivo)
-        # el contenido mide 748 (a 900 de ancho las cuatro opciones caben en una fila) y hay que desplazarlo al final
+        # el contenido mide 910 (D540: 748 + el grupo «Contenido del menú») (a 900 de ancho las cuatro opciones caben en una fila) y hay que desplazarlo al final
         ca.al_final(m, v)
-        rol = ca.rol_max(748, v["a"])
+        rol = ca.rol_max(910, v["a"])
         m.clique(*ca.panel(v, 180 + 94 + 94 + 134 + 10, 636 + 6, rol))
         esperar(m, r"configuracion: barra inicio_menu=3", 10, k)
         time.sleep(0.8)

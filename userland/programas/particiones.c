@@ -3,7 +3,7 @@
  *
  *   particiones                           todos los discos con su tabla
  *   particiones <disco>                   la tabla de un disco y sus huecos libres
- *   particiones crear <disco> <MB|todo> [fat32|exfat|ext2|extendida|tipo=0xNN] [--logica]
+ *   particiones crear <disco> <MB|todo> [fat32|exfat|ext2|ext3|ext4|extendida|tipo=0xNN] [--logica]
  *                     [--inicio MB] [--etiqueta TEXTO]
  *   particiones borrar <partición> [--trim]
  *   particiones redimensionar <partición> <MB>   (y su ext2 crece o encoge; un FAT32, crece: D213)
@@ -13,9 +13,10 @@
  *                                         si /home está en la RAM, se crea su partición con el espacio libre
  *   particiones tamaño /home | <partición> <8G|512M|MB|max>   crecer o encoger (D318)
  *   particiones comprobar <partición>     fsck de solo lectura del FAT32 o ext2 (D213)
- *   particiones formatear <partición> fat32|exfat|ext2 [etiqueta]
+ *   particiones formatear <partición> fat32|exfat|ext2|ext3|ext4 [etiqueta]
  *   particiones activa <partición>
  *   particiones trim <partición|disco>     descarta (SSD) el contenido o el espacio libre
+ *   particiones trim /punto | --todos [-q] [--min KB]   D621: TRIM del espacio libre de lo MONTADO (como fstrim)
  *   particiones deshacer <disco>           vuelve a la tabla de antes del último cambio
  *   particiones tabla-nueva <disco> [mbr|gpt]   una tabla vacía, MBR (por defecto) o GPT (borra todas las particiones)
  *
@@ -32,7 +33,9 @@
 #include "contas.h"
 #include "particoes.h"
 
-static bool sim_a_tudo, permitir_arranque;
+#define MAX_VISTOS 16
+
+static bool sim_a_tudo, permitir_arranque, silencioso;
 
 static void tamanho(uint32_t setores, char *s, int max)
 {
@@ -175,15 +178,16 @@ static int usar(void)
 {
     imprimir_em(ERROS,
         "uso: particiones [disco]\n"
-        "     particiones crear <disco> <MB|todo> [fat32|exfat|ext2|esp|extendida|tipo=0xNN] [--logica] [--inicio MB] [--etiqueta X]\n"
+        "     particiones crear <disco> <MB|todo> [fat32|exfat|ext2|ext3|ext4|esp|extendida|tipo=0xNN] [--logica] [--inicio MB] [--etiqueta X]\n"
         "     particiones borrar <partición> [--trim]\n"
         "     particiones redimensionar <partición> <MB>\n"
         "     particiones ampliar <disco> | /home | <partición>\n"
         "     particiones tamaño /home | <partición> <8G|512M|MB|max>\n"
         "     particiones comprobar <partición>\n"
-        "     particiones formatear <partición> fat32|exfat|ext2 [etiqueta]\n"
+        "     particiones formatear <partición> fat32|exfat|ext2|ext3|ext4 [etiqueta]\n"
         "     particiones activa <partición>\n"
         "     particiones trim <partición|disco>\n"
+        "     particiones trim /punto | --todos [-q] [--min KB]\n"
         "     particiones deshacer <disco>\n"
         "     particiones tabla-nueva <disco> [mbr|gpt]\n"
         "opciones: -s/--si (no preguntar), --arranque (permitir el disco de arranque)\n");
@@ -196,7 +200,7 @@ static void ayuda(void)
         "particiones: la tabla de particiones de los discos (MBR: primarias, extendida y lógicas; GPT: hasta\n"
         "cuatro entradas, con la partición EFI).\n\n"
         "  particiones [disco]                 la tabla y los huecos libres\n"
-        "  particiones crear <disco> <MB|todo> [fat32|exfat|ext2|esp|extendida|tipo=0xNN] [--logica]\n"
+        "  particiones crear <disco> <MB|todo> [fat32|exfat|ext2|ext3|ext4|esp|extendida|tipo=0xNN] [--logica]\n"
         "              [--inicio MB] [--etiqueta X]   una partición nueva en un hueco libre (esp = EFI, FAT32)\n"
         "  particiones borrar <partición> [--trim]    quita la partición de la tabla (se puede deshacer)\n"
         "  particiones redimensionar <partición> <MB> mueve su final; un ext2 crece o encoge con ella\n"
@@ -210,7 +214,10 @@ static void ayuda(void)
         "  particiones tamaño <partición|/home> <8G|512M|MB|max>   crecer o encoger (encoger: ext2 y FAT32,\n"
         "              solo si lo que se corta está libre; NTFS no se toca)\n"
         "  particiones comprobar <partición>   comprueba el FAT32 o el ext2 sin cambiar nada\n"
-        "  particiones formatear <partición> fat32|exfat|ext2 [etiqueta]\n"
+        "  particiones formatear <partición> fat32|exfat|ext2|ext3|ext4 [etiqueta]\n"
+        "  particiones trim /punto | --todos [-q] [--min KB]   TRIM del espacio libre de lo MONTADO (como fstrim:\n"
+        "              ext2/ext3/ext4 y FAT32 con escritura, en SSD que lo admitan; vale también para el disco de arranque\n"
+        "              y no pide confirmación porque no escribe datos). La semana: automático (tarea trim-semanal)\n"
         "  particiones activa | trim | deshacer | tabla-nueva <disco> [mbr|gpt] ...\n"
         "  En un disco GPT se puede crear, borrar y formatear; el resto (activa, tamaño, deshacer) solo en MBR.\n\n"
         "Lo montado no se toca: desmóntalo antes (umount). La partición de SaguiOS del disco de\n"
@@ -338,6 +345,45 @@ static int mudar_tamanho(const char *alvo, const char *qtd, bool ampliar)
     return 0;
 }
 
+/* D621: TRIM del espacio libre de un sistema de archivos montado (como fstrim). No escribe datos: lo
+ * que está libre lo decide el kernel con el sistema de archivos bloqueado, así que no hace falta
+ * reservar el disco ni la confirmación doble, ni siquiera en el disco de arranque. */
+static int trim_montaje(const char *ponto, unsigned min_kb, bool aviso_si_no)
+{
+    unsigned tramos = 0, kb = 0;
+    int r = blocos_trim_fs(ponto, min_kb, &tramos, &kb);
+    if (r == 0) {
+        if (!silencioso || kb) imprimir("%s: %u MB descartados (TRIM) en %u tramos libres\n", ponto, kb / 1024, tramos);
+        return 0;
+    }
+    if (r == ERRO_NAO_SUPORTADO || r == ERRO_SO_LEITURA) {
+        if (aviso_si_no) imprimir("%s: no admitido (%s)\n", ponto,
+                                  r == ERRO_SO_LEITURA ? "montado de solo lectura" : "el disco no manda TRIM o el sistema de archivos no se recorre");
+        return aviso_si_no ? 1 : 0;
+    }
+    imprimir_em(ERROS, "particiones: TRIM de %s: %s\n", ponto, nome_erro(r));
+    return 1;
+}
+
+static int trim_todos(unsigned min_kb)
+{
+    info_disco_t d;
+    char vistos[MAX_VISTOS][64];
+    int nv = 0, falhas = 0, feitos = 0;
+    for (int i = 0; listar_discos(i, &d) == 1; i++) {
+        if (!d.ponto[0] || !(d.flags & DISCO_TRIM) || (d.flags & DISCO_SO_LEITURA)) continue;
+        if (!comeca_com(d.tipo_fs, "ext") && compara_texto(d.tipo_fs, "fat32") != 0) continue;   /* D628: también ext3/ext4 */
+        bool visto = false;
+        for (int k = 0; k < nv; k++) if (compara_texto(vistos[k], d.ponto) == 0) visto = true;
+        if (visto || nv >= MAX_VISTOS) continue;
+        copia_texto(vistos[nv++], d.ponto, sizeof vistos[0]);
+        feitos++;
+        falhas += trim_montaje(d.ponto, min_kb, false);
+    }
+    if (!feitos && !silencioso) imprimir("Ningún sistema de archivos montado en un disco con TRIM.\n");
+    return falhas ? 1 : 0;
+}
+
 int principal(int argc, char **argv)
 {
     char *pos[8];
@@ -346,10 +392,15 @@ int principal(int argc, char **argv)
     memset(&a, 0, sizeof a);
     a.progresso = progresso;
     const char *etiqueta = NULL, *inicio = NULL;
+    bool todos = false;
+    unsigned min_kb = 0;
     for (int i = 1; i < argc; i++) {
         if (compara_texto(argv[i], "-s") == 0 || compara_texto(argv[i], "--si") == 0) sim_a_tudo = true;
         else if (compara_texto(argv[i], "--arranque") == 0) permitir_arranque = true;
         else if (compara_texto(argv[i], "--logica") == 0) a.logica = true;
+        else if (compara_texto(argv[i], "--todos") == 0) todos = true;
+        else if (compara_texto(argv[i], "-q") == 0 || compara_texto(argv[i], "--silencioso") == 0) silencioso = true;
+        else if (compara_texto(argv[i], "--min") == 0 && i + 1 < argc) { int kb; if (texto_para_numero(argv[++i], &kb) && kb > 0) min_kb = (unsigned)kb; }
         else if (compara_texto(argv[i], "--trim") == 0) a.trim = true;
         else if (compara_texto(argv[i], "--etiqueta") == 0 && i + 1 < argc) etiqueta = argv[++i];
         else if (compara_texto(argv[i], "--inicio") == 0 && i + 1 < argc) inicio = argv[++i];
@@ -358,6 +409,10 @@ int principal(int argc, char **argv)
     }
     if (falta_admin("particiones")) return 1;   /* D255: lee y escribe los discos en crudo */
     if (np == 0) return listar_todos();
+    if (compara_texto(pos[0], "trim") == 0 && (todos || (np >= 2 && pos[1][0] == '/'))) {   /* D621 */
+        if (todos) return trim_todos(min_kb);
+        return trim_montaje(pos[1], min_kb, true);
+    }
     const char *orden = pos[0];
     if (np == 1) return mostrar(orden);
     /* D318: ampliar una partición o /home, y tamaño. */
@@ -399,6 +454,8 @@ int principal(int argc, char **argv)
             if (compara_texto(pos[3], "fat32") == 0) a.fs = PA_FS_FAT32;
             else if (compara_texto(pos[3], "exfat") == 0) a.fs = PA_FS_EXFAT;   /* D325 */
             else if (compara_texto(pos[3], "ext2") == 0) a.fs = PA_FS_EXT2;
+            else if (compara_texto(pos[3], "ext3") == 0) a.fs = PA_FS_EXT3;   /* D622 */
+            else if (compara_texto(pos[3], "ext4") == 0) a.fs = PA_FS_EXT4;
             else if (compara_texto(pos[3], "extendida") == 0) a.tipo = 0x0F;
             else if (compara_texto(pos[3], "esp") == 0) { a.fs = PA_FS_FAT32; a.tipo = 0xEF; if (!etiqueta) etiqueta = "SAGUI-ESP"; }   /* D266 */
             else if (comeca_com(pos[3], "tipo=")) {
@@ -443,6 +500,8 @@ int principal(int argc, char **argv)
         if (compara_texto(pos[2], "fat32") == 0) a.fs = PA_FS_FAT32;
         else if (compara_texto(pos[2], "exfat") == 0) a.fs = PA_FS_EXFAT;   /* D325 */
         else if (compara_texto(pos[2], "ext2") == 0) a.fs = PA_FS_EXT2;
+        else if (compara_texto(pos[2], "ext3") == 0) a.fs = PA_FS_EXT3;   /* D622 */
+        else if (compara_texto(pos[2], "ext4") == 0) a.fs = PA_FS_EXT4;
         else return usar();
         copia_texto(a.rotulo, np >= 4 ? pos[3] : etiqueta ? etiqueta : "", sizeof a.rotulo);
         imprimir("Se va a formatear %s en %s: SE BORRA TODO LO QUE HAY DENTRO.\n", que, pt_nome_fs(a.fs));

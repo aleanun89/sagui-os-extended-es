@@ -178,9 +178,85 @@ def dxf_plano():
         fh.write("\r\n".join(P) + "\r\n")
 
 
+class Dibujo3(Dibujo):
+    """.pmini v3 (D570): elipses, splines, bloques, inserciones, patrones de sombreado, directrices y textos de varias líneas."""
+
+    def __init__(self, alt, fl, dec):
+        super().__init__(alt, fl, dec)
+        self.cab[0] = "PLANOMINI 3"
+        self.bloques = []
+
+    def elipse(self, c, x, y, mx, my, razon, a0=0.0, a1=2 * math.pi):
+        self.ents.append("E %d -1 255 %s %s %s %s %s %s %s" % (c, f(x), f(y), f(mx), f(my), f(razon), f(a0), f(a1)))
+
+    def spline(self, c, pts, control=0, cerrada=0):
+        v = " ".join("%s %s 0" % (f(x), f(y)) for x, y in pts)
+        self.ents.append("N %d -1 255 %d %d %d %s" % (c, control, cerrada, len(pts), v))
+
+    def bloque(self, nombre, bx, by, lineas):
+        self.bloques += ['BLOQUE "%s" %s %s' % (nombre, f(bx), f(by))] + lineas + ["FINBLOQUE"]
+
+    def inserta(self, c, nombre, x, y, esc=1.0, giro=0.0):
+        self.ents.append('I %d -1 255 %s %s %s %s 0 "%s"' % (c, f(x), f(y), f(esc), f(math.radians(giro)), nombre))
+
+    def textom(self, c, x, y, alt, t, sub=16):
+        self.ents.append('T %d -1 255 %s %s %s 0 "%s" ;0 0 0 %d 0' % (c, f(x), f(y), f(alt), t, sub))
+
+    def directriz(self, c, pts, alt, t):
+        v = " ".join("%s %s" % (f(x), f(y)) for x, y in pts)
+        self.ents.append('G %d -1 255 %s %d %s "%s"' % (c, f(alt), len(pts), v, t))
+
+    def guardar(self, nombre):
+        lineas = self.cab + self.capas + ["ACTUAL 0"] + self.bloques + self.ents
+        with open(os.path.join(DEST, nombre), "w", encoding="latin-1", newline="\n") as fh:
+            fh.write("\n".join(lineas) + "\n")
+
+
+def bloques_curvas():
+    d = Dibujo3(5, 5, 1)
+    c0 = 0
+    ejes = d.capa("Ejes", 0xFF0000, 3)
+    rell = d.capa("Relleno", 0x00FFFF)
+    # un tornillo como bloque: cabeza hexagonal y caña
+    cab = ["W 0 -1 255 1 6 %s" % " ".join("%s %s 0" % (f(4 * math.cos(math.radians(60 * k))), f(4 * math.sin(math.radians(60 * k)))) for k in range(6)),
+           "C 0 -1 255 0 0 1.5"]
+    d.bloque("TORNILLO", 0, 0, cab)
+    d.elipse(c0, 60, 60, 40, 0, 0.5)
+    d.elipse(c0, 60, 60, 25, 0, 0.5, 0, math.pi)
+    d.linea(ejes, 10, 60, 110, 60, 3)
+    d.linea(ejes, 60, 20, 60, 100, 3)
+    d.spline(c0, [(0, 0), (30, 25), (60, 5), (90, 30), (120, 10)])
+    d.spline(c0, [(10, 120), (40, 150), (70, 110), (100, 150)], control=1)
+    for k, (x, y) in enumerate([(30, 60), (90, 60), (60, 40), (60, 80)]):
+        d.inserta(c0, "TORNILLO", x, y, 0.6 + 0.1 * k, 15 * k)
+    d.poli(c0, [(140, 20, 0), (200, 20, 0), (200, 80, 0), (140, 80, 0)])
+    d.sombra(rell, [(140, 20, 0), (200, 20, 0), (200, 80, 0), (140, 80, 0)], 6, 45, 2)
+    d.poli(c0, [(140, 100, 0), (200, 100, 0), (200, 150, 0), (140, 150, 0)])
+    d.sombra(rell, [(140, 100, 0), (200, 100, 0), (200, 150, 0), (140, 150, 0)], 3, 0, 3)
+    d.directriz(c0, [(170, 50), (185, 90), (215, 90)], 4, "ANSI32")
+    d.textom(c0, 0, 170, 5, "Bloques, elipses y splines|Patrones: ANSI32 y ladrillo")
+    d.guardar("bloques-y-curvas.pmini")
+
+
+def hoja_a4():
+    d = Dibujo3(2.5, 2.5, 1)
+    c0 = 0
+    marco = d.capa("Marco", 0xC0C0C0)
+    txt = d.capa("Texto", 0xFFFF00)
+    d.poli(marco, [(10, 10, 0), (287, 10, 0), (287, 200, 0), (10, 200, 0)])
+    d.poli(marco, [(107, 10, 0), (287, 10, 0), (287, 40, 0), (107, 40, 0)])
+    d.linea(marco, 107, 25, 287, 25)
+    d.texto(txt, 109, 33, 2, 0, "PROYECTO: Ejemplo")
+    d.texto(txt, 109, 18, 2, 0, "PLANO: Hoja A4 con cajetín")
+    d.circulo(c0, 150, 110, 40)
+    d.guardar("hoja-a4.pmini")
+
+
 if __name__ == "__main__":
     os.makedirs(DEST, exist_ok=True)
     habitacion()
     pieza()
     dxf_plano()
+    bloques_curvas()
+    hoja_a4()
     print("ejemplos de PlanoMini escritos en", DEST)

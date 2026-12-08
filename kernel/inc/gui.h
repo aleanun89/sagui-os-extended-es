@@ -27,6 +27,8 @@ bool area_iniciar(void);
 void area_fundo(superficie_t *s);          /* copia el fondo listo para el recorte de s */
 int  area_icone_em(int x, int y);          /* índice del icono bajo el punto, o -1 */
 void area_icone_abrir(int i);
+bool area_icone_aceita(int i, int tipo);          /* D590: ¿el icono acepta lo que se arrastra (ARR_TIPO_*)? */
+void area_icone_soltar(int i, const char *rutas); /* D590: abre su programa con la primera ruta */
 int  area_qtd_icones(void);
 void area_icone_retangulo(int i, int *x, int *y, int *l, int *a);
 void area_icone_clique(int ic, int x, int y, bool ctrl);   /* botón izquierdo en el escritorio: selección y arrastre (D268) */
@@ -156,12 +158,28 @@ void janelas_area_mudou(void);                      /* el área de trabajo cambi
 const char *sessao_utilizador(void);                /* el nombre de la cuenta de la sesión */
 void sessao_bloquear(void);                         /* D371: bloquear la pantalla (Windows+L, menú Inicio) */
 
-/* El menú Inicio de columnas (inicio.c, D361): «Dos columnas» y «Moderno». */
-#define INICIO_MAX 160
-#define IG_FREQ    (-1)   /* los programas más usados */
+/* El menú Inicio de columnas (inicio.c, D361, D540): «Dos columnas» y «Moderno». */
+#define INICIO_MAX 360
+#define IG_FREQ    (-1)   /* los programas más usados (en orden; el panel salta los anclados) */
 #define IG_LUGAR   (-2)   /* la columna de la derecha */
-#define IG_ENERGIA (-3)   /* los botones de apagar y reiniciar */
-typedef struct { char texto[48]; int acao; const desenho_t *icone; int grupo; int icono; } inicio_item_t;   /* icono: de los botones de energía (1 apagar, 2 reiniciar, 3 cerrar sesión) */   /* grupo >= 0: el de programas */
+#define IG_ENERGIA (-3)   /* el menú del botón de apagado (D540) */
+#define IG_AJUSTE  (-4)   /* solo para el buscador: páginas de Configuración (por nombre y palabras clave) */
+#define IG_ACCION  (-5)   /* solo para el buscador: apagar, reiniciar, bloquear, captura... */
+#define IG_DOC     (-6)   /* documentos recientes; «proc» es el programa que los abre */
+#define IG_CUENTA  (-7)   /* el menú del botón de la cuenta */
+/* Acciones que el panel pide a barra.c además de las del propio elemento: «INICIO_ACC_x + índice de programa». */
+#define INICIO_ACC_ATAJO   2000   /* crear un acceso directo en el escritorio */
+#define INICIO_ACC_CARPETA 2500   /* abrir la carpeta del programa en Archivos */
+#define INICIO_ACC_QUITAR  3000   /* quitar su acceso directo del escritorio */
+#define IDATOS_CLAVE 24
+#define IDATOS_RUTA  120
+typedef struct {
+    char texto[48]; int acao; const desenho_t *icone; int grupo;
+    int icono;            /* de los botones de energía y cuenta (1 apagar, 2 reiniciar, 3 cerrar sesión, 4 suspender, 5 cambiar, 6 bloquear) */
+    char proc[IDATOS_CLAVE];   /* clave del programa (anclar, recientes); vacía si no se puede anclar */
+    char claves[56];      /* palabras clave del buscador (páginas de Configuración, acciones) */
+    char ruta[IDATOS_RUTA];    /* IG_DOC: el documento */
+} inicio_item_t;   /* grupo >= 0: el de programas */
 typedef struct {
     const inicio_item_t *itens; int n;
     char grupos[10][32]; int ngrupos;
@@ -170,7 +188,31 @@ typedef struct {
     int x, y_barra, alt_barra; bool acima;
     bool buscador_abajo, translucido, teclado;
     int estilo;                /* BC_MENU_DOS_COL o BC_MENU_MODERNO */
+    int nusados;               /* cuántos «más usados» (0-8) */
+    bool iconos_grandes, animar, todos_alfa, recientes;
 } inicio_pedido_t;
+/* Lo que el menú recuerda de la cuenta (inicio_datos.c) */
+void idatos_cargar(void);
+void idatos_recargar_recientes(void);
+void idatos_guardar(void);
+int  idatos_nfijados(void);
+const char *idatos_fijado(int i);
+bool idatos_es_fijado(const char *proc);
+bool idatos_fijar(const char *proc, bool si);
+int  idatos_uso(const char *proc);
+void idatos_usar(const char *proc);
+int  idatos_recientes(const char *app, int max, const char **rutas);
+const char *idatos_app_de_reciente(const char *ruta);
+int  idatos_natajos(void);
+const char *idatos_atajo(int i);                    /* «nombre|ruta» */
+bool idatos_atajo_poner(const char *nombre, const char *ruta, bool si);
+bool area_atajo_crear(const char *nome, const char *caminho, const char *processo, const desenho_t *ic);   /* acceso directo en el escritorio (D540) */
+bool area_atajo_quitar(const char *caminho);
+bool area_atajo_existe(const char *caminho);
+void area_atajos_sincronizar(void);
+const desenho_t *barra_icono_de_programa(const char *caminho);
+bool barra_programa_tem_atajo(int i);               /* el programa i de la tabla ya tiene acceso directo en el escritorio */
+void inicio_painel_tique(void);                     /* la animación de apertura */
 bool inicio_painel_abrir(const inicio_pedido_t *p);
 bool inicio_painel_aberto(void);
 void inicio_painel_fechar(void);                    /* cierra y avisa con -1 */

@@ -54,6 +54,7 @@
 #include "particoes.h"
 #include "gpt.h"
 #include "pbkdf2.h"
+#include "conf_maquina.h"
 
 #define MB 2048u
 #define CAB_ASSINATURA 0x44484753u
@@ -62,7 +63,7 @@
 #define CAB_OPCOES        6        /* u16 (boot/cabecalho.inc) */
 #define OPC_CD            8        /* imagen de CD: el disco de arranque es de solo lectura (D077) */
 #define JOGOS_ORIGEM "/jogos"             /* la partición de juegos montada, o el /jogos del ramdisk (D181, D228) */
-#define JOGOS_INSTALAR_MB 800u            /* D228: sitio para meter la versión completa de un juego */
+#define JOGOS_INSTALAR_MB 4096u           /* D228: sitio para meter la versión completa de un juego */
 #define APPS_ORIGEM  "/apps"               /* las aplicaciones fuera de la base (D194) */
 #define EFI_ORIGEM "/sistema/efi"          /* D266: lo que se copia a la ESP (EFI/BOOT/BOOTX64.EFI...); D270: va en el ramdisk */
 #define MBR_ORIGEM "/sistema/arranque/mbr.bin"   /* D270: el MBR de SaguiOS (BIOS), para instalar con MBR desde un disco GPT */
@@ -83,6 +84,24 @@
     "f\303\241brica y se pierden las contrase\303\261as y las claves.\n"
 
 enum { M_ENTERO, M_HUECO, M_PARTICION };
+/* D617: dónde va una carpeta con su propio sitio (punto de montaje dedicado) */
+enum { MO_NOVA, MO_PARTICAO, MO_DISCO };
+#define MAX_DEDICADOS 6
+#define RESERVA_AUTO  0xFFFFFFFFu      /* D617: la reserva libre al final del disco, la automática */
+typedef struct {
+    char     ponto[48];          /* "/home", "/jogos", "/home/compartido"... */
+    int      origem;             /* MO_NOVA: partición nueva en el disco de destino; MO_PARTICAO: una partición de otro
+                                  * disco (se formatea, o se usa tal cual con conservar); MO_DISCO: otro disco entero */
+    char     vol[16];            /* MO_PARTICAO: "hdc2"; MO_DISCO: "hdc" */
+    uint32_t mb;                 /* MO_NOVA: el tamaño pedido */
+    int      fs;                 /* PA_FS_EXT2 (0) o PA_FS_FAT32 */
+    bool     conservar;          /* MO_PARTICAO: no se formatea (se monta por su etiqueta) */
+    /* calculado por planejar() */
+    char     rotulo[20];         /* la etiqueta con que /etc/fstab la monta */
+    char     particao[16];       /* el volumen que queda montado ("hdb5", "hdc1"; MO_NOVA: tras crearla) */
+    uint32_t ini, set;           /* MO_NOVA: su sitio en el destino; MO_DISCO: la partición nueva de ese disco */
+    bool     gpt_vieja;          /* MO_DISCO: el disco tenía una GPT (se borra entera) */
+} dedicado_t;
 enum { T_AUTO, T_MBR, T_GPT };   /* D266: la tabla que se crea */
 
 typedef struct {
@@ -95,6 +114,8 @@ typedef struct {
     char     conf_vieja[16];     /* el volumen de una SAGUI-CONF que ya hay en el destino ("hdb7"), o "" */
     char     raiz_vieja[16];     /* D379: el de una SAGUI-RAIZ (su /etc cambiado y su /root se conservan), o "" */
     bool     formatear_home;     /* D379: borrar también la SAGUI-DATOS que ya hay; si no, se conserva entera */
+    bool     borrar_raiz_home;   /* D617: el asistente (que pide escribir el nombre del disco) acepta borrar una SAGUI-RAIZ
+                                  * de antes con /home dentro; en el Terminal hace falta --formatear-home */
     bool     con_cambios;        /* v8.5.4.2: desde la live, copiar la raíz que se ve (con lo cambiado en la sesión) */
     bool     home_conservar;     /* D379: hay una SAGUI-DATOS en el destino y se deja tal cual */
     char     home_vieja[16];     /* su volumen ("hdb5") */
@@ -119,12 +140,13 @@ typedef struct {
     bool     desde_cd;           /* D207: el origen es la imagen El Torito de un CD */
     uint32_t cab_origem;         /* D270: sector de la cabecera en el origen: 1, o el de su partición GPT de SaguiOS */
     bool     tabela_auto;        /* D270: la tabla la eligió el modo automático */
-    char     perde[400];         /* qué se borra, dicho para la persona */
+    char     perde[640];         /* qué se borra, dicho para la persona (D617: también en otros discos) */
     /* D318: tamaños elegidos (MB; 0 = automático: /home, lo que sobre), sistema de archivos de cada
      * partición de datos (PA_FS_EXT2 o PA_FS_FAT32; 0 = ext2) y /tmp y /logs en disco */
     uint32_t home_mb, apps_mb, jogos_mb, tmp_mb, logs_mb;
     bool     tmp, logs;
     int      fs_home, fs_apps, fs_jogos, fs_tmp, fs_logs;
+    int      fs_raiz;            /* D628 (beta): sistema de archivos de SAGUI-RAIZ (y con ella, /home en «todo en /»): ext2, ext3 o ext4 */
     uint32_t tmp_set, logs_set;
     /* D318: «junto a lo que hay»: antes de instalar, la partición reduzir_part se encoge a
      * reduzir_set sectores (primero su sistema de archivos) y se instala en el hueco que deja */
@@ -143,6 +165,15 @@ typedef struct {
     bool     sshd, vncd;
     unsigned copiar_conf;        /* CC_* */
     bool     sem_copiar_apps;    /* crear /apps vacía (sin copiar las aplicaciones de este sistema) */
+    /* D617: el reparto. Por defecto (con la raíz en disco) todo va en «/»: SAGUI-RAIZ ocupa el disco salvo la reserva
+     * libre del final; las carpetas de ded[] tienen su propio sitio. clasico: el de antes (SAGUI-DATOS, juegos, /tmp,
+     * /logs en particiones), que también se usa solo al conservar una SAGUI-DATOS. */
+    bool     clasico;
+    bool     tudo_raiz;          /* calculado: el reparto nuevo */
+    uint32_t reserva_mb;         /* MB libres al final (RESERVA_AUTO: según el disco) */
+    uint32_t reserva_set;        /* calculado: los sectores que quedan libres de verdad */
+    int      nded;
+    dedicado_t ded[MAX_DEDICADOS];
 } plano_t;
 
 /* D318: lo que se copia de la sesión en vivo al /home instalado */
@@ -361,6 +392,20 @@ static bool ha_apps(void) { return kb_apps() > 0; }
 /* D379: el sistema que corre tiene la raíz en un disco (su initramfs está en /initrd). Entonces se
  * instala igual: initramfs en la partición de SaguiOS y la raíz por ficheros en SAGUI-RAIZ, que ocupa
  * el sitio de SAGUI-CONF (la absorbe, P2 A) y lleva /apps dentro. Si no (ramdisk de siempre), como antes. */
+/* D628: nombre del sistema de archivos para los textos del instalador; ext3 y ext4 son beta (los formatea la libsagui, D622). */
+static const char *nome_fs(int fs)
+{
+    return fs == PA_FS_FAT32 ? "FAT32" : fs == PA_FS_EXT3 ? "ext3 (beta)" : fs == PA_FS_EXT4 ? "ext4 (beta)" : "ext2";
+}
+
+static int formatar_dados(int fs, const char *vol, const char *rotulo, fs_progresso_t pr, char *e, int max)
+{
+    return fs == PA_FS_FAT32 ? fs_formatar_fat32(vol, rotulo, pr, NULL, e, max)
+         : fs == PA_FS_EXT3 ? fs_formatar_ext3(vol, rotulo, pr, NULL, e, max)
+         : fs == PA_FS_EXT4 ? fs_formatar_ext4(vol, rotulo, pr, NULL, e, max)
+         : fs_formatar_ext2(vol, rotulo, pr, NULL, e, max);
+}
+
 static int modo_raiz_cache = -1;
 static bool modo_raiz(void)
 {
@@ -423,6 +468,285 @@ static uint32_t mb_ultima(void)
     if (!modo_raiz()) return CONF_MB;
     uint32_t mb = (kb_raiz() / 1024 + 1) * 2 + 32;
     return mb < RAIZ_MIN_MB ? RAIZ_MIN_MB : mb;
+}
+
+/* Al reinstalar conservando una SAGUI-DATOS que está detrás de la raíz, el sitio de la raíz ya está fijado (D388): si
+ * el «doble de lo que ocupa» de la versión nueva no cabe ahí por poco (la raíz creció; o el redondeo a 2 MB de
+ * mb_ultima), basta con lo que ocupa más un cuarto y 32 MB (y al menos 128). Con menos sitio, no cabe. */
+static uint32_t mb_raiz_minimo(void)
+{
+    if (!modo_raiz()) return CONF_MB;
+    uint32_t ocupa = kb_raiz() / 1024 + 1;
+    uint32_t mb = ocupa + ocupa / 4 + 32;
+    return mb < RAIZ_MIN_MB ? RAIZ_MIN_MB : mb;
+}
+
+/* ------------------------------------------------------------ D617: el reparto */
+
+/* v8.5.4.2 (D379): el identificador de esta instalación: va en la cabecera del disco (CAB_ID_INSTALACAO,
+ * "SGIN", aleatorio, hora) y en /sistema/raiz/id de su raíz. D617: se decide en el primer plan (las etiquetas
+ * de las particiones de otros discos lo llevan) y la instalación usa el mismo. */
+static uint32_t id_inst, hora_inst;
+static void gerar_id_instalacao(void)
+{
+    id_inst = 0;
+    bytes_aleatorios(&id_inst, 4);
+    if (!id_inst) id_inst = tempo_ms() | 1;
+    hora_inst = hora_utc(NULL);
+}
+
+/* ¿«p» es «a» o una carpeta dentro de «a»? (por componentes: /homex no está dentro de /home) */
+static bool dentro_de(const char *p, const char *a)
+{
+    size_t n = tam_texto(a);
+    return compara_texto_n(p, a, n) == 0 && (p[n] == 0 || p[n] == '/');
+}
+
+/* Una carpeta que puede tener su propio sitio: absoluta, sin «.», «..» ni barras de más, con letras ASCII, números,
+ * «_», «-» y «.», y fuera de lo que el sistema necesita para arrancar (todo eso va en la raíz). */
+static bool ponto_valido(const char *c, char *erro, int max)
+{
+    static const char *const sistema[] = { "/bin", "/sbin", "/etc", "/lib", "/usr", "/sistema", "/dev", "/proc", "/initrd",
+                                           "/root", "/mnt", "/usb", "/cd", "/lost+found", "/boot" };
+    size_t n = tam_texto(c);
+    if (c[0] != '/' || n < 2 || n >= 48) { txt(erro, max, "«%s»: la carpeta tiene que empezar por / (p. ej. /home) y tener menos de 48 letras", c); return false; }
+    if (c[n - 1] == '/') { txt(erro, max, "«%s»: sin / al final", c); return false; }
+    for (size_t i = 0; i < n; i++) {
+        char k = c[i];
+        bool ok = (k >= 'a' && k <= 'z') || (k >= 'A' && k <= 'Z') || (k >= '0' && k <= '9') || k == '_' || k == '-' || k == '.' || k == '/';
+        if (!ok) { txt(erro, max, "«%s»: solo letras sin acentos, números, _, - y . (sin espacios)", c); return false; }
+        if (k == '/' && (c[i + 1] == '/' || c[i + 1] == '.')) { txt(erro, max, "«%s»: carpeta no válida (// o un nombre que empieza por .)", c); return false; }
+    }
+    for (unsigned i = 0; i < sizeof sistema / sizeof sistema[0]; i++)
+        if (dentro_de(c, sistema[i])) { txt(erro, max, "%s es del sistema: va siempre en la raíz y no puede tener su propio sitio", c); return false; }
+    return true;
+}
+
+/* La carpeta con su propio sitio más cercana por encima de ded[k] (-1: la raíz). */
+static int pai_dedicado(const plano_t *p, int k)
+{
+    int pai = -1;
+    size_t mejor = 0;
+    for (int i = 0; i < p->nded; i++) {
+        size_t n = tam_texto(p->ded[i].ponto);
+        if (i != k && n < tam_texto(p->ded[k].ponto) && dentro_de(p->ded[k].ponto, p->ded[i].ponto) && n > mejor) { pai = i; mejor = n; }
+    }
+    return pai;
+}
+
+static int achar_dedicado(const plano_t *p, const char *ponto)
+{
+    for (int i = 0; i < p->nded; i++) if (compara_texto(p->ded[i].ponto, ponto) == 0) return i;
+    return -1;
+}
+
+/* La etiqueta con que /etc/fstab monta ded[k]. En el disco de destino, SAGUI-* (el kernel solo las acepta en el disco
+ * de arranque, D120): las de siempre para /home, /jogos, /apps, /tmp y /logs (así las conocen ampliar-home, los
+ * registros en disco y una reinstalación) y SAGUI-P... para las demás. En otro disco una SAGUI-* no se montaría
+ * nunca: «SG» y el identificador de esta instalación (aleatorio), con el nombre de la carpeta si cabe (FAT32: 11). */
+static void rotulo_dedicado(plano_t *p, int k)
+{
+    dedicado_t *x = &p->ded[k];
+    static const char *const conhecidas[][2] = { { "/home", "SAGUI-DATOS" }, { "/jogos", "SAGUI-JOGOS" }, { "/apps", "SAGUI-APPS" },
+                                                 { "/tmp", "SAGUI-TMP" }, { "/logs", "SAGUI-LOGS" } };
+    bool fat = x->fs == PA_FS_FAT32;
+    const char *ult = x->ponto;
+    for (const char *c = x->ponto; *c; c++) if (*c == '/') ult = c + 1;
+    char curto[12];
+    int n = 0;
+    for (const char *c = ult; *c && n < 8; c++)
+        if ((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9'))
+            curto[n++] = (char)(*c >= 'a' && *c <= 'z' ? *c - 32 : *c);
+    curto[n] = 0;
+    if (x->origem == MO_NOVA) {
+        for (unsigned i = 0; i < sizeof conhecidas / sizeof conhecidas[0]; i++)
+            if (compara_texto(x->ponto, conhecidas[i][0]) == 0) { copia_texto(x->rotulo, conhecidas[i][1], sizeof x->rotulo); return; }
+        curto[fat ? 4 : 8] = 0;
+        txt(x->rotulo, sizeof x->rotulo, fat ? "SAGUI-P%s" : "SAGUI-P-%s", curto);
+    } else {
+        /* formatar_texto no conoce %X: el identificador en minúsculas y luego en mayúsculas */
+        if (fat) txt(x->rotulo, sizeof x->rotulo, "SG%08x%d", id_inst, k + 1);
+        else { curto[5] = 0; txt(x->rotulo, sizeof x->rotulo, "SG%08x-%s", id_inst, curto); }
+        for (char *c = x->rotulo + 2; *c && c < x->rotulo + 10; c++) if (*c >= 'a' && *c <= 'f') *c = (char)(*c - 32);
+    }
+    /* que no se repita en el plan: la última letra pasa a ser un número */
+    for (int i = 0; i < k; i++)
+        if (compara_texto(p->ded[i].rotulo, x->rotulo) == 0) {
+            size_t m = tam_texto(x->rotulo);
+            x->rotulo[m - 1] = (char)('1' + k);
+            i = -1;
+        }
+}
+
+/* ¿Cuántos volúmenes tienen esta etiqueta ahora? */
+static int volumes_com_rotulo(const char *r)
+{
+    info_disco_t d;
+    int n = 0;
+    for (int i = 0; listar_discos(i, &d) == 1; i++) if (d.rotulo[0] && compara_texto(d.rotulo, r) == 0 && (d.particao || d.suportado)) n++;
+    return n;
+}
+
+/* D617: la reserva libre al final: 1 % del disco, como mucho 1 GB, y nada en discos de menos de 8 GB. */
+static uint32_t reserva_automatica(uint32_t setores)
+{
+    uint32_t mb = setores / MB;
+    if (mb < 8192) return 0;
+    return mb / 100 > 1024 ? 1024 : mb / 100;
+}
+
+/* D617: lo mínimo de la raíz en el reparto nuevo: el sistema (con su margen), lo que se copia a /home y a /jogos si
+ * van dentro, y 16 MB para empezar a trabajar (lo mismo que la /home más pequeña del reparto de antes: en un disco
+ * pequeño todo en / no pide más que aquel; mb_ultima ya lleva el doble del sistema de margen). */
+static uint32_t kb_copia(unsigned cc);
+static uint32_t mb_raiz_tudo(const plano_t *p)
+{
+    uint32_t mb = mb_ultima() + 16;
+    if (achar_dedicado(p, "/jogos") < 0) mb += kb_jogos(p->copiar_jogos && ha_jogos()) / 1024 + 1;
+    if (achar_dedicado(p, "/home") < 0) mb += kb_copia(p->copiar_conf) / 1024 + 1;
+    if (achar_dedicado(p, "/apps") >= 0 && mb > kb_apps() / 1024 + 1) mb -= kb_apps() / 1024 + 1;   /* /apps va fuera */
+    return mb;
+}
+
+/* D617: las carpetas con su propio sitio: se comprueban (nada fuera de lo elegido, nada del disco de arranque ni de
+ * otro disco montado), se les pone etiqueta y se dice qué se borra en los otros discos. Antes de repartir el destino. */
+static bool planejar_dedicados(plano_t *p, char *erro, int max)
+{
+    char extra[400] = "";
+    int novas = 0;
+    for (int k = 0; k < p->nded; k++) {
+        dedicado_t *x = &p->ded[k];
+        x->particao[0] = 0;
+        x->gpt_vieja = false;
+        if (!ponto_valido(x->ponto, erro, max)) return false;
+        for (int i = 0; i < k; i++)
+            if (compara_texto(p->ded[i].ponto, x->ponto) == 0) { txt(erro, max, "%s está dos veces", x->ponto); return false; }
+        if (!p->tudo_raiz) {
+            /* el reparto clásico ya tiene sitio para estas: no se mezclan los dos */
+            static const char *const clasicas[] = { "/home", "/jogos", "/apps", "/tmp", "/logs" };
+            for (unsigned i = 0; i < sizeof clasicas / sizeof clasicas[0]; i++)
+                if (compara_texto(x->ponto, clasicas[i]) == 0) {
+                    txt(erro, max, "con el reparto clásico%s, %s ya tiene su partición en %s", p->home_conservar ? " (se conserva la SAGUI-DATOS de antes)" : "", x->ponto, p->destino);
+                    return false;
+                }
+            if (x->origem == MO_NOVA) {
+                txt(erro, max, "%s: con el reparto clásico%s solo se puede usar otro disco o una partición de otro disco", x->ponto,
+                    p->home_conservar ? " (se conserva la SAGUI-DATOS de antes)" : "");
+                return false;
+            }
+        }
+        if (x->origem == MO_NOVA) {
+            uint32_t min = x->fs == PA_FS_FAT32 ? 34 : 16;
+            if (x->mb < min) { txt(erro, max, "%s necesita al menos %u MB%s (pedido: %u)", x->ponto, min, x->fs == PA_FS_FAT32 ? " en FAT32" : "", x->mb); return false; }
+            if (x->mb > 0xFFFFFFFFu / MB - 2) { txt(erro, max, "%s: tamaño demasiado grande", x->ponto); return false; }
+            novas++;
+        } else {
+            info_disco_t q, pd;
+            if (!info_de(x->vol, &q)) { txt(erro, max, "%s: no existe %s", x->ponto, x->vol); return false; }
+            const char *disco = x->origem == MO_DISCO ? q.nome : q.pai;
+            if ((x->origem == MO_DISCO) != (q.particao == 0)) {
+                txt(erro, max, "%s: %s %s", x->ponto, x->vol, x->origem == MO_DISCO ? "es una partición, no un disco entero" : "es un disco entero, no una partición");
+                return false;
+            }
+            if (compara_texto(disco, p->destino) == 0) { txt(erro, max, "%s: %s es el disco donde se instala (usa una partición nueva de %s)", x->ponto, x->vol, p->destino); return false; }
+            if (compara_texto(disco, p->origem) == 0 || !info_de(disco, &pd) || (pd.flags & DISCO_ARRANQUE_REAL)) {
+                txt(erro, max, "%s: %s es el disco de arranque (el sistema está corriendo desde él)", x->ponto, x->vol); return false;
+            }
+            if (pd.flags & DISCO_CD) { txt(erro, max, "%s: %s es un CD/DVD", x->ponto, x->vol); return false; }
+            for (int i = 0; i < k; i++) {
+                const dedicado_t *y = &p->ded[i];
+                if (y->origem == MO_NOVA) continue;
+                if (compara_texto(y->vol, x->vol) == 0 || (y->origem == MO_DISCO && compara_texto(y->vol, disco) == 0) ||
+                    (x->origem == MO_DISCO && comeca_com(y->vol, x->vol))) {
+                    txt(erro, max, "%s y %s usan el mismo sitio (%s)", y->ponto, x->ponto, x->vol); return false;
+                }
+            }
+            char tm[16];
+            if (x->origem == MO_DISCO) {
+                if (q.montado) { txt(erro, max, "%s: %s tiene particiones montadas (en %s...): desmóntalas antes", x->ponto, x->vol, q.ponto[0] ? q.ponto : "algún sitio"); return false; }
+                if (q.setores < 64u * MB) { txt(erro, max, "%s: %s es demasiado pequeño (hacen falta 64 MB)", x->ponto, x->vol); return false; }
+                pt_tabela_t t;
+                if (pt_ler(x->vol, &t) < 0) { txt(erro, max, "%s: no se puede leer %s", x->ponto, x->vol); return false; }
+                x->gpt_vieja = t.esquema == PT_GPT;
+                x->ini = MB;
+                x->set = (q.setores > 0xFFFFFFFFu ? 0xFFFFFFFFu : q.setores) / MB * MB - MB;
+                if (x->fs == PA_FS_FAT32 && x->set < 34u * MB) { txt(erro, max, "%s: FAT32 necesita al menos 34 MB", x->ponto); return false; }
+                pt_nome_particao(x->vol, 1, x->particao, sizeof x->particao);
+                tamanho(q.setores, tm, sizeof tm);
+                char z[160];
+                txt(z, sizeof z, "%s%s entero (%s, %s %s%s%s)", extra[0] ? ", " : "", x->vol, tm, q.fabricante, q.produto,
+                    q.rotulo[0] ? ", \"" : "", q.rotulo[0] ? q.rotulo : "");
+                if (q.rotulo[0]) junta_texto(z, "\"", sizeof z);
+                junta_texto(extra, z, sizeof extra);
+            } else {
+                if (q.montado) { txt(erro, max, "%s: %s está montada en %s: desmóntala antes", x->ponto, x->vol, q.ponto); return false; }
+                pt_tabela_t t;
+                int num = 0;
+                char dn[12];
+                if (!pt_separar_nome(x->vol, dn, sizeof dn, &num) || pt_ler(disco, &t) < 0) { txt(erro, max, "%s: no se puede leer la tabla de %s", x->ponto, disco); return false; }
+                pt_part_t *pp = pt_achar(&t, num);
+                if (!pp || pt_tipo_extendida(pp->tipo) || pp->tipo == 0xDA || pp->tipo == 0xEF) {
+                    txt(erro, max, "%s: %s es %s: no se usa para datos", x->ponto, x->vol, !pp ? "desconocida" : pp->tipo == 0xEF ? "una partición EFI" : pp->tipo == 0xDA ? "de SaguiOS" : "una extendida");
+                    return false;
+                }
+                copia_texto(x->particao, x->vol, sizeof x->particao);
+                x->set = q.setores;
+                if (x->conservar) {
+                    /* tal cual, por su etiqueta: no se escribe nada en ella */
+                    if (!q.suportado || !(comeca_com(q.tipo_fs, "ext") || compara_texto(q.tipo_fs, "fat32") == 0)) {
+                        txt(erro, max, "%s: %s es %s: SaguiOS solo la monta si es ext2/3/4 o FAT32", x->ponto, x->vol, q.formato); return false;
+                    }
+                    if (!q.rotulo[0] || comeca_com(q.rotulo, "SAGUI-")) {
+                        txt(erro, max, "%s: %s %s: para usarla tal cual necesita una etiqueta propia (o elige formatearla)", x->ponto, x->vol,
+                            q.rotulo[0] ? "tiene una etiqueta SAGUI-, que solo vale en el disco de arranque" : "no tiene etiqueta");
+                        return false;
+                    }
+                    if (volumes_com_rotulo(q.rotulo) != 1) { txt(erro, max, "%s: hay más de un volumen con la etiqueta «%s» de %s: cámbiala o formatéala", x->ponto, q.rotulo, x->vol); return false; }
+                    copia_texto(x->rotulo, q.rotulo, sizeof x->rotulo);
+                    for (int i = 0; i < p->nded; i++)
+                        if (i != k && pai_dedicado(p, i) == k) { txt(erro, max, "%s está dentro de %s, que se usa tal cual: no se crea nada en ella; formatéala o elige otra carpeta", p->ded[i].ponto, x->ponto); return false; }
+                    continue;
+                }
+                if (t.esquema == PT_GPT) { txt(erro, max, "%s: %s está en un disco GPT: SaguiOS no formatea dentro de una GPT; usa el disco entero o «conservar»", x->ponto, x->vol); return false; }
+                if (x->fs == PA_FS_FAT32 && q.setores < 34u * MB) { txt(erro, max, "%s: FAT32 necesita al menos 34 MB", x->ponto); return false; }
+                if (q.setores < 16u * MB) { txt(erro, max, "%s: %s es demasiado pequeña (16 MB como poco)", x->ponto, x->vol); return false; }
+                tamanho(q.setores, tm, sizeof tm);
+                char z[120];
+                if (q.suportado) txt(z, sizeof z, "%s%s (%s, %s \"%s\")", extra[0] ? ", " : "", x->vol, tm, q.formato, q.rotulo);
+                else txt(z, sizeof z, "%s%s (%s, %s)", extra[0] ? ", " : "", x->vol, tm, pt_nome_tipo(pp->tipo));
+                junta_texto(extra, z, sizeof extra);
+            }
+        }
+        rotulo_dedicado(p, k);
+    }
+    if (novas && p->tabela == T_GPT && novas > 1) {
+        txt(erro, max, "con GPT el sistema solo ve las cuatro primeras particiones (EFI, SaguiOS, la raíz y una más): como mucho "
+                       "una carpeta en una partición nueva de %s; las demás, en otro disco (o instala con MBR)", p->destino);
+        return false;
+    }
+    if (extra[0]) {
+        char z[460];
+        txt(z, sizeof z, "; y en otros discos: %s", extra);
+        junta_texto(p->perde, z, sizeof p->perde);
+    }
+    return true;
+}
+
+/* D617: ¿todo en «/»? Con la raíz en disco y sin pedir el reparto clásico; al conservar una SAGUI-DATOS (reinstalar)
+ * se queda el de antes, que es el que sabe dejarla en su sitio. Se decide después de mirar el destino. */
+static bool decidir_reparto(plano_t *p, uint32_t setores, char *erro, int max)
+{
+    p->tudo_raiz = modo_raiz() && !p->clasico && !p->home_conservar;
+    if (p->nded && !modo_raiz()) { txt(erro, max, "las carpetas con su propio sitio solo se pueden elegir con la raíz en disco (las imágenes de serie)"); return false; }
+    p->reserva_set = 0;
+    if (p->tudo_raiz) {
+        p->jogos = p->apps = p->tmp = p->logs = false;   /* todo eso va en la raíz (o en su sitio, ded[]) */
+        p->home_set = 0;
+        uint32_t r = p->reserva_mb == RESERVA_AUTO ? reserva_automatica(setores) : p->reserva_mb;
+        if (r > setores / MB / 2) { txt(erro, max, "la reserva libre (%u MB) no puede pasar de la mitad del disco", r); return false; }
+        p->reserva_set = r * MB;
+    }
+    return planejar_dedicados(p, erro, max);
 }
 
 /* ------------------------------------------------------------ el plan */
@@ -497,7 +821,8 @@ static bool planejar(plano_t *p, char *erro, int max)
         return false;
     }
     if (p->tabela == T_GPT && p->modo != M_ENTERO) { txt(erro, max, "una GPT solo se crea en el disco entero (no en un hueco ni sustituyendo una partición)"); return false; }
-    if (p->tabela == T_GPT) { p->jogos = p->apps = p->copiar_jogos = false; p->esp = true; }
+    if (p->tabela == T_GPT) p->esp = true;   /* D617: lo que no cabe en la GPT (juegos, /apps, /tmp, /logs) se quita al decidir el reparto */
+    if (!id_inst) gerar_id_instalacao();      /* D617: las etiquetas de otros discos lo llevan */
     p->efi_ok = efi_disponivel();
     if (p->esp && !p->efi_ok) {
         if (p->tabela == T_MBR) {
@@ -558,12 +883,26 @@ static bool planejar(plano_t *p, char *erro, int max)
                 junta_texto(p->perde, x, sizeof p->perde);
             }
             if (t.nlog) { char x[40]; txt(x, sizeof x, " y %d lógica%s", t.nlog, t.nlog == 1 ? "" : "s"); junta_texto(p->perde, x, sizeof p->perde); }
+            /* D617: una SAGUI-RAIZ de antes sin SAGUI-DATOS al lado lleva /home dentro (todo en /): reinstalar la borra con
+             * los archivos de la persona. Se dice en el resumen y, en el Terminal, no se hace sin --formatear-home. */
+            bool home_na_raiz_vieja = p->raiz_vieja[0] && !p->home_vieja[0] && !p->formatear_home;
+            if (home_na_raiz_vieja) {
+                if (!p->borrar_raiz_home) {
+                    txt(erro, max, "%s (SAGUI-RAIZ) es una instalación anterior con /home dentro: se borraría con todos sus archivos; "
+                                   "cópialos a otro disco y usa «instalar ... --formatear-home» para borrarla", p->raiz_vieja);
+                    return false;
+                }
+                char x[120];
+                txt(x, sizeof x, " (%s es la SAGUI-RAIZ de antes: SE BORRA TAMBIÉN SU /home)", p->raiz_vieja);
+                junta_texto(p->perde, x, sizeof p->perde);
+            }
             if (p->home_conservar) { char x[80]; txt(x, sizeof x, " (salvo %s, SAGUI-DATOS: /home se conserva)", p->home_vieja); junta_texto(p->perde, x, sizeof p->perde); }
             if (t.esquema == PT_GPT && t.ngpt > 4) { char x[48]; txt(x, sizeof x, " y %d más", t.ngpt - 4); junta_texto(p->perde, x, sizeof p->perde); }
             if (t.esquema == PT_GPT && p->perde[0]) { char x[48]; txt(x, sizeof x, " (todo en una GPT)"); junta_texto(p->perde, x, sizeof p->perde); }
         } else if (t.esquema == PT_GPT) txt(p->perde, sizeof p->perde, "toda la GPT (dañada) y lo que contenga");
         else if (t.esquema == PT_VOLUME) txt(p->perde, sizeof p->perde, "el volumen %s que ocupa todo el disco", d.formato);
         if (!p->perde[0]) copia_texto(p->perde, "nada (el disco está vacío)", sizeof p->perde);
+        if (!decidir_reparto(p, t.setores, erro, max)) return false;   /* D617 */
     if (p->tabela == T_GPT) {   /* D266: ESP, SaguiOS, /home y SAGUI-CONF, alineadas a 1 MiB, dentro de la zona utilizable */
         uint32_t blob_total = p->blob_src - p->cab_origem + p->blob_set;
         uint32_t smb = (blob_total * 2 + MB - 1) / MB;
@@ -574,11 +913,34 @@ static bool planejar(plano_t *p, char *erro, int max)
         p->blob_dst = p->sys_ini + (p->blob_src - p->cab_origem);   /* la cabecera va en el primer sector de la partición */
         uint32_t fim_s = p->sys_ini + p->sys_set;   /* el final del sistema */
         uint32_t fim_g = (t.setores - ((d.flags & DISCO_BLOCO4K) ? 41u : 33u)) / MB * MB;   /* D283: en 4096 la GPT final ocupa 5 bloques de 4096 */
+        if (p->tudo_raiz) {
+            /* D617: las carpetas en una partición nueva (como mucho una: la GPT que ve el kernel tiene cuatro) y la raíz
+             * la última, hasta el final menos la reserva: así puede crecer luego sin mover nada. */
+            uint32_t pos = fim_s;
+            for (int k = 0; k < p->nded; k++)
+                if (p->ded[k].origem == MO_NOVA) { p->ded[k].ini = pos; p->ded[k].set = p->ded[k].mb * MB; pos += p->ded[k].set; }
+            uint32_t lim = fim_g > p->reserva_set ? (fim_g - p->reserva_set) / MB * MB : 0;
+            uint32_t min = mb_raiz_tudo(p);
+            if (lim < pos || (lim - pos) / MB < min) {
+                txt(erro, max, "no cabe: la raíz necesita al menos %u MB y quedan %u (disco %u MB: EFI, SaguiOS%s y %u MB libres al final)", min,
+                    lim > pos ? (lim - pos) / MB : 0, t.setores / MB, pos > fim_s ? ", las carpetas elegidas" : "", p->reserva_set / MB);
+                return false;
+            }
+            p->conf_ini = pos;
+            p->conf_set = lim - pos;
+            if (p->conf_set > 0xFFFFFFFFu - MB) p->conf_set = (0xFFFFFFFFu - MB) / MB * MB;
+            p->home_ao_fim = true;
+            return true;
+        }
+        p->jogos = p->apps = p->tmp = p->logs = p->copiar_jogos = false;   /* el reparto clásico en GPT: cuatro particiones */
         p->conf_set = mb_ultima() * MB;   /* D379: o SAGUI-RAIZ */
         if (p->home_conservar) {   /* D379: la SAGUI-DATOS de antes, en su sitio */
             if (p->sin_home) { txt(erro, max, "--sin-home borraría la SAGUI-DATOS que ya hay (%s): usa también --formatear-home", p->home_vieja); return false; }
             p->home_ini = p->home_vieja_ini;
             p->home_set = p->home_vieja_set;
+            if (modo_raiz() && p->home_vieja_ini >= fim_s && p->home_vieja_ini < fim_s + p->conf_set &&
+                (p->home_vieja_ini - fim_s) / MB >= mb_raiz_minimo())
+                p->conf_set = (p->home_vieja_ini - fim_s) / MB * MB;   /* la raíz, en el sitio que deja la /home conservada */
             if (p->home_vieja_ini >= fim_s + p->conf_set) { p->conf_ini = fim_s; p->home_ao_fim = true; return true; }   /* D388: delante */
             if (p->home_vieja_ini < fim_s || p->home_vieja_ini + p->home_vieja_set + p->conf_set > fim_g) {
                 txt(erro, max, "la SAGUI-DATOS que ya hay (%s) no deja sitio en su lugar para el sistema y %s: "
@@ -667,12 +1029,39 @@ static bool planejar(plano_t *p, char *erro, int max)
         p->ext_ini = ini + sys_mb * MB;
         if (p->esp) { p->esp_ini = p->ext_ini; p->esp_set = esp_set; p->ext_ini += esp_set; }
         if (!p->perde[0]) copia_texto(p->perde, "nada: solo se usa espacio libre", sizeof p->perde);
+        if (!decidir_reparto(p, d.setores, erro, max)) return false;   /* D617 */
     }
     if (p->ext_ini >= fim) { txt(erro, max, "no cabe: SaguiOS necesita al menos %u MB más espacio para los datos", sys_mb); return false; }
+    if (p->tudo_raiz) {
+        /* D617 (MBR): la extendida con las carpetas en particiones nuevas y la raíz la última lógica, hasta el final del
+         * sitio menos la reserva (la reserva queda sin repartir, fuera de la extendida). Cada lógica, 1 MB de EBR. */
+        uint32_t lim = fim > p->reserva_set ? (fim - p->reserva_set) / MB * MB : 0;
+        uint32_t pos = p->ext_ini + MB;
+        for (int k = 0; k < p->nded; k++)
+            if (p->ded[k].origem == MO_NOVA) { p->ded[k].ini = pos; p->ded[k].set = p->ded[k].mb * MB; pos += p->ded[k].set + MB; }
+        uint32_t min = mb_raiz_tudo(p);
+        if (lim < pos || (lim - pos) / MB < min) {
+            txt(erro, max, "no cabe: la raíz necesita al menos %u MB y quedan %u (SaguiOS%s%s y %u MB libres al final)", min,
+                lim > pos ? (lim - pos) / MB : 0, p->esp ? ", EFI" : "", pos > p->ext_ini + MB ? ", las carpetas elegidas" : "", p->reserva_set / MB);
+            return false;
+        }
+        p->ext_set = lim - p->ext_ini;
+        p->conf_ini = pos;
+        p->conf_set = lim - pos;
+        p->home_ao_fim = true;
+        return true;
+    }
     uint32_t ult = mb_ultima();   /* D379: SAGUI-CONF, o SAGUI-RAIZ con la raíz en disco */
     uint32_t disp;
     p->home_ao_fim = true;   /* D388: /home la última lógica: crece luego sin mover nada */
-    if (p->home_conservar && p->modo == M_ENTERO && p->home_vieja_ini >= p->ext_ini + (3 + ult) * MB &&
+    /* Delante de la /home conservada van el EBR de la primera lógica, ella y el EBR de /home: 2 MB más que la primera
+     * (la cuenta de la instalación nueva, «disp -= 2 + ult»). Antes se pedían 3 y una reinstalación sobre un disco
+     * instalado por este mismo instalador no cabía nunca (h387 I). Si la raíz nueva no cabe ahí por poco, se ajusta. */
+    if (p->home_conservar && p->modo == M_ENTERO && modo_raiz() && p->home_vieja_ini >= p->ext_ini + 2 * MB) {
+        uint32_t hueco = (p->home_vieja_ini - p->ext_ini) / MB - 2;
+        if (hueco < ult && hueco >= mb_raiz_minimo()) ult = hueco;
+    }
+    if (p->home_conservar && p->modo == M_ENTERO && p->home_vieja_ini >= p->ext_ini + (2 + ult) * MB &&
         p->home_vieja_ini + p->home_vieja_set <= fim) {
         /* D388: la SAGUI-DATOS de antes se queda donde está y las demás lógicas van delante de ella (la
          * disposición nueva; también la de un disco instalado así): sitio entre la extendida y su EBR. */
@@ -722,7 +1111,7 @@ static bool planejar(plano_t *p, char *erro, int max)
         /* D194: al menos el doble de lo que hay en /apps más 16 MB, para instalar otras. */
         if (ap < dados_apps * 2 + 16) ap = dados_apps * 2 + 16;
     } else p->apps = false;
-    /* Juegos (D181, D228): 800 MB, para meter desde el SaguiOS la versión completa de un
+    /* Juegos (D181, D228, D602): 4096 MB, para meter desde el SaguiOS la versión completa de un
      * juego, o lo que quepa: como mucho la mitad de lo que queda tras /apps (el resto es
      * para /home). Nunca menos del doble de lo que se copia más 8 MB (o 32 MB). */
     if (p->jogos) {
@@ -778,6 +1167,25 @@ static void descrever_plano(const plano_t *p, char *s, int max)
     tamanho(p->home_set, h, sizeof h);
     tamanho(p->esp_set, e, sizeof e);
     txt(s, max, "SaguiOS %s", a);
+    if (p->tudo_raiz) {
+        /* D617: la raíz con todo lo demás, las carpetas con su propio sitio y lo que queda libre */
+        tamanho(p->conf_set, h, sizeof h);
+        txt(parte, sizeof parte, "  |  / (SAGUI-RAIZ) %s (ext2: sistema, /home, juegos y /apps)", h);
+        junta_texto(s, parte, (size_t)max);
+        for (int k = 0; k < p->nded; k++) {
+            const dedicado_t *x = &p->ded[k];
+            const char *fs = x->conservar ? "tal cual" : nome_fs(x->fs);
+            tamanho(x->set, h, sizeof h);
+            if (x->origem == MO_NOVA) txt(parte, sizeof parte, "  |  %s %s (%s, partición nueva)", x->ponto, h, fs);
+            else if (x->origem == MO_DISCO) txt(parte, sizeof parte, "  |  %s: el disco %s entero, %s (%s)", x->ponto, x->vol, h, fs);
+            else txt(parte, sizeof parte, "  |  %s: %s, %s (%s)", x->ponto, x->vol, h, fs);
+            junta_texto(s, parte, (size_t)max);
+        }
+        if (p->esp) { txt(parte, sizeof parte, "  |  EFI %s (FAT32)", e); junta_texto(s, parte, (size_t)max); }
+        if (p->reserva_set) { tamanho(p->reserva_set, h, sizeof h); txt(parte, sizeof parte, "  |  %s libres al final", h); junta_texto(s, parte, (size_t)max); }
+        if (p->tabela == T_GPT) junta_texto(s, "  |  tabla GPT (UEFI)", (size_t)max);
+        return;
+    }
     /* D318: cada partición de datos con su tamaño y su sistema de archivos */
     struct { bool usa; uint32_t set; int fs; const char *nome; } v[] = {
         { p->home_set != 0, p->home_set, p->fs_home, "/home" }, { p->tmp, p->tmp_set, p->fs_tmp, "/tmp" },
@@ -786,11 +1194,18 @@ static void descrever_plano(const plano_t *p, char *s, int max)
     for (int i = 0; i < 5; i++) {
         if (!v[i].usa) continue;
         tamanho(v[i].set, h, sizeof h);
-        txt(parte, sizeof parte, "  |  %s %s (%s)", v[i].nome, h, v[i].fs == PA_FS_FAT32 ? "FAT32" : "ext2");
+        txt(parte, sizeof parte, "  |  %s %s (%s)", v[i].nome, h, nome_fs(v[i].fs));
         junta_texto(s, parte, (size_t)max);
     }
-    if (modo_raiz()) { tamanho(p->conf_set, h, sizeof h); txt(parte, sizeof parte, "  |  SAGUI-RAIZ %s (ext2)", h); junta_texto(s, parte, (size_t)max); }   /* D379 */
+    if (modo_raiz()) { tamanho(p->conf_set, h, sizeof h); txt(parte, sizeof parte, "  |  SAGUI-RAIZ %s (%s)", h, nome_fs(p->fs_raiz)); junta_texto(s, parte, (size_t)max); }   /* D379 */
     else junta_texto(s, "  |  SAGUI-CONF 16 MB", (size_t)max);
+    for (int k = 0; k < p->nded; k++) {   /* D617: en el reparto clásico, solo en otros discos */
+        const dedicado_t *x = &p->ded[k];
+        tamanho(x->set, h, sizeof h);
+        txt(parte, sizeof parte, x->origem == MO_DISCO ? "  |  %s: el disco %s entero, %s (%s)" : "  |  %s: %s, %s (%s)", x->ponto, x->vol, h,
+            x->conservar ? "tal cual" : nome_fs(x->fs));
+        junta_texto(s, parte, (size_t)max);
+    }
     if (p->esp) { txt(parte, sizeof parte, "  |  EFI %s (FAT32)", e); junta_texto(s, parte, (size_t)max); }
     if (p->tabela == T_GPT) junta_texto(s, "  |  tabla GPT (UEFI)", (size_t)max);
 }
@@ -1001,10 +1416,36 @@ static uint32_t kb_copia(unsigned cc)
 }
 
 /* Copia un archivo o una carpeta de /home (rel = ".ssh", ".config/wifi.conf"...) al /home nuevo. */
+/* D617: la carpeta de la persona en el sistema que corre (de donde se copia su configuración): /home en la live de
+ * siempre, /home/sagui si ya tiene la suya. Nunca /home entero con las carpetas de otras cuentas ni /home/compartido. */
+static char casa_origem[96];
+static const char *casa_de_origem(void)
+{
+    if (!casa_origem[0]) {
+        char c[96];
+        casa_real_de_uid(UID_SAGUI, c, sizeof c);
+        info_arquivo_t i;
+        copia_texto(casa_origem, c[0] && info_arquivo(c, &i) == 0 && i.tipo == TIPO_PASTA ? c : "/home", sizeof casa_origem);
+    }
+    return casa_origem;
+}
+
+/* ¿"nome" (en /home) es de otra cosa que la persona: la carpeta común o la de una cuenta? (solo con /home entero) */
+static bool fora_da_pessoa(const char *nome)
+{
+    if (compara_texto(nome, "compartido") == 0 || compara_texto(nome, "sagui") == 0) return true;
+    static conta_t v[CONTAS_MAX];
+    int n = contas_ler(v, CONTAS_MAX, NULL);
+    char c[96];
+    txt(c, sizeof c, "/home/%s", nome);
+    for (int i = 0; i < n; i++) if (compara_texto(v[i].casa, c) == 0 || compara_texto(v[i].nome, nome) == 0) return true;
+    return false;
+}
+
 static int copiar_rel(const char *ponto, const char *rel, char *erro, int max)
 {
     char de[160], para[160];
-    caminho_juntar(de, sizeof de, "/home", rel);
+    caminho_juntar(de, sizeof de, casa_de_origem(), rel);
     caminho_juntar(para, sizeof para, ponto, rel);
     info_arquivo_t i;
     if (info_arquivo(de, &i) < 0) return 0;
@@ -1023,7 +1464,8 @@ static int copiar_configuracao(plano_t *p, const char *ponto, char *erro, int ma
     entrada_pasta_t e;
     if (p->copiar_conf & CC_PREFS) {
         fase(fase_atual, 0, "Copiando las preferencias (/home/.config)...");
-        for (int i = 0; r == 0 && listar("/home/.config", i, &e) > 0; i++) {
+        caminho_juntar(c, sizeof c, casa_de_origem(), ".config");
+        for (int i = 0; r == 0 && listar(c, i, &e) > 0; i++) {
             if ((e.nome[0] == '.' && (!e.nome[1] || e.nome[1] == '.')) || conf_propia(e.nome)) continue;
             char rel[96];
             txt(rel, sizeof rel, ".config/%s", e.nome);
@@ -1042,7 +1484,9 @@ static int copiar_configuracao(plano_t *p, const char *ponto, char *erro, int ma
         if ((r = copiar_rel(ponto, ".config/agentes", erro, max)) == 0) {
             caminho_juntar(c, sizeof c, ponto, ".config/ia");
             criar_pasta(c);
-            for (int i = 0; r == 0 && listar("/home/.config/ia", i, &e) > 0; i++) {
+            char ia[128];
+            caminho_juntar(ia, sizeof ia, casa_de_origem(), ".config/ia");
+            for (int i = 0; r == 0 && listar(ia, i, &e) > 0; i++) {
                 if (e.nome[0] == '.' && (!e.nome[1] || e.nome[1] == '.')) continue;
                 if (compara_texto(e.nome, "chave") == 0 && !(p->copiar_conf & CC_IA_CHAVE)) continue;   /* la clave de la API, solo si se pide */
                 char rel[96];
@@ -1053,14 +1497,15 @@ static int copiar_configuracao(plano_t *p, const char *ponto, char *erro, int ma
     }
     if (r == 0 && (p->copiar_conf & CC_DOCS)) {
         fase(fase_atual, 0, "Copiando los documentos de /home...");
-        for (int i = 0; r == 0 && listar("/home", i, &e) > 0; i++) {
+        bool inteiro = compara_texto(casa_de_origem(), "/home") == 0;
+        for (int i = 0; r == 0 && listar(casa_de_origem(), i, &e) > 0; i++) {
             if (e.nome[0] == '.' || compara_texto(e.nome, "lost+found") == 0 || compara_texto(e.nome, "correo") == 0
-                || compara_texto(e.nome, "leeme.txt") == 0) continue;
+                || compara_texto(e.nome, "leeme.txt") == 0 || (inteiro && fora_da_pessoa(e.nome))) continue;
             r = copiar_rel(ponto, e.nome, erro, max);
         }
     }
     arquivos_conf = arquivos_copiados - antes;
-    registrar("instalar: configuración copiada (%x): %u archivos", p->copiar_conf, arquivos_conf);
+    registrar("instalar: configuración copiada (%x) de %s: %u archivos", p->copiar_conf, casa_de_origem(), arquivos_conf);
     return r;
 }
 
@@ -1111,14 +1556,28 @@ static bool texto_zona(const char *nome, char *t, int max)
 static const char *conta_de(const plano_t *p) { return p->conta[0] ? p->conta : "sagui"; }
 static bool conta_e_sagui(const plano_t *p) { return compara_texto(conta_de(p), "sagui") == 0; }
 
-/* D371: ¿nombre válido para la cuenta? [a-z0-9_-]{1,31}, que no sea root, servicio ni admin. */
+/* D617: ¿el /home nuevo guarda dueños y lo prepara el instalador? Entonces cada cuenta, sagui también, tiene su carpeta
+ * /home/<cuenta> (0700), /home es de root y /home/compartido de todos, como tras la migración de D371 (fase 4), que
+ * con todo en «/» no corre al arrancar (exige /home montado). No con /home en FAT32, sin /home propio (en la RAM), con
+ * la SAGUI-DATOS de antes conservada ni con una partición «tal cual»: ahí sagui sigue con /home entero y la migración
+ * del arranque decide. */
+static bool home_com_donos(const plano_t *p)
+{
+    if (p->home_conservar) return false;
+    int k = achar_dedicado(p, "/home");
+    if (k >= 0) return !p->ded[k].conservar && p->ded[k].fs != PA_FS_FAT32;
+    if (p->tudo_raiz) return true;
+    return p->home_set && p->fs_home != PA_FS_FAT32;
+}
+
+/* D371: ¿nombre válido para la cuenta? [a-z0-9_-]{1,31}, que no sea root, servicio, admin ni compartido (D617). */
 static bool nome_conta_valido(const char *n)
 {
     int k = 0;
     for (; n[k]; k++)
         if (!((n[k] >= 'a' && n[k] <= 'z') || (n[k] >= '0' && n[k] <= '9') || n[k] == '_' || n[k] == '-')) return false;
     return k > 0 && k < 32 && compara_texto(n, "root") != 0 && compara_texto(n, "servicio") != 0 &&
-           compara_texto(n, "admin") != 0;
+           compara_texto(n, "admin") != 0 && compara_texto(n, "compartido") != 0;   /* /home/compartido es la carpeta común */
 }
 
 /* D371: /etc/usuarios con la cuenta elegida como la principal (uid 1000, /home/<nombre>): sin la línea de
@@ -1218,9 +1677,13 @@ static int opcoes_conf(plano_t *p, const char *ponto, char *erro, int max)
         if (r == 0) mudar_permisos(c, 0600);   /* D282: la sombra, solo root */
         memset(h, 0, sizeof h);
     }
-    if (r == 0 && !conta_e_sagui(p)) {   /* D371: la cuenta elegida es la principal (uid 1000) */
+    if (r == 0 && (!conta_e_sagui(p) || home_com_donos(p))) {   /* D371: la cuenta elegida es la principal (uid 1000) */
         caminho_juntar(c, sizeof c, ponto, "etc/usuarios");
         r = usuarios_com_conta(p, c);
+    }
+    if (r == 0 && home_com_donos(p)) {   /* D617: cada cuenta en su carpeta desde el primer arranque (el kernel pasa /home a root) */
+        caminho_juntar(c, sizeof c, ponto, "etc/migracion-home");
+        r = escrever_texto_arquivo(c, "hecha\n");
     }
     if (r == 0 && p->conta_admin) {   /* D371 (P1 b): «la misma contraseña»: la cuenta es administradora */
         char lin[64];
@@ -1302,14 +1765,6 @@ static int copiar_sistema(const char *de, const char *para, char *erro, int max)
  * "SGIN", aleatorio, hora) y en /sistema/raiz/id de su raíz. El núcleo solo usa como raíz la SAGUI-RAIZ
  * cuyo id es el de la cabecera con la que arrancó (raiz.c): con dos discos SaguiOS (este y un pendrive
  * live, o dos instalados) nunca monta la del otro. Se decide al empezar, antes de copiar la raíz. */
-static uint32_t id_inst, hora_inst;
-static void gerar_id_instalacao(void)
-{
-    id_inst = 0;
-    bytes_aleatorios(&id_inst, 4);
-    if (!id_inst) id_inst = tempo_ms() | 1;
-    hora_inst = hora_utc(NULL);
-}
 
 #define ID_RAIZ "/sistema/raiz/id"
 
@@ -1421,6 +1876,7 @@ static int blindar_raiz(const char *ponto, char *erro, int max)
 /* D379: la raíz del sistema que corre, por ficheros (comparados uno a uno al copiarlos), sin lo que no es
  * sistema (montajes, RAM); esas carpetas se crean vacías: son puntos de montaje del sistema instalado.
  * v8.5.4.2: desde la live, por defecto, el sistema de serie (RAIZ_SERIE); con_cambios, la raíz que se ve. */
+static bool raiz_sem_apps;   /* D617: /apps tiene su propio sitio: en la raíz solo la carpeta de montaje */
 static int copiar_raiz(const char *ponto, bool con_cambios, char *erro, int max)
 {
     if (!con_cambios && raiz_toram()) {
@@ -1443,6 +1899,7 @@ static int copiar_raiz(const char *ponto, bool con_cambios, char *erro, int max)
             continue;
         }
         if (compara_texto(e.nome, "sistema") == 0 && e.tipo == TIPO_PASTA) { r = copiar_sistema(a, b, erro, max); continue; }
+        if (raiz_sem_apps && compara_texto(e.nome, "apps") == 0 && e.tipo == TIPO_PASTA) { criar_pasta(b); continue; }   /* D617: en su sitio */
         if (e.tipo != TIPO_PASTA && e_modelo_ia(e.nome) && e_do_sistema(a)) continue;   /* D380: no dentro del sistema */
         r = e.tipo == TIPO_PASTA ? copiar_pasta(a, b, erro, max, 1) : copiar_arquivo(a, b, erro, max);
     }
@@ -1585,6 +2042,282 @@ static int respaldar_raiz_vieja(plano_t *p, char *erro, int max)
     registrar("instalar: SAGUI-RAIZ de %s: %u archivo(s) de /etc cambiados y /root guardados en %s", p->raiz_vieja, n, CONF_RESPALDO);
     return 0;
 }
+/* ---- lo de dentro de /home, /jogos y /apps: en su partición (clásico o D617) o dentro de la raíz (D617) ---- */
+#define LEEME_HOME "Esta es la carpeta personal (/home) de SaguiOS instalado en este disco.\n" \
+                   "Lo que guardes aquí sigue aquí al reiniciar.\n"
+
+/* La configuración copiada de la sesión, el teclado y la zona, y todo de la cuenta principal. */
+static int conteudo_home(plano_t *p, const char *ponto, char *erro, int max)
+{
+    /* D371: con otra cuenta que sagui, lo de la persona va a su carpeta /home/<cuenta> (0700). */
+    /* D617: y sagui también, si el /home guarda dueños (home_com_donos): /home de root 0755 y /home/compartido 1777. */
+    char casa[128];
+    int r;
+    bool propia = !conta_e_sagui(p) || home_com_donos(p);
+    if (!propia) copia_texto(casa, ponto, sizeof casa);
+    else { caminho_juntar(casa, sizeof casa, ponto, conta_de(p)); criar_pasta(casa); }
+    if ((r = copiar_configuracao(p, casa, erro, max)) == 0 && (r = opcoes_home(p, casa)) < 0)
+        txt(erro, max, "no se pueden escribir el teclado y la zona en /home: %s", nome_erro(r));
+    if (r == 0 && propia) {
+        char l[160];
+        caminho_juntar(l, sizeof l, casa, "leeme.txt");
+        r = escrever_texto_arquivo(l, LEEME_HOME);
+        if (r < 0) txt(erro, max, "no se puede escribir %s: %s", l, nome_erro(r));
+    }
+    if (r == 0 && !propia) dono_sagui(ponto, 0);   /* D282: todo de la cuenta principal (uid 1000) */
+    if (r == 0 && propia) {
+        dono_sagui(casa, 0);   /* solo su carpeta */
+        mudar_permisos(casa, 0700);
+        if (home_com_donos(p)) {
+            char c[128];
+            caminho_juntar(c, sizeof c, ponto, "compartido");
+            criar_pasta(c);
+            mudar_dono(c, UID_ROOT, GID_ROOT);
+            mudar_permisos(c, 01777);
+            mudar_dono(ponto, UID_ROOT, GID_ROOT);
+            mudar_permisos(ponto, 0755);
+            caminho_juntar(c, sizeof c, ponto, "leeme.txt");   /* el de la partición o la carpeta: de root */
+            mudar_dono(c, UID_ROOT, GID_ROOT);
+        } else dono_sagui(ponto, 0);   /* /home sin dueños (FAT32) o en otra cuenta sin migrar: como antes */
+    }
+    registrar("instalar: /home: %s en %s%s", conta_de(p), casa, propia && home_com_donos(p) ? " (0700; /home de root, /home/compartido 1777)" : "");
+    return r;
+}
+
+/* D181, D228: un juego por carpeta, como en la partición de la imagen: todo /jogos con --copiar-jogos; si no, solo
+ * los juegos de la base (un montaje encima los tapa). */
+static int conteudo_jogos(plano_t *p, const char *ponto, char *erro, int max)
+{
+    uint32_t antes = arquivos_copiados;
+    int r = 0;
+    criar_pasta(ponto);
+    if (p->copiar_jogos && ha_jogos()) {
+        fase(fase_atual, 0, "Copiando los datos de " JOGOS_ORIGEM "...");
+        r = copiar_pasta(JOGOS_ORIGEM, ponto, erro, max, 0);
+    } else {
+        for (int i = 0; i < N_JOGOS_BASE && r == 0; i++) {
+            char de[64], para[128];
+            caminho_juntar(de, sizeof de, JOGOS_ORIGEM, jogos_base[i]);
+            if (!existe_pasta(de)) continue;
+            caminho_juntar(para, sizeof para, ponto, jogos_base[i]);
+            r = copiar_pasta(de, para, erro, max, 1);
+        }
+    }
+    arquivos_jogos += arquivos_copiados - antes;
+    if (r == 0) mudar_dono(ponto, UID_SAGUI, GID_SAGUI);   /* D282: la persona añade juegos ahí */
+    return r;
+}
+
+/* D194: las aplicaciones van con el sistema (con su leeme.txt, si lo traen). */
+static int conteudo_apps(const char *ponto, bool copiar, char *erro, int max)
+{
+    int r = 0;
+    if (copiar && ha_apps()) {
+        fase(fase_atual, 0, "Copiando las aplicaciones de " APPS_ORIGEM "...");
+        uint32_t antes = arquivos_copiados;
+        r = copiar_pasta(APPS_ORIGEM, ponto, erro, max, 0);
+        arquivos_apps += arquivos_copiados - antes;
+    }
+    if (r == 0) {   /* D282: /apps es de root, pero /apps/vps es de sagui (VisualPythonS guarda ahí, D297), también vacía */
+        char v[128];
+        caminho_juntar(v, sizeof v, ponto, "vps");
+        criar_pasta(v);
+        mudar_dono(v, UID_SAGUI, GID_SAGUI);
+        mudar_dono(ponto, UID_ROOT, GID_ROOT);
+        mudar_permisos(ponto, 0755);
+        caminho_juntar(v, sizeof v, ponto, "lib");
+        r = blindar_bibliotecas(v, 0, erro, max);   /* D378: /apps/lib de root, sin escritura de otros */
+    }
+    return r;
+}
+
+/* ---- D617: las carpetas con su propio sitio ---- */
+#define DED_PONTO "/mnt/instalar-ded"
+
+/* «mkdir -p» de base + rel (rel empieza por /). */
+static void criar_caminho(const char *base, const char *rel)
+{
+    char c[192];
+    copia_texto(c, base, sizeof c);
+    size_t b = tam_texto(c), n = b;
+    for (const char *r = rel; *r && n < sizeof c - 1; r++) {
+        if (*r == '/' && n > b) { c[n] = 0; criar_pasta(c); }
+        c[n++] = *r;
+    }
+    c[n] = 0;
+    criar_pasta(c);
+}
+
+/* Las carpetas de montaje de las que cuelgan de ded[k] (k = -1: de la raíz), dentro de su sistema de archivos. */
+static void criar_filhos(const plano_t *p, int k, const char *base)
+{
+    size_t n = k >= 0 ? tam_texto(p->ded[k].ponto) : 0;
+    for (int i = 0; i < p->nded; i++)
+        if (i != k && pai_dedicado(p, i) == k) {
+            criar_caminho(base, p->ded[i].ponto + n);
+            registrar("instalar: carpeta de montaje %s creada en %s", p->ded[i].ponto, k >= 0 ? p->ded[k].ponto : "/");
+        }
+}
+
+/* Otro disco entero (tabla MBR nueva con una partición) o una partición de otro disco: se formatean con su etiqueta.
+ * Lo hace la fase 2, después del destino; nada de esto toca el disco de destino ni el de arranque (planejar_dedicados). */
+static int preparar_outros_discos(plano_t *p, char *erro, int max)
+{
+    char e[200], t2[120];
+    for (int k = 0; k < p->nded; k++) {
+        dedicado_t *x = &p->ded[k];
+        if (x->origem == MO_NOVA || x->conservar) continue;
+        char disco[16];
+        int num = 0;
+        if (x->origem == MO_DISCO) copia_texto(disco, x->vol, sizeof disco);
+        else if (!pt_separar_nome(x->vol, disco, sizeof disco, &num)) { txt(erro, max, "%s: nombre de partición raro (%s)", x->ponto, x->vol); return ERRO_INVALIDO; }
+        int r = blocos_reservar(disco, x->gpt_vieja ? DBLOCO_CONF_GPT : 0);
+        if (r < 0) {
+            txt(erro, max, r == ERRO_OCUPADO ? "%s: %s tiene algo montado o lo usa otro programa" : "%s: no se puede usar %s", x->ponto, disco);
+            return r;
+        }
+        if (x->origem == MO_DISCO) {
+            txt(t2, sizeof t2, "Preparando el disco %s para %s (se borra entero)...", x->vol, x->ponto);
+            fase(1, 0, t2);
+            pt_tabela_t t;
+            if (x->gpt_vieja) {   /* la GPT entera fuera (la principal y el respaldo), como en el destino */
+                info_bloco_t ib;
+                blocos_zerar(disco, 1, 33);
+                if (blocos_info(disco, &ib) == 0) blocos_zerar(disco, ib.setores - 33, 33);
+            }
+            if ((r = pt_ler(disco, &t)) < 0) { blocos_liberar(disco); txt(erro, max, "no se puede leer %s: %s", disco, nome_erro(r)); return r; }
+            memset(t.prim, 0, sizeof t.prim);
+            t.nlog = 0;
+            t.esquema = PT_MBR;
+            mbr_provisional(t.setor0);   /* no es un disco de arranque: la BIOS pasa al siguiente */
+            num = pt_criar(&t, x->ini, x->set, x->fs == PA_FS_FAT32 ? 0x0C : 0x83, false, e, sizeof e);
+            if (num < 0) { blocos_liberar(disco); txt(erro, max, "%s: %s", disco, e); return num; }
+            if ((r = pt_gravar(&t, "instalar SaguiOS: carpeta con su propio sitio", e, sizeof e)) < 0) { blocos_liberar(disco); txt(erro, max, "%s: %s", disco, e); return r; }
+            pt_nome_particao(disco, num, x->particao, sizeof x->particao);
+        }
+        txt(t2, sizeof t2, "Formateando %s para %s (%s, «%s»)...", x->particao, x->ponto, nome_fs(x->fs), x->rotulo);
+        fase(1, 0, t2);
+        r = formatar_dados(x->fs, x->particao, x->rotulo, prog_fmt, e, sizeof e);
+        blocos_liberar(disco);
+        if (r < 0) { txt(erro, max, "%s", e); return r; }
+        registrar("instalar: %s preparada para %s (%s)", x->particao, x->ponto, x->rotulo);
+    }
+    return 0;
+}
+
+/* Una carpeta con su propio sitio (ya formateada): lo de dentro según qué carpeta es y las carpetas de montaje que
+ * cuelgan de ella. Una que se usa tal cual no se toca. */
+static int preparar_dedicado(plano_t *p, int k, char *erro, int max)
+{
+    dedicado_t *x = &p->ded[k];
+    if (x->conservar) return 0;
+    char t2[96];
+    txt(t2, sizeof t2, "Preparando %s (%s)...", x->ponto, x->particao);
+    fase(4, 0, t2);
+    criar_pasta(DED_PONTO);
+    int r = montar_em(x->particao, DED_PONTO, MONTAR_LEITURA_ESCRITA);
+    if (r < 0) { txt(erro, max, "no se puede montar %s (recién formateada) para %s: %s", x->particao, x->ponto, nome_erro(r)); return r; }
+    if (compara_texto(x->ponto, "/home") == 0) {
+        char c[96];
+        caminho_juntar(c, sizeof c, DED_PONTO, "leeme.txt");
+        r = escrever_texto_arquivo(c, LEEME_HOME);
+        if (r == 0) r = conteudo_home(p, DED_PONTO, erro, max);
+        else txt(erro, max, "no se puede escribir en %s: %s", x->particao, nome_erro(r));
+    } else if (compara_texto(x->ponto, "/jogos") == 0) r = conteudo_jogos(p, DED_PONTO, erro, max);
+    else if (compara_texto(x->ponto, "/apps") == 0) r = conteudo_apps(DED_PONTO, !p->sem_copiar_apps, erro, max);
+    else if (compara_texto(x->ponto, "/tmp") == 0 || compara_texto(x->ponto, "/home/compartido") == 0) {
+        mudar_dono(DED_PONTO, UID_ROOT, GID_ROOT);   /* la de todos (D371: /home/compartido, root 1777) */
+        mudar_permisos(DED_PONTO, 01777);
+    } else if (compara_texto(x->ponto, "/logs") == 0) {
+        mudar_dono(DED_PONTO, UID_ROOT, GID_ROOT);
+        mudar_permisos(DED_PONTO, 0755);
+    } else mudar_dono(DED_PONTO, UID_SAGUI, GID_SAGUI);   /* una carpeta de datos: de la cuenta principal */
+    if (r == 0) criar_filhos(p, k, DED_PONTO);
+    int d = desmontar(DED_PONTO);
+    if (r == 0 && d < 0) { txt(erro, max, "no se puede desmontar %s: %s", x->particao, nome_erro(d)); r = d; }
+    return r;
+}
+
+/* D617: /etc/fstab de la raíz instalada. Se conserva el de la imagen (sus comentarios y líneas); se quitan (comentadas) las
+ * que montarían algo en una carpeta que ahora tiene su propio sitio y, con todo en «/», la de /home («arranque»: podría
+ * tomar una partición de datos ajena del mismo disco); y al final, una línea por carpeta, las de fuera antes que las de
+ * dentro (/home antes que /home/compartido). */
+static int escrever_fstab(const plano_t *p, const char *ponto, char *erro, int max)
+{
+    char c[128];
+    caminho_juntar(c, sizeof c, ponto, "etc/fstab");
+    static char novo[8192];
+    int k = 0;
+    unsigned tam = 0;
+    char *b = NULL;
+    int fd = abrir(c, ABRIR_LER);
+    if (fd >= 0) { b = ler_todo_fd(fd, &tam); fechar(fd); }
+    for (char *l = b; b && *l && k < (int)sizeof novo - 512; ) {
+        char *f = acha_char(l, '\n');
+        int len = f ? (int)(f - l) : (int)tam_texto(l);
+        const char *q = l, *fim = l + len;
+        while (q < fim && (*q == ' ' || *q == '\t')) q++;
+        bool fora = false;
+        if (q < fim && *q != '#') {
+            char pt[64];
+            int n = 0;
+            while (q < fim && *q != ' ' && *q != '\t') q++;   /* el dispositivo */
+            while (q < fim && (*q == ' ' || *q == '\t')) q++;
+            while (q < fim && *q != ' ' && *q != '\t' && *q != '\r' && n < 63) pt[n++] = *q++;
+            pt[n] = 0;
+            fora = achar_dedicado(p, pt) >= 0 || (p->tudo_raiz && compara_texto(pt, "/home") == 0);
+        }
+        if (len > (int)sizeof novo - 512 - k) len = (int)sizeof novo - 512 - k;
+        if (fora) k += formatar_texto(novo + k, sizeof novo - (size_t)k, "# (D617, la quita instalar) ");
+        memcpy(novo + k, l, (unsigned)len);
+        k += len;
+        novo[k++] = '\n';
+        l += f ? (int)(f - l) : (int)tam_texto(l);
+        if (*l == '\n') l++;
+    }
+    if (b) libera(b);
+    k += formatar_texto(novo + k, sizeof novo - (size_t)k, "\n# D617: carpetas con su propio sitio, elegidas al instalar%s\n",
+                        p->tudo_raiz ? " (lo demás, /home incluido si no está aquí, va dentro de la raíz)" : "");
+    for (int prof = 1; prof < 24; prof++)
+        for (int i = 0; i < p->nded; i++) {
+            int n = 0;
+            for (const char *q = p->ded[i].ponto; *q; q++) if (*q == '/') n++;
+            if (n == prof)
+                k += formatar_texto(novo + k, sizeof novo - (size_t)k, "LABEL=%-16s %-18s auto   rw\n", p->ded[i].rotulo, p->ded[i].ponto);
+        }
+    int r = escrever_texto_arquivo(c, novo);
+    if (r < 0) { txt(erro, max, "no se puede escribir /etc/fstab en la raíz: %s", nome_erro(r)); return r; }
+    mudar_dono(c, UID_ROOT, GID_ROOT);
+    mudar_permisos(c, 0644);
+    registrar("instalar: /etc/fstab de la raíz: %d carpeta(s) con su propio sitio%s", p->nded, p->tudo_raiz ? ", /home en la raíz salvo que tenga su sitio" : "");
+    return 0;
+}
+
+/* D617: la raíz del reparto nuevo lleva dentro /home y /jogos (si no tienen su propio sitio), las carpetas de montaje
+ * de lo que cuelga de ella y su /etc/fstab. */
+static int raiz_reparto(plano_t *p, const char *ponto, char *erro, int max)
+{
+    char c[128];
+    int r = 0;
+    if (p->tudo_raiz && achar_dedicado(p, "/home") < 0) {
+        fase(fase_atual, 0, "Preparando /home (dentro de la raíz)...");
+        caminho_juntar(c, sizeof c, ponto, "home");
+        criar_pasta(c);
+        char l[160];
+        caminho_juntar(l, sizeof l, c, "leeme.txt");
+        r = escrever_texto_arquivo(l, LEEME_HOME);
+        if (r < 0) txt(erro, max, "no se puede escribir /home/leeme.txt en la raíz: %s", nome_erro(r));
+        if (r == 0) r = conteudo_home(p, c, erro, max);
+    }
+    if (r == 0 && p->tudo_raiz && achar_dedicado(p, "/jogos") < 0) {
+        caminho_juntar(c, sizeof c, ponto, "jogos");
+        r = conteudo_jogos(p, c, erro, max);
+    }
+    if (r == 0) criar_filhos(p, -1, ponto);
+    if (r == 0) r = escrever_fstab(p, ponto, erro, max);
+    return r;
+}
+
 static int preparar_dados(plano_t *p, int num, const char *ponto, const char *leeme, bool jogos, bool apps,
                           char *erro, int max, bool conf)
 {
@@ -1595,43 +2328,10 @@ static int preparar_dados(plano_t *p, int num, const char *ponto, const char *le
     char c[96];
     caminho_juntar(c, sizeof c, ponto, conf ? "LEEME" : "leeme.txt");   /* D256: en SAGUI-CONF se llama LEEME */
     r = leeme ? escrever_texto_arquivo(c, leeme) : 0;
-    if (r == 0 && jogos) {
-        /* D181, D228: un juego por carpeta, como en la partición de la imagen: todo /jogos
-         * con --copiar-jogos; si no, solo los juegos de la base (el montaje los tapa). */
-        uint32_t antes = arquivos_copiados;
-        if (p->copiar_jogos && ha_jogos()) {
-            fase(fase_atual, 0, "Copiando los datos de " JOGOS_ORIGEM "...");
-            r = copiar_pasta(JOGOS_ORIGEM, ponto, erro, max, 0);
-        } else {
-            for (int i = 0; i < N_JOGOS_BASE && r == 0; i++) {
-                char de[64], para[96];
-                caminho_juntar(de, sizeof de, JOGOS_ORIGEM, jogos_base[i]);
-                if (!existe_pasta(de)) continue;
-                caminho_juntar(para, sizeof para, ponto, jogos_base[i]);
-                r = copiar_pasta(de, para, erro, max, 1);
-            }
-        }
-        arquivos_jogos += arquivos_copiados - antes;
-        if (r == 0) mudar_dono(ponto, UID_SAGUI, GID_SAGUI);   /* D282: la persona añade juegos ahí */
-    } else if (r == 0 && apps) {
-        /* D194: las aplicaciones van con el sistema (con su leeme.txt, si lo traen). */
-        if (ha_apps()) {
-            fase(fase_atual, 0, "Copiando las aplicaciones de " APPS_ORIGEM "...");
-            uint32_t antes = arquivos_copiados;
-            r = copiar_pasta(APPS_ORIGEM, ponto, erro, max, 0);
-            arquivos_apps += arquivos_copiados - antes;
-        }
-        if (r == 0) {   /* D282: /apps es de root, pero /apps/vps es de sagui (VisualPythonS guarda ahí, D297), también vacía */
-            char v[96];
-            caminho_juntar(v, sizeof v, ponto, "vps");
-            criar_pasta(v);
-            mudar_dono(v, UID_SAGUI, GID_SAGUI);
-            mudar_dono(ponto, UID_ROOT, GID_ROOT);
-            mudar_permisos(ponto, 0755);
-            caminho_juntar(v, sizeof v, ponto, "lib");
-            r = blindar_bibliotecas(v, 0, erro, max);   /* D378: /apps/lib de root, sin escritura de otros */
-        }
-    } else if (r < 0) txt(erro, max, "no se puede escribir en %s: %s", vol, nome_erro(r));
+    if (r == 0 && jogos) r = conteudo_jogos(p, ponto, erro, max);
+    else if (r == 0 && apps) r = conteudo_apps(ponto, true, erro, max);
+    else if (r < 0) txt(erro, max, "no se puede escribir en %s: %s", vol, nome_erro(r));
+    raiz_sem_apps = achar_dedicado(p, "/apps") >= 0;
     if (r == 0 && conf && modo_raiz()) r = copiar_raiz(ponto, p->con_cambios, erro, max);   /* D379 */
     if (r == 0 && conf && conf_respaldada && modo_raiz()) {
         /* D379 (P6 A): la SAGUI-CONF vieja se funde en la raíz: su etc/ sobre /etc y su raiz/ en /root. */
@@ -1650,18 +2350,10 @@ static int preparar_dados(plano_t *p, int num, const char *ponto, const char *le
         fase(fase_atual, 0, "Devolviendo el contenido de SAGUI-CONF...");
         r = copiar_pasta(CONF_RESPALDO, ponto, erro, max, 0);
     }
+    if (r == 0 && conf && modo_raiz() && (p->tudo_raiz || p->nded)) r = raiz_reparto(p, ponto, erro, max);   /* D617: antes de la marca */
     if (r == 0 && conf) r = opcoes_conf(p, ponto, erro, max);   /* D318 */
     if (r == 0 && conf && modo_raiz()) r = marcar_raiz(ponto, erro, max);   /* D379 (M1): lo último */
-    if (r == 0 && compara_texto(ponto, "/mnt/instalar-home") == 0) {
-        /* D371: con otra cuenta que sagui, lo de la persona va a su carpeta /home/<cuenta> (0700). */
-        char casa[96];
-        if (conta_e_sagui(p)) copia_texto(casa, ponto, sizeof casa);
-        else { caminho_juntar(casa, sizeof casa, ponto, conta_de(p)); criar_pasta(casa); }
-        if ((r = copiar_configuracao(p, casa, erro, max)) == 0 && (r = opcoes_home(p, casa)) < 0)
-            txt(erro, max, "no se pueden escribir el teclado y la zona en /home: %s", nome_erro(r));
-        if (r == 0) dono_sagui(ponto, 0);   /* D282: todo de la cuenta principal (uid 1000) */
-        if (r == 0 && !conta_e_sagui(p)) mudar_permisos(casa, 0700);
-    }
+    if (r == 0 && compara_texto(ponto, "/mnt/instalar-home") == 0) r = conteudo_home(p, ponto, erro, max);
     int d = desmontar(ponto);
     if (r == 0 && d < 0) { txt(erro, max, "no se puede desmontar %s: %s", vol, nome_erro(d)); r = d; }
     return r;
@@ -1693,10 +2385,16 @@ static int instalar(plano_t *p, char *erro, int max)
     bool gpt_novo = p->tabela == T_GPT;
     bool reservado = false, tocado = false;
     bytes_copiados = arquivos_copiados = arquivos_jogos = arquivos_apps = 0;
-    gerar_id_instalacao();
+    if (!id_inst) gerar_id_instalacao();   /* D617: normalmente ya lo puso el plan (las etiquetas lo llevan) */
+    int num_ded[MAX_DEDICADOS] = { 0 }, n_gpt = 0;
     registrar("instalar: de %s a %s, modo %d, tabla %s, sistema %u+%u, extendida %u+%u, home %u jogos %u apps %u, esp %u+%u",
               p->origem, p->destino, p->modo, gpt_novo ? "GPT" : "MBR", p->sys_ini, p->sys_set, p->ext_ini, p->ext_set, p->home_set, p->jogos_set, p->apps_set,
               p->esp_ini, p->esp_set);
+    registrar("instalar: reparto %s, raiz %u+%u, reserva %u, %d carpeta(s) con su propio sitio", p->tudo_raiz ? "todo en /" : "clasico",
+              p->conf_ini, p->conf_set, p->reserva_set, p->nded);
+    for (int k = 0; k < p->nded; k++)
+        registrar("instalar: %s -> %s %s (%s, %s)", p->ded[k].ponto, p->ded[k].origem == MO_NOVA ? "nueva" : p->ded[k].origem == MO_DISCO ? "disco" : "particion",
+                  p->ded[k].origem == MO_NOVA ? p->destino : p->ded[k].vol, p->ded[k].rotulo, p->ded[k].conservar ? "tal cual" : nome_fs(p->ded[k].fs));
 
     /* 0a. D318: «junto a lo que hay»: primero se encoge la partición elegida (pt_executar comprueba su
      * sistema de archivos, lo encoge y después cambia la tabla; si algo falla, el disco queda como
@@ -1774,15 +2472,30 @@ static int instalar(plano_t *p, char *erro, int max)
         num_esp = gpt_numero_kernel(g, sl);
         if ((sl = gpt_adicionar(g, GPT_TIPO_SAGUI, p->sys_ini, p->sys_set, "SaguiOS", e, sizeof e)) < 0) { libera(g); txt(erro, max, "la GPT (sistema): %s", e); r = sl; goto falha; }
         num_sys = gpt_numero_kernel(g, sl);
+        n_gpt = 2;
+        if (p->tudo_raiz) {   /* D617: la carpeta en una partición nueva (si la hay) y la raíz la última */
+            for (int k = 0; k < p->nded; k++) {
+                const dedicado_t *x = &p->ded[k];
+                if (x->origem != MO_NOVA) continue;
+                if ((sl = gpt_adicionar(g, x->fs == PA_FS_FAT32 ? GPT_TIPO_DADOS_MS : GPT_TIPO_LINUX, x->ini, x->set, x->rotulo, e, sizeof e)) < 0) { libera(g); txt(erro, max, "la GPT (%s): %s", x->ponto, e); r = sl; goto falha; }
+                num_ded[k] = gpt_numero_kernel(g, sl);
+                n_gpt++;
+            }
+            if ((sl = gpt_adicionar(g, GPT_TIPO_LINUX, p->conf_ini, p->conf_set, "SAGUI-RAIZ", e, sizeof e)) < 0) { libera(g); txt(erro, max, "la GPT (SAGUI-RAIZ): %s", e); r = sl; goto falha; }
+            num_conf = gpt_numero_kernel(g, sl);
+            n_gpt++;
+        }
         /* D388: las entradas en el orden del disco (con /home la última, o la disposición de antes si se conserva así) */
-        for (int k = 0; k < 2; k++) {
+        for (int k = 0; !p->tudo_raiz && k < 2; k++) {
             bool conf_agora = (k == 0) == p->home_ao_fim;
             if (conf_agora) {
                 if ((sl = gpt_adicionar(g, GPT_TIPO_LINUX, p->conf_ini, p->conf_set, modo_raiz() ? "SAGUI-RAIZ" : "SAGUI-CONF", e, sizeof e)) < 0) { libera(g); txt(erro, max, "la GPT (SAGUI-CONF): %s", e); r = sl; goto falha; }
                 num_conf = gpt_numero_kernel(g, sl);
+                n_gpt++;
             } else if (p->home_set) {
                 if ((sl = gpt_adicionar(g, p->fs_home == PA_FS_FAT32 ? GPT_TIPO_DADOS_MS : GPT_TIPO_LINUX, p->home_ini, p->home_set, "SAGUI-DATOS", e, sizeof e)) < 0) { libera(g); txt(erro, max, "la GPT (/home): %s", e); r = sl; goto falha; }
                 num_home = gpt_numero_kernel(g, sl);
+                n_gpt++;
             }
         }
         r = gpt_gravar(g, true, cod, e, sizeof e);
@@ -1807,6 +2520,22 @@ static int instalar(plano_t *p, char *erro, int max)
     num_ext = pt_criar(&t, p->ext_ini, p->ext_set, 0x0F, false, e, sizeof e);
     if (num_ext < 0) { txt(erro, max, "la extendida: %s", e); r = num_ext; goto falha; }
     uint32_t pos = p->ext_ini + MB;   /* D379: con /home conservada la primera, ext_ini es su EBR: pos es su sitio de siempre */
+    if (p->tudo_raiz) {
+        /* D617: las carpetas en particiones nuevas y la raíz la última lógica, hasta el final de la extendida */
+        for (int k = 0; k < p->nded; k++) {
+            const dedicado_t *x = &p->ded[k];
+            if (x->origem != MO_NOVA) continue;
+            if (pos != x->ini) { txt(erro, max, "error interno: %s no queda en su sitio", x->ponto); r = ERRO_INVALIDO; goto falha; }
+            num_ded[k] = pt_criar(&t, pos, x->set, x->fs == PA_FS_FAT32 ? 0x0C : 0x83, true, e, sizeof e);
+            if (num_ded[k] < 0) { txt(erro, max, "%s: %s", x->ponto, e); r = num_ded[k]; goto falha; }
+            pos += x->set + MB;
+        }
+        if (pos != p->conf_ini || pos + p->conf_set != p->ext_ini + p->ext_set) { txt(erro, max, "error interno: la raíz no queda en su sitio"); r = ERRO_INVALIDO; goto falha; }
+        num_conf = pt_criar(&t, pos, p->conf_set, 0x83, true, e, sizeof e);
+        if (num_conf < 0) { txt(erro, max, "SAGUI-RAIZ: %s", e); r = num_conf; goto falha; }
+        if ((r = pt_gravar(&t, "instalar SaguiOS", e, sizeof e)) < 0) { txt(erro, max, "la tabla: %s", e); goto falha; }
+        goto tabela_pronta;
+    }
     /* D388: el orden de las imágenes (mkimagem): CONF (o RAIZ), TMP, LOGS, JOGOS, APPS y /home la última, que
      * así crece después sin mover nada. Con una SAGUI-DATOS conservada que está la primera (la disposición de
      * antes), la de antes: DATOS, TMP, LOGS, JOGOS, APPS, CONF. */
@@ -1866,16 +2595,33 @@ tabela_pronta: ;
         if (!dados[i].num) continue;
         if (i == 0 && p->home_conservar) { registrar("instalar: /home (%s) se conserva sin formatear", p->home_vieja); continue; }   /* D379 */
         char t2[80];
-        bool fat = dados[i].fs == PA_FS_FAT32;
         pt_nome_particao(p->destino, dados[i].num, vol, sizeof vol);
-        txt(t2, sizeof t2, "Formateando %s (%s)...", dados[i].nome, fat ? "FAT32" : "ext2");
+        txt(t2, sizeof t2, "Formateando %s (%s)...", dados[i].nome, nome_fs(dados[i].fs));
         fase(1, 0, t2);
-        r = fat ? fs_formatar_fat32(vol, dados[i].rotulo, prog_fmt, NULL, e, sizeof e) : fs_formatar_ext2(vol, dados[i].rotulo, prog_fmt, NULL, e, sizeof e);
+        r = formatar_dados(dados[i].fs, vol, dados[i].rotulo, prog_fmt, e, sizeof e);
+        if (r < 0) { txt(erro, max, "%s", e); goto falha; }
+    }
+    /* D617: las carpetas con su propio sitio en particiones nuevas del destino */
+    for (int k = 0; k < p->nded; k++) {
+        dedicado_t *x = &p->ded[k];
+        if (x->origem != MO_NOVA) continue;
+        char t2[96];
+        pt_nome_particao(p->destino, num_ded[k], x->particao, sizeof x->particao);
+        txt(t2, sizeof t2, "Formateando %s (%s, %s)...", x->ponto, x->particao, nome_fs(x->fs));
+        fase(1, 0, t2);
+        r = formatar_dados(x->fs, x->particao, x->rotulo, prog_fmt, e, sizeof e);
         if (r < 0) { txt(erro, max, "%s", e); goto falha; }
     }
     pt_nome_particao(p->destino, num_conf, vol, sizeof vol);
-    fase(1, 0, modo_raiz() ? "Formateando SAGUI-RAIZ (ext2)..." : "Formateando SAGUI-CONF (ext2)...");
-    if ((r = fs_formatar_ext2(vol, modo_raiz() ? "SAGUI-RAIZ" : "SAGUI-CONF", prog_fmt, NULL, e, sizeof e)) < 0) { txt(erro, max, "%s", e); goto falha; }
+    {   /* D628: la raíz puede ser ext3/ext4 (beta); SAGUI-CONF, la pequeña, siempre ext2 */
+        int fr = modo_raiz() ? p->fs_raiz : PA_FS_EXT2;
+        char t3[80];
+        txt(t3, sizeof t3, "Formateando %s (%s)...", modo_raiz() ? "SAGUI-RAIZ" : "SAGUI-CONF", nome_fs(fr));
+        fase(1, 0, t3);
+        r = formatar_dados(fr, vol, modo_raiz() ? "SAGUI-RAIZ" : "SAGUI-CONF", prog_fmt, e, sizeof e);
+    }
+    if (r < 0) { txt(erro, max, "%s", e); goto falha; }
+    if ((r = preparar_outros_discos(p, erro, max)) < 0) goto falha;   /* D617 */
 
     /* 3 y 4. El sistema: copiar y releer. */
     fase(2, 0, NULL);
@@ -1890,13 +2636,14 @@ tabela_pronta: ;
     reservado = false;
     if (num_esp && (r = preparar_esp(p, num_esp, erro, max)) < 0) goto falha;
     if (num_home && !p->home_conservar && (r = preparar_dados(p, num_home, "/mnt/instalar-home",
-                            "Esta es la carpeta personal (/home) de SaguiOS instalado en este disco.\n"
-                            "Lo que guardes aquí sigue aquí al reiniciar.\n", false, false, erro, max, false)) < 0) goto falha;
+                            LEEME_HOME, false, false, erro, max, false)) < 0) goto falha;
     if (num_jogos && (r = preparar_dados(p, num_jogos, "/mnt/instalar-jogos",
                             NULL, true, false, erro, max, false)) < 0) goto falha;
     if (num_apps && (r = preparar_dados(p, num_apps, "/mnt/instalar-apps",
                             "Aplicaciones de SaguiOS fuera de la RAM (/apps, D194): los ejecutables en /apps/bin\n"
                             "y los datos de cada una en /apps/<app>.\n", false, !p->sem_copiar_apps, erro, max, false)) < 0) goto falha;
+    for (int k = 0; k < p->nded; k++)   /* D617: cada carpeta con su propio sitio, antes de la raíz */
+        if ((r = preparar_dedicado(p, k, erro, max)) < 0) goto falha;
     if ((r = preparar_dados(p, num_conf, "/mnt/instalar-conf", modo_raiz() ? NULL : CONF_LEEME, false, false, erro, max, true)) < 0) goto falha;
     fase(4, 100, NULL);
 
@@ -1919,7 +2666,11 @@ tabela_pronta: ;
         cab[CAB_OPCOES] = (uint8_t)op;
         cab[CAB_OPCOES + 1] = (uint8_t)(op >> 8);
     }
-    po32(cab + CAB_SIS_SETORES, (p->jogos ? p->jogos_set : 0) + (p->apps ? p->apps_set : 0) + p->conf_set);   /* para «Acerca de» (D181, D194, D256) */
+    {   /* para «Acerca de» (D181, D194, D256; D617: la raíz y las particiones nuevas del destino) */
+        uint32_t sis = (p->jogos ? p->jogos_set : 0) + (p->apps ? p->apps_set : 0) + p->conf_set;
+        for (int k = 0; k < p->nded; k++) if (p->ded[k].origem == MO_NOVA && sis + p->ded[k].set > sis) sis += p->ded[k].set;
+        po32(cab + CAB_SIS_SETORES, sis);
+    }
     /* D379: el disco instalado monta su raíz con escritura, diga lo que diga el raiz.conf del initramfs (live). */
     if (modo_raiz()) cab[CAB_RAIZ_OPC] = RAIZ_OPC_DISCO;
     po32(cab + CAB_ID_INSTALACAO, 0x4E494753u);   /* "SGIN" */
@@ -1936,7 +2687,7 @@ tabela_pronta: ;
         gpt_t *g = aloca(sizeof *g);
         if (!g) { txt(erro, max, "sin memoria"); r = ERRO_SEM_MEMORIA; goto falha; }
         bool ok = gpt_ler(p->destino, g, e, sizeof e) == 0 && g->origem == GPT_PRINCIPAL && g->respaldo_ok &&
-                  gpt_num_usadas(g) == (num_esp ? 1 : 0) + 1 + (num_home ? 1 : 0) + 1;
+                  gpt_num_usadas(g) == n_gpt;
         libera(g);
         if (!ok) { txt(erro, max, "la GPT releída al final no es la esperada"); r = ERRO_FORMATO; goto falha; }
         blocos_liberar(p->destino);
@@ -1965,6 +2716,7 @@ falha:
     }
     desmontar("/mnt/instalar-conf");
     desmontar(ESP_PUNTO);
+    desmontar(DED_PONTO);   /* D617 */
     if (tocado && gpt_novo) marcar_nao_arrancavel_gpt(p, reservado);
     else if (tocado) marcar_nao_arrancavel(p->destino);
     if (reservado) blocos_liberar(p->destino);
@@ -2012,6 +2764,7 @@ static int terminal(int argc, char **argv)
     p.modo = M_ENTERO;
     p.jogos = p.apps = true;
     p.teclado = -1;
+    p.reserva_mb = RESERVA_AUTO;   /* D617 */
     bool sim = false;
     for (int i = 1; i < argc; i++) {
         /* D318: tamaños, sistemas de archivos, reducir, opciones y configuración que se copia */
@@ -2026,11 +2779,58 @@ static int terminal(int argc, char **argv)
             else if (o == 'j') p.jogos_mb = (uint32_t)v;
             else if (o == 't') { p.tmp_mb = (uint32_t)v; p.tmp = v > 0; }
             else { p.logs_mb = (uint32_t)v; p.logs = v > 0; }
+            p.clasico = true;   /* D617: los tamaños de las particiones de antes son del reparto clásico */
             i++;
+            continue;
+        }
+        if (compara_texto(argv[i], "--clasico") == 0) { p.clasico = true; continue; }   /* D617 */
+        if (compara_texto(argv[i], "--reserva") == 0 && i + 1 < argc) {
+            if (!texto_para_numero(argv[i + 1], &v) || v < 0) { imprimir_em(ERROS, "instalar: --reserva MB: número no válido\n"); return 2; }
+            p.reserva_mb = (uint32_t)v;
+            i++;
+            continue;
+        }
+        if (compara_texto(argv[i], "--montar") == 0 && i + 1 < argc) {   /* D617: --montar CARPETA=MB|DISCO|PARTICION[,fat32][,conservar] */
+            const char *l = argv[++i], *ig = acha_char(l, '=');
+            if (!ig || ig == l || p.nded >= MAX_DEDICADOS) {
+                imprimir_em(ERROS, "instalar: --montar CARPETA=MB (partición nueva en el disco de destino), CARPETA=DISCO (otro disco entero) o\n"
+                                   "          CARPETA=PARTICION (de otro disco), con ,fat32 o ,conservar detrás; como mucho %d\n", MAX_DEDICADOS);
+                return 2;
+            }
+            dedicado_t *x = &p.ded[p.nded++];
+            size_t n = (size_t)(ig - l) < sizeof x->ponto - 1 ? (size_t)(ig - l) : sizeof x->ponto - 1;
+            memcpy(x->ponto, l, n);
+            x->ponto[n] = 0;
+            char dest[24];
+            const char *vg = acha_char(ig + 1, ',');
+            n = vg ? (size_t)(vg - ig - 1) : tam_texto(ig + 1);
+            if (n >= sizeof dest) n = sizeof dest - 1;
+            memcpy(dest, ig + 1, n);
+            dest[n] = 0;
+            for (const char *o = vg; o && *o; o = acha_char(o + 1, ',')) {
+                if (comeca_com(o + 1, "fat32")) x->fs = PA_FS_FAT32;
+                else if (comeca_com(o + 1, "ext2")) x->fs = PA_FS_EXT2;
+                else if (comeca_com(o + 1, "ext3")) x->fs = PA_FS_EXT3;   /* D628 (beta) */
+                else if (comeca_com(o + 1, "ext4")) x->fs = PA_FS_EXT4;
+                else if (comeca_com(o + 1, "conservar")) x->conservar = true;
+                else { imprimir_em(ERROS, "instalar: --montar %s: opción desconocida (fat32, ext2 o conservar)\n", l); return 2; }
+            }
+            if (dest[0] >= '0' && dest[0] <= '9') {
+                if (!texto_para_numero(dest, &v) || v <= 0) { imprimir_em(ERROS, "instalar: --montar %s: tamaño no válido\n", l); return 2; }
+                x->origem = MO_NOVA;
+                x->mb = (uint32_t)v;
+            } else {
+                info_disco_t q;
+                if (!info_de(dest, &q)) { imprimir_em(ERROS, "instalar: --montar %s: no existe %s (mira «discos»)\n", l, dest); return 2; }
+                x->origem = q.particao ? MO_PARTICAO : MO_DISCO;
+                copia_texto(x->vol, dest, sizeof x->vol);
+            }
+            if (x->conservar && x->origem != MO_PARTICAO) { imprimir_em(ERROS, "instalar: --montar %s: «conservar» solo con una partición que ya existe\n", l); return 2; }
             continue;
         }
         if (compara_texto(argv[i], "--fat32") == 0 && i + 1 < argc) {   /* --fat32 home,apps,jogos,tmp,logs */
             const char *l = argv[++i];
+            p.clasico = true;   /* D617 */
             if (acha_texto(l, "home")) p.fs_home = PA_FS_FAT32;
             if (acha_texto(l, "apps")) p.fs_apps = PA_FS_FAT32;
             if (acha_texto(l, "jogos") || acha_texto(l, "juegos")) p.fs_jogos = PA_FS_FAT32;
@@ -2093,12 +2893,22 @@ static int terminal(int argc, char **argv)
         else if (compara_texto(argv[i], "--gpt") == 0) p.tabela = T_GPT;
         else if (compara_texto(argv[i], "--auto") == 0) p.tabela = T_AUTO;
         else if (compara_texto(argv[i], "--esp") == 0) p.esp = true;
-        else if (compara_texto(argv[i], "--sin-home") == 0) p.sin_home = true;
+        else if ((compara_texto(argv[i], "--fs-raiz") == 0 || compara_texto(argv[i], "--fs-home") == 0) && i + 1 < argc) {   /* D628 (beta) */
+            const char *v = argv[i + 1];
+            int f = compara_texto(v, "ext2") == 0 ? PA_FS_EXT2 : compara_texto(v, "ext3") == 0 ? PA_FS_EXT3 : compara_texto(v, "ext4") == 0 ? PA_FS_EXT4 : -1;
+            if (f < 0) { imprimir_em(ERROS, "instalar: %s ext2 (por defecto), ext3 o ext4 (beta)\n", argv[i]); return 2; }
+            if (argv[i][5] == 'r') p.fs_raiz = f; else { p.fs_home = f; p.clasico = true; }
+            i++;
+        }
+        else if (compara_texto(argv[i], "--sin-home") == 0) { p.sin_home = true; p.clasico = true; }
         else if (compara_texto(argv[i], "-s") == 0 || compara_texto(argv[i], "--si") == 0) sim = true;
         else if (argv[i][0] == '-') {
-            imprimir_em(ERROS, "uso: instalar [disco [--entero | --hueco MB | --particion N | --reducir N:MB] [--sin-jogos] [--sin-apps]\n"
-                               "                      [--copiar-jogos] [--formatear-conf] [--formatear-home] [--con-cambios] [--mbr | --gpt | --auto] [--esp] [--sin-home]\n"
-                               "                      [--home-mb N] [--apps-mb N] [--jogos-mb N] [--tmp-mb N] [--logs-mb N] [--fat32 home,apps,...]\n"
+            imprimir_em(ERROS, "uso: instalar [disco [--entero | --hueco MB | --particion N | --reducir N:MB] [--reserva MB]\n"
+                               "                      [--montar CARPETA=MB|DISCO|PARTICION[,fat32][,conservar]]...  (D617: todo en / salvo lo que se monte)\n"
+                               "                      [--copiar-jogos] [--formatear-conf] [--formatear-home] [--con-cambios] [--mbr | --gpt | --auto] [--esp]\n"
+                               "                      [--clasico [--sin-jogos] [--sin-apps] [--sin-home] [--home-mb N] [--apps-mb N] [--jogos-mb N]\n"
+                               "                                 [--tmp-mb N] [--logs-mb N] [--fat32 home,apps,...]]  (el reparto de antes)\n"
+                               "                      [--fs-raiz ext2|ext3|ext4] [--fs-home ext2|ext3|ext4 (con --clasico)]   (ext3 y ext4: BETA, D628)\n"
                                "                      [--nombre EQUIPO] [--zona Z] [--teclado es|abnt2] [--clave-root X] [--clave-usuario X]\n"
                                "                      [--sshd] [--vncd] [--copiar-config prefs,wifi,ssh,correo,ia,ia-clave,docs|todo] [-s]]\n"
                                "     instalar --ventana   (el asistente; también «instalar» sin nada fuera del Terminal)\n");
@@ -2114,6 +2924,9 @@ static int terminal(int argc, char **argv)
     imprimir("  Tabla de particiones: %s%s\n", p.tabela == T_GPT ? "GPT (arranque UEFI; con la BIOS clásica no arranca)" : "MBR (arranque BIOS)",
              !p.tabela_auto ? "" : arrancou_por_uefi() ? " [automática: se arrancó por UEFI]" : " [automática: se arrancó por BIOS]");
     if (p.aviso[0]) imprimir("  AVISO: %s\n", p.aviso);
+    if (p.fs_raiz >= PA_FS_EXT3 || p.fs_home >= PA_FS_EXT3)   /* D628 */
+        imprimir("  AVISO (beta): ext3 y ext4 en SaguiOS son beta (con diario JBD2). Con ellos «ampliar-home», «reparar» y el redimensionado de\n"
+                 "  la partición siguen solo para ext2; lo demás (TRIM, copias, arranque) funciona. ext2 es el recomendado.\n");
     modelos_contar();
     if (modelos_n)   /* D380 */
         imprimir("  AVISO: hay %u modelos de IA (.gguf, %u MB) dentro del sistema: no se copian; muévelos a "
@@ -2126,6 +2939,11 @@ static int terminal(int argc, char **argv)
                                   : "  Se conserva la configuración de la instalación anterior (SAGUI-RAIZ %s): lo cambiado en /etc y /root (--formatear-conf lo borra)\n", p.raiz_vieja);
     if (p.home_conservar)
         imprimir("  Se conserva /home (SAGUI-DATOS %s, %u MB) tal cual, sin formatear (--formatear-home la borra)\n", p.home_vieja, p.home_vieja_set / MB);
+    if (p.home_conservar && !p.clasico && modo_raiz())   /* D617 */
+        imprimir("  Reparto: el de antes, para dejar /home en su sitio (para tenerlo todo en /, copia /home a otro disco y usa --formatear-home)\n");
+    else if (p.tudo_raiz)
+        imprimir("  Reparto: todo en / (SAGUI-RAIZ, %u MB)%s; %u MB libres al final del disco\n", p.conf_set / MB,
+                 p.nded ? " salvo las carpetas con su propio sitio" : ", /home incluido", p.reserva_set / MB);
     if (p.copiar_jogos) imprimir("  Se copian también los datos de " JOGOS_ORIGEM "%s\n", ha_jogos() ? "" : " (no hay datos: nada que copiar)");
     if (raiz_toram()) {   /* D378: en toram no hay sistema de serie */
         if (!p.con_cambios) {

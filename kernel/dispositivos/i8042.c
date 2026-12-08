@@ -22,6 +22,7 @@
 #include "cpu.h"
 #include "portas.h"
 #include "painel.h"
+#include "prazo.h"
 
 #define DADOS  0x60
 #define ESTADO 0x64
@@ -42,13 +43,18 @@ static bool esperar_escrita(void)
     return false;
 }
 
-/* Espera un byte durante ~0,5 s (cada lectura de puerto tarda ~1 µs). */
-static int ler_resposta(void)
+/* Espera un byte durante ms milisegundos (D624: medidos con el TSC; antes eran 500000 vueltas, que en un PC
+ * real son ~0,5 s pero en otro pueden ser mucho menos). */
+static int ler_resposta_ms(uint32_t ms)
 {
-    for (int i = 0; i < 500000; i++)
+    prazo_t p = prazo_ms(ms);
+    do {
         if (porta_le8(ESTADO) & 1) return porta_le8(DADOS);
+    } while (!prazo_vencido(&p));
     return -1;
 }
+
+static int ler_resposta(void) { return ler_resposta_ms(500); }
 
 static void descartar_pendentes(void)
 {
@@ -79,15 +85,34 @@ static int para_mouse(uint8_t c)
 
 /* Como ler_resposta, pero solo acepta un byte que venga del mouse (bit 5 del
  * estado): una tecla pulsada durante el arranque no se convierte en "ID del mouse". */
-static int ler_resposta_mouse(void)
+static int ler_resposta_mouse_ms(uint32_t ms)
 {
-    for (int i = 0; i < 500000; i++) {
+    prazo_t p = prazo_ms(ms);
+    do {
         uint8_t estado = porta_le8(ESTADO);
         if (!(estado & 1)) continue;
         uint8_t b = porta_le8(DADOS);
         if (estado & 0x20) return b;
-    }
+    } while (!prazo_vencido(&p));
     return -1;
+}
+
+static int ler_resposta_mouse(void) { return ler_resposta_mouse_ms(500); }
+
+/* D624: reinicio del ratón (FF): ACK, AA (autoprueba) y 00. Algunos Synaptics tardan casi 1 s en dar AA: se
+ * espera hasta 2 s (antes 0,5 s, y el 00 que llegaba tarde se tomaba como respuesta de la orden siguiente). */
+static int reiniciar_rato(void)
+{
+    int r = para_mouse(0xFF);
+    if (r == 0xFA) {
+        uint64_t t0 = prazo_tsc();
+        int aa = ler_resposta_mouse_ms(2000);
+        if (aa >= 0) ler_resposta_mouse_ms(500);
+        uint32_t khz = hw_tsc_khz();
+        diag.reset_ms = khz ? (int)((prazo_tsc() - t0) / khz) : -1;
+        diag.reset_aa = aa;
+    }
+    return r;
 }
 
 static bool taxa_amostragem(uint8_t t)
@@ -113,6 +138,22 @@ static int detectar_roda(void)
  * con las interrupciones desactivadas. */
 int i8042_rato_cmd(uint8_t c) { return para_mouse(c); }
 int i8042_rato_ler(void) { return ler_resposta_mouse(); }
+int i8042_rato_ler_ms(uint32_t ms) { return ler_resposta_mouse_ms(ms); }
+
+/* D624: tira los bytes del ratón que lleguen tarde (hasta 20 ms sin nada; como mucho 64). Cuántos. */
+int i8042_rato_purgar(void)
+{
+    int n = 0;
+    while (n < 64 && ler_resposta_mouse_ms(20) >= 0) n++;
+    return n;
+}
+
+/* D624: milisegundos desde el TSC (para medir el reinicio desde painel.c), 0 si no hay TSC medido. */
+uint32_t i8042_ms(void)
+{
+    uint32_t khz = hw_tsc_khz();
+    return khz ? (uint32_t)(prazo_tsc() / khz) : 0;
+}
 
 /* La parte del ratón del arranque: valores por defecto, panel táctil (D407) o rueda (D048) y «empieza
  * a enviar». painel: se puede probar el modo absoluto del panel táctil. true = el ratón respondió. */
@@ -121,8 +162,7 @@ static bool iniciar_rato(bool painel)
     diag.resposta_padrao = para_mouse(0xF6);   /* valores por defecto */
     if (diag.resposta_padrao != 0xFA) {
         /* Algunos touchpads solo responden después de un reset (0xFF -> FA, AA, 00). */
-        diag.resposta_reset = para_mouse(0xFF);
-        if (diag.resposta_reset == 0xFA) { ler_resposta(); ler_resposta(); }
+        diag.resposta_reset = reiniciar_rato();
         diag.resposta_padrao = para_mouse(0xF6);
     }
     bool abs = false;
@@ -141,7 +181,30 @@ static bool iniciar_rato(bool painel)
 /* D407: vuelve a empezar el ratón (desde una llamada al sistema: pasar el panel táctil al modo PS/2 de
  * siempre o volver al absoluto). Para el ratón, lo reinicia (0xFF) y repite lo del arranque. Tarda un
  * momento con las interrupciones desactivadas: solo cuando la persona cambia la opción. */
-bool i8042_rato_reiniciar(bool painel)
+/* D624: un byte de la cola sea de quien sea (para el sondeo crudo); *aux = vino del ratón (bit 5). */
+int i8042_ler_cru(uint32_t ms, bool *aux)
+{
+    prazo_t p = prazo_ms(ms);
+    do {
+        uint8_t estado = porta_le8(ESTADO);
+        if (estado & 1) {
+            uint8_t b = porta_le8(DADOS);
+            if (aux) *aux = (estado & 0x20) != 0;
+            return b;
+        }
+    } while (!prazo_vencido(&p));
+    return -1;
+}
+
+static bool reiniciar_com(bool painel, void (*sonda)(void));
+
+bool i8042_rato_reiniciar(bool painel) { return reiniciar_com(painel, NULL); }
+
+/* D624: el sondeo crudo del panel (painel.c, «panel sondear»): con el ratón parado y las interrupciones
+ * apagadas, y después el ratón se reinicia y se reconoce como al arrancar. */
+bool i8042_rato_sondear(void (*sonda)(void), bool painel) { return reiniciar_com(painel, sonda); }
+
+static bool reiniciar_com(bool painel, void (*sonda)(void))
 {
     bool ints = int_salva_desliga();
     bool antes = mouse_ligado;
@@ -159,8 +222,13 @@ bool i8042_rato_reiniciar(bool painel)
     }
     descartar_pendentes();
     painel_desligar();
-    diag.resposta_reset = para_mouse(0xFF);    /* el reinicio deja el panel en relativo */
-    if (diag.resposta_reset == 0xFA) { ler_resposta(); ler_resposta(); }
+    if (sonda) {
+        klog("[SONDA] config del i8042 %x; empieza el sondeo crudo del raton\n", (uint32_t)diag.config_final);
+        sonda();
+        descartar_pendentes();
+    }
+    diag.resposta_reset = reiniciar_rato();    /* el reinicio deja el panel en relativo */
+    descartar_pendentes();
     bool ok = iniciar_rato(painel);
     descartar_pendentes();
     mouse_ligado = ok || antes;
@@ -208,7 +276,7 @@ static void gravar_config(uint8_t cfg)
 bool i8042_iniciar(bool com_mouse)
 {
     bool ints = int_salva_desliga();
-    diag = (i8042_diag_t){ -1, -1, -1, -1, 0, -1 };
+    diag = (i8042_diag_t){ -1, -1, -1, -1, 0, -1, -1, -1 };
     comando(0xAD);                       /* teclado y mouse quietos durante la configuración */
     comando(0xA7);
     descartar_pendentes();               /* la cola TIENE que estar vacía antes de pedir la configuración */
@@ -251,5 +319,7 @@ bool i8042_iniciar(bool com_mouse)
     klog("[I8042] config lida %x, gravada %x; mouse: padrao=%x reset=%x id=%x ligar=%x -> %s\n",
          (uint32_t)diag.config_lida, cfg, (uint32_t)diag.resposta_padrao, (uint32_t)diag.resposta_reset,
          (uint32_t)diag.id_mouse, (uint32_t)diag.resposta_ligar, ok ? "ligado" : "nao respondeu");
+    if (diag.resposta_reset >= 0)   /* D624 */
+        klog("[I8042] reinicio del raton: AA=%x en %d ms\n", (uint32_t)diag.reset_aa, diag.reset_ms);
     return ok;
 }

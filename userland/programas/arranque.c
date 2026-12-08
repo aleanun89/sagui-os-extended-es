@@ -37,9 +37,17 @@
  * y hace lo mismo que la etapa 2: borra la marca en el disco (un sector, con Block I/O) antes de cargar la
  * prueba y lee sus datos por sectores. Así un disco se comporta igual arranque por BIOS o por UEFI, y el
  * kernel de la ESP (\SAGUI\KERNEL.BIN) no se toca nunca. Un cargador UEFI de antes no sabe de las ranuras:
- * lo dice OPC_BOOT_UEFI_RANURA en la boot_info, y sin ella «probar» y «confirmar» se niegan por UEFI. */
+ * lo dice OPC_BOOT_UEFI_RANURA en la boot_info, y sin ella «probar» y «confirmar» se niegan por UEFI.
+ *
+ * Discos GPT (D620: los instalados por UEFI en el disco entero, D266/D270): la cabecera no está en el LBA 1
+ * (que es la de la GPT) sino en el primer sector de la partición de SaguiOS (tipo propio en la GPT), que es
+ * donde la busca el cargador UEFI; las ranuras son las mismas, en sus bytes 256-511. Todo lo demás igual,
+ * salvo: la etapa 2 no se usa (el MBR protector no arranca por BIOS: «etapa2» se niega y no se mira), la
+ * prueba solo va en sitio libre de la partición (nunca a la ESP) y el kernel tiene que ser de D620 para dejar
+ * escribir con la raíz montada del mismo disco (uno de antes solo lo deja sin nada montado: modo rescate). */
 #include "sagui.h"
 #include "particoes.h"
+#include "gpt.h"
 #include "sha256.h"
 
 #define CAB_ASSIN    0x44484753u   /* 'SGHD' */
@@ -101,6 +109,8 @@ static struct {
     char     disco[16];
     char     part[16];            /* la partición de SaguiOS ("hda1") */
     uint32_t p_ini, p_fim;        /* [p_ini, p_fim) absolutos */
+    uint32_t cab_lba;             /* D620: dónde está la cabecera: 1 (MBR) o el primer sector de la partición (GPT) */
+    bool     gpt;
     uint8_t  cab[512];
     info_arranque_t arr;
     bool     arr_ok;
@@ -175,27 +185,48 @@ static bool abrir_disco(const char *pedido)
     }
     info_bloco_t b;
     if (blocos_info(D.disco, &b) < 0 || b.inicio) { erro("%s no es un disco entero", D.disco); return false; }
-    if (b.gpt) { erro("%s tiene GPT: el kernel de prueba solo existe en discos con MBR (la imagen grabada, o instalados con MBR)", D.disco); return false; }
     if (b.bloco_fisico != 512) { erro("%s tiene bloques de %u bytes: el kernel de prueba solo existe en discos de bloques de 512", D.disco, b.bloco_fisico); return false; }
     uint8_t mbr[512];
-    if (blocos_ler(D.disco, 0, 1, mbr) < 0 || blocos_ler(D.disco, 1, 1, D.cab) < 0) { erro("no se puede leer %s", D.disco); return false; }
-    if (le32(D.cab) != CAB_ASSIN) { erro("%s no tiene la cabecera de arranque de SaguiOS en el LBA 1", D.disco); return false; }
-    if (mbr[510] != 0x55 || mbr[511] != 0xAA) { erro("%s no tiene tabla de particiones MBR", D.disco); return false; }
-    uint32_t e2 = le32(D.cab + CAB_E2_LBA);
-    for (int i = 0; i < 4; i++) {
-        const uint8_t *e = mbr + 446 + 16 * i;
-        uint32_t ini = le32(e + 8), n = le32(e + 12);
-        if (e[4] == 0xDA && n && e2 >= ini && e2 - ini < n) {
-            D.p_ini = ini; D.p_fim = ini + n;
-            pt_nome_particao(D.disco, i + 1, D.part, sizeof D.part);
+    if (blocos_ler(D.disco, 0, 1, mbr) < 0) { erro("no se puede leer %s", D.disco); return false; }
+    if (b.gpt) {
+        /* D620: la partición de SaguiOS de la GPT, con la cabecera en su primer sector (como el cargador UEFI). */
+        char por[200];
+        uint32_t ini = 0, n = 0;
+        int num = 0;
+        if (gpt_particao_sagui(D.disco, &ini, &n, &num, por, sizeof por) < 0) { erro("%s", por); return false; }
+        if (ini < 2 || ini + n < ini) { erro("la partición de SaguiOS de %s no es coherente (sector %u, %u sectores)", D.disco, ini, n); return false; }
+        if (b.arranque_real && b.cab_lba && b.cab_lba != ini) {
+            erro("el kernel arrancó con la cabecera del sector %u de %s y la GPT dice %u: no se toca nada", b.cab_lba, D.disco, ini);
+            return false;
         }
+        D.gpt = true;
+        D.cab_lba = ini;
+        D.p_ini = ini;
+        D.p_fim = ini + n;
+        pt_nome_particao(D.disco, num, D.part, sizeof D.part);
+        if (blocos_ler(D.disco, D.cab_lba, 1, D.cab) < 0) { erro("no se puede leer %s", D.disco); return false; }
+    } else {
+        D.cab_lba = 1;
+        if (blocos_ler(D.disco, 1, 1, D.cab) < 0) { erro("no se puede leer %s", D.disco); return false; }
+        if (le32(D.cab) != CAB_ASSIN) { erro("%s no tiene la cabecera de arranque de SaguiOS en el LBA 1", D.disco); return false; }
+        if (mbr[510] != 0x55 || mbr[511] != 0xAA) { erro("%s no tiene tabla de particiones MBR", D.disco); return false; }
+        uint32_t e2 = le32(D.cab + CAB_E2_LBA);
+        for (int i = 0; i < 4; i++) {
+            const uint8_t *e = mbr + 446 + 16 * i;
+            uint32_t ini = le32(e + 8), n = le32(e + 12);
+            if (e[4] == 0xDA && n && e2 >= ini && e2 - ini < n) {
+                D.p_ini = ini; D.p_fim = ini + n;
+                pt_nome_particao(D.disco, i + 1, D.part, sizeof D.part);
+            }
+        }
+        if (!D.p_fim) { erro("en %s no hay una partición de SaguiOS (0xDA) con la etapa 2", D.disco); return false; }
     }
-    if (!D.p_fim) { erro("en %s no hay una partición de SaguiOS (0xDA) con la etapa 2", D.disco); return false; }
-    /* las tres partes que arrancan ahora, dentro de la partición */
+    if (le32(D.cab) != CAB_ASSIN) { erro("%s no tiene la cabecera de arranque de SaguiOS en el sector %u", D.disco, D.cab_lba); return false; }
+    /* las tres partes que arrancan ahora, dentro de la partición (y no encima de la cabecera) */
     static const int partes[3] = { CAB_E2_LBA, CAB_K_LBA, CAB_R_LBA };
     for (int k = 0; k < 3; k++) {
         uint32_t ini = le32(D.cab + partes[k]), n = le32(D.cab + partes[k] + 4);
-        if (!n || ini < D.p_ini || ini >= D.p_fim || n > D.p_fim - ini) {
+        if (!n || ini < D.p_ini || ini >= D.p_fim || n > D.p_fim - ini || (ini <= D.cab_lba && D.cab_lba - ini < n)) {
             erro("la cabecera de %s es incoherente (una parte fuera de %s)", D.disco, D.part);
             return false;
         }
@@ -239,6 +270,12 @@ static bool reservar(void)
 {
     int r = blocos_reservar(D.disco, DBLOCO_CONF_ARRANQUE);
     if (r == ERRO_OCUPADO) r = blocos_reservar(D.disco, DBLOCO_CONF_ARRANQUE | DBLOCO_CONF_MONTADO | DBLOCO_CONF_SAGUI);
+    if (r == ERRO_OCUPADO && D.gpt) {
+        erro("el kernel que corre no deja escribir en %s (GPT) con particiones montadas: es de antes de D620. Hace falta "
+             "arrancar una vez un kernel nuevo; sin nada montado de %s (el modo rescate: M al arrancar y «4») sí se puede",
+             D.disco, D.disco);
+        return false;
+    }
     if (r < 0) { erro("no se puede reservar %s: %s", D.disco, nome_erro(r)); return false; }
     D.reservado = true;
     return true;
@@ -254,11 +291,21 @@ static void soltar(void)
  * de SaguiOS con algo montado del disco: se dice qué hacer. */
 static bool escrever_conferido(uint32_t lba, uint32_t n, const uint8_t *dados)
 {
+    /* Solo la cabecera o dentro de la partición de SaguiOS; nunca el LBA 0 (D620: en GPT, nada fuera de ella). */
+    if (!n || !lba || ((lba < D.p_ini || lba >= D.p_fim || n > D.p_fim - lba) && !(lba == D.cab_lba && n == 1))) {
+        erro("escritura fuera de %s rechazada (sectores %u-%u): no se ha escrito nada", D.part, lba, lba + n - 1);
+        return false;
+    }
     uint8_t *volta = aloca(DBLOCO_MAX_SETORES * 512);
     if (!volta) { erro("sin memoria"); return false; }
     for (uint32_t f = 0; f < n;) {
         uint32_t q = n - f < DBLOCO_MAX_SETORES ? n - f : DBLOCO_MAX_SETORES;
         int r = blocos_escrever(D.disco, lba + f, q, dados + f * 512);
+        if (r == ERRO_OCUPADO && D.gpt) {
+            libera(volta);
+            erro("el kernel no deja escribir en %s (sectores %u-%u) con particiones de %s montadas", D.part, lba + f, lba + f + q - 1, D.disco);
+            return false;
+        }
         if (r == ERRO_OCUPADO) {
             libera(volta);
             erro("el kernel que corre no deja escribir en %s con particiones de %s montadas (es de antes de D392). "
@@ -282,11 +329,11 @@ static bool escrever_conferido(uint32_t lba, uint32_t n, const uint8_t *dados)
 static bool gravar_cabecalho(const uint8_t *nova, const uint8_t *antes)
 {
     uint8_t agora[512];
-    if (blocos_ler(D.disco, 1, 1, agora) < 0 || memcmp(agora, antes, 512) != 0) {
+    if (blocos_ler(D.disco, D.cab_lba, 1, agora) < 0 || memcmp(agora, antes, 512) != 0) {
         erro("la cabecera de %s ha cambiado mientras tanto: no se toca (repite la orden)", D.disco);
         return false;
     }
-    return escrever_conferido(1, 1, nova);
+    return escrever_conferido(D.cab_lba, 1, nova);
 }
 
 /* ------------------------------------------------------------------ sitio libre en la partición */
@@ -306,7 +353,8 @@ static int tramos_ranura(tramo_t *u, int n, const uint8_t *r)
 static int usados(tramo_t *u, const uint8_t *cab, bool com_pr, bool com_e2)
 {
     int n = 0;
-    u[n++] = (tramo_t){ 0, 2 };   /* MBR y cabecera */
+    u[n++] = (tramo_t){ 0, 2 };   /* MBR y cabecera (en GPT, la cabecera de la GPT) */
+    if (D.cab_lba > 1) u[n++] = (tramo_t){ D.cab_lba, 1 };   /* D620: la cabecera de arranque, en la partición */
     if (com_e2) u[n++] = (tramo_t){ le32(cab + CAB_E2_LBA), le32(cab + CAB_E2_LBA + 4) };
     u[n++] = (tramo_t){ le32(cab + CAB_K_LBA), le32(cab + CAB_K_LBA + 4) };
     u[n++] = (tramo_t){ le32(cab + CAB_R_LBA), le32(cab + CAB_R_LBA + 4) };
@@ -573,6 +621,14 @@ static bool para_esp(int onde, const uint8_t *k, uint32_t nk, const uint8_t *r, 
 {
     char esp[16] = "", por[160];
     uint32_t ini = 0;
+    if (D.gpt) {
+        /* D620: en un disco GPT la prueba solo va en la partición (la ESP lleva el cargador: no se toca) */
+        tramo_t u[MAX_USADOS];
+        int nu = usados(u, D.cab, false, true);
+        erro("%s no tiene sitio para el kernel de prueba (%u sectores libres seguidos; hacen falta %u); en un disco GPT "
+             "no se pone en la ESP. Prueba sin ramdisk propio", D.part, maior_livre(u, nu), setores(nk) + setores(nr));
+        return false;
+    }
     if (!achar_esp(esp, sizeof esp, &ini)) {
         tramo_t u[MAX_USADOS];
         int nu = usados(u, D.cab, false, true);
@@ -673,6 +729,10 @@ static int cmd_estado(void)
              (D.p_fim - D.p_ini) / 2);
     uint32_t e2 = le32(D.cab + CAB_E2_LBA), e2n = le32(D.cab + CAB_E2_LBA + 4);
     int v = estagio2_versao(e2);
+    if (D.gpt)
+        imprimir("Cabecera: sector %u (el primero de %s, GPT: D620)\nEtapa 2:  LBA %u, %u sectores; no se usa (un disco GPT "
+                 "arranca solo por UEFI)\n", D.cab_lba, D.part, e2, e2n);
+    else
     imprimir("Etapa 2:  LBA %u, %u sectores; %s\n", e2, e2n,
              v < 0 ? "no se puede leer" :
              (v & E2_SABE_BOM) ? "sabe arrancar el kernel de prueba y el último bueno (D392)" :
@@ -724,7 +784,7 @@ static int cmd_probar(const char *fk, const char *fr)
                     "prueba. Graba una imagen nueva (o arranca por BIOS)");
     if (le16(D.cab + CAB_OPCOES) & OPC_CD) return erro("el disco de arranque es un CD");
     int v = estagio2_versao(le32(D.cab + CAB_E2_LBA));
-    if (v <= 0 || !(v & E2_SABE_BOM))
+    if (!D.gpt && (v <= 0 || !(v & E2_SABE_BOM)))
         return erro("la etapa 2 de %s es antigua y no sabe del kernel de prueba y el último bueno: primero «arranque etapa2 estagio2.bin»", D.disco);
     char por[200];
     uint32_t nk = 0, nr = 0, r_ender;
@@ -818,7 +878,7 @@ static int cmd_confirmar(bool forzar)
     const uint8_t *pr = prueba_de(D.cab);
     if (!pr) return erro(bom_de(D.cab) ? "no hay kernel de prueba sin confirmar (el último bueno ya está confirmado)" : "no hay kernel de prueba que confirmar");
     int v = estagio2_versao(le32(D.cab + CAB_E2_LBA));
-    if (v <= 0 || !(v & E2_SABE_BOM))
+    if (!D.gpt && (v <= 0 || !(v & E2_SABE_BOM)))
         return erro("la etapa 2 de %s no sabe del último bueno: primero «arranque etapa2 estagio2.bin»", D.disco);
     if (uefi_antiguo())
         return erro("este arranque es por UEFI y el cargador UEFI de este disco es de antes de D439: no arrancaría el "
@@ -875,6 +935,7 @@ static int cmd_quitar(bool original)
  * la etapa 2 que arranca ahora. */
 static int cmd_etapa2(const char *fe)
 {
+    if (D.gpt) return erro("%s es un disco GPT: arranca solo por UEFI y la etapa 2 no se usa (D620)", D.disco);
     uint32_t n = 0;
     uint8_t *e = ler_tudo(fe, &n, 1u << 20);
     if (!e) return 1;
@@ -963,7 +1024,8 @@ static void uso(void)
              "     --disco NOMBRE                         el disco de arranque, si no se sabe solo\n"
              "El kernel de prueba vale arrancando por BIOS (la etapa 2) y por UEFI (el cargador de la ESP, D439):\n"
              "los dos borran la marca en el disco antes de cargarlo, así que si se cuelga el siguiente arranque es\n"
-             "el último bueno o el original. Solo root; discos con MBR (la imagen grabada o instalados con MBR).\n");
+             "el último bueno o el original. Solo root; discos con MBR (la imagen grabada o instalados con MBR) y\n"
+             "discos GPT instalados por UEFI (la cabecera, en la partición de SaguiOS: D620).\n");
 }
 
 int principal(int argc, char **argv)

@@ -1,0 +1,22 @@
+Vim dentro de SaguiOS
+=====================
+
+/apps/bin/vim es Vim 9.1.2148 (https://www.vim.org/) en modo terminal: sin GUI, sin X, sin Python/Perl/Ruby/Lua
+ni terminal integrado (:terminal). Versión normal: sintaxis, tipos de fichero, sangrado, plegado, ratón,
+buscar y sustituir con expresiones regulares, deshacer en árbol, pestañas y ventanas divididas, ayuda con :help.
+
+  vim fichero        abre (o crea) el fichero
+  vim +42 fichero    en la línea 42
+  vimtutor           (no está: dentro de Vim, :help o  vim -c "help tutor")
+  :w  :q  :wq  :q!   guardar, salir, guardar y salir, salir sin guardar
+  :!orden            ejecuta una orden de /bin y vuelve
+
+Dónde está: el programa en /apps/bin (partición SAGUI-APPS, en el PATH); $VIM = /apps/vim; $VIMRUNTIME =
+/apps/vim/runtime (syntax, ftplugin, indent, colors y doc reducidos: C, C++, Python, sh, Markdown, Makefile, Lua,
+vim, diff...). El vimrc de sistema, /apps/vim/vimrc, se puede completar con ~/.vimrc.
+
+Codificación: Vim trabaja en UTF-8 y convierte a la terminal (Latin-1); los ficheros se guardan en UTF-8.
+Licencia: LICENCIA-VIM.txt (Vim es «charityware»; los cambios de SaguiOS van bajo la GPL, que la propia
+licencia de Vim permite, cláusula II.2.e). Si Vim te sirve, piensa en ayudar a los niños de Uganda: :help uganda.
+
+Ayuda: /ayuda/vim.md y docs/vim.md del repositorio.

@@ -61,7 +61,7 @@ OPC_GERAR = [
     ("g_home_mb", "int", "", "HOME_MB (disco con particiones)", "Variable de entorno; por defecto 2048."),
     ("g_tmp_mb", "int", "", "TMP_MB", "Por defecto 256."),
     ("g_logs_mb", "int", "", "LOGS_MB", "Por defecto 128."),
-    ("g_jogos_mb", "int", "", "JOGOS_MB (partición de juegos)", "Por defecto 800; 0 = lo justo."),
+    ("g_jogos_mb", "int", "", "JOGOS_MB (partición de juegos)", "Por defecto 2253; 0 = lo justo."),
     ("g_apps_mb", "int", "", "APPS_MB (partición de aplicaciones)", "Por defecto 0 = lo justo más margen."),
     ("g_part_fs", "choice:|fat32|ext2", "", "PART_FS (sistema de las particiones)", "Vacío = el de por defecto (fat32)."),
 ]

@@ -41,6 +41,9 @@ UTC = dt.timezone.utc
 # de regra entre as zonas da tabela é a de Vancouver (horário de verão
 # permanente desde novembro de 2026); a comparação com a base tz começa depois.
 ANO_INI = 2027
+# Excepciones de un solo año de la base tz del anfitrión que una regla POSIX de la tabla (zonas.c) no puede expresar:
+# la tzdata 2026f deja a Cuba con la hora de verano todo el invierno 2026-27 (hasta el 7 de noviembre de 2027).
+EXCEPCIONES_TZDATA = {"America/Havana": int(dt.datetime(2027, 11, 8, tzinfo=dt.timezone.utc).timestamp())}
 
 
 # ------------------------------------------------------------ parte 1: no anfitrião
@@ -129,6 +132,8 @@ def comparar_zonas(exe):
             instantes.add(rnd.randrange(int(dt.datetime(ANO_INI, 1, 1, tzinfo=UTC).timestamp()),
                                         int(dt.datetime(2037, 12, 31, tzinfo=UTC).timestamp())))
         for t in sorted(instantes):
+            if nome in EXCEPCIONES_TZDATA and t < EXCEPCIONES_TZDATA[nome]:
+                continue
             perguntas.append(f"L {tz} {t}")
             esperados.append(esperado_local(z, t))
             rotulos.append((nome, t))
@@ -182,7 +187,8 @@ def comparar_zonas(exe):
 def comparar_glibc(exe):
     """Cadeias feitas à mão contra o tzset() da glibc do anfitrião."""
     cadeias = [
-        "CET-1CEST,M3.5.0,M10.5.0/3", "<-03>3", "<+0545>-5:45", "EST5EDT", "XXX3YYY,J60/2,J300/2",
+        # con regla explícita: sin ella glibc mira un fichero zoneinfo EST5EDT (que falta en Ubuntu 26.04) o la regla antigua de EE.UU.
+        "CET-1CEST,M3.5.0,M10.5.0/3", "<-03>3", "<+0545>-5:45", "EST5EDT,M3.2.0,M11.1.0", "XXX3YYY,J60/2,J300/2",
         "XXX3YYY,59/2,299/2", "QQQ-2RRR,M3.4.4/26,M10.5.0",
         "ABC+5DEF+4,M4.1.0/-1,M10.5.0/+3", "<+1245>-12:45<+1345>,M9.5.0/2:45,M4.1.0/3:45",
         "NST3:30NDT,M3.2.0/0:01,M11.1.0/0:01", "<UTC+3>-3", "AEST-10AEDT,M10.1.0,M4.1.0/3", "MMM-1NNN-3,M2.5.6/167,M11.5.6/-167",

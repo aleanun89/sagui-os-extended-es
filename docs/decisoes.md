@@ -9660,6 +9660,8 @@ la vez con `double`), h141, h140 y h133, con KVM: rc=0.
 
 ## D179. Gestión de particiones, TRIM y un instalador de SaguiOS a disco duro o pendrive (v7.0b)
 
+> **Nota (D621):** el TRIM de esta decisión solo descartaba particiones enteras o espacio sin particionar (con el disco reservado y nada montado). El TRIM útil de verdad, del espacio libre de lo montado, periódico y también en NVMe, es la D621.
+
 **Petición.** Crear, borrar, redimensionar, formatear y marcar activas particiones MBR
 (primarias, extendida y lógicas), ver la GPT sin tocarla, TRIM para SSD, deshacer, y un
 instalador que copie SaguiOS a un disco duro o a otro pendrive y arranque por BIOS, con
@@ -17503,6 +17505,8 @@ ocultan el menú y los iconos; (D) la ISO llega al escritorio con `/apps` dentro
 - **Nota (v8.4.4, D337):** la escritura ya está activada (`ESCRITA_EXT34 1`) tras el arnés en el PC
   con cortes de luz y h326 ampliada; el arnés encontró un fallo en la reproducción (caché vieja tras
   reproducir) que se corrigió antes de activar. Ver D337.
+- **Nota (v8.5.9.1, D622):** ya se pueden formatear ext3/ext4 desde SaguiOS y las carpetas con índice htree lo conservan al
+  añadir y quitar entradas; ver D622.
 
 ## D327. Diálogos comunes de color y de fuente, y combo de fuentes (v8.4.3)
 
@@ -20424,7 +20428,7 @@ SaguiOS, empezando por el LFM3 1.7B Q4_K_M de Liquid AI (arquitectura `lfm3`, 24
    falta. LFM3 1.7B Q4_K_M (el fichero mide 1,1 GB): pesos 1,0 GB; caché 79 MB a 12k, 155 MB a 24k, 308 MB a 48k;
    total 1,1 GB a 12k y 1,3 GB a 48k: cabe. **Regla del equipo:** la IA local solo se activa con **más de 1,8 GB de
    RAM** (`ram_total_kb` de INFO_MEMORIA, la de `free`); con menos, `llm` sale con «La IA local necesita más de 1,8 GB
-   de memoria; este equipo tiene X» sin cargar nada.
+   de memoria; este equipo tiene X» sin cargar nada. *(D616, 2026-12-03: bajada a 1,5 GB.)*
 6. **Los modelos nunca van dentro del sistema** (licencia LFM Open License 1.0, no libre; además pesan): viven en
    `/home/compartido/modelos` o `~/modelos` (`LLM_MODELOS` añade otra carpeta); `llm` sin `-m` usa el activo
    (`llm --activar`, apuntado en `~/.config/llm/modelo`) o el único que haya; `llm --modelos` los lista. El instalador
@@ -22884,6 +22888,10 @@ en el kernel, `panel ps2` sin panel no reinicia nada, y la Configuración dibuja
 el HP dv7 y el Amilo (órdenes en `ORDENES.txt`); ALPS v3+ y Elantech v1 si alguna máquina de prueba los tiene;
 reconocer el panel otra vez tras suspender (SaguiOS aún no suspende).
 
+**Nota (D624, 2026-12-04).** El reconocimiento se rehízo: primero Synaptics (tras F6), luego el informe E6; esperas por
+TSC, bytes tardíos tirados, reinicio con hasta 2 s para AA 00 y otro intento; una línea `[PAINEL]` en cada salida (el HP
+EliteBook 745 G3 no dejaba ninguna). Clickpad, mínimos, AGM por tipo, palanca por el puerto de paso, pulgar e inercia.
+
 ## D408. Radeon R7xx/Evergreen/NI: direcciones del MC de 40 bits en el 2D por DMA (decidido el 2026-11-19; v8.5.5, rama `v8.5.5-turks-40bits`)
 
 **Contexto (Toshiba con Radeon HD 7600M «Thames»/Turks, `1002:6840`, 1 GB):** el 2D por DMA (D286) se paraba en la
@@ -22984,6 +22992,9 @@ fuentes (enganches, firmware con SHA-256, licencias, documentación); QEMU sin p
 nuevos, `wifi` sin adaptador, ningún mensaje `[WIFI]`) y, con `h215`, la parte sin pincho de h215 para comprobar que el
 8188EU sigue igual. QEMU no puede falsear un VID:PID de USB: la conexión real la prueba quien tenga el pincho
 (guía en `wifi_usb.md`).
+
+
+**Nota (2026-12-03, h612): firmware antes de montar la raíz.** En el HP EliteBook 745 G3, con raíz live en SAGUI-RAIZ, el RTL8188EU se reconocía antes de montar `/` y `[WIFI] falta el firmware` dejaba el Wi-Fi muerto aunque la raíz acababa teniendo el fichero. Ahora `tarefa_wifi` (`kernel/rede/wifi.c`) anota la generación de montajes (`montagem_t.geracao` de la raíz) cuando el chip queda en `WIFI_SEM_FIRMWARE` y, si cambia (se monta la raíz real), repite `arrancar_chip()` y sigue con la conexión automática. Cubre USB e iwlwifi (mismo camino); el Bluetooth Intel carga el firmware por otro camino y no se ha tocado. Prueba `tests/h612_wifi_fw_raiz.py` (fuentes + QEMU sin pincho; el reintento real no se puede simular sin un USB Wi-Fi).
 
 ## D410. Más Wi-Fi integradas PCIe de portátiles: familia Atheros ath9k, Broadcom BCM4313 y Ralink RT3090; primera pieza = reconocimiento y lógica pura (decidido el 2026-11-19; v8.5.5.1, rama `v8.5.5.1-wifi-pcie`; [`wifi-pcie.md`](wifi-pcie.md))
 
@@ -24415,6 +24426,13 @@ escribe cada 5 s cuánto dura cada llamada al 3D):
    GPU. Con un driver real de lado máximo menor que el lienzo pasaría lo mismo: queda como mejora de la SDL (trocear o
    dibujar solo esa textura por software).
 
+**Corrección del simulado (2026-11-29, h431 «gpu» fallaba siempre en el servidor).** El rasterizador por CPU del driver simulado
+(`gpu3d_sim.c`) solo llamaba a `gpu3d_respirar` entre triángulos: un triángulo grande (capa de la interfaz a 1024x768) tardaba
+230-260 ms con las interrupciones cerradas dentro de la llamada al kernel, y la tarjeta se cortaba (2-7 cortes, latencia 140 ms,
+«sin datos» 6 veces). Medido con un registro temporal del hueco entre respiros: todos eran de `GPU3D_OP_TRIANGULOS`. Ahora
+`triangulo` y `triangulo2` respiran en cada fila. Es un fallo del simulado (una GPU real no ocupa la CPU), no del margen de audio;
+depende de la velocidad del anfitrión. Resultado: 0 cortes, latencia 100 ms, 0 veces sin datos.
+
 ## D437. Red más rápida: vaciar la tarjeta en cada vuelta y ventana TCP grande con escala y ACK retrasado (decidido el 2026-11-21; v8.5.5.2, rama `v8.5.5.2-red-rapida`)
 
 Pedido del mantenedor: «la red va lenta en general». Referencias en hardware real (v8.5.5.1): en el Amilo (RTL8169
@@ -24830,6 +24848,8 @@ h369 y h83 (Configuración) y h315 (traducciones).
 **Qué.** SaguiOS lee discos XFS de Linux (v4 y v5), siempre en **solo lectura**: `kernel/fs/xfs.c` y `kernel/inc/xfs.h`,
 registrado en el VFS como `fs_xfs` (tipo `xfs`, `mount -t xfs`, `MONTAR_XFS` = 0x800). Es la fase 1 del plan del
 mantenedor (`docs/xfs.md`); la escritura (fase 2) queda preparada pero sin hacer.
+*Nota (D623, 2026-12-04):* la fase 2 ya está: el diario se reproduce al montar y, con `mount -o rw`, se escribe en
+volúmenes v5 sin reflink, rmapbt ni cuotas. Sin `-o rw` sigue siendo solo lectura, como dice esta decisión.
 
 **Licencia.** Escrito desde cero con la especificación pública «XFS Algorithms & Data Structures». El XFS de Linux y
 xfsprogs son GPL-2.0-only y no se puede mezclar con la GPL v3: no se copió ni se miró su código. Solo se usan las
@@ -25467,6 +25487,24 @@ usaba unos 640 de esos caracteres (contando las tres lenguas). Se cambiaron por 
 **Pendiente:** el sonido real (la imagen de prueba no tiene tarjeta; hay que oírlo en una máquina con ella); el visor de la Ayuda podría traducir en `utf8_para_latin1` los
 signos matemáticos más comunes en vez de dejar basura (no se tocó: es de la libsagui y afecta a todo lo que lee texto); el contraste de los capítulos 5 y 6 del libro se hizo solo con su índice
 (el PDF disponible no los trae).
+
+**Revisión de 2026-12-03** (rama `v8.5.9.1-curso-so`, contra el código de main v8.5.9). Errores y desfases corregidos en el español, con las mismas
+correcciones en `_EN` y `_PT`: ruta del Terminal en el menú (Inicio > Sistema); `vfork` es un `fork` con copia al escribir (cap. 4); mapa de 2 GB de núcleo y
+2 GB por programa y las tres zonas de memoria física (6); la escritura con diario de ext3/ext4 ya está activa (D337) y `mmap` existe como emulación (D209), más detalles de la
+caché de bloques (8); MSI/MSI-X desde la D519 (9); Wi-Fi actuales (10); sombreadores, SaguiGL 2.0, gpu3d v4, virtio-gpu y VirGL (D472-D474, D475, D480, D490, D491, D518) (11);
+mandos y ratón relativo de la SDL (anexo SDL, D307 y D543); líneas citadas del anexo de ensamblador al día y su título sin «:». Añadido: kernel de prueba D392/D439 (2),
+sombreadores (11). `curso_asm.py` compara el ejemplo CPUID sin la línea SPDX del fichero y necesita `nasm` para el ejemplo NASM. Pendiente: la imagen `graficos.png`
+no muestra gpu3d v4 ni ES 2.0 (hay que rehacerla).
+
+**Anexo de GPU (2026-12-03, rama `v8.5.9.1-curso-so`).** Nuevo `anexo-gpu.md` («Anexo, cómo se programa una GPU de verdad», orden 14, con `_EN` y `_PT`), a
+petición del mantenedor, que profundiza lo que el capítulo 11 solo enuncia: los motores de una GPU, los anillos de órdenes y las vallas (productor y
+consumidor entre dos procesadores), el microcódigo y su validación (cabecera y CRC-32), la memoria (VRAM, memoria robada y la GART como tabla de páginas de la GPU,
+con las medidas del HP EliteBook 745 G3 de la D618), relojes y energía (SMU, DPM y el compromiso temperatura y batería), cuándo compensa la GPU (la autoprueba común
+de `acel2d`), los sombreadores vistos desde el driver y la seguridad de un dispositivo DMA, con ocho bloques de código y 7 ejercicios. Cita código real con
+línea: lo de main (`acel2d.c`, `acel_radeon.c`, `wc.c`, `gpu_energia.c`) y lo de la r3 de las Radeon GCN (D608 y D618, `gcn_*.c`, `acel_gcn_sdma.c`), que aún vive en la rama
+`v8.5.9r3-gcn3d` y es experimental. **Prueba nueva:** `tests/curso_gpu.py` (en el PC): las tres versiones, las citas `fichero:línea` (leyendo de esa rama
+con `git show` si el fichero no está en esta), las anclas con el texto citado, que los bloques de código sean el código citado sin comentarios y las cuentas de los
+ejercicios; `curso_so.py` incluye ahora el anexo y lee también las decisiones de esa rama. Enlaces desde el índice (tres idiomas) y desde los capítulos 9 y 11.
 
 ## D457. gpu3d v3: la GPU guarda los vértices en su memoria y los transforma; capa común, SaguiGL y Radeon R5xx (decidido el 2026-11-21; v8.5.5.3, rama `v8.5.5.3-vbo-gpu`)
 
@@ -26587,6 +26625,9 @@ listas, hashes, zsets, PX y expiración, TTL, EVAL con Lua 5.1, INCRBYFLOAT, pub
 tcc, MicroPython y Lua, BGSAVE con fork, SAVE, reinicio y carga del RDB, AOF activado en caliente con su reescritura).
 
 **Falta:** servicio con el gestor de servicios, `valkey-benchmark`, sockets AF_UNIX, TLS, `io-threads` y TLS de hilo reales.
+
+*Nota (D627, 2026-12-04).* `termios.h` ya no es «aceptar y no hacer nada»: `tcgetattr`/`tcsetattr` funcionan (ICANON elige el modo línea o el bruto
+de la terminal) y `ioctl` responde TIOCGWINSZ. valkey-cli sigue igual: su `valkey_sagui.h` fuerza ENOTTY en `tcgetattr` y linenoise cae a `fgets`.
 
 ## D478. asyncio, Microdot y una capa `bottle.py` para escribir webs en MicroPython (decidido el 2026-11-26; v8.5.6.1, rama `v8.5.6.1-servidores`)
 
@@ -28251,6 +28292,125 @@ h279, h411, h410 y h280 (2026-11-28); sin probar en hardware.
 
 **Prueba de la fase C en el U7411 (2026-11-28, kernel 8037170b, sin el pincho AIC): FALLA.** `wifi conectar` no llega a autenticarse: el firmware **rechaza PHY_CONTEXT** (la primera orden de la fase C). No se guardó el dmesg. Las fases A y B y el Bluetooth Intel sí funcionan en ese portátil. **Pendiente (se mira otro día y en otro PC):** comprobar la versión de PHY_CONTEXT que anuncia el firmware 77 en sus TLV (en iwx/Linux hay v1-v4, y desde cierta API el canal va en `iwl_fw_channel_info` de 8 bytes en vez de 4, y la parte de RX/TX chains cambia), el tamaño de la orden y el `apply_time`; guardar `dmesg > /home/iwl-c.txt` en la próxima prueba. Sigue también: dos adaptadores Wi-Fi a la vez (hoy, con el pincho AIC puesto, la Intel no se enciende) y MSI-X. Activación: `iwlwifi 3` en `/etc/wifi-desempenho.conf` (D371); dejarlo vacío para apagarlo.
 
+**Arreglo propuesto para PHY_CONTEXT (2026-11-29, sin probar en el portátil).** El driver leía de CMD_VERSIONS la versión de
+PHY_CONTEXT (`fw.phy_ver`) pero no la usaba: mandaba siempre el formato v3/v4 de iwx (28 bytes). Ahora, como Linux
+(`iwl_mvm_phy_ctxt_cmd`), elige por la versión: 3-4 (o ninguna anunciada) → v3/v4; 1-2 → **v1/v2** (`iwl_phy_montar_v1`,
+36 bytes, 40 con 6 GHz: `apply_time`, `tx_param_color`, canal, `txchain_info`, `rxchain_info`, `acquisition_data`,
+`dsp_cfg_flags`). Si el firmware rechaza el primero, se prueba el otro una vez, y el que funcione se usa también al quitarlo.
+RLC_CONFIG solo va con el formato v3/v4. **Registro nuevo** para la próxima prueba: al empezar la fase C, «[IWL] fase C:
+PHY_CONTEXT vN anunciada, RLC_CONFIG vN, UHB, CDB, LAR (MCC aceptado o no aplicado)»; en cada rechazo, los bytes de la
+respuesta y los 24 primeros bytes enviados; y «PHY_CONTEXT aceptado en formato …». Si los dos formatos se rechazan y el MCC
+no se aplicó, la causa probable es LAR sin país (el firmware sin canales permitidos): entonces hay que arreglar MCC_UPDATE
+antes que PHY_CONTEXT. Prueba: h516 (anfitrión, 104 comprobaciones con ASan/UBSan).
+
+**Segunda prueba en el U7411 (2026-11-29, imagen de depuración con 19995bbb):** PHY_CONTEXT **aceptado** (el firmware anuncia v4
+y la capacidad UHB: formato largo de 32 bytes), MCC aceptado (51 canales). Falla después: **SCD_QUEUE_CFG sin respuesta y la
+UMAC se cuelga** (assert `0x201002FD`; desde ahí ninguna orden responde y las búsquedas dan 0 redes). Causa, comprobada en el
+propio fichero del firmware (TLV CMD_VERSIONS de `iwlwifi-QuZ-a0-hr-b0-77.ucode`): anuncia **SCD_QUEUE_CONFIG (grupo 5, 0x17)
+v3**, y con ella, como en `iwx_enable_txq` y en Linux, la cola se pide con la orden nueva (operación ADD, máscara de estaciones,
+TID, cb_size y las dos direcciones; 36 bytes) y **el número de cola lo elige el firmware**. Arreglo: `iwl_fila_montar_v3`, REMOVE
+al desasociar, y la cola devuelta (`txq_dados`) se usa en la cabecera de TX_CMD, el timbre y las respuestas. Versiones que anuncia
+ese firmware, para lo que venga: PHY_CONTEXT v4, ADD_STA v12, TX_CMD v9 (respuesta v7; la tasa ya va en el formato nuevo),
+MAC_CONTEXT v5, BINDING v2, SESSION_PROTECTION v1, RLC_CONFIG v2, TLC_CONFIG v4. h516: 106 comprobaciones.
+
+**Ampliación (2026-11-30, `especialista-drivers`, rama `v8.5.9.1-ax201`, issue #54): versiones de cada orden leídas del
+firmware y fase D (asociada).** Sin probar en hardware. Lo que se encontró:
+- **PHY_CONTEXT ya no es el problema**: la prueba de 19995bbb lo dio por aceptado (v4, formato UHB de 32 bytes). La issue se
+  quedó con el título viejo. El último fallo visto fue SCD_QUEUE_CFG (arreglado en fe20bb1a con SCD_QUEUE_CONFIG v3, sin
+  probar todavía).
+- **Comprobado con el propio fichero** (`iwlwifi-QuZ-a0-hr-b0-77.ucode`, «release/core74::3cda2a2c», 192 entradas en
+  CMD_VERSIONS) y con iwx (OpenBSD, ISC) y `iwlwifi/mvm` de Linux (GPL-2.0 OR BSD-3-Clause), solo como referencia: PHY_CONTEXT
+  v4, RLC_CONFIG v2, MAC_CONTEXT v5, BINDING v2 (con BINDING_CDB), ADD_STA v12, REMOVE_STA v2, SCD_QUEUE_CONFIG v3,
+  SESSION_PROTECTION v1 (TIME_EVENT no se anuncia), TX_CMD v9 (respuesta v7, tasa en formato 2), TLC_MNG_CONFIG v4, SF_CFG v3,
+  MCAST_FILTER v1, MAC_PM_POWER_TABLE v1, SCAN_REQ_UMAC v15 (iwx usa la estructura v14 para todo salvo la 17: la búsqueda ya
+  funcionó así). Capacidades: UHB sí, CDB no, MLD API no la usa iwx en las Qu. Los tamaños de cada estructura se compararon
+  con `offsetof` sobre `if_iwxreg.h`: coinciden los de antes (PHY 28/32, MAC 148, ADD_STA 48, BINDING 28, SCD v3 36, TLC v4 28,
+  SF 92, MCAST 12, TX gen2 20).
+- **Decisión: la tabla CMD_VERSIONS entera se guarda** (`iwl_fw_t.cmdv`, hasta 320) y se consulta con las reglas de Linux
+  (`iwl_fw_cmd_ver`: grupo 0 = LONGO, 99 = desconocida, la primera entrada; `iwl_fw_notif_ver`). Cada orden de la conexión
+  tiene su fila en `iwl_ordens[]` con las versiones que sabe montar el driver y la que se supone si el firmware no la dice.
+  Antes de la fase C se comprueban todas las necesarias: si el firmware pide una que el driver no sabe, **no se manda nada**
+  y el registro lo dice (un formato equivocado colgó la UMAC con SCD_QUEUE_CFG). Así sirve para otros firmwares.
+- Cambios de formato por versión: PHY_CONTEXT por la versión (Linux: v1 si no se anuncia), BINDING de 24 bytes sin
+  BINDING_CDB, TLC v2/v3/v4, TX_CMD con la tasa en formato 1 (PLCP) hasta la v8 y la estructura gen3 en la AX210 (su firmware
+  anuncia TX_CMD v10) con la tabla de bytes gen3 (bytes, trozos en los bits 14-15).
+- **Fase D (tras la respuesta de asociación, como `iwx_run`)**: MAC_CONTEXT se da por asociada solo con el DTIM (como Linux):
+  el driver guarda de la última baliza del AP su TSF, la hora GP2 del descriptor de RX y el elemento TIM, y pone `dtim_time`,
+  `dtim_tsf`, `assoc_beacon_arrive_time` y `dtim_interval`; sin baliza con TIM, sin marcar asociada (y con las balizas
+  pasando). Nuevo: MAC_PM_POWER_TABLE sin ahorro (iwx la manda siempre; el firmware podía quedarse con el ahorro por omisión).
+- **Diagnóstico**: al empezar la fase C, una línea por orden (versión del firmware, la que se manda y si se sabe); «fase C,
+  paso N/7»; si una orden falla, su nombre, grupo:código, la versión enviada y la anunciada, la respuesta, los 16 primeros
+  bytes enviados, el REPLY_ERROR (tipo, orden, secuencia) y la tabla de error de la UMAC si cayó. Línea nueva
+  **`iwlwifi detalle`** en `wifi-desempenho.conf`: cada orden con sus bytes y su respuesta, y las primeras tramas y
+  respuestas de TX. Pasos para el U7411 en `docs/wifi-pcie.md` («Fases C y D»).
+- Prueba: h516 (anfitrión, 140 comprobaciones con ASan/UBSan: la búsqueda en la tabla, la elección por versión, cada orden
+  por versión, la baliza y el TIM, y, si está el firmware de verdad en `input_share`, que el driver sabe todas las versiones
+  de la QuZ-77 y la ty-77).
+
+**Fallo en el U7411 (2026-12-04, `depurador-drivers`, rama `v8.5.9.1-ax201`): pantalla roja al conectar la AX201.** Con la
+imagen de depuración 745g3 (fase C, pincho AIC en wlan0 y la AX201 en wlan1) la conexión automática de wlan1 a la red del
+mantenedor dio dos veces «Excepción 14, ejecución (NX)» en la tarea `wifi1`: `EIP = EAX = CR2 = 0x01bd7900`, una dirección
+de la propia pila de la tarea, con `EBX = -30` (la señal en dBm de la trama) y `EBP - ESP` igual al marco de `atender()` de
+`wifi_iwlwifi.c`, la que reparte las tramas por puntero a función (`cb_busca`/`cb_rx` -> `iwl_rx` -> `W->iwl_cb`).
+**Causa:** reentrada sin límite en la recepción. `atender()` entrega cada trama a `wifi.c`, que en la autenticación, la SAE y
+el saludo de 4 pasos contesta en el acto (`iwl_enviar`) o manda órdenes (`cmd_enviar`). Las dos vuelven a llamar a
+`atender()` (sondeo, sin interrupciones), y ese `atender()` anidado entregaba más tramas, que a su vez contestaban, y así sin
+límite en la pila de 8 KB de la tarea. Además pisaba `q_tmp` (el búfer donde se quita el relleno), que la entrega de fuera
+aún estaba leyendo. Al desbordarse la pila se pisó un puntero a función, y la llamada saltó a la pila.
+Segundo fallo, visto en el mismo portátil: con `iwlwifi 2|3` la Intel nunca se daba de alta en la pila IP (faltaba
+`registrar_placa`). `ifconfig wlan1` decía «no existe» y, aunque se hubiera asociado, no habría habido DHCP.
+**Arreglo:** `iwl_repartidor_t` (lógica pura en `wifi_iwlwifi_logica.h`). Solo el `atender()` de fuera entrega tramas. Los
+anidados siguen atendiendo las respuestas de las órdenes y de TX, pero copian las tramas, ya sin relleno, a una cola de 32
+(128 KB) que el de fuera reparte al terminar. La profundidad queda en dos, y si la cola se llena las tramas se cuentan como
+perdidas. `iwl_receber` deja `cb_rx` como estaba. Con `iwlwifi 3`, `registrar_placa("iwlwifi", ...)` al quedar lista. La
+línea «fase D: asociada» dice cuántos niveles hubo y cuántas tramas se perdieron.
+**Prueba:** h516 en el anfitrión, con ASan/UBSan. Una entrega que contesta y encuentra tres tramas más cada vez: las 40
+llegan, cada una una vez, sin relleno, sin pisar la que se lee, con dos niveles como mucho y entregando solo el de fuera. Con
+la lógica de antes (entrega directa en el anidado), esa misma prueba acaba en desbordamiento de pila. h604, h409 y h410 pasan
+en QEMU. Comprobado también contra iwx: el mapeo EDCA de MAC_CONTEXT (`ac[1..4]`, FIFO 1-4) es el de la familia gen2
+(`IWX_GEN2_EDCA_TX_FIFO_BK = 1`), así que no se toca. **Falta probarlo en el U7411.**
+
+**Prueba en el U7411 (2026-12-04, kernel `dda284d2` sobre la imagen de depuración): la AX201 CONECTA.** Primero conectó como
+wlan1 junto al pincho (DHCP, ping 5/5 desde otra máquina) y después sola como wlan0: al arrancar, se conecta sola a la red
+de 5 GHz (canal 36, WPA3-SAE con H2E y 802.11w), y el SSH va por ella. **Falta rendimiento:** una descarga HTTP va a
+25-75 KB/s. Lo que dice el registro:
+- 2 millones de «tramas» en 5 minutos, 151.239 «balizas de la red» (unas 450 por segundo; un AP manda unas 10), 1015
+  «búsqueda terminada» estando conectada, «EAPOL repetido» y 307.678 tramas aplazadas perdidas.
+- **Causa 1:** en la RX multicola (la 22000, como la AX210) cada búfer trae **un** paquete. Linux
+  (`iwl_pcie_rx_handle_rb`) para tras el primero: «multi-frame is only supported on legacy RX path». El driver seguía
+  leyendo el búfer y sacaba paquetes de usos anteriores.
+- **Causa 2:** `rx_atender` guardaba el índice del hardware al empezar y avanzaba `rx_cur` después de tratar. Una
+  entrega que vuelve a entrar (`iwl_enviar`) ya había avanzado `rx_cur`, el de fuera se pasaba del índice y daba la
+  vuelta entera al anillo de 512 búferes viejos.
+- **Causa 3:** se asociaba como b/g: `ht_possivel` excluía toda tarjeta PCIe (es una regla del AR9485).
+- Y además: cada vuelta de la tarea esperaba al tic (10 ms), porque no había interrupción.
+
+**Arreglos (2026-12-04):**
+- `iwl_rb_pacote`: un paquete por búfer.
+- `rx_atender` reclama el índice antes de tratar, relee el del hardware en cada vuelta y devuelve los búferes solo
+  desde el nivel de fuera.
+- **HT con la Intel:** HT Capabilities y WMM en la asociación; TLC con los MCS del AP a 20 MHz; la MAC con
+  `qos_flags` UPDATE_EDCA y TGN, como iwx. Los Block Ack se rechazan, como con el RTL8188EU. Si el saludo no termina
+  con HT, wifi.c lo veta y repite como b/g (D238).
+- **MSI** (D519, sin X: con MSI-X las causas pasan a `CSR_MSIX_*`): la interrupción apaga `CSR_INT_MASK` y despierta a
+  la tarea, que atiende como siempre y la vuelve a encender al final. El sondeo sigue debajo. Con `iwlwifi sondeo` en
+  `wifi-desempenho.conf` no se usa.
+- `ip`: la Intel se ve como PCI 00:14.3, ya no como «USB» ni como «Sin driver».
+
+**Revisión de la v8.5.9.1 (2026-12-08, `depurador-drivers`): MSI y HT apagados de serie en la AX201.** Los dos
+arreglos de arriba (HT y MSI) no se han probado todavía en el U7411 (la última prueba allí, la de 25-75 KB/s, fue sin
+ellos). La 7265 sí se midió con los dos (registro del 745 G3 del 2026-12-08: «[IWL] MSI encendido» y HT20), así que se
+quedan **de serie solo en las Intel confirmadas** (`iwl_confirmada`, D612). En las demás (la AX201), b/g y sondeo como en
+la prueba que conectó, y dos líneas nuevas en `wifi-desempenho.conf` para probarlos: `iwlwifi_msi 1` e `iwlwifi_ht 1`
+(leídas en `ler_detalhe_iwl`, fuera de `ler_ajustes`, que es del camino del RTL8188EU). `iwlwifi sondeo` sigue apagando
+el MSI en todas. El cambio de `v->usb` en `rede.c` no toca al CF-WU810N: `registrar_placa` pone a cero la `placa_t` y solo
+copia bus y dispositivo en la Intel, así que el RTL8188EU (y el AR9485) siguen como «USB». h516 lo vigila.
+
+**h615 y h626 en la integración de la v8.5.9.1 (2026-12-08, `depurador-drivers`): no era un fallo del instalador.** Con KVM y
+dos pruebas a la vez, la parte A de h615 falló por un tiempo de espera del ATA (estado c0, 20 KB/s: carga del anfitrión). Sin
+KVM, h615 pasó de la A a la G y h626 iba bien, pero `rodar_paralelo.py` las cortaba a los 900 s («TEMPO ESGOTADO»). Pasan a
+`TEMPO_LENTAS` (2400 s), como h149 y h387; solas con KVM pasan: h615 en 696 s, h626 en 1327 s, h621 en 61 s.
+
 ## D513. El HDA de Intel con DSP (cAVS, Skylake a Raptor Lake) en modo HDA clásico, sin firmware (decidido el 2026-11-28; v8.5.8, rama `v8.5.8-hda-tgl`, `especialista-drivers`)
 
 **Problema.** En el portátil del mantenedor (Fujitsu LIFEBOOK U7411, i5-1135G7 Tiger Lake) el audio es la función
@@ -28436,6 +28596,10 @@ portátil) y no se congela.
    ni deja fuera el «Input Mode»). `tests/i2c_hid_unidad.c` lleva el descriptor real (falla sin el arreglo).
 Resultado: «panel de precision si (informe 3, 5 dedos, 94 x 44 mm, modo en el Feature 4, selectivo 6)», en marcha por
 sondeo; con el mantenedor usándolo, miles de informes sin ninguno inválido, toques y desplazamientos con dos dedos.
+
+**Nota (D624, 2026-12-04).** Los gestos comunes ganan aceleración por tiempo, inercia y la franja del pulgar; el botón
+del clickpad I2C se decide por el dedo más bajo (el pulgar que pulsa abajo a la izquierda con el índice apoyado ya no da
+«derecho»). El GPIO de interrupción sigue sin hacer (ver D624).
 
 ## D512. Tzar: recoger objetos, el «ojito» con el inventario, listas del reino, misión actual y teclas de objetos (decidido el 2026-11-28; v8.5.8, rama `v8.5.8-tzar-objetos3`)
 
@@ -28941,3 +29105,3513 @@ inspector, selección múltiple, Ctrl+arrastre para duplicar, flechas, relleno d
    gestor de ventanas (núcleo de la GUI), fuera de este encargo. Tampoco se reordenan los recursos (la lista va por nombre).
 
 **Prueba.** `tests/h536_capibara_editor_arrastrar.py` (QEMU, ratón y teclado reales; cada gesto por la serie del editor y por la escena guardada).
+
+## D537. Quati: formato por párrafo, viñetas y numeración, tabuladores, estilos con nombre, tablas con celdas unidas, edición de cuadros girados e imprenta (decidido el 2026-11-28; v8.5.9, rama `v8.5.8-quati2`)
+
+Pedido del mantenedor sobre Quati (D496, D498): subirlo de «un solo formato por cuadro» a una maquetación de párrafos. **No toca el núcleo del kernel**: solo Quati, la libsagui
+(`pdf_escribir`, `json_mini`) y Arara.
+
+**1. Formato por párrafo.** Cada historia lleva una tabla de `par_t` (el párrafo k es el que va tras k saltos de línea): alineación, interlineado, espacio antes y después,
+sangrías (primera línea, izquierda y derecha), viñeta o numeración con nivel y hasta seis tabuladores. Todo a cero = «el de la historia» (`alin` e `inter` de la historia siguen valiendo
+para los archivos antiguos y para los párrafos sin formato propio). `his_reemplazar` mantiene la tabla al editar: al unir párrafos desaparecen los absorbidos y **Intro copia el
+formato del párrafo** (como Word). La maquetación (`lay_flujo`, `quati_texto.h`) fluye por los cuadros enlazados: el espacio de arriba se pierde al empezar cuadro o columna y la
+numeración continúa. **Listas**: disco, círculo y cuadrado (formas vectoriales, no texto), guion, flecha, `1.`, `1)`, `a)`, `A.`, `i.`, `I.`; cuatro niveles de 18 pt, Tab baja de nivel y
+Mayús+Tab sube (en un párrafo sin lista, Tab escribe un tabulador); la numeración se reinicia si cambia la clase de lista o se interrumpe. **Tabuladores**: izquierda, centro, derecha y
+decimal (por la coma o el punto), con relleno de puntos, guiones o línea (trazos, no caracteres), y por defecto cada 12,5 mm. Las medidas de cada tabulador se guardan por línea
+(`disp_t.tw`) y las usan igual el cursor, el ratón, la selección y los tres destinos (pantalla, PDF y PDF/X: el texto del PDF sale sin caracteres de tabulación).
+Interfaz: menú **Formato** (Párrafo..., Tabuladores..., viñetas y numeración, niveles), botones `*` y `1.` de la barra, inspector con la sección «Párrafo» y el diálogo de párrafo de Pluma.
+
+**2. Estilos con nombre.** De párrafo (formato de párrafo + de carácter) y de carácter. Aplicar copia el formato al párrafo y lo **enlaza** (`par_t.estilo`); modificar un estilo
+(*Actualizar el estilo...*, o `--redefinir-estilo`) **lo vuelve a aplicar a todos los párrafos del documento** (varias historias y páginas). Un estilo de carácter va enlazado en la tabla
+de estilos de carácter del documento (`estilo_t.cest`): cambiarlo cambia a la vez todo el texto que lo usa, y un cambio local deja de estar enlazado. Básicos de serie en todo
+documento nuevo y plantilla: Título, Subtítulo, Cuerpo, Pie de foto, Cita y Viñetas; de carácter, Énfasis, Importante y Código. Panel: combo **Estilo** en la barra de formato, y en el
+inspector «Estilo de párrafo» y «Estilo de carácter»; crear, actualizar y eliminar en el menú Formato. **Formato del `.quati` versión 2** (`"quati": 2`): `estilos_parrafo`,
+`estilos_caracter`, `cest` en cada estilo y `parrafos` en cada historia; **los de la versión 1 se leen** y se les ofrecen los estilos básicos. Límite: aplicar un estilo sobrescribe
+el carácter de todo el párrafo (no conserva negritas sueltas).
+
+**3. Tablas.** Varias líneas por celda con ajuste de texto (el salto interno es `\v`; en el diálogo se escribe `¶`), **alto de fila automático** (la fila crece con su texto; el alto
+del cuadro es el mínimo), **celdas unidas**, **fondo y borde por celda** (`formato_celdas` en el JSON: `u,fila,col,filas,cols`, `f,fila,col,RRGGBB`, `b,fila,col,grosor,RRGGBB`) y
+**aviso** (barra de estado y preflight) cuando la tabla es más alta que su cuadro. Menú Formato: unir, separar y formato de celda. Sin editor de celdas en la propia tabla (sigue el
+diálogo de texto por celda).
+
+**4. Cuadros girados.** Ya se escribe en ellos en la propia página: el ratón se lleva al plano sin girar (`ed_pos_de_raton`) y el cursor y la selección ya se dibujaban girados.
+
+**5. Imprenta.** (a) **Aplanado solo del solape**: en PDF/X-1a una transparencia sin nada debajo ya no se rasteriza (sale como color mezclado con el papel, en vectores) y, con algo
+debajo, solo se aplana la caja que une los solapes con los cuadros de abajo (antes, el cuadro entero). (b) **Límite de tinta total** (`pdfw_tinta`; `--tac N`, 300 % de serie; el
+diálogo lo pregunta en X-1a): si C+M+Y+K lo pasa se quita tinta a CMY en proporción y el negro de K no se toca; **negro enriquecido** opcional (`--negro-rico`, casilla «r» del
+diálogo): K 100 % puro sale con C60 M40 Y40. Con la conversión sencilla de Quati ningún color pasa del 200 %, así que el límite solo actúa con el negro enriquecido o con un límite
+por debajo del 200 %. (c) **Comprobar el PDF ya escrito** (`pdf_comprobar`, `--comprobar-pdf f.pdf [--pdfx x4|x1a]`, menú *Archivo > Comprobar un PDF ya escrito...*; también al terminar una
+exportación de imprenta): cabecera y versión, `startxref` y xref con desplazamientos exactos, `/Length` de cada flujo, `/Root`, `/ID`, fuentes estándar sin incrustar y, en PDF/X,
+OutputIntent, XMP, `GTS_PDFXVersion`, cajas, ni cifrado ni JavaScript ni anotaciones y, en X-1a, ni RGB ni transparencia (descomprime los flujos de página). Es una versión en C de lo que
+hace `tests/pdf_validar.py`, que sigue siendo el árbitro en las pruebas (mismo veredicto sobre PDF buenos y rotos a propósito).
+
+**6. Arara usa `json_mini`** de la libsagui en lugar de su copia del lector y el escritor de JSON, sin cambiar su formato (`h465` en verde).
+
+**Pruebas.** `tests/h537_quati_maquetacion.py` (con KVM: `sg kvm -c ". ~/.local/saguitools/env.sh; SAGUI_KVM=1 tools/turno.sh python3 tests/h537_quati_maquetacion.py"`;
+`H537_SOLO_PORTABLE=1` se salta SaguiOS): líneas maquetadas en twips con `--lineas` (alineación, sangrías, espacios, interlineado, listas, tabuladores, flujo entre cuadros), PDF,
+PDF/X-4 y PDF/X-1a con `pdf_validar` y el texto en orden, versión 1 y ida y vuelta del formato, estilos (otra página y otra historia cambian a la vez), tablas, aplanado, tinta total,
+comprobar el PDF, y con ventana (viñetas, Tab, estilo desde el combo, cuadro girado) y en SaguiOS (motor sin ventana y clics). Capturas `docs/capturas/H537-*.png`. Repetidas `h496`,
+`h498`, `h465` y `h315`.
+
+**Sin hacer.** Separación silábica y kerning; estilos «basados en» otro; tabulador que se coloca con el ratón en una regla; editar las celdas de la tabla en la propia página (solo el
+diálogo); aplanado por zona exacta de la transparencia (hoy es la caja que une los solapes); perfil ICC medido (D498).
+## D538. Galería de formas, iconos e ilustraciones «estilo Edraw» para Arara y Quati (decidido el 2026-11-28; v8.5.8, rama `v8.5.8-galeria`)
+
+**Contexto.** El mantenedor pidió (2026-11-28) bibliotecas de formas e iconos como las de Edraw para las apps: una galería común en la libsagui con catálogo
+por categorías, buscador y miniaturas, paletas en Arara (selector de bibliotecas, buscador, arrastrar a la página) e «Insertar > Formas, Iconos e Imágenes
+prediseñadas» en Quati con vectores en el PDF.
+
+**Decisión.**
+1. **Formato propio y ligero** (`tools/galeria_svg.py`): cada biblioteca son dos archivos Latin-1 en `/apps/galeria` (la partición de apps, no el ramdisk): `NN-id.gal`
+   (índice en memoria: id, categoría, nombre, palabras clave en español e inglés, tamaño propio, zona del texto) y `NN-id.gad` (los trazados, que se leen **a demanda**
+   con `posicionar`; una caché de 64 elementos compilados). Un trazado es `P relleno,trazo,grosor,flags d` con `d` en M, L, C y Z de **enteros**; el relleno y el trazo son
+   «-» (ninguno), `f` (color de relleno de la figura), `l` (color de línea de la figura) o un color fijo `#rrggbb[aa]`. Grosor 0 = el de la figura (las formas); mayor que 0 =
+   propio y escalado con el tamaño (los iconos). El prefijo `NN-` fija el orden de las paletas.
+2. **`userland/libsagui/galeria.c` + `userland/inc/galeria.h`** (solo enteros, D076): `gal_cargar`, `gal_buscar` (todas las palabras, sin mayúsculas ni acentos, primero las que
+   empiezan por la consulta, luego el nombre, luego categoría y palabras clave), `gal_por_id("biblioteca:id")` (tabla hash), `gal_ruta` (entrega el elemento a **cualquier destino
+   vectorial** con curvas cúbicas: el PDF de Quati y el SVG de Arara) y `gal_pintar` (rasterizador propio: relleno por barrido con regla del cero o par-impar, líneas como
+   cuadriláteros con uniones redondas, **suavizado 4x4**, trama 0x00RRGGBB o ARGB); `gal_miniatura` guarda 160 miniaturas ya pintadas. `userland/libsagui/galeria_dialogo.c`:
+   `gal_dialogo`, el selector modal (buscador, biblioteca, rejilla con rueda, barra, teclado y doble clic).
+3. **Contenido.** *Formas de diagrama propias* (`tools/galeria_formas.py`, 275 elementos, GPL v3): básicas (67), flujo (31), UML (33), BPMN (22), red e infraestructura genérica (21;
+   sin logotipos), planos de planta (32), eléctrico y electrónico con puertas lógicas (39), organigrama (13) y mapas mentales (17). *Iconos*: **Tabler Icons** (MIT), **Lucide** (ISC) y
+   **Material Symbols** (Apache-2.0), sin las categorías de marcas, con **nombre y palabras clave traducidos al español** (diccionario de unas 400 palabras de iconos). *Ilustraciones*:
+   una selección de **Openclipart** (CC0) por temas, con la lista fija y las sumas en `tools/galeria_clipart_lista.txt` (la elige `tools/galeria_clipart_elegir.py`: solo dibujos
+   sencillos, sin degradados, filtros, imágenes ni texto, con títulos vetados). Todo lo descargado va **fuera de git** con `tools/galeria_datos.sh` (SHA-256 fijo, como los otros `*_datos.sh`).
+4. **draw.io NO se incluye.** El repositorio `jgraph/drawio` es Apache-2.0 *en el código*, pero `src/main/webapp/stencils/LICENSE` y `src/main/webapp/shapes/LICENSE` añaden que las bibliotecas
+   de formas e iconos y **cualquier derivado** (conversiones, reproducciones trazadas, imágenes parecidas) no pueden usarse en productos de Atlassian ni de su mercado: una restricción
+   de uso que la GPL v3 prohíbe («ninguna restricción adicional», §10). Las formas de flujo, UML, BPMN, red, planos, eléctrico, organigrama y mapas son por eso **dibujadas aquí**, no
+   convertidas. Kenney tampoco: su paquete vectorial (Game Icons, CC0) es una sola lámina con coordenadas absolutas y sin identificadores por icono. Si el mantenedor consigue permiso expreso
+   de draw.io (o una licencia limpia de otro conjunto), `galeria_svg.py` ya convierte trazados, rectángulos, elipses, polígonos, arcos, transformaciones y estilos.
+5. **Arara** (`arara_galeria.h`, `arara_dibujo.h`, `arara_modelo.h`): tipo de figura `gal` con su identificador (`"tipo": "gal", "galeria": "flujo:decision"` + `x`, `y`, `l`, `a`; el `.arara`
+   anterior se abre igual). El selector de bibliotecas trae, tras las cuatro clásicas, las de la galería y «Buscar en todas las galerías»; buscador con lupa, rejilla de miniaturas con
+   rueda, nombre y biblioteca bajo el puntero; clic para armar y clic en el lienzo, o arrastrar. Las figuras se comportan como las de Arara: texto dentro (la zona del texto la da cada
+   elemento), conectores pegados a los cuatro puntos de conexión, relleno, línea, grosor y tamaño en el inspector, deshacer, copiar y pegar. El sumidero de dibujo tiene un método nuevo,
+   `galeria`: la trama pinta con `gal_pintar` a la escala del zoom y el **SVG sale vectorial** (un `<g id="biblioteca:id">` con `<path>` de curvas); el PNG y el PDF (que incrusta la trama) igual que el resto.
+6. **Quati** (`quati_galeria.h` + bloques mínimos en `quati.c`, `quati_modelo.h` y `quati_dibujo.h`, para fusionar fácil con `v8.5.8-quati2`): cuadro de tipo `galeria` (identificador en `wtxt`; rotación, grupos,
+   relleno y línea como cualquier cuadro). **Insertar > Formas, Iconos e Imágenes prediseñadas** abren `gal_dialogo` con las bibliotecas de cada clase. En el **PDF van como trazados vectoriales**
+   (`pdfw_ruta_*` con las curvas cúbicas tal cual, ninguna imagen); en pantalla y en el PNG, rasterizados a 200 ppp por el sumidero `rgba`.
+7. **Límites.** El PDF de la libsagui rellena con la regla del cero (los agujeros de los iconos de Material y Tabler usan sentido contrario, así que salen bien; un relleno par-impar
+   puro de otra fuente saldría macizo). El PDF de Arara sigue incrustando la trama (como antes). Los iconos de Tabler y Lucide tienen el trazo propio y proporcional al tamaño: el «Grosor» del inspector
+   no los cambia. Las 17 000 entradas de los índices ocupan unos 2 MB de memoria cuando Arara carga todas las bibliotecas.
+
+**Pruebas.** `tests/h538_galeria.py` (anfitrión, capa portable con SDL en modo `dummy`, sin QEMU): los datos y el conversor de SVG; el catálogo, la búsqueda, el dibujo a 32, 64, 128 y 256 px
+comparado por píxeles (cobertura proporcional y el 256 reducido ≈ el 64) y las miniaturas; Arara con diez formas de las nueve bibliotecas y cinco conectores (ida y vuelta idéntica del `.arara`, PNG, SVG, PDF,
+conectores pegados y siguiendo a la figura movida, paleta, buscador y soltar con el ratón); Quati con un icono, una forma y una ilustración (curvas y ninguna imagen en el PDF) y el diálogo; las licencias. Capturas
+sintéticas `docs/capturas/H538-*.png`. Se repiten `h465`, `h496`, `h498`, `h81` (auditoría de licencias) y `h315` (catálogos de idioma).
+
+## D539. Arara 2: conectores inteligentes, organización automática, capas, plantillas, temas, draw.io y mosaico (decidido el 2026-11-28; v8.5.8, rama `v8.5.8-arara2`)
+
+**Contexto.** El mantenedor aprobó (2026-11-28) las mejoras de Arara (D465, D538) que la acercan a Visio y a Edraw: conectores que esquivan las figuras, organización
+automática, capas, plantillas, temas, intercambio con draw.io y Visio y diagramas grandes en varias hojas. Sin tocar el núcleo del kernel: solo `userland/programas/arara*.{c,h}`,
+el tamaño de `BARRA_MENU_MAX` (8 a 10, en `userland/inc/gui.h`: Arara pasa de siete a diez menús), los catálogos de idioma y la ayuda.
+
+**Qué hace** (todo en enteros; las partes nuevas viven en tres cabeceras: `arara_organizar.h`, `arara_drawio.h`, `arara_mosaico.h`).
+1. **Conectores inteligentes.** El «ángulo recto» ya no es una poligonal de manual: si esa ruta pisa una figura o va pegada a su borde (a menos de 5 unidades), se busca otra
+   con **A\*** sobre la rejilla irregular que forman los bordes de las figuras con un margen de 12 (y los pasillos entre figuras, por su mitad), con **coste por giro** (40) para que
+   queden pocas esquinas, sin retroceder, saliendo y entrando por el punto de conexión con un tramo corto. Una figura que contiene un extremo (un contenedor) no cuenta como obstáculo. La
+   ruta se guarda en una **caché** del conector que solo se rehace si cambia la geometría (figuras visibles y extremos), así que arrastrar no recalcula lo que no cambió. **Saltos**: donde un
+   tramo horizontal cruza uno vertical de otro conector, el horizontal salta con un semicírculo de radio 5 (cada cruce lo salta un solo conector); salen también en el SVG y el PDF. **Etiquetas**:
+   texto del conector sobre un fondo claro, colocado a un porcentaje del recorrido (50 % ± `etq_des`) y recalculado con la ruta, así que sigue a la línea al mover las figuras. Puntos
+   intermedios fijos (`wp`, hasta 6; los trae `.drawio`): con ellos no se busca ruta. Límite: no se evita que dos conectores vayan **superpuestos** en un tramo (pendiente).
+2. **Organización automática** (Organizar, sobre la selección o todo): **árbol** de arriba abajo y de izquierda a derecha (la figura cuelga de la que le llega por un conector; hojas con ancho propio y
+   cada padre centrado sobre sus hijos; hijos en el orden de creación), **flujo por capas** de arriba abajo y de izquierda a derecha (Sugiyama sencillo: ciclos rotos por DFS, capa por ruta más larga,
+   orden por baricentro con seis barridos y coordenadas que se acercan a los vecinos respetando la separación) y **círculo**. Se conserva la esquina de lo que se organiza; lo bloqueado y lo oculto no se mueve.
+   **Guías inteligentes** al arrastrar (con interruptor en Organizar): se alinean bordes y centros con los de las demás figuras (umbral de 6 píxeles de pantalla), se igualan separaciones (el hueco con el vecino
+   pasa a ser uno que ya exista entre otras dos figuras) y se pintan las líneas magenta mientras dura el gesto.
+3. **Capas y grupos.** Hasta 8 capas por página (visible, oculta o bloqueada, con orden: la de abajo se pinta primero; una activa que recibe lo nuevo); se manejan en el menú **Capas** y en el inspector de la página
+   (una fila por capa con su estado). **Grupos** (hasta 32): Ctrl+G agrupa, elegir una figura elige el grupo; el grupo tiene **estilo propio** (nombre, marco con relleno y línea; cambiar su relleno o su línea
+   recolorea las figuras) y se edita en el inspector. **Bloquear** figuras sueltas (Ctrl+L) o capas enteras: no se eligen ni se mueven.
+4. **Plantillas** (menú Plantillas, en una página nueva o sustituyendo la actual): flujo, organigrama, red, plano de oficina (dos capas: paredes y mobiliario), mapa mental, cronograma y **Gantt sencillo**
+   (una fila por tarea, cabecera de semanas y una barra de 14 unidades por día entre sus fechas; también a partir de una lista «nombre;AAAA-MM-DD;AAAA-MM-DD|...»).
+5. **Temas de color** (menú Tema, de una vez en todas las páginas): Clásico, Océano, Bosque, Atardecer, Monocromo, Oscuro y **Color del sistema** (sale del acento: rellenos claros, líneas oscuras y los otros dos roles
+   por rotación de canales). Cada tema da relleno y línea a tres papeles (normal; inicio, elipse, nube y base de datos; decisión, rombo y triángulo) y el color de los conectores y de los marcos de grupo; el texto suelto no cambia.
+6. **draw.io y Visio.** Importar `.drawio`: XML sin comprimir (`<mxfile>` o solo `<mxGraphModel>`) y **comprimido** (base64 + deflate crudo + `encodeURIComponent`, con `inflar` de la libsagui). Figuras básicas (rectángulo,
+   redondeado, elipse, rombo, triángulo, texto, cilindro, documento, paralelogramo, nube, terminador), relleno, línea y grosor, texto HTML pasado a texto plano (`<br>` y bloques son saltos), contenedores con hijos en coordenadas relativas,
+   capas, páginas, conectores con origen y destino, puntos de salida y entrada, puntos intermedios, flechas, color, etiqueta propia o como celda hija; lo que no tiene equivalente es un **rectángulo amarillo con el aviso**
+   «[forma no admitida: x]» y se cuenta en los avisos. Exportar `.drawio` (sin comprimir y comprimido): lo mismo en sentido contrario, con claves `arara*` en el estilo (tipo exacto, colores con alfa, grupo, bloqueo, identificador de la figura) y
+   los estilos de grupo en un atributo del modelo, que diagrams.net conserva: la **ida y vuelta Arara - drawio - Arara es exacta**. El analizador XML es propio (elementos, atributos, texto, entidades; ni DTD ni espacios de nombres).
+   **`.vsdx` sencillo**: ZIP con las páginas y los maestros de Visio; formas con su maestro (Process, Decision, Terminator, Document, Data...) o su geometría, texto, relleno, línea, grupos aplanados, conectores pegados a sus formas
+   (`Connects`), pulgadas a 96 unidades y la Y invertida con la altura de la página; solo importar.
+7. **Mosaico de hojas** (Archivo > Exportar a PDF en hojas A4, A3 o Carta): el diagrama a escala real (1 unidad = 0,75 pt) en un mosaico de hojas con margen de 10 mm y solape de 38 unidades, orientación según la forma
+   del diagrama; en cada hoja, marcas de corte en las cuatro esquinas, las líneas donde empieza el solape con cada vecina, el rótulo «Hoja fila,columna (n/total)» y las hojas que se unen a cada lado. Cada hoja lleva su trozo en trama a doble
+   resolución (el PDF de Arara sigue sin ser vectorial).
+
+**Formato `.arara`.** Sube a **2** solo si el diagrama usa algo nuevo (más de una capa o una oculta o bloqueada, grupos, figuras con capa, grupo o bloqueo, conectores con etiqueta, capa o puntos): añade `"capas"`, `"capa_activa"`,
+`"grupos"`, y en las figuras `"capa"`, `"grupo"`, `"bloqueada"`, y en los conectores `"etiqueta"`, `"etq_des"`, `"capa"`, `"puntos"`. Si no usa nada nuevo se guarda con `"arara": 1` y **idéntico a antes** (los ejemplos viajan byte a byte); un `"arara"` de más
+de 2 se rechaza. El historial de deshacer copia también las capas y los grupos.
+
+**Por dentro.** `con_ruta` (modelo) decide la ruta y la guarda en la caché; `con_con_saltos` la convierte en la poligonal con arcos; `dib_con` pinta la línea, las flechas y la etiqueta; `dib_pagina` pinta los marcos de grupo y, capa por capa, las figuras y los
+conectores. `compressao.h` se incluye antes del modelo (su `buf_t` pasa a llamarse `arara_buf_t` en Arara). Modo sin ventana ampliado (para las pruebas y los guiones): `--cmd "orden"` (organizar, plantilla, gantt, tema, capas, bloquear, agrupar, etiqueta,
+mover con guías, agregar, conectar, info), `--drawio`, `--drawio-z`, `--mosaico f --hoja a4|a3|carta`, y `--abrir` abre también `.drawio` y `.vsdx` (muestra los avisos).
+
+**Pruebas.** `tests/h539_arara2.py` (con KVM: `sg kvm -c ". ~/.local/saguitools/env.sh; SAGUI_KVM=1 SAGUI_TURNOS=11 tools/turno.sh python3 tests/h539_arara2.py"`; `H539_SIN_QEMU=1` solo hace la parte del anfitrión): (1) rutas que no atraviesan las
+figuras (comprobadas tramo a tramo), pocas esquinas, extremos en los puntos de conexión, saltos en el cruce de dos conectores y en el SVG, etiqueta que baja con la figura; (2) árbol (hijos al mismo nivel, padre centrado, sin pisarse, izquierda a derecha, solo la selección, figura bloqueada que
+no se mueve), flujo con un ciclo, círculo con radios iguales, guías (alinear borde y centro, sin ajuste lejos, igualar separación); (3) capas (ocultar, orden, borrar, bloquear), grupos con estilo, formato 2 y los ejemplos del formato 1 idénticos; (4) las siete plantillas y el Gantt
+con fechas y anchos; (5) los siete temas; (6) un `.drawio` hecho en la prueba (sin comprimir, comprimido por Python con zlib y solo el modelo) con formas, colores, contenedor, capas, conectores con punto, sueltos y etiquetas, el aviso contado; ida y vuelta exacta de los ejemplos, las plantillas y un
+diagrama con grupos y bloqueos; el XML exportado y el comprimido descomprimidos con Python; un `.vsdx` hecho con `zipfile`; (7) mosaico a A4, A3 y Carta con el número de hojas calculado aparte, `pdf_validar`, rótulos y marcas; (8) SaguiOS: el motor sin ventana dentro del sistema da lo mismo que en el anfitrión
+(posiciones, rutas, `.drawio`, mosaico, importaciones) y la ventana con menús y capturas sintéticas `docs/capturas/H539-*.png` (organizar en círculo, deshacer, guías, grupo, temas, capa nueva, Gantt, exportar). Se repiten `h465`, `h538` y `h315`.
+
+**Sin hacer (pendiente).** Evitar que dos conectores vayan superpuestos; conectores con curvas; exportar `.vsdx`; PDF vectorial (también en el mosaico); mover etiquetas arrastrándolas; elegir el tema de una sola página; `.vsdx` con estilos de texto, rotaciones y líneas de varios tipos.
+## D540. Menú Inicio: anclados, buscador, recientes y más (v8.5.8)
+
+Pedido del mantenedor: «mejora el menú Inicio». Se mejoran los estilos **«Dos columnas»** y **«Moderno»** de D361 (`kernel/gui/inicio.c`); el
+«SaguiOS» y el «Clásico» (`menu.c`) siguen igual. Diseño propio, con el arte del sistema (sin iconos de nadie). Solo GUI y userland: no se toca
+memoria, planificador, VFS ni arranque.
+
+- **Anclar:** clic derecho > «Anclar a Inicio» / «Quitar de Inicio» (también desde «Todos los programas» y desde un resultado de buscar; **F10** abre el
+  menú con el teclado y **Supr** quita un anclado). Los anclados son una cuadrícula de iconos de 32 px arriba (hasta 24); debajo, los **más usados**
+  (contador por programa, de 0 a 8 según `inicio_nusados`; los anclados no se repiten). **Datos por cuenta** en `~/.config/inicio.conf`
+  (`fijar=`, `uso=`, `atajo=`), módulo nuevo `kernel/gui/inicio_datos.c` (lee y escribe con `escrever_atomico`, que atraviesa los montajes; el contador
+  de usos ya no se pierde al reiniciar: antes vivía en RAM).
+- **Buscador:** programas, **páginas de Configuración** (tabla `ajustes[]` de `barra.c` con nombre y palabras clave en español, inglés y portugués:
+  «wallpaper» lleva a Colores y fondo; abre `configuracion --ventana CLAVE`), **documentos recientes** y **acciones** (apagar, reiniciar, bloquear,
+  cerrar sesión, cambiar de usuario, captura de pantalla, ejecutar). Agrupados por tipo con cabecera; Intro abre el primero; la comparación ignora
+  mayúsculas y acentos. Funciona escribiendo sin más en los dos estilos (en «Dos columnas» el buscador va en la cabecera).
+- **Iconos más grandes:** los de 32 px que ya existían (`arte_icone_*`) se dibujan enteros y los de 16 px al doble (cuadrados exactos, sin
+  suavizar); `inicio_iconos` (de serie, grandes) o los de 16. **«Todos los programas»**: alfabético con una cabecera por letra (de serie) o por
+  grupos, con la línea de cambio arriba (`inicio_todos`). «Moderno» los enseña seguidos tras los más usados.
+- **Columna derecha:** Archivos, las carpetas **Documentos, Imágenes, Descargas, Música y Vídeos** (Archivos no tenía esa convención: el menú las crea
+  en la carpeta personal la primera vez, con nombres ASCII `Documentos`, `Imagenes`, `Descargas`, `Musica`, `Videos`, también dentro de un volumen
+  montado), las **unidades de red** de la cuenta (D485, hasta 3, `/red/<nombre>`), **Impresoras** (página nueva «Dispositivos > Impresoras» en
+  Configuración, vacía: SaguiOS aún no imprime), Configuración, Ayuda, Tareas, Ejecutar y Acerca de. Se quitó «Configuración de pantalla»
+  (está en el buscador: «Pantalla»).
+- **Cuenta y apagado:** el botón de la cuenta (el sagui; en «Dos columnas» es la cabecera) abre «Cuentas de usuario...», cambiar de usuario,
+  bloquear y cerrar sesión (lo que ya había en `sessao.c`); un solo botón de apagado con flecha abre apagar y reiniciar. **No hay «Suspender»**:
+  SaguiOS no suspende todavía; la entrada se añadirá donde exista.
+- **Recientes por programa:** la libsagui anota en `~/.config/recientes` (`programa<TAB>ruta`, sin repetidos, los 60 últimos) cada documento que se
+  abre o guarda con `dialogo_abrir` / `dialogo_guardar` (`gui_arquivos.c`: un solo punto, sin tocar cada app; lo usan Pluma, Macaco, Tucán, Quati, Arara,
+  Editor, Paint, Cipó y los demás que usan el diálogo común; las que abren por argumento o arrastre no anotan). El menú los muestra al dejar el ratón
+  quieto 450 ms sobre el programa (flechita a la derecha) o con la tecla Derecha, y en el buscador. Solo salen los que siguen existiendo.
+- **Clic derecho:** abrir, anclar/quitar, **crear (o quitar) acceso directo en el escritorio** y abrir la carpeta del programa en Archivos. Para el acceso
+  directo `area_trabalho.c` tiene seis huecos al final de `icones[]` (`atajo0..5`, rellenados desde `inicio.conf`; no mueven a los demás iconos).
+  Límite: seis accesos directos; al quitar uno, los siguientes ocupan su hueco (y su casilla).
+- **Teclado:** la tecla Windows abre y cierra (ya lo hacía `atalhos.c`); escribir busca al momento; flechas (también por la cuadrícula), Intro, Esc (borra
+  la búsqueda, vuelve de «Todos» o cierra) y Tab entre lista, lugares, apagado y cuenta.
+- **Animación** de apertura de 120 ms (12 tics; el panel sale de la barra con frenada; `inicio_painel_tique()` desde `barra_tique`). No hay un ajuste
+  global de animaciones en SaguiOS: se desactiva con `inicio_animacion=0` (Configuración > Barra y menú Inicio > Animación al abrir). **Acento:** la selección,
+  las cabeceras y los degradados siguen `aparencia_acento()` (también el automático de D483); con un esquema propio (D428) mandan sus colores.
+- **Ajustes** (`BC_RECIENTES`, `BC_NUSADOS`, `BC_ICONOS_MENU`, `BC_ANIM_INICIO`, `BC_TODOS_VISTA` en `abi.h`; claves `inicio_recientes`, `inicio_nusados`,
+  `inicio_iconos`, `inicio_animacion`, `inicio_todos`; grupo «Contenido del menú» en la página de Configuración). Tamaño de «Dos columnas» 500x540 y «Moderno» 540x540
+  (limitado a la pantalla).
+- **No hecho / pendiente:** suspender; accesos directos ilimitados y arrastrar para reordenar los anclados; los estilos «SaguiOS» y «Clásico» no tienen nada de esto;
+  las apps que no usan el diálogo común no anotan recientes.
+- **Pruebas:** `tests/h540_menu_inicio.py` (anclar y quitar con persistencia tras reiniciar, buscar programa/ajuste/documento/acción, alfabético, carpetas, Impresoras,
+  unidad de red, cuenta y apagado, recientes por programa, teclado, clic derecho, acceso directo, animación 120 ms y acento; capturas `docs/capturas/H540-*.png`, con datos
+  sintéticos). Adaptada `h363` (tamaños 500/540, un solo botón de apagado, «Todos» por teclado, cabecera con el acento, página de Configuración más alta).
+## D543. Cube (Wouter van Oortmerssen, 2005) en SaguiOS: licencias, capas de OpenGL 1.x y SDL 1.2, y datos por `input_share` (decidido el 2026-11-29; v8.5.9, rama `v8.5.9-cube`, prueba `h543`)
+
+**Contexto.** El mantenedor pidió portar **Cube** (versión final de agosto de 2005, código zlib). Cambio del mantenedor (2026-11-29): va en una
+versión 8.x (la próxima menor tras la 8.5.8), **no en la v9**. Cube es C++ con OpenGL 1.x (modo inmediato, listas, GLU), SDL 1.2, SDL_image,
+SDL_mixer y ENet; SaguiOS tiene SaguiGL (OpenGL ES 1.1 completo) y SDL 2.
+
+**Licencias (se leyeron el readme y los textos de cada paquete del archivo `cube_2005_08_29_unix.tar.gz`, SHA-256 `f531fdea...5720c4`).**
+1. **Código**: zlib (readme de las fuentes) y ENet MIT: compatibles con la GPL v3, van en git, en las imágenes públicas y en `SEM_GPL=1`.
+   La zlib pide marcar lo modificado: todo cambio lleva `SAGUI`.
+2. **Datos**: no son libres como conjunto. La web de Cube solo permite distribuir el archivo **sin modificar**; dentro hay decenas de autores
+   con condiciones propias: «gratis, sin lucro, con los ficheros intactos», «no comercial», «pida permiso», «no modificar», modelos de Quake 2
+   con marcas de id y modelos GPL-2.0 **solo** (que chocan con la GPL v3, D259). El `data/` del juego (fuente, interfaz, `*.cfg`) no tiene licencia
+   propia. **Ninguno de esos datos va a git ni a las imágenes públicas**: se cargan por `input_share` (`tools/cube_datos.sh` baja el archivo
+   oficial con su SHA-256 y deja `input_share/games/Cube`, como los WAD de DOOM, D383) o van solo en imágenes privadas.
+3. **Lo libre dentro del archivo**: las 4 texturas de Aardappel («completely free to use in any way you like») y sus 17 sonidos («placed in
+   the public domain»). Con eso y lo hecho aquí (la fuente de texto del propio SaguiOS, la mira, los iconos, las partículas, los guiones y un
+   mapa, `libre1`, escrito en el formato `.cgz`) se arma el **paquete libre** (`rootfs/jogos/CubeLibre`, generado por `tools/cube_libre.py`),
+   que sí va en git y en las públicas. Es jugable pero pobre: sin modelos (ni armas en la mano ni monstruos; el motor los salta) ni música.
+   **Alternativa libre propuesta**: no hay hoy un paquete CC0/CC-BY completo para este motor (los de Sauerbraten son CC-BY-SA con partes sin
+   licencia clara y otro motor); lo razonable es **ir sumando modelos MD2 y mapas propios o CC0** a `CubeLibre` (decisión abierta del mantenedor).
+
+**Decisión (el port).**
+1. **`userland/libglcompat`** (reutilizable): OpenGL 1.x de escritorio sobre ES 1.1. `glBegin/glEnd` acumulan y dibujan con `glDrawArrays` guardando y
+   devolviendo los arrays del programa (QUADS, POLYGON y QUAD_STRIP a triángulos; `glPolygonMode(GL_LINE)` a contornos), listas que guardan la
+   geometría, `double`, `glOrtho`, GLU (`gluPerspective`, `gluUnProject`, `gluSphere`, `gluBuild2DMipmaps`, `gluScaleImage`), `glReadPixels(GL_RGB)` y
+   `GL_EXT_texture_env_combine` anunciado. Los nombres que SaguiGL ya tiene con otra API (`glBegin`...) se renombran en el enlace con macros
+   (`glcompat_Begin`). Límites: `glReadPixels(GL_DEPTH_COMPONENT)` da 1.0 (solo afecta al cursor del editor); lo que haya dentro de una lista que no sea
+   geometría se aplica al grabar.
+2. **`userland/libsdl12sobre2`** (reutilizable): SDL 1.2 sobre la SDL 2 del sistema (ventana con contexto GL, eventos de 1.2 con sus códigos de tecla,
+   `unicode`, rueda como botones 4 y 5, hilos). La SDL 2 solo tiene superficies de 8 y 32 bits: `SDL12_IMG_LoadRGB` y `SDL12_SaveRGB_BMP` para las de 24.
+3. **SDL 2: `SDL_SetRelativeMouseMode`** de verdad (antes daba -1): la captura del kernel de D242 con deltas crudos. Cambio fuera del juego, pequeño.
+4. **Red**: ENet por UDP con la pila del sistema; `unix.c` usa `sendto/recvfrom` (la libc no tiene `sendmsg`). Servidor integrado y `cube -d` dedicado,
+   puerto 28765. La prueba `red` arranca un servidor dedicado y un cliente que se conecta por UDP en la misma máquina.
+5. **Integración**: `/apps/bin/cube` (partición de apps, no el ramdisk), datos en `/jogos` (el lanzador busca una carpeta con `data/` y `packages/` y
+   prefiere la que trae `metl3.cgz`; sin ella arranca `libre1`), Inicio > Juegos (ventana y pantalla completa), icono, ayuda es/en/pt.
+6. **Parches en las fuentes** (todos `SAGUI`): sin X11, `-L` mapa de arranque, tamaño real de dibujo a pantalla completa, `explosion.png`,
+   captura en BMP propio, modelo ausente = no se dibuja, carga de texturas a buffer RGB, marcas `CUBE_FPS`/`CUBE_POS`/`CUBE_DISPARO` para las pruebas.
+
+**Rendimiento (QEMU, ventana de 640x480, mapa `libre1`).** Con KVM y SaguiGL por software: unos **35 cuadros/s**; en TCG (sin KVM): ~1 cuadro/s.
+Con la GPU simulada de QEMU, ver la prueba (no es una medida real). Sin medida en GPU real: Cube pinta ~5000 triángulos por cuadro con vertex arrays
+y muchas llamadas `glBegin` pequeñas en el HUD, lo que favorece a la CPU hasta que el driver agrupe lotes.
+
+**Pendiente.** Partida en LAN entre dos máquinas (la prueba usa una sola); el modo de edición con cursor por profundidad (`GL_DEPTH_COMPONENT`); datos
+libres con modelos; música; ratón con la rueda en la ayuda. Prueba: `tests/h543_cube.py` (unidad, fuentes, saguios, gpu, red).
+
+## D570. PlanoMini 8.5.9: elipse, spline, bloques, cotas asociadas y más órdenes y opciones (decidido el 2026-11-29; v8.5.9, rama `v8.5.9-planomini`)
+
+**Contexto.** El mantenedor pidió «añade más comandos y opciones a PlanoMini CAD». Cubre los límites de D312 (sin elipse, spline, bloques,
+cotas asociadas ni empalme con arcos) y añade modificar, anotar, consultar, vista, opciones del programa y formatos. Se mantiene el diseño de
+D312: cada orden es una máquina de estados con nombres en español e inglés y alias; toda entidad se reduce a **piezas** (segmentos y arcos) y a
+primitivas, así que pantalla, PDF, DXF, selección y referencia a objetos las entienden sin más; matemáticas x87 sin libm; nada de código, iconos,
+marcas ni formatos propietarios (sin DWG).
+
+**Decisión.**
+1. **Entidades nuevas** (`E_ELIPSE`, `E_SPLINE`, `E_INSERT`, `E_XLINEA`, `E_DIRECTRIZ`, `E_ARANDELA`; texto de varias líneas como `E_TEXTO` con
+   justificación; cota de coordenadas `C_COORD`). La elipse se guarda por centro, semieje mayor, razón y parámetros (entera o arco); la spline por
+   puntos de ajuste (Catmull-Rom centrípeta) o de control (B-spline cúbica, de Boor); ambas dan **piezas de segmentos finos** (`pm_curv.c`) marcadas
+   para que REFENT no ponga puntos finales en las uniones. Las rectas infinitas y los rayos se recortan a la vista (o, al exportar, a la extensión
+   ampliada). La arandela es un anillo relleno (polígono con puente); la nube de revisión es una polilínea de arcos.
+2. **Bloques** (`pm_blq.c`): tabla de hasta 32 bloques con punto base; la inserción (escala, giro, reflejo) se reduce a las entidades del bloque
+   transformadas. BLOQUE redefine si el nombre existe (todas las inserciones cambian); un bloque no se contiene a sí mismo; BLOQUEEDIT copia el contenido
+   al dibujo; EXPLOTA descompone. Dentro del bloque se dibuja con el color de la inserción.
+3. **Cotas asociadas sin identificadores:** antes de mover, girar, escalar, reflejar, estirar o arrastrar un pinzamiento se toma una instantánea de los puntos
+   clave de las entidades; después, las cotas no designadas cuyos puntos de definición coincidían con puntos que se movieron los siguen (en las de radio y
+   diámetro, también el radio). `COTALIBRE`/`COTALIGA` por cota y `COTAASOC` en general.
+4. **Modificar:** ESTIRA (captura), PARTE y PARTEP (líneas, círculos, arcos, elipses y polilíneas con arcos), UNIR (línea, arco, círculo o polilínea), LONGITUD
+   (incremento, porcentaje, total, dinámica), ALINEAR (uno o dos pares, con escala), INVERTIR, ORDENAR, DIVIDE y GRADUA (puntos o bloque, alineado),
+   EMPALME general de línea/arco/círculo (centros candidatos por desplazamiento de las curvas; los círculos no se recortan), filtros de selección
+   (`Capa`, `Tipo`, `Color`, `Previo`, `Invertir`), SELECRAPIDA, SELECCIONAR, AISLAR/FINAISLAR y capas congeladas.
+5. **Anotación y sombreado:** TEXTOM, DIRECTRIZ, COTACONT, COTABASE, COTACOORD, NUBEREV, ARANDELA, XLINEA, RAYO; patrones Lineas, Solido, Cruzado, Ladrillo, ANSI31-37
+   (descritos como familias de líneas con trazo, hueco y fase, escritos aquí) y Degradado (líneas cada vez más densas), con ángulo y escala.
+6. **Consulta, vista y ayudas:** AREA (por puntos u objeto, sumar y restar; exacta con arcos), ID, MEDIRGEOM, RADIOGEO, ANGULOGEO, LISTA con los tipos nuevos;
+   ZOOM Centro/Escala/Objeto, VISTA con nombre (se guarda en el `.pmini`), REFENT con inserción, nodo, extensión y paralelo, RASTREO (alineaciones H/V con puntos
+   adquiridos), UNIDADES (decimal, ingeniería, arquitectura, científico; ángulos en grados, g/m/s, radianes, gradianes; una unidad = una pulgada en ingeniería y
+   arquitectura), GROSOR por objeto y por capa (11 grosores; botón para mostrarlo; el PDF los respeta), LTESCALA global y por objeto.
+7. **Programa:** tercera barra con 26 iconos propios nuevos, el combo de grosor y los botones GROSOR, RASTREO y OPCIONES; menús reorganizados por grupos (la lista de
+   ejemplos pasa a Archivo y aparece el menú Consulta); autocompletado y `AYUDA orden`; diálogo de **Opciones** (color del área, cruz, mira, pinzamientos, autoguardado,
+   plantilla de inicio, paso de rejilla), **plantillas** A4/A3 (marco, cajetín y capas típicas), **archivos recientes** y preferencias en `/home/.config/planomini`;
+   autoguardado en `/home/.config/planomini-auto.pmini` (se comprueba con cada evento).
+8. **Formatos:** `.pmini` v3 (abre v1 y v2; las líneas de entidad llevan al final `;grosor escala libre [justificación ancho]`; bloques, vistas, unidades y opciones
+   del dibujo). DXF: se escribe **R12** (la elipse y la spline salen como polilíneas finas, las rectas infinitas recortadas, las cotas, directrices, arandelas y textos
+   de varias líneas explotados; bloques e `INSERT` nativos) y se leen `ELLIPSE`, `SPLINE` (ajuste o control de grado 3; sin pesos ni nudos no uniformes), `XLINE`, `RAY`, `LEADER`,
+   `BLOCK` e `INSERT`. **No se hizo el modo R2000/AC1015:** exige manejadores, clases y objetos con los que no se ha podido validar sin `ezdxf` en el anfitrión.
+9. **Catálogos de idiomas** `idiomas/{en,pt_BR}/planomini.po` para menús y etiquetas de diálogos; los mensajes del motor (línea de órdenes) siguen en español.
+
+**Límites.** Las cotas asociadas dependen de coincidir con los puntos clave (extremos, centros, vértices); el recorte de elipses y splines se hace con PARTE, no con
+RECORTA; los textos de varias líneas se ajustan por palabras con una anchura aproximada; el degradado es monocromo (densidad de líneas); no hay estilos de texto ni de cota
+por entidad; el rastreo adquiere los puntos al pasar el cursor por ellos (sin pausa).
+
+**Archivos.** `userland/planomini/{pm.h,pm_curv.c,pm_blq.c,pm_ext.c,pm_cmd2.inc,pm_geo.c,pm_mod.c,pm_cmd.c,pm_io.c}`, `userland/programas/planomini.c`, `Makefile` (los `.inc` cuentan como
+cabeceras), `rootfs/ayuda/planomini{,_EN,_PT}.md`, `rootfs/ejemplos/planomini/{bloques-y-curvas,hoja-a4}.pmini` (`tools/planomini_ejemplos.py`), `idiomas/*/planomini.po`,
+`tests/planomini_unidad.c`, `tests/h312_planomini.py`, `docs/planomini.md`, `mejoras/129-planomini.md`.
+
+**Pruebas.** Unidad en el PC (1340 comprobaciones, antes 517) y `h312` (partes 1-3: órdenes nuevas sin ventana, DXF/PDF/PNG, ventana con iconos, grosor, opciones y autoguardado).
+## D542. Abubilla: la mensajería de SaguiOS, fase 1 Matrix, con una capa de protocolos para XMPP y el cifrado después (decidido el 2026-11-28; v9.0, rama `v9-bemtevi`)
+
+**Contexto.** El mantenedor pidió (2026-11-28) una aplicación de mensajería propia. Nombre elegido: **Abubilla** (el ave, por su cresta y su canto «hu-pu-pu»; el nombre provisional «Bem-te-vi» queda descartado).
+Protocolo principal **Matrix** (con puentes del servidor llega a WhatsApp, Telegram y Signal; los protocolos cerrados directos, no), segundo **XMPP**, IRC sencillo si sobra. Por fases.
+
+**Decisión (fase 1, hecha).**
+1. **Un programa, tres piezas**: `userland/programas/abubilla.c` (modelo de salas y mensajes, hilos, órdenes, consola y ventana), `abubilla_proto.h` (el modelo común y la tabla **`protocolo_t`**) y
+   `abubilla_matrix.h` (el protocolo Matrix). `/apps/bin/abubilla`, en Inicio > Internet, con icono propio (cresta naranja con puntas negras, alas a rayas).
+2. **Capa `protocolo_t`** (fase 2 y fase 3 entran sin tocar la interfaz): `iniciar_sesion`, `cerrar_sesion`, `sincronizar` (un ciclo; empuja lo que llega por las llamadas de `abcb_t`: sala, mensaje, edición,
+   escribiendo, recibo, salió, estado, sincronizado), `enviar_texto`, `enviar_fichero`, `descargar`, `unirse`, `crear_sala`, `salir_sala`, `escribiendo`, `leido`. Una cuenta es un protocolo más lo suyo (`mx_t` en Matrix);
+   **XMPP** será otra tabla `xmpp_protocolo` con su propia cuenta (cliente RFC 6120/6121 sobre la libtls: flujo XML, SASL SCRAM, MAM para el historial, XEP-0363 para los ficheros) y la lista de salas
+   mezclará cuentas; un IRC mínimo sería una tercera tabla. La interfaz no sabe de Matrix: solo de salas, mensajes y esa tabla.
+3. **Matrix, API cliente-servidor v3 (HTTP+JSON)** con el `http.c` y la libtls del proyecto: HTTPS con verificación de certificados (el almacén de raíces, `--cacert` para pruebas, HTTP solo si se escribe `http://`).
+   Descubrimiento por `/.well-known/matrix/client` (y `/_matrix/client/versions` para comprobar que es un servidor Matrix), `POST /login` (`m.login.password`), `POST /logout`, `GET /sync` con `since` y long polling
+   (filtro de 30 eventos en la primera), `PUT /rooms/{id}/send`, `/join`, `/createRoom`, `/leave` y `/forget`, `/typing`, `/receipt/m.read`, `/media` (subida v3; descarga y miniatura por la ruta autenticada v1 y, si el servidor no la tiene,
+   la antigua v3), `429` respetando `retry_after_ms`. JSON con `json_mini` (cadenas UTF-8 a Latin-1: lo que no cabe, «?»; los emojis aún no se dibujan).
+4. **El token nunca en claro**: va al llavero cifrado de la cuenta (D485, `chaveiro.h`, servicio `abubilla:@usuario:servidor`, 255 bytes como tope); `~/.config/abubilla/cuenta` (0600) solo lleva servidor, usuario, dispositivo y autoridad de prueba.
+   La contraseña solo viaja en la petición de inicio de sesión (se borra de la memoria después) y no se escribe en ningún registro. Con el llavero cerrado, Abubilla lo dice y no entra.
+5. **Hilos**: la interfaz no espera a la red. Un hilo hace el `/sync` (con reintento escalonado y estados «conectando / en línea / sin conexión / sesión caducada»; un corte se recupera con el mismo `since`, sin perder nada)
+   y otro hace las acciones de una cola (enviar, subir, descargar, unirse, crear, salir, «escribiendo», recibos). El modelo va bajo un mutex y un contador de versión repinta la ventana; la TLS ya es reentrante (D522).
+6. **Funciones**: lista de salas y directas (`m.direct`) con no leídos (el recuento lo da el servidor), invitaciones (`/unirse`), crear, salir; texto con formato sencillo (`**negrita**`, `*cursiva*`, `` `código` `` viajan
+   también como `formatted_body`), respuestas (`m.in_reply_to`, con el recuadro de la cita y sin la cita de respaldo), ediciones (`m.replace`, el mensaje queda «(editado)»), recibos («[leído]»), «escribiendo...»,
+   imágenes y ficheros (subida por `/media`, mensaje `m.image`/`m.file`; descarga completa a una ruta, **miniatura** de 320 px sobre la conversación al pulsar un mensaje de imagen o con `/ver N`, y «abrir» con Visor/Archivos).
+   Las órdenes con `/` (`/ayuda`, `/salas`, `/sala N`, `/unirse`, `/crear`, `/salir`, `/subir`, `/ver`, `/abrir`, `/guardar`, `/r`, `/yo`, `/cerrar-sesion`) valen igual en la ventana y en `abubilla --consola`
+   (la consola sin ventana, que es también lo que usa la prueba).
+7. **Salas cifradas de extremo a extremo**: se reconocen (`m.room.encryption`), se marcan «[cifrada]» con un aviso claro («el cifrado aún no está disponible en Abubilla»), sus mensajes salen como
+   «(mensaje cifrado)» y **no se envía nada** a ellas (ni texto ni ficheros): jamás se manda en claro a una sala que exige cifrado. Los adjuntos cifrados (`content.file`) igual.
+8. **Notificaciones**: al llegar un mensaje en vivo que la persona no está mirando (otra sala, o sin tocar la ventana en 8 s): aviso del sistema (`aviso_tela`, D125) y el sonido de la acción **«mensaje»** (D484: acción nueva
+   número 17, `SON_EV_N` pasa a 17; activada de serie cuando los sonidos están activos; elegible, con volumen y desactivable como las demás en Configuración > Sonidos del sistema). El sonido de serie es el
+   **canto real de una abubilla** (recorte de 0,6 s de «Abubilla.ogg», Sternanita3, **CC BY-SA 4.0**; `userland/terceros/abubilla-sonido/`, anotado en `docs/terceros.md`): si ningún esquema trae «mensaje», `sonidos_ruta_accion` usa
+   `/sistema/sonidos/abubilla/mensaje.wav`. **Para que las cuentas normales lo oigan** (y los demás sonidos del sistema, que tampoco los podía abrir una cuenta que no fuera root, porque `/sistema/*` era 0700), `/sistema/sonidos`
+   queda legible por todos como `/sistema/idiomas` (`kernel/fs/vfs.c` y `tools/mkimagem.py`).
+9. **Bandeja**: llamada nueva **`SIS_BANDEJA_APP`** (160; `bandeja_app(n)`; `BANDEJA_APP_QUITAR` la quita): un solo hueco por sesión, con el pid de quien la pone; el icono (un globo, con insignia roja y la cifra) aparece mientras el
+   proceso vive y es de la sesión, se pulsa para llevar Abubilla al frente y su pista dice los no leídos. El título de la ventana lleva «Abubilla (n)». **Arranque con la sesión, opcional**: casilla «Abrir al iniciar la sesión»
+   (`~/.config/abubilla/ajustes`); `widgets --arrancar` (que el escritorio ya lanza al entrar) mira ese fichero y solo si está marcada lanza Abubilla (un primer intento lo lanzaba siempre desde el kernel y dejó a Pluma sin memoria con 32 MB, h324: se descartó).
+10. **Interfaz**: los componentes de la libsagui (lista de salas a la izquierda, conversación con `rico_t`, caja de texto, botones, casilla), con los colores del esquema del sistema (el modo oscuro sale solo); Ctrl+Abajo/Arriba
+    cambian de sala; clic derecho sobre un mensaje: Responder, Copiar, Ver o abrir, Guardar. Textos con `_()` y catálogos `en` y `pt_BR` (`idiomas/*/abubilla.po`); ayuda en es, en y pt (`abubilla.md`, `_EN`, `_PT`).
+
+11. **Interfaz al estilo del antiguo Messenger** (pedido del mantenedor, 2026-11-28; diseño propio, sin logotipos, iconos ni gráficos ajenos). **Ventana principal de contactos**: cabecera de color con tu imagen (por ahora un cuadrado con la inicial y el punto de
+    estado; las imágenes de perfil de Matrix, `avatar_url`, quedan para después), tu nombre, **estado desplegable** (Disponible, Ausente, Ocupado, Invisible, cada uno con su color) y el **mensaje personal** editable
+    («¿En qué piensas?», Intro lo publica); buscador; lista agrupada en **Invitaciones, Favoritos, Conectados, Desconectados y Grupos** con la imagen de cada contacto, su estado de color, su mensaje personal en gris y los no leídos en una insignia;
+    un clic marca, el **doble clic abre la conversación**, el botón derecho da el menú de la fila (Abrir, Favorita, Salir). **Conversación**: cabecera con la imagen del otro y su estado/mensaje, historial en el estilo clásico **«X dice:»**,
+    «escribiendo...», barra con **Emoticonos** (selector de ocho caritas **propias**, dibujadas con primitivas; entran en el texto como `:)`, `:(`, `:D`...), **N** y **C** (negrita y cursiva alrededor de la selección), **Zumbido** y **Favorita**,
+    envío de ficheros e imágenes con **barra de progreso** (`ab_subida_pct`, la mueve la subida), y botón derecho en la cabecera: **temas de color** (el acento del sistema por defecto, azul, verde, rosa, naranja; modo oscuro por el esquema del sistema).
+    **Aviso al conectarse un contacto** (el «toast» del sistema con el canto de la abubilla) y el título/bandeja con los no leídos al recibir con la ventana sin foco.
+12. **Mapeo a Matrix**: estado -> **presencia** (`PUT /presence/{usuario}/status`: Disponible = `online`, Ausente y **Ocupado** = `unavailable`, Invisible = `offline`; Matrix solo tiene tres valores, así que «Ocupado» es local y los demás
+    te ven «Ausente»), mensaje personal -> `status_msg`, presencia de los contactos por los `m.presence` del `/sync`, **favoritos -> etiqueta `m.favourite`** de la sala (`PUT/DELETE .../tags/m.favourite`; se leen de `m.tag`), contacto de una directa
+    por `m.direct`. **Zumbido**: evento `m.room.message` con `msgtype` propio `es.saguios.abubilla.zumbido` y `body` «¡zumbido!»: otros clientes lo muestran como texto; Abubilla sacude la ventana (el contenido se desplaza a un lado y a otro), avisa y suena.
+    Se publica tu presencia al conectar. Órdenes nuevas: `/estado disponible|ausente|ocupado|invisible [mensaje]`, `/favorita`, `/zumbido`.
+13. **Lo que queda de esta interfaz (pendiente)**: **ventanas de conversación separadas** (una por contacto o sala, además de agruparlas en pestañas: pide varias ventanas con su propio estado y un reparto de eventos por ventana, hoy la ventana es una y todo
+    va en ella, con el doble clic cambiando de conversación), **imágenes de perfil reales** (descarga de `avatar_url`), **parpadeo en la barra de tareas** (hace falta una llamada al gestor de ventanas; hoy cambia el título y la bandeja), selector de
+    fuente y de color del texto, emoticonos dibujados dentro del historial (hoy van como texto) y ver el progreso de las descargas.
+
+**Fases siguientes (descritas aquí para que encajen).**
+- **Fase 2, XMPP**: otra tabla `protocolo_t` y su cuenta; sin cambios en la ventana salvo el formulario de inicio de sesión (elegir protocolo) y una columna con el nombre de la cuenta en la lista de salas.
+- **Fase 3, cifrado de extremo a extremo con `vodozemac` (Rust)**: Olm/Megolm. Entra **dentro de la tabla de Matrix**: `sincronizar` pide además `to_device`, `device_lists` y `device_one_time_keys_count`, sube las claves
+  del dispositivo (`/keys/upload`, `/keys/query`, `/keys/claim`), descifra `m.room.encrypted` antes de llamar a `cb->mensaje` y `enviar_texto`/`enviar_fichero` cifran (los adjuntos con AES-CTR y el `content.file`); las claves
+  de la sesión y de los dispositivos van al llavero (D485) y la verificación (emojis o QR) es una página nueva. Requiere el Rust de la v9 (compilación cruzada, `vodozemac` como biblioteca estática con una C-ABI mínima en `userland/terceros/`);
+  hasta entonces las salas cifradas se anuncian como ahora.
+- Pendiente de la fase 1: emojis (la fuente del sistema no los trae), hilos de conversación, reacciones, búsqueda, historial hacia atrás (`/messages`), varias cuentas a la vez y la lista de miembros.
+
+**Pruebas.** `tests/h542_abubilla.py` (partes `pc`, `consola`, `gui`) con **un servidor Matrix de mentira** en Python (`tests/h542_servidor.py`: login, `.well-known`, sync con long polling, send, media, join,
+createRoom, leave, typing, receipt, HTTPS con una autoridad de prueba) por la red de usuario de QEMU: inicio de sesión (con rechazo del certificado sin `--cacert`), token ausente del disco, historial, mensajes en vivo,
+aviso y sonido (grabado del audio de QEMU), «escribiendo», recibos, edición, formato y respuesta, imagen y fichero de ida y vuelta (hash), sala cifrada, unirse/crear/salir/invitación, corte y reconexión, cierre de sesión.
+Repetidas por si acaso: `h487`, `h522` (red del Cipó), `h485` (llavero), `h484` (sonidos).
+
+## D575. «Lince»: widget opcional con el estado de los repositorios de GitHub (propuesta, 2026-11-29; v8.5.9)
+
+**Contexto.** El mantenedor propuso RepoBar (https://github.com/steipete/RepoBar, MIT; app de la barra de menús de macOS
+en Swift: CI, issues, PR, versiones, actividad y copias locales) «como idea para construir un widget», con la condición de
+que **se pueda habilitar y deshabilitar y no sea parte del núcleo**.
+
+**Decisión (propuesta).**
+1. **Código propio**, no un port: de RepoBar solo se toma la idea (Swift y AppKit no sirven aquí). Nombre provisional
+   «Lince» (animal ibérico, «el que vigila»); el mantenedor puede cambiarlo.
+2. **Opcional y fuera del núcleo:** programa en `/apps` (como las apps de D375/D459), **desactivado de serie**. Se
+   habilita y deshabilita en Configuración; deshabilitado no arranca, no consulta la red y no aparece en la bandeja ni
+   en los widgets. El arranque con la sesión es otra casilla aparte. No añade llamadas al sistema propias: usa
+   `SIS_BANDEJA_APP` (D542) y los widgets que ya hay. Sin la app, el sistema queda igual (ninguna prueba del núcleo depende de ella).
+3. **Qué muestra:** icono de bandeja con semáforo (verde: CI bien; ámbar: en curso; rojo: falla) y número de issues y
+   PR abiertos; widget de escritorio con los repositorios fijados; menú por repositorio (issues, PR, ejecuciones de CI,
+   versiones, commits recientes, mapa de actividad; abrir en Cipó o en Archivos); copias locales con el `git` de
+   SaguiOS (rama, cambios sin commitear, adelante/atrás, worktrees) en una carpeta de proyectos elegida.
+4. **Cuenta y red:** token personal **de solo lectura** cifrado en el llavero (D485), nunca en claro en disco ni en
+   registros; API REST de GitHub por HTTPS con la libtls reentrante (D522), con verificación de certificados;
+   refresco en segundo plano en un hilo, respetando la cuota (`X-RateLimit-*`) y con el estado de la cuota visible;
+   caché en SQLite para abrir al instante y sin red.
+5. **Pruebas:** servidor de la API de mentira en el anfitrión (como `tests/h542_servidor.py`), sin tocar GitHub de verdad;
+   prueba de consola y de GUI; comprobar que deshabilitada no abre conexiones.
+
+**Pendiente.** Nombre definitivo; si se amplía a GitLab/Forgejo (el Forgejo/gitlocal del contenedor 104 sería útil).
+
+**Implementado (2026-11-29, rama `v8.5.9-lince`; prueba `tests/h575_lince.py`: pc, consola y gui en verde).** `userland/programas/lince.c`
+(un programa, varios modos: `--servicio` con icono de bandeja y refresco en un hilo, `--ventana`, `--widget` y órdenes de consola) en `/apps`,
+**deshabilitado de serie** (`/home/.config/lince/ajustes`, `habilitado=0`): deshabilitado, `--servicio` y `--refrescar` salen sin abrir
+conexiones, `widgets --arrancar` no lo lanza y `--ventana` abre Configuración; la prueba comprueba además que el servidor de mentira no
+recibe nada. Habilitar y «Abrir al iniciar la sesión» son casillas de Configuración > Escritorio > Lince (la página llama a
+`lince --habilitar` y `--arrancar-sesion`); `widgets --arrancar` solo lanza el servicio si el fichero empieza por `habilitado=1\narrancar=1`.
+API REST de GitHub por HTTPS con libtls (certificado verificado; sin la autoridad de prueba se rechaza), token de solo lectura en el llavero
+(`lince:github`, la prueba comprueba que no queda en claro en disco ni en el registro), cuota `X-RateLimit-*` (con menos de 3 peticiones
+restantes se para y se avisa; espera al reinicio), caché SQLite: el servicio escribe `trabajo.db` y publica una copia atómica `cache.db`
+que leen la ventana y el widget (el VFS de SQLite no bloquea a los lectores). Copias locales con `/apps/bin/git` (rama y archivos con
+cambios) en la carpeta elegida; «Copia local» las abre en Archivos o las clona. Un repositorio sin Actions, sin versiones o sin commits
+sigue valiendo con esa parte vacía.
+**Cambios fuera de la app, sin llamada nueva:** `SIS_BANDEJA_APP` con `op = 1` (`BANDEJA_APP_LINCE`, envoltura `bandeja_lince()`):
+segundo hueco de la bandeja en `kernel/gui/barra.c` (`IC_LIN`, cara de lince con semáforo y cifra, tooltip y clic), entrada en el menú
+Inicio > Internet, icono `arte_mini_lince` (arte.c), página `S_LINCE` de Configuración, 5 líneas en `widgets.c`, ayuda es/EN/PT y catálogos.
+**Pendiente:** ahead/behind y worktrees de las copias locales (el `git` de SaguiOS no los da), ETag/304 para no gastar cuota, GitLab/Forgejo.
+
+## D590. Arrastrar y soltar entre ventanas de programas distintos (decidido el 2026-11-29; v8.5.9, rama `v8.5.9-arrastrar`; issue #57)
+
+**Contexto.** El editor de Capibara (D536) no podía traer archivos desde «Archivos»: `arrsol` es interno a una ventana y no existía un protocolo en el gestor de
+ventanas. El mantenedor pidió un protocolo sencillo tipo XDND.
+
+**Decisión.**
+1. **Protocolo** (`SIS_ARRASTRE` 161 (160 es SIS_BANDEJA_APP de D542), `EV_ARRASTRE` 22; `kernel/inc/abi.h`). El **origen** lo inicia con `ARR_OP_INICIAR` (ventana, datos, `n | tipo << 24`) mientras
+   el botón izquierdo está pulsado y su ventana tiene la captura del ratón (en un `EV_MOVER`); el kernel comprueba que la ventana es del proceso y que el botón
+   está pulsado, copia los datos a **un búfer propio de `ARR_MAX_DATOS` = 32 KB** y desde ese momento el gestor es quien sigue el ratón (la ventana origen ya no
+   recibe movimientos). **Tipos**: `ARR_TIPO_URIS` (text/uri-list: rutas absolutas, una por línea; el kernel valida que cada línea empieza por `/` y no lleva
+   controles) y `ARR_TIPO_TEXTO` (text/plain, Latin-1).
+2. **Avisos al destino**: la ventana (solo su contenido; no widgets ni el propio origen) bajo el puntero recibe `EV_ARRASTRE` con `tecla` = `ARRF_ENTRAR`, `MOVER`
+   (solo si cambió la posición; se descarta si la cola está llena), `SALIR` y `SOLTAR`; `x`, `y` locales y `cliques` = tipo. El destino contesta con `ARR_OP_ACEPTAR`
+   (la libsagui contesta sola al `ENTRAR` si el programa declaró `arrastre_destino(1 << ARR_TIPO_*)`; un programa con zonas puede contestar en `MOVER`).
+   Junto al cursor el gestor dibuja un **aviso** (borde verde «soltar aquí», rojo «no se puede soltar aquí», gris sin destino) en lugar de un cursor de
+   prohibido: el puntero es una sola flecha dibujada en la IRQ del ratón y no se toca.
+3. **Soltar**: si el destino aceptó, recibe `SOLTAR` (y su ventana sube al frente) y lee los datos con `ARR_OP_DATOS` (solo la ventana en que se soltó, hasta el
+   siguiente arrastre); si no, recibe `SALIR`. El origen recibe `ARRF_FIN` (`cliques` 1 = entregado, 0 = cancelado o sin destino). **Esc** cancela. Si el origen se
+   cierra a mitad, el arrastre se anula.
+4. **Escritorio**: un icono de Archivos, Editor, Visor o Paint acepta rutas y abre su programa con la primera (decide el kernel, sin datos de vuelta). Soltar sobre
+   el fondo no hace nada (no hay carpeta del escritorio). La papelera de Archivos sigue siendo la entrada de su barra lateral (se llega arrastrando dentro de la misma ventana, como antes).
+5. **Libsagui**: `arrastre_iniciar`, `arrastre_datos`, `arrastre_ruta`, `arrastre_destino` (`chamadas.c`, base). **Apps**: Archivos (origen: al salir del contenido se
+   lleva lo marcado; destino: copia a la carpeta bajo el puntero), Pluma, Editor (abren archivos e insertan texto; origen de texto: arrastrar la selección fuera de la
+   ventana), Paint y Visor (abren la imagen).
+6. **Núcleo**: tocar solo el gestor de la GUI (`kernel/gui/janelas.c`, ~230 líneas, y 2 funciones en `area_trabalho.c`), sin cerrojos (todo corre en la CPU 0 con
+   interrupciones apagadas), con tamaño máximo, validación de punteros y del contenido de las rutas, y estado único (un arrastre a la vez).
+
+**Pendiente (no hecho).** Mover (en vez de copiar) con Mayús; arrastrar a Mico, Quati y el reproductor (la envoltura vale, falta cada programa); un cursor de prohibido
+propio; soltar sobre el fondo del escritorio.
+
+**Prueba.** `tests/h590_arrastrar_entre_ventanas.py` (QEMU, ratón real: un archivo de Archivos al Editor y a Paint, texto entre dos Editores, rechazo y Esc).
+
+## D581. #41 «open('w') da EEXIST»: no se reproduce en el sistema; se endurece `mkdirs` del diseñador (2026-11-29; v8.5.9)
+
+**Estado.** El `open('w')` de MicroPython (`'w'` = crear+truncar), el VFS y los sistemas de archivos (ramdisk, ext2, FAT32) no
+devuelven `EEXIST` al reabrir un fichero existente: h339 ya lo comprueba como root y como `sagui` en /tmp (RAM), /home (ext2),
+/home y /tmp en FAT32 y /tmp en ext2. No se toca el kernel. SGFS es solo el formato del ramdisk de arranque (de solo lectura): no hay
+escritura que probar.
+
+**Cambio.** El único `EEXIST` posible en el camino del diseñador era `os.mkdir` de `mkdirs()` (VisualPythonS) cuando
+`os.path.isdir` no reconoce una carpeta que existe. Ahora `mkdirs` tolera el error si la carpeta existe después; cualquier otro
+error se propaga. Prueba: la autoprueba del diseñador (`autoprueba_disenador.py`, vía h303) vuelve a guardar tres veces sobre la misma
+carpeta y fichero.
+
+## D580. #42 autocompletado de VisualPythonS: ya corregido en main (D299/D303, commit da7998b1); se verifica (2026-11-29; v8.5.9)
+
+La corrección (posición por línea/columna sin `bbox`, elisión a 60 caracteres, firma con ventanita propia) ya está en main con sus
+comprobaciones en h299 (`#42`: lista bajo la palabra, dentro del editor; firma encima de la línea). No se cambia código; esta
+versión solo la vuelve a ejecutar y deja constancia.
+
+## D582. #52 Brumacanto «se cuelga» al salir con «Guardar y salir»: era una pulsación perdida en la SDL (2026-11-29; v8.5.9)
+
+**Causa.** No era un cuelgue de salida (audio, hilos ni SDL_Quit): el juego seguía en el menú. En h444, de las dos pulsaciones
+seguidas de «abajo» del menú de pausa solo llegaba una; Intro elegía «Guardar y volver al menú» (opción 1), que guarda
+(`BRUMA_GUARDADO`) y no sale, y la prueba esperaba la terminación del proceso. En `sdl2_sagui.c`, un `EV_TECLA` de una tecla que el
+programa aún tenía como pulsada (porque con un cuadro lento por software no llegó a ver el `KEYUP`) se entregaba como
+`KEYDOWN` con `repeat=1`, y Brumacanto ignora las repeticiones.
+
+**Arreglo.** Si la tecla ya no está pulsada en el mapa del kernel, la pulsación es nueva: se da el `KEYUP` que faltaba y el
+`KEYDOWN` sale sin `repeat`. Como el mapa también puede dar el `KEYDOWN` antes que el `EV_TECLA` de la misma pulsación, se anota
+(`dup_do_mapa`) para que ese evento no lo duplique (la primera versión del arreglo lo duplicaba: una «e» de más abría la mochila). Afecta a todos los programas SDL (es lo correcto). Demostrado con h444 `saguios` seis veces seguidas con KVM (antes fallaba en la primera). Además `BRUMA_PAUSA opcion N` queda en el registro y
+h444 comprueba que se elige la opción 2, con las teclas a 0,2 s (antes 0,3-0,4 s; QEMU mantiene cada tecla 100 ms, por debajo se solapan).
+## D601. v9.0: LVM y más sistemas de archivos (propuesta)
+
+**Pedido del mantenedor (2026-11-29):** «que mi sistema operativo pudiera trabajar con LVM y además seguir avanzando con el soporte de distintos sistemas de archivos (para la v9)».
+
+- **Hoy:** FAT32, exFAT, ext2, ext3/ext4 (con diario, D326), XFS en solo lectura (D446), ISO 9660, UDF en solo lectura, CDDA, SGFS, ramfs y la capa de superposición.
+- **LVM2:** se leen los metadatos de texto de LVM (cabecera `LABELONE`, área de metadatos del PV, la última versión del VG). Cada volumen lógico se ve como un dispositivo de bloques más (`discos.c`), y sobre él se monta lo que lleve. Primero los LV lineales, en lectura y escritura. Después striped, instantáneas y thin, en solo lectura. Al final, crear y ampliar VG y LV desde Discos y el instalador.
+- **Sistemas de archivos:** escritura de XFS (`docs/xfs.md`); NTFS, primero en lectura y después en escritura; Btrfs, HFS+ y SquashFS en solo lectura.
+- **Pruebas:** con imágenes sintéticas hechas en el PC (`lvcreate` sobre ficheros, `mkfs.*`), nunca con discos de máquinas reales.
+- **Pendiente de decidir** (Discusión #12): el orden de los sistemas de archivos, si LVM entra en la v9.0 o en una v9.x, y si hace falta escribir en NTFS.
+**Ampliación (2026-11-29): botón «Descargar los datos originales del juego» dentro del SaguiOS.** A petición del mantenedor, el lanzador de Cube
+(`userland/terceros/cube/plataforma/`) ofrece bajar los datos originales sin salir del sistema. Los datos siguen sin ir a git ni a las imágenes
+públicas: se bajan **a petición de la persona, para su uso propio**, de la web original, igual que `tools/cube_datos.sh`.
+1. **Dónde está el botón.** En la ventana «Cube: faltan los datos» (no hay ningún juego) y en una ventana de oferta que sale cuando solo está el
+   paquete libre (`CubeLibre`): «Jugar con el paquete libre», «Descargar los datos originales del juego», «Cerrar». Con `cube --descargar` se abre
+   directamente la ventana de descarga.
+2. **La ventana** (`descarga_cube.c`) dice que los datos son de sus autores, con condiciones propias (muchos solo uso no comercial) y que no se
+   distribuyen con SaguiOS; da la URL exacta (`https://sourceforge.net/projects/cube/files/cube/2005_08_29/cube_2005_08_29_unix.tar.gz/download`,
+   el paquete de agosto de 2005 del proyecto «cube» de SourceForge), la web `https://cubeengine.com/`, el tamaño (30 412 318 bytes, unos 29 MB) y la
+   suma SHA-256 exigida (`f531fdeaa30e5af430b1c9c8eaeb44c92e349490d6235261368049e3915720c4`, la de `tools/cube_datos.sh`); barra de progreso,
+   Cancelar y el resultado (Jugar / Reintentar / Cerrar).
+3. **Cómo baja.** Con `/bin/wget` del sistema (HTTPS con la TLS de la libtls y el almacén de certificados; sigue las redirecciones de SourceForge)
+   a un temporal oculto en la partición de juegos (`/jogos/.Cube-descarga.tar.gz`); la barra sale del tamaño del archivo. Después, SHA-256 (la de la
+   libtls) y, solo si coincide, `gzip_descomprimir` + `tar_proximo` de la libsagui en una carpeta oculta (`/jogos/.Cube-descarga`), con las mismas
+   carpetas que copia `cube_datos.sh` (`data`, `packages`, `docs`, `demos`, `readme.html`, `autoexec.cfg`), rutas confinadas (sin `..` ni nada
+   fuera de esa lista) y, entera, `renomear` a `/jogos/Cube`. Si ya existe `/jogos/Cube` no se pisa (error claro antes de bajar nada).
+4. **Nunca a medias.** Sin red, certificado no válido, error del servidor, suma que no cuadra, disco lleno, paquete corrupto o Cancelar: se borran
+   el temporal y la carpeta a medias y se da un mensaje claro. Necesita memoria para el tar descomprimido entero (unos 70 MB entre el archivo y su
+   contenido durante la instalación).
+5. **No rompe el paquete libre.** `CubeLibre` sigue igual; el lanzador prefiere la carpeta con `packages/base/metl3.cgz` (la de los datos de 2005).
+6. **Solo para pruebas** (marcadas así en el código): `--descarga-url`, `--descarga-suma`, `--descarga-tam`, `--descarga-cacert` y `--descarga-auto`
+   cambian el origen; `h543b` los usa con un servidor HTTPS local y un paquete **sintético** (nunca los datos reales).
+7. **Textos** en español con catálogos `en` y `pt_BR` (`idiomas/*/cube.po`; la extracción de `tools/extraer_textos.py` ahora recorre
+   `userland/terceros/cube/plataforma`) y la ayuda de Cube al día. El binario enlaza `userland/libtls/sha256.o`.
+**Ampliación v8.5.9.1 (2026-11-29): la oferta sale solo la primera vez.** Con solo el paquete libre, la ventana «Jugar con el paquete libre / Descargar... / Cerrar» se abre únicamente la primera vez: se anota con un archivo vacío `.oferta_vista` en la carpeta del paquete libre (la partición de juegos es de lectura y escritura) y, si ahí no se puede escribir, en `/tmp/cube_oferta_vista` (no vuelve a molestar en esa sesión). El botón sigue a mano: entrada «Cube: descargar los datos originales» en Inicio > Juegos (`cube --descargar`, catálogos `en` y `pt_BR` en `kernel.po`) y `cube --descargar`. La ventana «faltan los datos» no cambia. Además, el subtest `virgl` de `h543_cube` se salta solo si el QEMU no puede abrir una pantalla con GL (`qemu.tem_gl()`), no por el texto del error.
+**Pruebas:** `tests/h543b_cube_descarga.py` (`fuentes`, `saguios`): oferta con el paquete libre, aviso y datos de la ventana, suma mala, sin red,
+Cancelar y descarga correcta con redirección; capturas `docs/capturas/H543-5` a `H543-11`.
+
+## D602. La partición de juegos es mayor por defecto (mantenedor, 2026-11-29)
+
+**Decisión.** `SAGUI-JOGOS` (`/jogos`) crece por defecto:
+
+- **Instalador:** 4096 MB (`JOGOS_INSTALAR_MB`; antes 800). Siguen los límites de D228/D379: como mucho la mitad de lo que queda tras `/apps` (o lo que quede si se conserva `/home`) y nunca menos del mínimo; el tamaño se puede elegir a mano en el paso «Tamaños» y con `--jogos-mb`.
+- **Imágenes persistentes, la de particiones y las variantes:** 2253 MB (`JOGOS_MB`, `gerar_versao.sh`; antes 800). `saguios.img` y sus hermanas siguen con «la justa» (`JOGOS_IMG_MB=0`).
+- **Imagen privada:** `PRIV_JOGOS_MB` = 4096 MB (antes 2048).
+
+**Por qué.** Con el `input_share` completo (Tzar, AoE, C&C, Quake...) los juegos ocupan unos 3,2 GB y 800 MB no daban para casi nada. Las imágenes comprimidas apenas crecen, porque el ext2 vacío se comprime muy bien; en disco real el espacio es barato. Los valores históricos de 800 MB en el ROADMAP y en decisiones anteriores no se tocan.
+
+## D604. Varios adaptadores Wi-Fi y de red a la vez, con prioridad y de forma segura (decidido el 2026-11-29; v8.5.9, rama `v8.5.9-wifi-multi`, `trabajador-opus`)
+
+**Contexto.** Pedido del mantenedor: en el Fujitsu U7411, con el pincho USB AIC8800 (D499) enchufado, la Intel AX201 interna
+(D516) ni se encendía: `kernel/rede/wifi.c` tenía un único estado global y `wifi_pci_iniciar` salía si ya había pincho. Para
+probar la Intel había que quitar el pincho y perder el SSH de depuración. La D445 ya había hecho las varias interfaces de la pila
+IP (estado, DHCP y ARP por interfaz, ruta por defecto por métrica); faltaba el Wi-Fi, guardar la prioridad y verlo todo junto.
+Requisito explícito: el pincho de uso diario del mantenedor (Comfast CF-WU810N, RTL8188EU) no puede dejar de funcionar.
+
+**Decisión.**
+1. **Estado por adaptador** (`wifi_ad_t` en `wifi.c`, hasta `WIFI_MAX_ADAPTADORES` = 4): todo lo que era global (el chip, el
+   estado, la lista de redes, la conexión con su suplicante, sus claves y sus contadores de repetición, la SAE, la 802.11w, las
+   contramedidas de TKIP, las colas con la pila, los búferes de trabajo que antes eran `static` dentro de las funciones) es un
+   campo. El cambio es **mecánico**: cada función empieza con `W = wa_atual()` (el adaptador de la tarea que corre) y `global`
+   pasa a `W->global`; las funciones del camino de datos del RTL8188EU (arranque, firmware, búsqueda, conexión, WPA2, datos,
+   reconexión) son las de antes salvo eso, y `h604 fuentes` lo comprueba función a función contra `fe20bb1a`.
+2. **Una tarea por adaptador** (`wifi`, `wifi1`...), con su adaptador como argumento: uno lento (la carga del firmware del AIC,
+   que espera hasta 60 s a la raíz, D515; una búsqueda; un SAE) no frena a los demás. Lo que no corre en una tarea «wifi» (la
+   llamada al sistema, la pila IP, el USB al enumerar, la bandeja) elige el adaptador explícitamente; las funciones de `placa_t`
+   no llevan contexto (D445), así que cada hueco tiene las suyas (`WL_HUECO`). Fuera de una tarea, `wa_atual()` da un adaptador
+   vacío (estado «sin adaptador»), nunca NULL.
+3. **Un adaptador por driver**: los drivers siguen siendo de una tarjeta (búferes estáticos, funciones sin contexto), así que
+   `wifi_multi_logica.h` agrupa por driver (`WM_GRUPO_R88E` para RTL8188EU y RTL8188CU/8192CU, RT28, AIC, PCI) y un segundo
+   adaptador del mismo grupo se anota y no se usa. El hueco de un adaptador que vuelve (el AIC tras cargar el firmware, un
+   pincho desenchufado y enchufado) es el que dejó: conserva su `wlanN` y su tarea. Los huecos y su memoria no se liberan nunca
+   (la pila IP y la bandeja pueden tener aún el puntero).
+4. **Lo compartido entre tareas**: los búferes estáticos de `kernel/lib/wpa.c` (MIC del EAPOL, GTK descifrada), el del BIP de
+   `wpa_cifra.c` y las tablas que la P-256 calcula la primera vez se usan con un cerrojo (`trava_cripto`, `CRIPTO(...)`); las
+   tablas del AES se calculan en el sitio con los mismos valores (carrera inocua). Las colas con la pila van con las
+   interrupciones apagadas, como antes.
+5. **Una interfaz por adaptador** (`wlan<hueco>`, D445): su MAC, su DHCP, su IP y sus estadísticas. Los nombres siguen el hueco
+   (el primero que aparece es `wlan0`; en el U7411 con el pincho al arrancar, el AIC es `wlan0` y la Intel `wlan1`). `REDE_IFS`
+   pasa de 4 a 6 (`INFO_INTERFACES` da hasta 8 con `wg0` y `lo`; cada programa pide las que le caben).
+6. **Prioridad guardada**: `rede.conf` (`/etc/rede.conf` con la configuración de la máquina separada, D371; si no,
+   `/home/.config/rede.conf` de la sesión; el kernel lee `/etc` y, si no está, la de la sesión, porque el kernel y la libsagui
+   no siempre ven igual si la configuración está separada), `metrica <MAC o nombre> <0-9999>`, por MAC porque los nombres Wi-Fi dependen del orden de
+   aparición. La escriben `ifconfig IFAZ metric N` y Configuración > Red > Interfaces (libsagui `maquina_rede_metrica`); la tarea
+   «rede» la relee cada 5 s durante 3 min desde que aparece una interfaz o toma dirección (las Wi-Fi llegan tarde y `/etc` puede llegar después)
+   y la aplica a las que no se cambiaron a mano en la sesión. La ruta por defecto y el DNS siguen siendo los de la interfaz de
+   mejor métrica con enlace (D445, ahora con `rota_logica.h`, que prueba el anfitrión); las demás quedan de respaldo.
+7. **Adaptador principal** (el de `wifi` sin `-i`, la bandeja e infopc): el conectado; si no, el listo; si no, el de mejor
+   métrica; a igualdad, el hueco menor. Con un solo adaptador, el de siempre. `SIS_WIFI` recibe el nombre de la interfaz en el
+   4.º argumento (0 = el principal: lo compilado antes sigue igual) y gana `WIFI_ADAPTADORES` (libre, como la lista de
+   Bluetooth).
+8. **Seguridad**: no hay reenvío ni puente entre interfaces (no existe el código; un paquete para otra red que entra por una
+   interfaz se descarta, `h604 qemu` lo comprueba); el bloqueo DNS (D218) está en la pila, que es una para todas (no hay
+   cortafuegos de paquetes en el kernel: el que llegue irá en la pila y valdrá igual para todas las interfaces). Las
+   redes recordadas pueden ligarse a un adaptador (`if=<MAC>` en `wifi.conf`, `wifi conectar --ligar`, `wifi ligar SSID
+   wlanN|todos`) o valer para cualquiera; una que vale para cualquiera no se repite en un segundo adaptador si otro ya está en
+   ella; y **un adaptador nuevo no se conecta solo a una red abierta**: solo los que la persona ya usó a mano (líneas `adaptador
+   <MAC>` que añade `wifi` al conectar). Con un solo adaptador y un `wifi.conf` de antes (sin esas líneas), todo como antes. El
+   modo avión (D403) desconecta todos.
+9. **El Intel iwlwifi** se sigue activando con `iwlwifi 1|2|3` en `wifi-desempenho.conf` (D516), ya sin depender de que no haya
+   pincho; sin el ajuste ocupa su hueco en estado «falló» con el aviso de cómo activarlo (se ve en `wifi adaptadores`). El
+   protocolo con su firmware no se toca.
+
+**Interfaz.** `wifi adaptadores` (interfaz, chip, MAC, prioridad, estado, el principal marcado); `wifi -i wlanN
+buscar|conectar|desconectar|estado`; la ventana de redes pasa de un adaptador a otro con un botón (solo si hay más de uno). La
+bandeja: con más de una interfaz (cable, cada Wi-Fi, la VPN), el panel de red las lista con su estado, su red o SSID, su señal y su
+IP, la principal resaltada, y un botón por fila (Desconectar / Redes... para cada Wi-Fi, Renovar IP para el cable, VPN... para
+`wg0`) y «Ventana de red...»; con una sola, lo de siempre (el icono Wi-Fi abre la ventana de redes). Configuración > Red >
+Interfaces (`configuracion --ventana interfaces`): una tarjeta por interfaz con estado, IP/máscara/puerta/DNS, MAC, tasa, bytes,
+prioridad con -/+ y «Preferir esta», Renovar IP y Activar/Desactivar; la VPN con su par, su último saludo, su tráfico y si lleva la
+ruta por defecto; se refresca cada segundo.
+
+**Límites.** QEMU no emula ningún adaptador Wi-Fi: lo de dos Wi-Fi a la vez está probado en el anfitrión (las decisiones) y en las
+fuentes (el cambio mecánico), no en hardware; la prueba en el U7411 (AIC + Intel) la hace el coordinador. Dos pinchos del mismo
+driver no funcionan a la vez. El nombre de una Wi-Fi depende del orden de aparición (la prioridad, por eso, va por MAC). La captura
+de la ventana no lleva VPN (simularla pide el demonio de WireGuard con un servidor).
+
+**Pruebas.** `tests/h604_multi_wifi.py` (nueva): anfitrión (`tests/recursos/wifi_multi_anfitriao.c`, ASan/UBSan: huecos con el
+Comfast solo y con un segundo adaptador simulado, principal, redes recordadas, ruta por métrica, `rede.conf` y basura), fuentes,
+QEMU con e1000 + RTL8139 (la segunda en una red que hace la prueba por un socket UDP de QEMU: IP de las dos, ruta por defecto,
+`set_link`, sin reenvío, `wifi adaptadores`, `rede.conf` guardado y aplicado tras reiniciar) y la GUI con capturas
+(`H604-1-bandeja-varias-interfaces`, `H604-2-red-interfaces`, `H604-3-wifi-dos-adaptadores`, datos sintéticos).
+
+## D605. El firmware que entra en las imágenes se comprueba (h605) y se rehace el ramdisk si cambia (decidido el 2026-11-29; v8.5.9, rama `v8.5.9-firmware`)
+
+**Qué pasó.** Una imagen de depuración salió sin el firmware del AIC8800 ni del Intel: `build/ramdisk.sgfs` venía de un `make INPUT_SHARE=` y `make` lo dio por al día, porque los ficheros de firmware eran más antiguos que el ramdisk. Nadie lo notó hasta que el pincho no funcionó en el portátil.
+
+**Decisión.**
+- **Sello del firmware** (`build/firmware.lista`, lo escribe `tools/firmware_lista.py`): ruta, tamaño y SHA-256 de `firmware/` y `$(INPUT_SHARE)/firmware`, más `INPUT_SHARE` y `SEM_FIRMWARE`. Se reescribe solo si cambia y el ramdisk depende de él, así que cambiar `INPUT_SHARE` o el conjunto de ficheros rehace el ramdisk aunque las fechas digan lo contrario (con `INPUT_SHARE=` primero y sin él después se mete el firmware sin borrar nada a mano).
+- **h605** (`tests/h605_firmware.py`): `fuentes` saca de `kernel/` todos los nombres de firmware que piden los drivers (literales y patrones radeon/ar3k/ibt) y exige que cada uno esté en `firmware/` o en un guion de descarga, con su licencia; un nombre nuevo sin catalogar falla. Lista blanca justificada (opcionales `rtl_bt/*_config.bin`, `.hcd` de Broadcom). `imagen RUTA` (imagen, `ramdisk.sgfs` o carpeta; `--publica` para las públicas) exige todo en `/lib/firmware`, con el SHA-256 de la fuente, y marca como crítico `rtl8188eufw.bin`, el del AIC8800 y el de Intel. Sin `INPUT_SHARE` la parte privada se salta con aviso.
+- **Enganche:** `gerar_versao.sh` comprueba el ramdisk y cada `saguios*.img` antes de entregar y **falla** si falta firmware (privada: todo; pública: lo de git; `sem-firmware`: nada); por ahí pasan `priv_variantes` y `debug_variantes`. Las imágenes con SAGUI-RAIZ en ext2 no se abren: se comprueba el ramdisk, que es el mismo árbol (aviso). `make firmware-comprobar` lo hace a mano.
+- **Firmware de futuro** (`tools/firmware_futuro.sh`, `docs/wifi-firmware-futuro.md`): MT7601U, MT7612U, MT7921, AR9271/AR7010, RTL8192EU/8188FU/8723BU/8821AU/8812AU/8822BU/8821CU e Intel AX200/AX211 de linux-firmware (commit y SHA-256 fijos), solo redistribuible, solo en las privadas, para que el día que haya driver ya esté. Filas en `docs/terceros.md`.
+
+**Límites.** No se abre el ext2 de SAGUI-RAIZ ni las imágenes `.xz`. El sello hace hashes de unos 9 MB en cada `make` (décimas de segundo). El firmware de futuro suma unos 4,5 MB al ramdisk de las privadas.
+
+## D608. 2D por el SDMA en las Radeon GCN 1.1 y 1.2, Carrizo primero (v8.5.9r2, rama `v8.5.9r2-gcn12`, `especialista-drivers`, EXPERIMENTAL)
+
+**Contexto (2026-12-02, autorizado por el mantenedor):** adelantar a una r2 de la v8.5.9 el 2D de las Radeon GCN 1.1
+(Sea Islands/CIK) y 1.2 (Volcanic Islands/VI), previsto para la v11 (mejora 110). Primera máquina: **HP EliteBook 745 G3**
+(AMD PRO A8-8600B, APU **Carrizo**, Radeon R6, `1002:9874`, DCE 11, SDMA v3, arranque UEFI con GOP). Después, Kaveri y
+Kabini (CIK, SDMA v2) y las dedicadas Bonaire/Hawaii (R7 260, R9 290/390) y Tonga/Fiji. **Sin probar en hardware** (QEMU
+no emula ninguna Radeon). La D360 dejó GCN 1.1+ solo con diagnóstico por dos motivos: el microcódigo del SDMA se leería
+antes de que exista el sistema de archivos, y en VI el Linux de hoy solo lo carga por el SMU.
+
+**Decisión:**
+
+1. **Driver nuevo `acel_gcn_sdma` (`kernel/dispositivos/acel_gcn_sdma.c`) y lógica pura aparte (`gcn_sdma.c`,
+   `gcn_sdma.h`)**; `acel_gcn.c` (GCN 1.0, D360) no cambia. La lista exacta de modelos sigue en `gcn_dma.c`, ahora con un
+   campo de familia (`GCN_FAM_*`) y con las **APU**: 22 Kaveri, 16 Kabini, 16 Mullins, 5 Carrizo y 1 Stoney (de
+   `amdgpu_drv.c`), con el número de controladores de pantalla de `dce_v8_0.c`/`dce_v11_0.c`. En la tabla de la capa común,
+   Bonaire, Hawaii, Tonga y Fiji pasan a `acel_gcn_sdma` y se añaden cinco filas de APU; **Polaris, Vega M y Vega se quedan
+   en `acel_gcn` solo con el diagnóstico** («el 2D por la GPU queda para la v11»). Topaz/Iceland (sin pantalla) y Raven no
+   entran. Modo de forzarlo: el de las Radeon (`--acel2d=radeon`).
+2. **El microcódigo, del ramdisk y sin esperar al VFS:** el SGFS del ramdisk ya está en memoria cuando arranca el 2D
+   (`info_boot.ramdisk_inicio`), así que el driver lo valida y busca `/lib/firmware/amdgpu/<familia>_sdma.bin` directamente
+   (`sgfs_iniciar` es idempotente: no se vuelve a sumar la imagen). Así no hace falta el arranque diferido de la D360 y
+   `acel2d encender` funciona igual. Los archivos son los de **linux-firmware 20241110** (`firmware/amdgpu/`,
+   `LICENSE.amdgpu.txt`, `tools/firmware_amdgpu.sh` con sus SHA-256; fuera con `SEM_FIRMWARE=1`; `docs/terceros.md`):
+   el SDMA 0 de las nueve familias y el SDMA 1 de Carrizo (mismos bytes, para la r3). **Antes de tocar la tarjeta** se
+   comprueba la cabecera (`common_firmware_header` + `sdma_firmware_header_v1_0`: tamaño total igual al archivo, cabecera
+   1.x, IP del SDMA 2 en CIK y 3 en VI, microcódigo de palabras enteras y dentro del archivo) y que **tamaño y CRC-32 son
+   los de linux-firmware** (tabla en `gcn_sdma.c`); uno distinto no se carga. El `crc32` de la cabecera de AMD no es el de
+   zlib y amdgpu no lo mira: solo va al log.
+3. **Carga directa** por `SDMA0_UCODE_ADDR` = 0, las palabras por `SDMA0_UCODE_DATA` y `SDMA0_UCODE_ADDR` = versión, con el
+   F32 parado (HALT): es `cik_sdma_load_microcode` (Linux 6.6, la vía oficial en CIK) y `sdma_v3_0_load_microcode` (Linux
+   4.13, la vía de VI con `amdgpu.fw_load_type=0`; el Linux de hoy la quitó y deja la carga al SMU). **En las APU el SMU
+   es del firmware de la placa (no hay `*_smc.bin`) y no se toca**; el riesgo de la D360 («dejar la tarjeta sin relojes»)
+   era de arrancar el SMU de una dedicada, que aquí tampoco se hace. Si el F32 no acepta la carga directa (hipótesis por
+   confirmar, sobre todo en Tonga/Fiji), la prueba del anillo no pasa y se queda la CPU con el motivo.
+4. **Anillo** como `sdma_v3_0_gfx_resume` / `cik_sdma_gfx_resume`: los registros por VMID del VMID 0
+   (`SDMA0_GFX_VIRTUAL_ADDR`, `APE1_CNTL`) a 0 con `SRBM_GFX_CNTL` (y vuelta a como estaba), temporizadores de semáforos a
+   0, 64 KB de anillo (`RB_SIZE` 14), punteros a 0, puntero de lectura escrito por el motor en nuestra página de control
+   (`RPTR_WRITEBACK`, como amdgpu; si no llega y el registro sí se mueve, se usa el registro, como radeon sin
+   «writeback»), base de 40 bits, **sin doorbell** (VI: `DOORBELL.ENABLE` = 0; el puntero de escritura va por
+   `SDMA0_GFX_RB_WPTR`) y sin sondeo del puntero (`WPTR_POLL_CNTL.ENABLE` = 0), **sin interrupciones** (TRAP, semáforos,
+   CTXEMPTY, FROZEN e IB_PREEMPT apagados en `SDMA0_CNTL`; el bit 1, que en VI es ATC_L1, no se toca) y sin cambio de
+   contexto automático; NOP hasta 16 palabras (`align_mask` 0xf). **Valores «golden»:** `SDMA0_CHICKEN_BITS` en Carrizo,
+   Tonga y Fiji y el bit 8 de `SDMA0_GFX_IB_CNTL` en VI; `SDMA0_CLK_CTRL` y `SDMA0_POWER_CNTL` **solo se leen** (relojes y
+   energía como los dejó la BIOS: forzados es más seguro que con el «clock gating» que pondría amdgpu). Al apagar: anillo e
+   IB apagados, F32 en HALT (como `sdma_v3_0_enable(false)`), espera con plazo a `SRBM_STATUS2.SDMA_BUSY` y todos los
+   registros tocados como estaban. El SDMA 1 no se toca.
+5. **Paquetes** (`gcn_sdma.c`, iguales en v2 y v3): COPY lineal de 7 palabras con la cuenta en bytes (como mucho
+   0x1FFFE0, lo menor de CIK y VI), **CONSTANT_FILL de 5 palabras con `FILLSIZE` = 2** (palabras de 32 bits:
+   `SDMA_CONSTANT_FILL_EXTRA_SIZE(2)` de `cikd.h`, lo que usa Mesa; amdgpu lo deja en 0 = bytes porque solo borra a 0),
+   WRITE (5) y FENCE (4). Los rectángulos se reparten con `r600_dma_pacotes.c` (copias) y `gcn_preencher_ret` (rellenos),
+   como en SI.
+6. **GART/VM: VMID 0 con la memoria virtual apagada y solo direcciones del MC dentro de la «VRAM»** (`MC_VM_FB_LOCATION`).
+   Es la forma más simple que funciona para lo que hace el 2D: todo (pantalla, zona de prueba, anillo, página de control con
+   la valla, la prueba y el puntero de lectura, fila del color y zona de paso) vive detrás de la pantalla en la memoria del
+   VBE/GOP, dentro de la VRAM del MC, de `CONFIG_MEMSIZE`, de los primeros 64 MB del BAR 0 y sin cruzar 4 GB del MC. En las
+   APU esa «VRAM» es **memoria robada** de la RAM del PC: el MC la ve en `MC_VM_FB_LOCATION` (y la traduce con
+   `MC_VM_FB_OFFSET`, que solo va al log) y la CPU por el BAR 0 a través del HDP, igual que en una dedicada. No se programa
+   la GART ni la TLB L1 (estado del MC compartido con la pantalla y el HDP). Si `VM_CONTEXT0_CNTL` está encendido, no se
+   arriesga. **Plan B** si la prueba del anillo dice «no lee el anillo» con `L1_TLB_CNTL` sin el bit 0: programar la TLB L1
+   como `gmc_v8_0_gart_enable` (`ENABLE_L1_TLB`, `SYSTEM_ACCESS_MODE` 3, apertura del sistema sobre la VRAM) sin encender
+   contextos, guardando y reponiendo los valores.
+7. **Bus maestro:** en las dedicadas se apaga mientras el SDMA es nuestro (como la revisión de la D360: todo es VRAM y una
+   dirección mala no puede salir a la RAM del PC). **En las APU se deja como estaba**: la pantalla y la memoria robada van
+   por el bus del sistema y apagarlo podría dejar la pantalla negra; la protección es que todas las direcciones están
+   comprobadas dentro de la VRAM del MC.
+8. **Seguridad y apagado:** nada se escribe antes de comprobar el modelo exacto, la familia, el microcódigo, los BAR (BAR 0
+   con la pantalla y BAR 5 de MMIO, por debajo de 4 GB), que el MMIO responde, qué controlador de pantalla (DCE 8/10/11,
+   modo de mosaico de 4 bits) muestra la pantalla del VBE/GOP, las zonas, el cursor por hardware, que el SDMA responde (no
+   lee todo unos), que la memoria virtual está apagada, que el SDMA no está retenido en reinicio (`SRBM_SOFT_RESET`, solo
+   se lee), que su anillo está apagado y que no está ocupado. Toda espera con plazo (TSC). **Apagado de serie hasta pasar la
+   autoprueba completa** de la capa común (ninguna en «confirmadas»), y el vigilante (D244) vuelve a la CPU en sesión.
+   **Interruptores:** `kconfig sdma_gcn=si|no` (hueco 21, bit 7 de `CAB_ACEL_OPC`, `mkimagem.py --sin-sdma-gcn`; con «no»
+   el driver sale antes de leer el microcódigo o tocar la tarjeta); en Configuración > Aceleración gráfica, la casilla «2D
+   por el SDMA de esta Radeon GCN (al reiniciar)», que solo sale con una de esas tarjetas (`info_acel2d_t.gcn_sdma`); y los
+   de siempre: «2D por la GPU: Desactivado», `--sin-acel2d`, Mayús al arrancar y `acel2d apagar`.
+9. **Registro para la prueba real** (`dmesg | grep gcnsdma`): familia, modelo, APU o dedicada, DCE y SDMA; microcódigo
+   (ruta, bytes, cabecera, IP, versión, funciones, CRC-32 y si es el de linux-firmware); BAR; `CONFIG_MEMSIZE`, HDP, VRAM
+   del MC, `MC_VM_FB_OFFSET`, `VM_CONTEXT0_CNTL`, `L1_TLB_CNTL`, apertura del sistema; cada controlador de pantalla; el SDMA
+   antes (F32, anillo, IB, CNTL, STATUS, CHICKEN, CLK, POWER, TILING, VERSION); la carga (palabras y µs); el anillo
+   encendido; **las cuatro pruebas del motor, una por una con su tiempo** (escribir, valla, CONSTANT_FILL de 32 bits y
+   COPY lineal) y qué puntero de lectura se usa; después, las líneas de siempre de la capa común (autoprueba completa y
+   «velocidad: … GPU x us, CPU y us»). `acel2d probar --detalle` añade cuatro líneas `gcnsdma detalle`; `infopc --informe`
+   dice que la tarjeta va por este driver.
+
+**Alternativas descartadas:** (a) *arranque diferido del 2D tras montar el VFS* (lo que pedía la D360): más cambios en la
+capa común para nada, porque el ramdisk ya está en memoria; (b) *carga por el SMU* (lo de Linux 6.6 en VI): en Carrizo
+pasa por el «job» de carga del SMU de la placa con una tabla de microcódigos en memoria de la GPU (GART), y en las
+dedicadas por arrancar el SMU con su firmware: mucho más riesgo para el primer paso; queda como plan C si la carga directa
+no la acepta el F32; (c) *meter CIK/VI en `acel_gcn.c`*: mezcla dos motores y dos formatos de paquete y rompería la
+revisión ya hecha de SI; (d) *GART de verdad (VMID 0 con tabla de páginas) para usar la RAM del sistema*: no hace falta para
+copiar y rellenar dentro de la pantalla; es de la r3.
+
+**Pruebas:** `tests/h607_gcn_sdma.py` (`fuentes`: tabla, familias, firmware y licencia, reglas de seguridad, interruptores
+y documentos; `unidad`: `tests/gcn_sdma_unidad.c` en el PC: paquetes campo a campo con las macros de Linux, cabecera del
+microcódigo con los archivos de verdad y copias estropeadas, detección por PCI, controladores de DCE 8/10/11 y un **SDMA de
+software** que lee el anillo, decodifica y ejecuta COPY/CONSTANT_FILL/WRITE/FENCE sobre una VRAM de 40 bits copiando en
+cualquier orden dentro de cada paquete: los rectángulos dan lo mismo que la CPU; `std`: en QEMU nada cambia, `kconfig`
+lista `sdma_gcn` y `--sin-sdma-gcn` la deja en «no»). Siguen pasando h362 (D360, actualizada a la lista con APU), h161,
+h81, h83 y h355.
+
+**Qué probar en el HP EliteBook 745 G3:** `docs/gpus.md`, «GCN 1.1-1.2 por el SDMA (D608…)».
+
+### Revisión (`depurador-drivers`, 2026-12-02, sin hardware: código frente a amdgpu)
+
+Revisado contra `sdma_v3_0.c` (Linux 4.13 y 6.6), `cik_sdma.c`, `vi.c`, `gmc_v8_0.c`, `amdgpu_ucode.c`, `vid.h`, `cikd.h`,
+`tonga_sdma_pkt_open.h` y los registros de `oss_2_0`/`oss_3_0`, `gmc_8_1`, `dce_8_0`/`dce_11_0`:
+
+- **Bien, sin cambios:** todas las direcciones de registro (SDMA 0, SRBM, MC, HDP, DCE 8/10/11 y sus desplazamientos por
+  controlador); el orden de `sdma_v3_0_gfx_resume`/`cik_sdma_gfx_resume` y la carga por `SDMA0_UCODE_ADDR/DATA` igual que
+  `sdma_v3_0_load_microcode`/`cik_sdma_load_microcode` (versión escrita al final en `UCODE_ADDR`); los «golden» del SDMA
+  (`cz_golden_settings_a11`, `stoney_…`, `tonga_…`, `fiji_…`); paquetes COPY (7), WRITE (5), FENCE (4) y CONSTANT_FILL (5)
+  con FILLSIZE = 2 en los bits 31:30 (lo de Mesa `si_sdma_clear_buffer`, `CIK_SDMA_PACKET(CONSTANT_FILL, 0, 0x8000)`; amdgpu
+  pone 0 porque solo borra a 0), y además el driver lo prueba y, si no da, rellena copiando una fila; `RPTR_WRITEBACK` en
+  bytes (`>> 2`) con vuelta al registro si no llega; la lista de PCI ID (la de `amdgpu_drv.c`: Carrizo 9870/9874-9877,
+  Stoney 98E4, Kaveri, Kabini, Mullins) y que un ID de la fila que no está en la lista exacta sale antes de tocar nada.
+- **Carga del microcódigo en Carrizo sin el SMU:** Linux 6.6 carga el SDMA de Carrizo/Stoney por el SMU (`cz_smumgr.c`),
+  pero amdgpu tuvo la carga directa para esas APU (4.2-4.10 con `smc_load_fw=0`; 4.11-4.13 `amdgpu_ucode_get_load_type`
+  devuelve `AMDGPU_FW_LOAD_DIRECT` con `fw_load_type=0`). Se mantiene la directa. No se puede verificar leyendo (amdgpu no
+  lee nunca `UCODE_DATA`): la verifica la prueba del anillo; si falla, el motor vuelve a HALT con sus registros como
+  estaban y copia la CPU. El plan C (por el SMU) sigue siendo el de arriba.
+- **Fallo encontrado (bloqueante por UEFI):** sin bloque VBE la capa común pone `t->memoria = pitch × alto`, así que el
+  anillo y la zona de paso «no cabían» nunca: en el 745 G3 por UEFI el driver no habría llegado ni a cargar el microcódigo.
+  Ahora, sin memoria del VBE, se usa `CONFIG_MEMSIZE` menos 1 MB (la zona reservada de la VBIOS/SMU va al final,
+  `amdgpu_atombios_allocate_fb_scratch`), con el tope de siempre de 64 MB desde el principio del BAR 0. La D360 (GCN 1.0,
+  `acel_gcn.c`) tiene la misma cuenta: por UEFI tampoco arranca (queda para su propia revisión).
+- **Bus maestro en las APU:** el SDMA llega a la memoria robada por el MC (Garlic), no por el bus PCI, así que no debería
+  hacer falta; pero si el firmware lo dejó apagado y la prueba del anillo no ve ni la primera escritura, ahora se para el
+  motor, se enciende (`pci_set_master`, como `amdgpu_device_init`) y se repite una vez. No se enciende de entrada para no
+  despertar ningún DMA que el firmware hubiera dejado a medias.
+- **`L1_TLB_CNTL` heredado y VMID 0 sin VM:** no se toca (sale en el registro y en `--detalle`); con el contexto 0
+  apagado el MC traduce el VMID 0 a físico dentro de `MC_VM_FB_LOCATION`, y todo lo que toca el SDMA está ahí dentro (se
+  comprueba). Si la prueba 1 falla con `RPTR` avanzado («lee el anillo pero su escritura no se ve»), es la pista para el
+  plan B de la TLB.
+- **Que nunca se cuelgue:** toda espera con plazo de TSC (250 ms por prueba, 50 ms al parar), la carga es un bucle de
+  2592 escrituras en Carrizo (1050 en CIK); un fallo en cualquier paso devuelve el motivo, la capa común llama a `g_desligar` (HALT y registros
+  como estaban) y deja el registro de órdenes del PCI como estaba.
+- **h387 I** (fallo aparte, no del microcódigo): al reinstalar conservando la /home de la disposición D388 el instalador
+  pedía 3 MB de EBR delante de ella en vez de 2 y no cabía nunca (fallaba igual en otras ramas). Corregido en
+  `instalar.c`; además la raíz nueva se ajusta al hueco si no cabe por poco (lo que ocupa + ¼ + 32 MB como mínimo).
+
+### Revisión de velocidad (`depurador-drivers`, 2026-12-03, con el registro del 745 G3)
+
+**Lo medido** (`20261203-1045`, UEFI, 1366x768, 512 MB robados, TSC 1597 MHz): las cuatro pruebas y la autoprueba
+completa, bien; `velocidad: 8 copias de 1358x44: GPU 896 us, CPU 339 us` y se queda la CPU (la regla es GPU > 1,5 × CPU).
+La autoprueba completa (176 órdenes) tardó 51 ms.
+
+**Causa más probable: el envío, no el motor.** La medida copia 8 veces un rectángulo de 1358x44 bajado 2 filas y 4
+columnas: como no es de ancho completo, `r600_copiar_ret` lo parte en una COPY lineal **por fila**: 44 × 8 = **352
+paquetes** de 5432 bytes. Por cada paquete, `pacote()` → `reservar()` → `livre()` → `ler_ctrl()` hacía un vaciado del
+HDP (escritura **y lectura** de un registro) y una lectura **sin caché** de la página de control por el BAR 0 (que en la
+APU pasa por el HDP hasta la memoria robada), y después 7 escrituras **UC** en el anillo (estaba mapeado con PCD|PWT).
+896 us / 352 = **2,5 us por paquete**, justo lo que cuestan dos viajes de ida y vuelta sin caché y siete escrituras
+serializadas en una Excavator a 1,6 GHz (la prueba 1, escribir + sondeo, ya tardó 5 us). Los 1,9 MB copiados en 896 us
+serían 2,1 GB/s; el motor no se llegaba a medir aparte. Otras causas, por orden: (2) el ancho de banda real del SDMA
+sobre la memoria robada (lee y escribe la misma DRAM, 3,8 MB de tráfico, compartida con la pantalla y la CPU), que se
+mide ahora; (3) relojes bajos: con el arranque UEFI y sin driver, la SCLK es la del arranque (el SMU no se toca); (4)
+**no** es el «clock gating» del SDMA: `CLK_CTRL ff000100` tiene los 8 `SOFT_OVERRIDE` (31:24) a 1, es decir, relojes
+forzados encendidos, y `POWER_CNTL 3c900` lleva `MEM_POWER_OVERRIDE` (bit 8): sin «light sleep» (amdgpu los quita para
+ahorrar, `sdma_v3_0_update_sdma_medium_grain_clock_gating`/`…_light_sleep`); (5) **no** es la coherencia: el SDMA va
+por el MC (Garlic) a la memoria robada, que la CPU solo ve por el BAR 0 en WC, sin «snoop» ni cachés de la CPU por
+medio. **La medida de la CPU es justa:** escribe el rectángulo desde un búfer en caché a la pantalla por WC (lo que hace
+el sistema sin acelerador; mover el búfer de atrás lo hace la CPU en los dos casos), a 5,6 GB/s (WC medido 4866 MB/s).
+Lo único favorable a la CPU es que la medida espera a la GPU (el envío es asíncrono y en uso real se solapa).
+
+**Cambios (sin tocar la capa común ni relojes, energía o SMU):**
+1. **El puntero de lectura no se relee en cada paquete:** `livre_anel` guarda lo libre que ya se sabe (cota por abajo:
+   el motor solo avanza), `emitir` lo descuenta y solo se relee el puntero cuando no basta (con 64 KB de anillo, casi
+   nunca). Como amdgpu, que reserva con `amdgpu_ring_alloc` contra `ring->max_dw` sin leer el `rptr` por paquete.
+2. **El anillo en WC** (entrada 1 de la PAT, la de `wc.c`; solo si `wc_ativo()` por la PAT), en una ventana aparte; la
+   página de control y la fila del color siguen sin caché (la CPU lee lo que escribe el motor). `hdp_vaciar` hace
+   `SFENCE` antes del `LOCK` y de la escritura en `HDP_MEM_COHERENCY_FLUSH`, y ese vaciado sigue antes de
+   `SDMA0_GFX_RB_WPTR` (`submeter`). Si con el anillo en WC fallan las pruebas, se para el motor y se repite una vez con
+   el anillo en UC (como antes).
+3. **COPY_LINEAR_SUB_WINDOW** (op 1, sub 4, 13 palabras): un rectángulo en un paquete. Formato de radeonsi para
+   GFX7/8 (Mesa 25.2, `src/gallium/drivers/radeonsi/si_sdma_copy_image.c`, rama «Linear -> linear sub-window copy»:
+   pitch − 1 en 29:16, VI con ancho − 1 y alto − 1, CIK sin restar; Mesa es MIT; radv usa 13 bits de desplazamiento,
+   pero su comentario dice que no comprobó las versiones anteriores a la 4.0 y radeonsi es el que corre en VI). `gcn_copiar_ret_janela` (en
+   `gcn_sdma.c`): un paquete si origen y destino no se tocan; si se tocan en filas distintas, franjas de |dy − oy|
+   filas (cada una sin solape, en el orden de la D246: la medida de la capa común pasa de 44 a 22 paquetes por copia y
+   un arrastre de ventana sin solape, a 1); en la misma fila, por la zona de paso (2 paquetes y 2 barreras por franja).
+   **Solo se usa tras la prueba 5:** copia 3x2 de una rejilla de 8x4 a otra en la página de control y comprueba que
+   todo lo demás hasta la palabra 512 sigue a 0 (un pitch con otro desplazamiento o un tamaño sin restar 1 escribe
+   dentro de la página y se ve). Si no da, las copias siguen fila a fila sin soltar la GPU.
+4. **Registro para la próxima imagen:** `prueba 5, COPY_LINEAR_SUB_WINDOW: …`; dos líneas `gcnsdma: medida:` tras las
+   pruebas (en la zona de paso, que aún no usa nadie): ns por palabra escrita en el anillo y si es WC o UC, coste de leer
+   el puntero en memoria y un registro, una valla sola, MB/s de una COPY y un CONSTANT_FILL de 2 MB, y 44 filas de 5432
+   bytes fila a fila y en una subventana, cada una con el **envío** (CPU) aparte del **total** (hasta la valla); y
+   `gcnsdma: cuentas (…)` en `acel2d probar --detalle` y al apagar: copias y rellenos con sus KB, paquetes, tiempo de
+   envío, espera de la valla y lecturas del puntero.
+
+**Pruebas:** h607 `unidad`: el paquete campo a campo frente a lo que emite radeonsi (VI y CIK) y sus límites; el SDMA
+de software ejecuta la subventana (comprueba que origen y destino de un paquete no se tocan y copia en cualquier
+orden) y las 1200 copias al azar dan lo mismo que memmove también por subventanas; cuántos paquetes salen (1 sin
+solape, 22 para 44 filas bajadas o subidas 2, por la zona de paso en la misma fila). h607 `fuentes`: reserva sin leer
+el puntero, SFENCE antes del vaciado, WC solo con la PAT y vuelta a UC, prueba 5 antes de usarla, medida y cuentas, y
+que nada toca relojes, energía ni el SMU. **Sin probar en el 745 G3** (no se copia ningún kernel al portátil sin el
+mantenedor).
+
+**Segunda prueba en el 745 G3 (`20261203-prueba1`, commit c1c9be70).** Prueba 5 bien (la subventana se usa) y anillo
+en WC, pero `velocidad: GPU 813-825 us, CPU 494-504 us` (dos veces, al arrancar y con `acel2d encender`). Cuentas al
+apagar: 138 copias (12 063 KB), 46 rellenos (4117 KB), 3445 paquetes, **envío 3053 us, espera de la valla 8829 us en 64
+esperas, 2 lecturas del puntero**. Lectura:
+- **El envío ya no es el problema** (de ~2,5 us por paquete a <1 us, y 2 lecturas del puntero en vez de una por
+  paquete). Los ~140 us por espera **no son latencia de la valla**: son el motor aún copiando lo que se le mandó (la
+  espera empieza nada más enviar). Las pruebas 2-5, con el motor vacío, terminan en 4-12 us con valla incluida.
+- En la medida de la capa común el SDMA mueve 1,9 MB (22 subventanas de 2 filas por copia, 176 en total) en ~815 us:
+  **~2,3 GB/s de copia (4,6 GB/s de lectura más escritura)**; en las cuentas, unos 16 MB en ~12 ms. Es el ritmo del
+  motor sobre la memoria robada en el estado de arranque (SCLK y reloj de la memoria del Northbridge que dejó la
+  BIOS). Queda por separar si es ancho de banda (reloj) o coste por paquete (subventanas de solo 2 filas): para eso
+  está la medida.
+- **La línea `medida` no salía** porque la COPY grande era de 2 MB y `SDMA_MAX_BYTES` es 2 MB − 32: `sdma_pkt_copiar`
+  devolvía 0, `pacote` fallaba y `medir_motor` volvía sin decir nada. Ahora es de 1 MB y cada salida antes de tiempo
+  deja `medida: se deja a medias en …`. Se añade la valla sola (media de 8, en ns) y la forma exacta de la medida
+  común (44 filas bajadas 2 filas y 4 columnas, en franjas) frente a una subventana de 44 filas y a 44 COPY lineales:
+  si las franjas tardan mucho más que la subventana entera, el coste es por paquete y compensa pasar las copias con
+  solape vertical pequeño por la zona de paso con una valla y `POLL_REGMEM` dentro del motor (como
+  `sdma_v3_0_ring_emit_pipeline_sync`), sin ida y vuelta a la CPU; si tardan lo mismo, es el reloj (SMU, abajo).
+- **La CPU no es estable entre arranques** (339 us en el primero, 494-504 en los dos de este): la medida de la CPU es
+  escritura por WC a la memoria robada a través del BAR 0, limitada por el camino de la memoria y no por la frecuencia
+  de la CPU (el TSC es invariante a 1,6 GHz y el driver de frecuencia aún no ha arrancado cuando se mide). La
+  comparación de la capa común (`comparar_velocidade`, todas las tarjetas) **se repite ahora 3 veces alternando GPU y
+  CPU y vale la mejor de cada una**; las tres salen en la línea `velocidad: … (la mejor de 3: GPU a/b/c, CPU d/e/f)`.
+  h161 sigue pasando (en QEMU: `GPU 48/53/51, CPU 92/89/88`).
+
+**Tercera prueba (`20261203-prueba2`, a028c9ae) y modo mixto.** Medida: anillo WC 2 ns por palabra; leer el
+puntero en memoria 1552 ns, un registro 401 ns; valla sola 10,6 us; **COPY de 1 MB a 4418 MB/s, CONSTANT_FILL de 1 MB
+a 8704 MB/s**; 44 filas: 66 us fila a fila (3602 MB/s), 68 us en una subventana (3513 MB/s), 112 us en 23 franjas de
+2 filas (2131 MB/s). `velocidad: GPU 810 us, CPU 340 us (la mejor de 3: GPU 823/819/810, CPU 340/380/342)`; en otro
+arranque, CPU 343/345/343. Lectura: el envío ya no cuenta (1-2 us); **el motor copia como mucho a ~4,4 GB/s** (lee y
+escribe la misma DRAM) y por debajo de la CPU por WC (~5,6 GB/s), así que **en copias gana la CPU con estos relojes**;
+las franjas por solape cuestan 1,7 veces una subventana (coste por paquete, ~2 us cada una); los **rellenos, que solo
+escriben, van a 8,7 GB/s**. Los 500 us de CPU de la segunda prueba eran de ese arranque: con 3 rondas sale estable.
+
+**La valla sola (10,6 us).** Es una ida y vuelta completa: vaciado del HDP (escritura y lectura de registro, ~0,4 us),
+el puntero de escritura, que el F32 (parado en su bucle de espera, sin doorbell ni sondeo) vea el registro y lea 16
+palabras del anillo por el MC, escriba la valla en la memoria robada y que la CPU la vea: cada vuelta del sondeo cuesta
+~1,5 us (invalidar el HDP y una lectura sin caché por el BAR 0), así que la granularidad es de 1,5 us. Las pruebas 2-5
+(4-12 us) son lo mismo. La medida la parte ahora en dos: cuándo el registro del puntero de lectura llega al de
+escritura (el motor ya leyó el anillo) y cuándo ve la CPU la valla, con las vueltas del sondeo. Pesa poco en la medida
+de copias (8 copias, una espera al final), pero en uso real hay una espera por orden (`video_mover` espera tras cada
+copia): ~10 us por orden es lo que justifica `min_pixeis` (4096).
+
+**Modo mixto (pedido del coordinador, 2026-12-03).** `kernel/inc/acel_modo.h` (lógica pura, probada en el PC):
+`acel_decidir_modo(us_gpu, us_cpu, volcado, rellenos, us_rel)` = GPU si las copias no son más de 1,5 veces la CPU
+(lo de siempre: **en las tarjetas donde la GPU gana no cambia nada, ni se miden los rellenos**); si no, volcado
+(D434) si el driver lo tiene; si no, **rellenos por la GPU** si se midieron y la GPU no tarda más que la CPU; si no,
+CPU. Los rellenos se miden en la capa común (`medir_rellenos`) solo en ese caso: el mismo rectángulo y las mismas 8
+vueltas que las copias, 3 rondas, la mejor. La CPU sin acelerador, para un relleno, hace lo mismo que para una copia
+(rellenar el búfer de atrás, igual en los dos modos, y escribir el rectángulo en la pantalla), así que se compara con
+su número de la medida de copias; la línea lo dice: `velocidad de los rellenos: 8 de 1358x44: GPU x us, CPU y us
+(escribir el rectangulo en la pantalla, lo mismo que en una copia): ganan los de la GPU (la mejor de 3: …)`. Elegido,
+sale `[ACEL2D] activo: …: modo mixto, rellenos por la GPU (x us) y copias por la CPU (GPU … us, CPU … us)`. En ese modo
+`acel_copiar` devuelve false y `acel2d_ativo()` es false (el resto del sistema copia por la CPU, como sin acelerador);
+`acel2d_modo_mixto()` lo miran solo `video_retangulo` (rellenos de 64x64 o más: el búfer de atrás por la CPU y la
+pantalla por la GPU, sin marcar la zona, y la zona del cursor marcada si la GPU lo tapó) y `video_rolar` (la franja la
+sube la CPU y la línea nueva va por `video_retangulo`). El vigilante y `acel2d apagar/encender` siguen igual.
+**Alcance real:** hoy los rellenos de la pantalla son pocos (terminal del kernel y desplazamiento de texto; la GUI
+compone en el búfer de atrás y presenta copiando), así que en el 745 G3 la ganancia es pequeña hasta que el compositor
+(D610) rellene en la pantalla. Pruebas: h607 (`unidad`: la decisión con los números del 745 G3 y los límites; `fuentes`:
+dónde se mide y quién usa el modo) y, para comprobar que nada cambia donde la GPU gana, h161, h362, h226, h286, h348,
+h361, h434 y h532.
+
+**La regla «GPU más lenta → CPU» y un modo mixto (pendiente de los números de la próxima imagen).** Hoy la capa común
+mide un solo caso (copias de 1358x44 con solape). Con el envío arreglado puede que el SDMA gane ya; si no, lo que dirá
+la línea `medida` es en qué gana: (a) los **rellenos** grandes (CONSTANT_FILL solo escribe: la mitad de tráfico que una
+copia, y la CPU también escribe por WC), (b) las **copias grandes sin solape** (arrastre de ventanas: una subventana),
+(c) el **desplazamiento a ancho completo** (`r600_copiar_ret`/franjas: pocos paquetes muy grandes). Propuesta para
+entonces, siempre con la autoprueba común decidiendo si los píxeles cuadran: que `comparar_velocidade` mida también un
+relleno grande y una copia sin solape, y que la capa común admita un modo «rellenos por la GPU, copias por la CPU»
+(un indicador como `copias_cpu` de la D434, pero solo para las copias), y que en los motores asíncronos se compare
+también el tiempo de envío (lo que la CPU deja de hacer) y no solo hasta la valla. Afecta a todos los drivers: se hace
+con datos y su propia prueba, no a ciegas.
+
+**Subir relojes (SMU de Carrizo): descrito, no hecho.** amdgpu (Linux 4.x `cz_dpm.c`/`cz_smumgr.c`, después
+`smu8_hwmgr.c`/`smu8_smumgr.c`, MIT) habla con el SMU por mensajes: espera a que `SMU_MP1_SRBM2P_RESP_0` no sea 0, lo
+pone a 0, deja el argumento en `SMU_MP1_SRBM2P_ARG_0`, el mensaje en `SMU_MP1_SRBM2P_MSG_0` y sondea `RESP_0`. Para fijar
+la SCLK alta manda `PPSMC_MSG_SetSclkSoftMin`/`SetSclkHardMin` con el **índice** del nivel; la tabla de niveles se la
+pide al SMU con un «job» que la escribe en un búfer de la GPU (`smu8_download_pptable_settings`), lo que pide GART o, al
+menos, un búfer en la VRAM preparado como el de amdgpu. Riesgos: el SMU de la APU es el de toda la pastilla (límites de
+potencia y temperatura del paquete compartidos con la CPU), un mensaje fuera de secuencia puede dejarlo sin responder
+(solo se arregla apagando), y para leer la SCLK actual hay que escribir el índice de `SMC_IND_INDEX`. **No es viable sin
+riesgo ahora:** primero la medida dirá si el motor está limitado; si lo está, la r3 (que ya necesita GART) puede pedir
+la tabla y subir solo el mínimo de SCLK, con vuelta atrás. El «clock gating» del SDMA ya está forzado encendido.
+
+**3D del 745 G3 (SaguiGL por software, de pasada).** Hoy el cuadro del 3D por software se pinta en la RAM y la CPU lo
+escribe en la pantalla por WC (≈4,9 GB/s: un cuadro de 1366x768 son ~0,9 ms), así que el volcado no es el cuello aquí;
+el de las D451/D457 era **leer** la VRAM, que el 3D por software no hace. El SDMA no puede leer la RAM del sistema sin
+GART (r3), así que un volcado por SDMA del cuadro tampoco es posible aún. Idea para la r3 (anotada, sin hacer): en una
+APU la memoria robada es RAM normal (`MC_VM_FB_OFFSET 280` → física `0xA0000000`): la CPU podría mapearla
+**directamente** (no por el BAR 0) en WB y leerla con caché, invalidando con `CLFLUSH` lo que haya escrito la GPU
+(Garlic no hace «snoop»): eso quitaría el cuello de leer la VRAM en las APU cuando el 3D vaya por la GPU.
+
+### Siguiente paso: r3 (plan, solo después de confirmar la r2 en el 745 G3)
+
+Pedido del mantenedor (2026-12-02): **v8.5.9r3 = aceleración completa en GCN 1.1-1.2**. No se implementa ahora. Fases:
+
+1. **Pantalla nativa por DCE 8/11** (modo y resolución propios, sin VESA/GOP): leer los modos del EDID por el DDC/AUX del
+   DCE, programar PLL, CRTC, escalador y codificador (eDP/HDMI/DP: en Carrizo el panel del 745 G3 es eDP) con las tablas
+   de la BIOS de vídeo (ATOM, el intérprete de `kernel/terceros/mit/atom/`, ya usado por la energía D399) y la superficie
+   en la VRAM; fallback a la pantalla del GOP si algo no cuadra. Referencias: `dce_v8_0.c`, `dce_v11_0.c`,
+   `amdgpu_atombios_crtc.c`, `atombios_encoders.c`.
+2. **Anillo GFX con su microcódigo** (PFP/ME/CE, MEC para cómputo y RLC; `carrizo_pfp.bin`, `_me`, `_ce`, `_mec`,
+   `_mec2`, `_rlc`; en CIK `kaveri_*`/`bonaire_*`): carga directa como en `gfx_v7_0.c` (CIK) y, en VI, la de Linux 4.13 o la
+   del SMU de Carrizo; GART con VMID 0 y tabla de páginas (`gmc_v7_0`/`gmc_v8_0` `gart_enable`), golden registers de GFX,
+   `gb_addr_config` y prueba del anillo con `SCRATCH_REG`.
+3. **3D de SaguiGL 2.0 por la GPU** como en la X1400 y la HD 4500: backend `gpu3d` de GCN (sombreadores en la ISA de GCN
+   desde la RI común, D491/D518), vallas, vuelta del cuadro por el SDMA o CP_DMA.
+
+**Qué deja hecho la r2 para no rehacerse:**
+- **Cargador de microcódigo genérico:** `gcn_fw_analisar` lee cualquier `common_firmware_header` 1.x (el de PFP/ME/CE/MEC/
+  RLC es el mismo con otra cola: `gfx_firmware_header_v1_0`, `rlc_firmware_header_v2_0`); la lectura del ramdisk
+  (`firmware_ramdisk`) y la tabla de tamaño + CRC-32 de linux-firmware sirven tal cual añadiendo filas y archivos
+  (`tools/firmware_amdgpu.sh`). La carga por puerto (`ADDR`/`DATA`) es el mismo patrón que la del CP.
+- **Familias** (`gcn_sdma_familia_t`): dce, APU, IP y nombre de archivo por familia; la r3 añade los nombres de GFX/RLC.
+- **Memoria:** las comprobaciones de VRAM del MC de 40 bits, `MC_VM_FB_OFFSET`, la apertura del sistema y `L1_TLB_CNTL`
+  ya salen en el log de la r2: con un informe del 745 G3 se sabe qué deja la BIOS y si el plan B de la TLB hace falta antes
+  de escribir la GART. La GART de la r3 debe ser **una por tarjeta, compartida por todos los anillos** (SDMA 0/1, GFX,
+  cómputo), con el VMID 0 y la misma tabla, guardando y reponiendo el estado del MC al apagar como hace la r2 con el SDMA.
+- **Anillos:** el patrón de la r2 (página de control con valla, prueba y puntero de lectura; NOP hasta la alineación;
+  vaciar el HDP antes del puntero de escritura e invalidarlo antes de leer; plazos por TSC; vigilante) vale para el GFX
+  y para el SDMA 1, que la r3 puede usar para la vuelta del cuadro y el volcado (D387) mientras el GFX dibuja.
+- **Pantalla:** los desplazamientos de DCE 8/10/11 y la comprobación de qué controlador muestra el framebuffer
+  (`gcn_sdma_crtc_desloc`, `gcn_sdma_crtc_mostra`) son el punto de partida de la pantalla nativa.
+
+## D609. v8.5.9r4: aceleración opcional por CPUID (propuesta, mantenedor 2026-12-03)
+
+**Contexto.** El HP EliteBook 745 G3 (Excavator) y las máquinas de 2010 en adelante tienen SSE4.1/4.2, AES-NI, PCLMULQDQ y, algunas, AVX2, FMA, F16C y BMI2, que SaguiOS no aprovecha salvo SSE2 y el AVX2 del motor de IA (D381). El mantenedor pide aprovecharlas en una r4, después de la r2 y la r3 de GCN, **sin perder la compatibilidad con el resto**.
+
+**Decisión (propuesta).**
+1. **Compatibilidad:** el sistema sigue compilado para i686. Solo las funciones rápidas llevan `__attribute__((target("sse4.2" | "aes,pclmul" | "sse4.1" | "avx2,fma")))`; se elige la ruta una vez, por la CPUID, y la normal queda para las CPU sin la extensión. Cada extensión se puede apagar con `kconfig` y en el modo rescate (como `avx=no`).
+2. **Detección:** AES-NI, PCLMULQDQ, BMI2, SSE4a y F16C en `kernel/arch/fpu.c`, visibles en `lscpu` e `infopc`.
+3. **CRC32c con SSE4.2** en `kernel/lib/crc32c.c` (ext4, jbd2, XFS).
+4. **AES-NI y PCLMULQDQ** en el TLS y el SSH (AES-GCM; comprobar antes qué cifrados negocian).
+5. **SaguiGL por CPU:** SSE4.1, SSSE3, AVX2 y FMA en el rasterizado, la mezcla, la profundidad y las texturas; F16C para texturas de 16 bits.
+6. **No:** SSE4a (solo AMD, casi sin uso). BMI2 solo donde se mida ganancia (`PDEP`/`PEXT` microcodificadas en AMD anteriores a Zen 3).
+
+**Foco: el 3D (mantenedor, 2026-12-03: «sobre todo mejorar el 3D, que a pesar de tener aceleración por GPU se sigue viendo lento»).** Lo medido hasta ahora (D451, D457, `docs/gpu3d.md`) dice que, con la GPU, el SIMD de la CPU es solo una parte:
+- **Volver el cuadro a la RAM en ventana:** la CPU lee la VRAM a ~9 MB/s (245 ms por cuadro en la X1400). Se arregla sin SIMD: que la GPU copie el cuadro a la RAM por DMA/GART (D391, hoy solo en la X1400) o, mejor, que el compositor componga la ventana 3D en la VRAM sin traerla.
+- **Trabajo de CPU del programa:** los picos de 410-470 ms de Brumacanto al hacer la malla de un trozo; van a hilos en los otros núcleos (SMP) y ahí sí ayudan SSE4.1/AVX2/FMA.
+- **Rellenar píxeles** en GPU antiguas al 100 % de escala: la escala de dibujo (D451) y menos sobredibujo (orden de delante a atrás, descarte por profundidad).
+- **La frecuencia:** en P1 los fps caen a la mitad (dv7); comprobar los estados P en cada máquina.
+- **Fase 0 de la r4: medir** con `SAGUI_GL_PERFIL=1` en la máquina y el programa que se ven lentos, y atacar primero lo que más pese. El SIMD de SaguiGL (punto 5) queda para la ruta por CPU, las transformaciones sin v3 y lo que la medida señale.
+
+**Prueba.** Una prueba nueva (número por reservar en Synco) que compara bit a bit la ruta rápida y la normal (CRC, bytes cifrados, píxeles) en QEMU con `-cpu pentium2`, `core2duo` y la del anfitrión con KVM; `glmark2-es2` y `saguimark` antes y después. En hardware: 745 G3 y L850 (rutas rápidas), Amilo (ruta normal).
+
+## D610. v8.5.9r5: revisar, optimizar y modernizar el sistema de ventanas (propuesta, mantenedor 2026-12-03)
+
+**Pedido.** «Examina cómo va nuestro sistema de ventanas para que lo optimices y modernices; sobre todo, busca mejor rendimiento.»
+
+**Hoy** (`kernel/gui/janelas.c`): el compositor corre en el kernel, recompone por rectángulos (`gui_redesenhar`) en un búfer de atrás, se salta lo que tapa la ventana más alta que cubre el recorte (D042), y el 2D de la GPU (D387 y siguientes) copia y rellena donde hay driver. Varias acciones redibujan la pantalla entera (cambios de tema, iconos del escritorio, D268), y el 3D en ventana vuelve a la RAM por la CPU (D451).
+
+**Plan (propuesta).**
+1. **Fase 0, medir** antes de tocar: tiempo por recomposición y bytes copiados, al mover, redimensionar, desplazar, abrir menús, con muchas ventanas y con el 3D en ventana; en QEMU y en el Amilo, el dv7, el L850 y el 745 G3. Una prueba con números (por reservar en Synco) para no volver atrás.
+2. **Candidatos**, por orden de lo que diga la medida: zonas dañadas más finas y unidas (no redibujar la pantalla entera); búfer propio por ventana y composición por la GPU donde haya 2D (y las ventanas 3D compuestas en la VRAM, sin volver a la RAM: enlaza con la r4, D609); mover ventanas con copias de la GPU; menos trabajo en el gestor con las interrupciones apagadas; sincronía con el refresco para quitar parpadeos y desgarros.
+**Revisión de `janelas.c` (2026-12-03, comprobada en el código de main 7320b411).** Primeros candidatos, todos confirmados:
+- **Zona sucia única:** `gui_redesenhar()` y `video_marcar()` (video.c) unen todo en un rectángulo; dos cambios en esquinas opuestas recomponen y copian casi la pantalla. Cambio: lista fija de 8-16 rectángulos, recortados y fusionados cuando la unión añade poca área, también en la presentación.
+- **Arrastre con la GPU:** `mover_com_gpu()` llama a `gui_mostrar()` por cada franja (hoy obligado por la zona única: unirlas cubriría el destino) y después a `video_mostrar()`; el gestor trata cada paquete del ratón, así que con varios movimientos en cola mueve varias veces por vuelta. Cambio: con la lista de rectángulos, componer las franjas y presentarlas juntas tras el blit; aplicar solo el último movimiento consecutivo del arrastre sin alterar el orden de pulsaciones, sueltas y rueda.
+- **`sis_atualizar_janela()`** compone y presenta en cada llamada, también con la ventana minimizada. Cambio: no hacer nada si está minimizada y agrupar las actualizaciones normales hasta la siguiente vuelta del gestor, con una vía inmediata para lo que necesite la pantalla al día (captura).
+- **Marcos:** `gui_mostrar()` dibuja el marco de todas las ventanas desde la primera visible aunque no toquen el recorte (el recorte lo hace `sup_*`, pero el degradado del título hace una llamada por columna). `redesenhar_contorno()` invalida el rectángulo entero al redimensionar. Cambio: saltar las ventanas fuera del recorte, solo las columnas visibles del degradado e invalidar solo las bandas del contorno viejo y del nuevo.
+
+**Modo «cristal» al estilo Aero (pedido del mantenedor, 2026-12-03), opcional, encima de lo anterior.** El 2D de nuestras GPU solo copia y rellena (sin mezcla alfa ni desenfoque), así que se hace por niveles y se elige solo según la máquina:
+- **Nivel 1, en todas (CPU):** barras de título y barra de tareas translúcidas que dejan ver el **fondo de escritorio desenfocado**, calculado una vez al cambiar el fondo o el tamaño y guardado (como Mica de Windows 11); sombras suaves de las ventanas con una máscara alfa precalculada en 9 trozos, mezcladas con SSE2 solo en las franjas del borde. Coste casi nulo por cuadro.
+- **Nivel 2, con 3D (X1400, HD 4500, Intel Gen9, GCN tras la r3):** cristal de verdad, con el desenfoque de las ventanas de detrás, por la GPU (texturas y mezcla del motor 3D, gpu3d), y animaciones al abrir, minimizar y en Alt+Tab con miniaturas vivas. Necesita el búfer propio por ventana compuesto por la GPU (punto 2).
+- **Sin 3D ni SSE2, o con la máquina justa:** el aspecto de siempre. Casilla en Configuración > Apariencia (Automático / Cristal / Clásico) y un esquema nuevo en `aparencia.c` (D428).
+- Se mide como el resto: el modo cristal no puede hacer más lenta la recomposición en el nivel 1 más de un pequeño margen fijado en la prueba.
+
+3. **Compatibilidad:** la ABI de las llamadas de ventanas no cambia; todo con la ruta por CPU de siempre cuando no hay 2D, y apagable.
+
+
+## D611. Driver bge de la Ethernet Broadcom BCM5762 del HP EliteBook 745 G3 (2026-12-03)
+
+**Contexto.** El HP EliteBook 745 G3 (AMD PRO A8-8600B, UEFI) tiene una Broadcom NetXtreme BCM5762 (PCI
+`14e4:1687`, rev 10) y SaguiOS la daba como «Sin driver». El mantenedor autorizó un driver (especialista
+Opus alto, revisión de `depurador-drivers`).
+
+**Decisión.** `kernel/rede/bge.c` + `kernel/rede/bge_logica.h` (parte pura, probada en el anfitrión por `h608`),
+**código propio con licencia GPL-3.0-only**. Se consultaron solo como referencia, para los registros, los valores
+y el orden de las secuencias, el `tg3` de Linux (GPL-2.0-only) y el `bge(4)` de FreeBSD (BSD con la cláusula de
+publicidad de Bill Paul); **no se copió código de ninguno** ni hay nada en `kernel/terceros/`, así que la variante
+`SEM_GPL=1` y la auditoría `h81` no cambian.
+
+1. **Solo la 14e4:1687** y solo si el chip id es del ASIC `0x5762` (por el registro de producto `0xF4`, como en
+   las 5717/5762: `MISC_HOST_CTRL` da `0x0F`). La 5725/5727 (mismo silicio) quedan fuera hasta que alguien pueda
+   probarlas.
+2. **Experimental** (D200): al arrancar solo se detecta, **leyendo** (MAC de la BIOS, `GRC_MODE`, `MAC_MODE`, firma
+   y estado del APE), sin escribir nada; se enciende con `ifconfig eth0 experimental`.
+3. **Por sondeo, sin interrupciones.** El 745 G3 no da línea INTx (IRQ 255) y SaguiOS no tiene MSI para la red:
+   interrupción de la tarjeta enmascarada (`MISC_HOST_CTRL` y el buzón 0), INTx desactivado en el comando PCI, y la
+   pila la consulta a cada tic (100 Hz), como las tarjetas sin IRQ. El bloque de estado se sigue escribiendo con la
+   interrupción enmascarada (el modo «polling» de FreeBSD lo usa así); si aun así no se moviera en 2 s, el driver
+   pasa a leer los índices por registro (`HCC_RET_PROD0`, `HCC_SND_CONS0`) y lo dice en `[BGE]`.
+4. **Sin firmware externo.** La 5762 arranca con el código de su NVRAM: tras el reinicio del núcleo se espera a que
+   niegue la palabra mágica en la SRAM (`0xB50`, como mucho 1 s, medido con el TSC). No hace falta nada de
+   `linux-firmware` (eso es para TSO en chips viejos y para las 57766).
+5. **APE (firmware de gestión DASH/NC-SI).** Se mapea el BAR 2; sus cerrojos (petición `0x8400`, concesión `0x8420`,
+   bit `0x1000` de la función 0) se usan **solo si su firmware está listo** (firma «APE!» y estado `READY`, como
+   FreeBSD): GRC durante el reinicio, PHY0 en cada acceso MDIO; plazos de 10 ms y, si no llega, se revoca la
+   petición y se sigue. Se le avisa del arranque del driver (evento `STATE_START`, latido apagado). `MAC_MODE`
+   conserva los bits `APE_TX/RX` y `GRC_MODE` los del canal `B2HRX/HTX2B`, para no cortar la gestión. Al rendirse
+   tras 3 reinicios, el driver deja de usar la tarjeta **sin tocar el MAC**.
+6. **Reinicio** al estilo de la familia: motores parados en el orden de las referencias, palabra mágica en la SRAM,
+   cerrojo de la NVRAM (SWARB) y del APE, `FASTBOOT_PC = 0`, `GRC_MISC_CFG` con `CORE_RESET` sin reentrenar el
+   PCIe, 100 ms sin tocar los registros, comprobación del id PCI, `MISC_HOST_CTRL`/`PCISTATE`/comando restaurados,
+   árbitro de memoria y espera del firmware.
+7. **Erratas de la 5762 aplicadas:** `RDMA_RSRVCTRL_REG2` (margen de envío 320 B, marcas 1,5 K, arreglo del
+   desbordamiento de la FIFO), `LSO_CRPTEN_CTRL2` con ráfagas de 4 KB, reloj del MAC forzado en el CPMU
+   (`0x3628` bit 13: si no, el envío se cuelga a 10/100), `RX_MODE` con `IPV4_FRAG_FIX`, `TX_MODE` con `MBUF_FIX`
+   y los campos jumbo/cuenta atrás conservados, `GRC_MODE` con `IRQ_ON_FLOW_ATTN`, y la lectura máxima PCIe
+   (MRRS) limitada a 2048 bytes (problema conocido de placas AMD con esta tarjeta), sin «relaxed ordering» ni
+   «no snoop».
+8. **Anillos** (todo en memoria baja, `memfisica_alocar*`, por debajo de 4 GB): estándar de recepción de 512 con
+   128 búferes de 1536 bytes, retorno de 1024 (los tamaños de `bge(4)` para la 5762), envío de 512 en la memoria
+   del PC con 64 búferes; bloque de estado de 32 bytes. Sin jumbo, sin sumas por hardware, sin LSO.
+9. **PHY** (dirección 1, MDIO a mano a 500 kHz, sin sondeo automático): **no se reinicia** (el ajuste del DSP lo
+   deja el firmware); se anuncian 10/100/1000 en los dos dúplex sin pausa y se reinicia la autonegociación. Velocidad
+   y dúplex del registro auxiliar de Broadcom (`0x19`) y, si no dice nada, de lo común con el otro lado (802.3).
+   `MAC_MODE` pasa a GMII o MII según la velocidad. EEE no se toca.
+10. **MAC**: la del buzón de la SRAM (firma «HK»), si no la de los registros que dejó la BIOS, si no una local
+    inventada `02:53:47:...`.
+11. **Vigilante:** errores de los motores DMA, envío atascado 5 s, tramas de otro anillo o con índice imposible →
+    reinicio completo (como mucho 3; después el driver se apaga).
+
+**Diagnóstico.** Una línea `[BGE]` por paso (tabla en `docs/red.md`), `ifconfig eth0` con el diagnóstico completo
+y la línea de `infopc` («experimental, driver bge (BCM5762)»).
+
+**Pruebas.** `tests/h608_red_bge.py`: `anfitriao` (84 comprobaciones de `bge_logica.h` con `-Wall -Wextra
+-Werror`), `fuentes` (enganche en `rede.c`, `infopc`, código propio sin avisos de tg3/if_bge, la detección no
+escribe), `e1000` (QEMU: misma línea de arranque, DHCP, ping, sin `[BGE]`, `ifconfig eth0 experimental` no toca la
+e1000) y `sin` (sin tarjeta). **El QEMU no emula la tarjeta: nada del camino de datos está probado en hardware.**
+
+**Riesgos en el hardware real** (para `depurador-drivers`): la interacción con el APE (si el firmware DASH tuviera
+el cerrojo GRC o PHY más de 10 ms); el reinicio del núcleo con el firmware de gestión en marcha; que el bloque de
+estado se actualice con la interrupción enmascarada (hay alternativa por registros); el PHY sin reinicio; EEE
+encendido por el firmware; los valores de coalescencia. Ninguna de esas cosas puede dejar el equipo sin arrancar:
+la tarjeta no se toca hasta `ifconfig eth0 experimental` y un reinicio del equipo la devuelve a su estado.
+
+**Cómo probarlo en el 745 G3** (con la Wi-Fi USB como única conexión): `ifconfig eth0 metric 900` (la ruta por
+defecto sigue en `wlan0`), `ifconfig eth0 experimental`, conectar el cable, `dmesg | grep BGE`, `ifconfig eth0`
+(dirección por DHCP y contadores RX/TX) y, si se quiere, `ping` a la puerta de enlace de la red del cable.
+
+**Revisión de `depurador-drivers` (Opus, 2026-12-03).** Comparado punto por punto con `tg3.c`/`tg3.h` de Linux v6.12 y
+`if_bge.c` de FreeBSD (main), solo como referencia. Código propio: nombres, estructura y comentarios propios; las
+secuencias coinciden con las referencias porque son el protocolo del hardware, sin trozos traducidos. Lo que se dejó como
+estaba, con su razón:
+- **Cerrojos del APE** solo con el firmware listo (como FreeBSD; tg3 los pide siempre en la 5762) y plazo de 10 ms (tg3
+  1 ms, FreeBSD 1 s); sin cerrojo GRC se reinicia igual, como las dos referencias. Evento de arranque con latido apagado
+  (`HEARTBEAT_INT_MS = 0`), igual que FreeBSD. El identificador de driver `0x53470100` es propio; si el DASH se quejara,
+  probar el de FreeBSD.
+- **Firmware de arranque sin respuesta**: se registra y se sigue, como `tg3_poll_fw` y `bge_reset`.
+- **Orden** `parar_motores` → palabra mágica → reinicio → firmware → `GRC_MODE` → `MAC_MODE` → soltar GRC: el de tg3.
+- **Anillos 512/1024** con `RCVDBDI_MODE` sin `LRG_RING_SZ`: es la configuración de FreeBSD en la 5762 (tg3 usa
+  2048/4096 con `LRG_RING_SZ`); los dos funcionan en hardware real. Umbrales: los de tg3 para 57765+ (`LWM` 128).
+- **Bits de modo**: `RDMAC_MODE` con LSO4/LSO6, `SNDDATAI_MODE` con `0x8` (pre-DMA de LSO), `GRC_MODE` con
+  `IRQ_ON_FLOW_ATTN` y `HCC_MODE` con `ATTN`: exactamente lo de tg3 para la 5762 (el arreglo de las estadísticas);
+  inofensivos con las interrupciones enmascaradas y sin LSO.
+- **PHY sin reinicio y EEE sin tocar**: más prudente con el DASH; `ifconfig eth0` enseña ahora `CPMU_EEE_MODE` para
+  saber si el firmware lo dejó encendido.
+
+Corregido en la revisión:
+1. **Interrupciones apagadas demasiado tiempo** (grave para la Wi-Fi USB, que es la única conexión del 745 G3): el sondeo
+   del enlace leía 7 registros del PHY aunque el MDIO no contestara (hasta 350 ms por segundo, o 70 ms sin el cerrojo del
+   APE), dentro de la tarea de la red, que corre con las interrupciones apagadas. Ahora se corta a la primera lectura
+   fallida y, tras 3 sondeos seguidos sin MDIO, se mira cada 10 s. Si los registros leen `ffffffff` (tarjeta fuera del
+   bus), el driver se apaga en vez de esperar plazos cada segundo.
+2. **Bloque de estado que no se mueve, lado de envío**: si no se actualizaba y no llegaba ninguna trama (sin servidor
+   DHCP, por ejemplo), a los 5 s se declaraba «envío atascado» y se gastaba un reinicio (3 y fuera) sin probar la copia en
+   registro. Ahora el vigilante mira `HCC_SND_CONS0` y, si avanzó, pasa a los registros como ya hacía la recepción.
+3. **Tramas con error y «odd nibble»**: se aceptaban si traían el bit de «odd nibble» aunque tuvieran además CRC malo o
+   fueran cortas. Ahora se descartan con cualquier error de la máscara (como `tg3_rx`).
+4. **Canal del APE en `GRC_MODE`**: se tomaba de `GRC_MODE` después del reinicio; si el reinicio lo borra, se perdía la
+   gestión DASH. Ahora se guarda también el de antes del primer reinicio (como tg3 al sondear).
+5. **Diagnóstico** (`ifconfig eth0`): leía el PHY por `MI_COM` con las interrupciones encendidas, a la vez que el sondeo de
+   la tarea de la red; ahora con las interrupciones apagadas.
+6. **h608**: la comprobación «la detección no escribe» buscaba `escrever(`, que no existe; ahora `escreve(` (MMIO, SRAM y
+   APE), `pci_escreve32(`, `programar(` y `ligar_bloco(`. 2 comprobaciones nuevas del «odd nibble» en el anfitrión.
+
+Queda sin resolver (y no se puede sin el equipo): el driver no tiene parada al apagar o reiniciar SaguiOS (como `alc` y
+`r8169`); la memoria de los anillos nunca se libera, así que la tarjeta nunca escribe en memoria ajena mientras SaguiOS
+corre. Las esperas largas (reinicio ~0,1 s + firmware hasta 1 s, más 20 ms por bloque si no responden) siguen dentro de
+la llamada al sistema o, en los reinicios por error (3 como mucho), con las interrupciones apagadas.
+
+**Prueba en el 745 G3 (corregida).** Antes de nada, `dmesg | grep BGE` debe enseñar la detección y `ifconfig` la `eth0`
+Broadcom «sin activar»: si no hay `eth0`, el nombre `eth0` cae en la única interfaz (la `wlan0`) y las órdenes de abajo
+irían a ella. Después: `ifconfig eth0 metric 900` (la ruta por defecto y la red local compartida siguen por `wlan0`),
+`ifconfig eth0 experimental`, el cable (mejor a otra red que la de la Wi-Fi), `dmesg | grep BGE`, `ifconfig eth0`
+(dirección por DHCP, contadores, línea `EEE:`) y `ping` a la puerta de enlace del cable. Guardar `dmesg > /home/bge.txt`.
+
+**Prueba en el HP 745 G3 y fin de experimental (mantenedor, 2026-12-03).** Con el kernel de prueba (rama de depuración
+`debug-745g3-20261203b`, cargado por `arranque probar` y confirmado), `ifconfig eth0 experimental` encendió la tarjeta
+a la primera: chip id `05762100` (5762 B0), PHY `600d:8780`, firmware de arranque listo en 4 us, sin firmware de gestión
+(APE sin «APE!»), enlace 1000 Mb/s full-duplex, DHCP y tráfico (RX/TX) con 0 errores, 0 reinicios y EEE sin tocar
+(`CPMU_EEE_MODE 00000000`); el túnel de depuración pasó a ir por el cable. El mantenedor lo da por bueno y pide quitarle
+lo de experimental. Como el r8169 (D091), la revisión probada (`bge_revisao_confirmada`: 5762 B0) se enciende sola al
+arrancar y sale como «soportado» en `infopc`; cualquier otra revisión de la 5762 sigue experimental (solo detección y
+`ifconfig eth0 experimental`). Sigue por sondeo (sin IRQ en el 745 G3).
+
+## D612. Intel Dual Band Wireless-AC 7265 (familia 7000): transporte «gen1» propio sobre el driver iwlwifi de D516 (2026-12-04; rama `v8.5.9.1-iwl7265`, `especialista-drivers`)
+
+**Contexto.** El HP EliteBook 745 G3 del mantenedor (AMD Carrizo, UEFI) lleva una Intel 7265 (`8086:095a`, subsistema
+`8086:5010`, revisión PCI 0x61) que salía como «Sin driver: PCI 02:00.0 red (¿inalámbrica?)». El driver iwlwifi de D516
+funciona en la AX201 (22000) del U7411, pero la 7265 es de la familia 7000 (iwlmvm con el transporte PCIe antiguo): no hay
+«context info»; el driver carga el firmware por el canal de servicio del FH, programa el planificador (SCD) y los anillos
+clásicos, y la imagen INIT (NVM y calibración) va aparte de la normal.
+
+**Decisión.**
+1. **Mismo driver, otro transporte.** `kernel/rede/wifi_iwlwifi_gen1.inc` (incluido desde `wifi_iwlwifi.c`, como los `.inc`
+   de la GPU) con el transporte y el arranque de la 7000; las funciones públicas (`iwl_iniciar`, `iwl_buscar`, `iwl_preparar`,
+   `iwl_associado`, `iwl_enviar`...) despachan allí si la variante es `IWL_FAM_7000`. Se comparten las esperas medidas, el «nic
+   lock», la memoria DMA, el repartidor de tramas (sin reentradas), las líneas `[IWL]`, `wifi.c` entero (búsqueda, WPA2/CCMP
+   por software, pila IP) y los ajustes: **apagada salvo `iwlwifi 1/2/3`** en `wifi-desempenho.conf`, como la AX201.
+2. **Variante** por `CSR_HW_REV` (regla de Linux y FreeBSD): tipo 0x021 = 7265D → `iwlwifi-7265D-29.ucode`; si no →
+   `iwlwifi-7265-17.ucode` (iwm de OpenBSD usa el 17 para todas). La BAR0 de la 7265 mide 8 KB y se mapea con 8 KB.
+3. **Secuencia** (iwm(4) de OpenBSD, ISC, contrastada con `pcie/trans.c`, `pcie/tx.c`, `pcie/rx.c` y `mvm/fw.c` de Linux;
+   código propio, valores y orden):
+   - `start_hw`: NIC_READY, reinicio, `apm_init` con lo de la 7000 (`DIS_L0S_EXIT_TIMER`, reloj del DMA en la APMG, L1 activo
+     fuera, aviso de rfkill de la APMG borrado).
+   - Cada imagen: alimentación VMAIN, `HW_IF_CONFIG` del PHY_SKU, RX legada (256 RBD de 4 KB, `rb_status`, puntero de
+     escritura en múltiplos de 8), TX («keep warm», base de las 20 colas, SCD parado), secciones hasta el separador por el canal
+     9 del FH en trozos de 128 KB (`LMPM_CHICK` para 0x40000-0x57FFF), fin de cada trozo por `CSR_INT` bit 27 o `FH_INT_STATUS`
+     (1 s como mucho), `CSR_RESET = 0`, ALIVE v3 (68 bytes, 1 s) y `post_alive` (contexto del SCD en la SRAM, cola 0 en el FIFO 7,
+     `SCD_TXFACT`, los 8 canales de DMA de TX, `AUTO_RETRY`).
+   - **Fase A** (imagen INIT): BT_CONFIG, la NVM por `NVM_ACCESS` (secciones HW y SW en trozos de 2 KB; MAC en la palabra 0x15
+     de la HW), SF `INIT_OFF`, TX_ANT, `PHY_CONFIGURATION` con los disparadores de `DEF_CALIB` de la INIT y espera de
+     `INIT_COMPLETE` (2 s) guardando las `CALIB_RES_NOTIF_PHY_DB` (la «base de datos» PHY).
+   - **Fase B**: parar, `start_hw` y la imagen normal: TX_ANT, `PHY_DB` (CFG, NCH, PAPD y TXP por grupo), `PHY_CONFIGURATION`,
+     BT_CONFIG, `DQA_ENABLE`, estación auxiliar (cola 1, FIFO 5), `PHY_CONTEXT` v1, backoff térmico, `POWER_TABLE` (CAM), MCC
+     «ZZ» si el firmware tiene LAR (28 bytes con LAR v3, 4 sin él; si falla, se sigue), cola de datos 5 (estación 0, FIFO BE) y el
+     filtro de balizas apagado. Búsqueda **LMAC pasiva** (`SCAN_OFFLOAD_REQUEST`, 764 + 12 × N_SCAN_CHANNELS + 528 bytes).
+   - **Fases C y D**: `PHY_CONTEXT` (modificar al canal del AP), `MAC_CONTEXT` (EDCA en los FIFO de la 7000 y los recíprocos),
+     `BINDING` v1 (24 bytes), `ADD_STA` v7 (44 bytes; 48 con `API_STA_TYPE`), `TIME_EVENT` para proteger la asociación; tras
+     asociarse, `ADD_STA` (modificar), MAC asociada, SF `FULL_ON`, multidifusión, `MAC_PM`, **`TIME_QUOTA` v1** (la 7265D no
+     tiene cuotas dinámicas) y fuera el `TIME_EVENT`.
+   - **TX con tasa fija** (sin `LQ_CMD` todavía): gestión, EAPOL y multidifusión a 1 Mb/s CCK (6 Mb/s en 5 GHz), datos a 12 Mb/s
+     OFDM, antena A; `TX_CMD` de la 7000 (56 bytes) con la cabecera 802.11 y el relleno, TFD de 128 bytes (TB0 de 16), tabla de
+     bytes del SCD (en palabras de 4 si `FLAGS` tiene `DW_BC_TABLE`). La tarjeta no cifra: CCMP por software, como la AX201.
+   - Las versiones de las órdenes de la 7265D están en `CMD_VERSIONS` en el **grupo 0** (Linux no lo mira para las viejas):
+     `iwl_g1_cmd_ver` lo lee para el registro y la prueba.
+4. **Firmware fuera de git** (D605): `tools/iwlwifi_firmware.sh` baja de linux-firmware (commit
+   `66a9a75560fcb9fa1db6615e7ea3922ce0dbefea`) `intel/iwlwifi/iwlwifi-7265D-29.ucode` (1 036 312 bytes, SHA-256
+   `c52bcaa0595f64d5fb32b7db3dd4b832ea7bf78f1037bcafc19d9c0f5c5c617e`, versión 29.9ef079ed.0) e
+   `intel/iwlwifi/iwlwifi-7265-17.ucode` (1 180 412 bytes, SHA-256 `91f699308f102a9ed90217d813bfdb355464ece958a4f8ac96bba5e9d77fe870`,
+   17.bfb58538.0), con la misma licencia `LICENCE.iwlwifi_firmware`. El Makefile los mete con `INPUT_SHARE` (el comodín
+   `*.ucode` ya los recoge).
+5. **Corrección de paso** en lo común: `PHY_CONTEXT` v1 mandaba `txchain_info` desplazado un bit (`<< 1`, que es solo de
+   `rxchain_info`); Linux e iwm lo mandan sin desplazar. Afecta también a la AX201 si su firmware pidiera el formato v1 (el 77
+   pide v4: no le cambia nada en la práctica).
+
+**Seguridad.** Nada se escribe antes de identificar la variante por `CSR_HW_REV`; `CSR_INT_MASK` sigue a 0 (todo por sondeo);
+cada espera tiene plazo medido con el TSC (trozo de firmware 1 s, ALIVE 1 s, calibración 2 s, órdenes 1 s, búsqueda 15 s);
+cualquier fallo para la tarjeta como `iwm_stop_device` (DMA de TX y RX parados, reloj del DMA fuera, `apm_stop`, reinicio) y
+quita el bus master. La búsqueda es pasiva y no se transmite nada hasta `iwlwifi 3` + `wifi conectar`.
+
+**Límites.** Sin probar en hardware. Sin `LQ_CMD` (tasa fija), sin agregación, sin ahorro de energía, sin 40/80 MHz. La
+`PHY_DB` se manda síncrona (iwm la manda asíncrona): si el firmware no contesta se anota y se sigue. Solo 095a/095b (7265);
+la 3160/3165/7260/8260 quedan fuera.
+
+**Pruebas.** `tests/h609_wifi_iwl7265.py` (nueva): anfitrión (`tests/recursos/wifi_iwl7265_anfitriao.c`, ASan/UBSan: variante,
+analizador con firmware sintético y con los dos de verdad si están en `input_share`, cada estructura con sus desplazamientos —los
+de `if_iwmreg.h`, comprobados con `sizeof`/`offsetof`—, registros del FH y del SCD) y fuentes. Sin cambios para los demás Wi-Fi:
+h516, h604, h605, h409 y h410.
+
+### Velocidad en el 745 G3 (2026-12-07, `depurador-drivers`; rama `v8.5.9.1-iwl7265-sec`)
+
+**Medida antes** (`/home/alejandro/SO/debug/hp-pruebas/20261207-wifi7265-caudal.txt`): conectada en HT20 (canal 2, -32
+dBm, WPA2 CCMP). Subida (nc HP->PC) 0,86 MB/s, el tope de la tasa fija de 12 Mb/s OFDM; bajada (nc PC->HP) 0,19 MB/s con
+~25 % de segmentos TCP reenviados por el emisor (`ss -ti`: ventana 128 KB, cwnd 1-6). Ping de 1400 bytes sin pérdidas; la
+CPU, 92 % ociosa.
+
+**Causa de la bajada:** `g1_enviar` (y `iwl_enviar` de la AX201) atiende la cola RX antes de mandar. Cuando manda la tarea
+de la red (el ACK del TCP), no hay nadie en `iwl_receber` (`cb_rx` a 0) y el repartidor **tiraba en silencio** todas las
+tramas que había en la cola. Con una sola trama en vuelo (ping) casi nunca coincide; con el TCP, a ráfagas.
+
+**Cambios:**
+1. El repartidor (`iwl_repartidor_t`): con la conexión hecha (`guardar`, desde `iwl_associado` hasta desasociar o parar),
+   la trama que llega sin oyente se guarda en la cola de aplazadas (ahora 64) y se entrega, **en orden**, en el próximo
+   `iwl_receber`; mientras haya guardadas, lo nuevo va detrás (el CCMP tiraría como repetida la vieja que llega después de
+   una nueva). Sin conexión se sigue tirando, y se cuenta (`sem_ouvinte`).
+2. Contadores en `wifi estado` (al final de `info_wifi_t`): «Bajada:» (datos de par del AP que llegan a wifi.c, MSDU que
+   salen hacia la red, los perdidos con la cola hacia la red llena, huecos de secuencia, reintentos del AP) y «Driver:»
+   (no válidas, sin sitio en la cola, sin oyente). Se cuentan en `iwl_rx` y `entregar_eth`, fuera del camino del
+   RTL8188EU (h604 sigue comparándolo con el de antes).
+3. **LQ_CMD** (`iwl_lq_cmd`, 88 bytes) tras la asociación: tabla fija de reintentos HT20 MCS 7 a 0 (dos intentos cada
+   una, antena A) o OFDM 54 a 12 Mb/s sin HT; los datos de par van con `TX_CMD_FLG_STA_RATE` y 15 reintentos
+   (`IWL_DEFAULT_TX_RETRY`); gestión, EAPOL y multidifusión, a la tasa mínima de siempre. En la familia 7000 la escala de
+   tasas la lleva el driver (rs.c de iwlmvm); esto es la parte fija, sin adaptar la tasa inicial. Si el firmware no la
+   acepta, la tasa fija de antes. `iwlwifi_lq 0` en wifi-desempenho.conf la apaga.
+
+**Pruebas:** h516 (anfitrión: tramas guardadas sin oyente y entregadas en orden, la tirada sin conexión contada), h609
+(LQ_CMD palabra a palabra, TX_CMD con la tabla, EAPOL y multidifusión sin ella), h604 y h409 (el camino del RTL8188EU igual).
+
+**Medida después (2026-12-08, imagen 55e7ed5c; `/home/alejandro/SO/debug/hp-pruebas/20261208-wifi7265-caudal.txt`):** bajada
+(nc PC->HP) 3,0 MB/s sin reenvíos (antes 0,19; ahora la limita la ventana de 128 KB del HP), subida 2,1 MB/s (antes 0,86),
+speedtest 0,50/0,58 MB/s (antes 0,13/0,17). «Bajada»: 67038 tramas de datos, 0 huecos, 0 con la cola llena; ninguna tirada
+sin oyente. La LQ_CMD, aceptada.
+
+### Confirmada (2026-12-08, decisión del mantenedor)
+
+La 7265 (`8086:095a/095b`) pasa a la lista de **confirmadas en hardware real**: `iwl_confirmada()` (solo la 7265) hace que
+`arrancar_iwl` la encienda sola en la fase C, sin `iwlwifi N` en `wifi-desempenho.conf`, y ya no se llama «experimental».
+`iwlwifi 0` (nueva, leída en `ler_detalhe_iwl`, fuera del camino del RTL8188EU) la apaga; `iwlwifi 1/2` la dejan en las fases
+A/B para depurar. La AX201 y las demás Intel, igual que antes (experimentales, solo con `iwlwifi 1/2/3`).
+
+**Datos de pantalla arreglados:** «Tasa: 1 Mb/s (b/g)» en `wifi estado` y «empieza en MCS 4294967284» en el registro venían
+de que la tasa la elige el firmware y `chip.taxa` se quedaba a 0. Ahora la 7265 apunta la tasa real: la del último dato
+enviado bien (la entrada de la tabla LQ en la que se quedó tras los intentos fallidos de la respuesta de TX, o la fija de
+12 Mb/s) y la del último dato recibido (`rate_n_flags` de `iwl_rx_phy_info`, byte 56), pasadas a los índices de `wifi_n.h`
+(`iwl_g1_taxa_indice`, PLCP de `iwl-rs.h`); antes del primer envío, por donde empieza la tabla (MCS 7). `wifi.c` las copia
+al chip en cada trama (`iwl_taxas_chip`) y en `drv_ht` (h604 admite ese cambio en la rama de la Intel). La AX201 no cambia.
+Pruebas: h609 (índices de tasa, tasa final tras los fallos, el byte 56 del PHY; confirmada y `iwlwifi 0`), h516, h604 y h409.
+
+## D613. Frecuencia en el HP EliteBook 745 G3 (AMD 15h modelo 60h, Carrizo): temperatura, boost, frecuencia efectiva y política automática (2026-12-03; v8.5.9.1)
+
+**Lo observado** (informe `745g3-informes/20261203-1045.txt` y `frecuencia`/`sensores` por el túnel, solo lectura): A8-8600B,
+P-states de software P0 1600, P1 1400, P2 1200 MHz (AGESA, `_PSS` igual), boost declarado hasta 3000 MHz; la CPU se quedaba en
+P2 con la política «rendimiento», `sensores` decía `Tctl 0 °C` y `frecuencia` «sin lectura: no pasa del estado de la BIOS».
+
+**Causas.**
+1. **Sin temperatura.** Desde D092 el Tctl de 15h modelos 60h-7Fh se leía en `0xD8200CA4` por el par índice/dato **0x60/0x64**
+   de la raíz (00:00.0), el del SMN de los Ryzen. En el Carrizo ese par es otro índice de la raíz; el registro del sensor está
+   detrás del índice del SMU, **D0F0xB8/D0F0xBC** (BKDG de 15h 60h-6Fh; `k10temp` de Linux, `read_tempreg_nb_f15`, usa
+   `0xb8`). La lectura daba 0 y `fpol_temp_valida` la rechazaba. (La escritura en 0x60 siempre se restauraba: no quedó nada
+   cambiado en la máquina.)
+2. **P2 aunque la política fuera «rendimiento».** Sin temperatura, la regla de D106 manda «no más que la BIOS», y por D175 el
+   dominio (el núcleo físico: CPU 0 y 1 en el mismo módulo) toma el más lento de lo que la BIOS dejó en sus CPU: la CPU 1 se leyó
+   en P2, así que CPU 0 y 1 bajaron a P2 (`P0 -> P2 (rendimiento, sin lectura...)`). No era un fallo de los secundarios: el
+   «(aplicando)» de las CPU 2 y 3 es transitorio (cada periodo se les pide releer su estado y lo hacen en su tic siguiente;
+   comprobado con varias lecturas seguidas). Que la CPU 2 siga en P2 pidiendo P0 cuadra con un `PStateCurLim` (límite de la
+   plataforma: HTC/APM/SMU) por debajo de P0 en esa CPU, o con cómo informa `PStateStatus` un núcleo de un módulo; ahora
+   `frecuencia` lo dice («la plataforma no deja pasar de P2») para verlo en la próxima imagen.
+3. **Boost.** `HWCR[25] CpbDis` está a 0 (`sensores`: «Turbo / Boost: activo»): el CPB ya lo hace el hardware por encima del
+   P0 de software cuando hay margen de potencia; para que ocurra hace falta pedir P0 (imposible sin temperatura, punto 2) y que
+   los núcleos ociosos dejen margen. El kernel en reposo hace `hlt`; qué estado C alcanza un `hlt` en 15h lo decide la acción
+   C-state que programó la BIOS (D18F4x118, en el espacio PCI extendido) y los estados más profundos por E/S (`CstateBaseAddr`,
+   `_CST`) **no se usan todavía** (pendiente: leer `_CST` y entrar por E/S solo en lo que declare la BIOS).
+   El monitor mostraba los estados de boost como P0-P2 (3000/2800/2500 MHz) porque no aplicaba el desfase que sí aplicaba el
+   driver: corregido.
+
+**Decisiones.**
+1. **Sensor del Carrizo** por D0F0xB8/xBC (`raiz_indireto_ler`, guarda y restaura el índice con las interrupciones apagadas),
+   con `CurTmpTjSel = 11b` → escala desde −49 °C (como `get_raw_temp` de k10temp) y el HTC en `0xD8200C64` (límite y
+   «limitando ahora» en `sensores`). Los Ryzen siguen por 0x60/0x64.
+2. **Respaldo ACPI.** Si el sensor de la CPU no da lectura, el driver usa la zona térmica ACPI cuyo nombre empieza por «CPU»
+   (la `CPUZ` del 745 G3) si se leyó hace 10 s o menos; mientras el driver la pide, la tarea `acpi-aml` la lee cada 2 s. Como
+   llega tarde, se cuenta **3 °C más caliente**. Sin sensor ni zona: la regla de D106 sigue (no más que la BIOS).
+3. **Límite máximo por modelo (decisión del mantenedor, 2026-12-03).** `fpol_limite_maximo_cpu`: **82 °C en AMD familia 15h
+   modelos 60h-6Fh**, 79 °C en todo lo demás; tope absoluto de la tabla `FPOL_LIMITE_TETO_MC` = 82 °C. Se pone al arrancar
+   (no en la imagen simulada) y desde ahí el usuario **solo puede bajarlo** (`frecuencia --limite`, `/etc/frecuencia`); la
+   histéresis sigue siendo de 7 °C (vuelve a subir por debajo de 75 °C). Ojo: en 15h el sensor da el **Tctl**, una temperatura
+   de control para el ventilador, no exactamente la del silicio; el mantenedor admite 82 °C y no quiere más aunque la CPU
+   aguante más. `frecuencia` enseña «82 °C (máximo para AMD 15h modelo 60h)».
+4. **Boost solo leído.** `info_frequencia_t` v3 dice si hay CPB/turbo, si la BIOS lo desactivó (`HWCR[25]`; en Intel
+   `MISC_ENABLE[38]`) y hasta dónde llega (el primer estado de boost de la tabla; en Intel, `TURBO_RATIO_LIMIT` de 1 núcleo).
+   **No se enciende un CPB que la BIOS haya apagado**: no hace falta en el 745 G3 y forzarlo sería salirse de lo que la BIOS
+   declara. Nada de frecuencias inventadas ni multiplicadores tocados.
+5. **Frecuencia efectiva** con APERF/MPERF (CPUID 06H:ECX[0]): cada CPU lee sus propios contadores en su tic (D175), una vez por
+   periodo: `TSC × dAPERF / dMPERF`, que cuenta solo en C0 e incluye el boost; con menos de 1 ms en C0 se deja la medida
+   anterior. `frecuencia` e `infopc` (los dos usan `frequencia_texto`) la enseñan en total («la mayor de las CPU») y por CPU. El
+   monitor (`sensores`) ya la medía, pero mezclaba contadores de CPU distintas si la llamada cambiaba de CPU: ahora solo usa la
+   muestra anterior si es de la misma.
+6. **Política automática, la de serie.** Para ahorrar batería sin perder el boost: **«a demanda» con batería y sin cargador;
+   «rendimiento» con cargador o sin batería** (en un sobremesa, como hasta ahora). La batería es la de `bateria.c` (ACPI `_PSR`
+   y `_BST`) o la simulada de `energia bateria` (pruebas). Una política explícita (`frecuencia rendimiento|ahorro|demanda`,
+   `politica=` en `/etc/frecuencia`, `kconfig gobernador=`, el perfil de `energia.conf`) apaga la automática;
+   `frecuencia automatica` la vuelve a poner y `--guardar` la guarda como `politica=automatica`.
+7. **«A demanda» rápida.** Con ella el driver decide cada **100 ms** (250 ms con las otras): con un 60 % de uso o más en el
+   periodo, el dominio sube de golpe al más rápido permitido (P0, desde donde el hardware hace el boost); baja **un estado tras
+   1 s** tranquilo (por debajo del 25 %, 10 periodos). El límite de temperatura manda sobre todo.
+
+**Seguridad (D106, sin cambios):** solo se escribe `PStateCtl`/`PERF_CTL` con `msr_escrever_seguro`; el límite solo baja;
+`frecuencia --desactivar`, `desactivar=si` y `mkimagem.py --sin-frecuencia` siguen devolviendo cada CPU a su estado de la BIOS.
+La única escritura nueva es el índice 0xB8 de la raíz (guardado y restaurado), igual que la del 0x60 de los Ryzen.
+
+**Pruebas:** `tests/h610_frecuencia_carrizo.py` (anfitrión: SMU, HTC, P-states, boost, APERF/MPERF con vuelta de contadores,
+límite por modelo, decisión con y sin temperatura, automática y «a demanda» rápida; QEMU con el driver simulado y `--smp`:
+log, `frecuencia`, batería simulada, política explícita y vuelta a la automática, límite de 79 °C en la simulada).
+**No probado en el HP:** la lectura por 0xB8, el HTC, el boost real y APERF/MPERF (QEMU no tiene nada de eso).
+
+**Primera prueba en el HP (2026-12-03 20:00, `745g3-informes/20261203-prueba1.txt`).** Bien: Tctl por 0xB8 (55-57 °C en reposo),
+«Frecuencia real: 2524-2592 MHz» (el boost funciona), límite de 82 °C (a 88 °C con 77 % de uso bajó a P2 y volvió a P0 a 75 °C).
+Correcciones:
+1. **La automática no se reevaluaba al aparecer la batería.** El driver arranca antes de que uACPI encuentre `BAT0`/`AC`; la
+   política se recalculaba en cada periodo, pero el log solo salía al cambiar la política (con cargador sigue siendo
+   «rendimiento»), así que quedaba «(sin bateria)». Ahora se dice cada vez que cambia lo que se ve (batería, cargador).
+2. **CPU 1, 2 y 3 «pide P0» para siempre.** Escribieron P0 (`pedido 0`, `escritas 3`) y APERF/MPERF dice que corren con boost,
+   pero su registro de estado dice P2. Cada secundario lo lee en su tic, justo al salir del `hlt`; la CPU 0 lo lee desde la
+   tarea. No hace falta escribir `PStateCtl` en el otro núcleo del módulo (cada CPU ya escribe el suyo) ni volver a escribir.
+   Ahora, si lo leído no es lo escrito, se espera 20 us y se relee. El log dice una vez cuál de los dos casos es («…justo
+   despues del reposo y P0 20 us despues» o «escrito P0 … sigue en P2 … PStateCurLim … frecuencia efectiva»). `frecuencia`
+   enseña «escrito P0 (el registro de estado no lo refleja)» en lugar de «pide P0».
+3. **`frecuencia` sin «Boost:» ni «Frec. efectiva:».** El kernel sí los daba (registro: `auto 1 bateria 2 real 2326928
+   boost 3000000 cpb 1`). El texto lo arma `frequencia_texto`, que está en la biblioteca compartida `/lib/libsagui.so.1`, y en
+   el HP solo se copió `/bin/frecuencia` (la biblioteca era la del 03/12 00:47, sin esos textos). Hay que instalar las dos.
+   `frecuencia -c` enseña ahora también la efectiva, la total y la de cada CPU.
+
+**Segunda prueba en el HP (2026-12-03 21:00, `745g3-informes/20261203-prueba2.txt`, con 44e582ab y la `libsagui.so.1` nueva).**
+`frecuencia` ya enseña «Boost: activo, hasta 3000 MHz», «Frec. efectiva» y la efectiva de cada CPU; la automática dice
+«rendimiento (con cargador)» tras encontrar la batería. Lo que se aprendió del registro de estado (PStateStatus):
+- **CPU 2 y 3:** P2 justo al salir del `hlt` y P0 20 us después. Era la vuelta del reposo.
+- **CPU 1:** su registro de estado decía P2 también a los 20 us, pero su frecuencia efectiva era de 1969-2320 MHz (boost).
+- **CPU 0, durante la limitación por temperatura:** escrita a P2, su registro decía P0 y la efectiva era de 2533 MHz.
+
+**Causa.** En 15h los dos núcleos de un módulo comparten reloj, y el módulo va al estado **más rápido** que pida cualquiera de
+los dos. El registro de estado de cada núcleo no es fiable para saber la frecuencia (el de un núcleo en reposo dice otra
+cosa): vale la efectiva. El fallo real era del driver. Tomaba «lo que dejó la BIOS» y «ya está en lo decidido» del **registro
+de estado**: la CPU 1 decía P2 y, como coincidía con lo decidido durante la limitación, **no se escribió su PStateCtl**, que
+seguía pidiendo P0. Su módulo (con la CPU 0) siguió a 2,5 GHz aunque el límite pedía P2. La temperatura bajó igualmente,
+seguramente por el HTC del hardware. **Corregido:** en AMD, lo de la BIOS y la decisión de no escribir salen de **PStateCtl**
+(`ler_pedido_hw`). Así cada núcleo pide de verdad lo decidido y el límite baja los dos núcleos de cada módulo. Cuando el
+registro de estado no coincide con lo pedido, el log lo cuenta como normal («en un modulo de 15h manda el mas rapido de la
+pareja») y `frecuencia` enseña «pide P0 (normal: … vale la efectiva)» en lugar de algo que parezca un fallo.
+
+## D614. Una copia grande ya no deja el sistema sin interfaz ni red (v8.5.9.1, 2026-12-03)
+
+**Fallo.** HP EliteBook 745 G3 (SMP, uACPI, UEFI, arranque desde un pendrive en el xHCI AMD 1022:7914): al copiar un fichero dentro
+del mismo pendrive, la interfaz dejaba de responder y la red (Wi-Fi USB RTL8188EU) también, más de 90 s, hasta que la copia acababa.
+El registro del arranque lo explica: `[XHCI] el MSI-X no llega: se espera cediendo la CPU`. El MSI-X pasa la autoprueba y luego deja
+de llegar (por qué, sin resolver: hace falta el HP), y desde entonces cada espera de una transferencia giraba con `ceder()`.
+
+**Causas** (las tres se ven en `tests/h611_copia_responde.py`, que reproduce el caso en el QEMU con `--irq-prueba xhci-sondeo`):
+1. **Girar sin soltar el tic** (`kernel/usb/xhci.c`, `esperar()`; `kernel/dispositivos/ahci.c`, `executar_espera()`, que ni cedía).
+   La espera corre dentro de una llamada al sistema, con las interrupciones apagadas y el cerrojo general tomado. Si nadie más está
+   listo, `ceder()` vuelve enseguida: el tic del reloj no se atiende (en la CPU 0 por las interrupciones; en otra CPU, porque la CPU 0
+   espera el cerrojo general para su tic), así que nadie que duerma (red, interfaz, el sondeo de 10 ms del Wi-Fi) despierta, y el reloj
+   pierde tics (en la instalación del HP, 3405 tics en 42 s). En h611: eco TCP de **6,3 s** durante la copia.
+2. **Bloqueos sin reparto** (`kernel/nucleo/trava.c`). El kernel no se expropia: quien suelta `trava_fs` (o `trava_cache`) sigue en la
+   CPU y, en la llamada siguiente de la copia, lo encontraba libre y lo volvía a tomar antes de que corriera el que esperaba.
+3. **Vaciados enteros de la caché** (`kernel/fs/cache_disco.c`): la expulsión de un bloque con el final del LRU sucio y la tarea
+   `sync-disco` grababan todo lo sucio de una vez (16 MB: 2 s a 8 MB/s) con `trava_cache` tomado, y quien lo pagaba podía ser un
+   programa que solo quería leer 4 KB; con el reparto justo, además, cada bloque de 4 KB de la copia esperaba un trozo de la tarea.
+
+**Decisión.**
+1. **`kernel/inc/giro.h`:** una espera sin interrupción gira mientras el reloj avance; si pasa un tic entero (por el TSC; sin TSC,
+   2000 vueltas) sin que avance, duerme hasta el tic siguiente, que ya está pendiente y llega en cuanto la CPU abre las interrupciones:
+   despierta a todos los que tocaba y a quien giraba. Las órdenes cortas no lo notan. No se abren las interrupciones dentro de la espera
+   (sería más fino, pero una IRQ anidada en el contexto del que copia tomaría sus bloqueos por reentrada: el Ctrl+C cierra ficheros en
+   la IRQ del teclado con `trava_tentar(&trava_fs)`). Solo duermen procesos y tareas (no el ocioso ni una IRQ).
+   - **xHCI:** `esperar()` lo usa cuando la interrupción no es usable (antes solo `ceder()`).
+   - **AHCI:** `executar_espera()` lo usa; como ahora puede dormir a mitad de una orden, las entradas de la capa de discos (leer,
+     grabar, TRIM, paquetes ATAPI) toman `trava_ahci` (la ranura 0 y el búfer del controlador son de una orden cada vez), con
+     recuperación si el dueño muere durmiendo. El `prazo_t` propio del AHCI pasa a ser el de `prazo.h` (la misma lógica, D199).
+2. **Reparto justo en `trava_t`** (`trava.c`/`trava.h`, `processo_t.trava_esperada`): al soltar un bloqueo con alguien esperando,
+   queda reservado (`vez_espera`) a los que esperaban; quien llega nuevo se pone a la cola. Los que esperan se cuentan en la tabla de
+   procesos (dormidos en el bloqueo, listos o corriendo), así que un proceso terminado mientras esperaba no deja la reserva puesta.
+   Dentro de una IRQ se toma como siempre. `trava_tentar` no toma uno reservado; `ceder_memoria()` de la caché lo trata como ocupado.
+3. **Caché a trozos:** `vaciar_ate()` graba solo los N bloques más viejos (sigue siendo un prefijo de lo escrito). Al pasar de
+   `max_sujos`, una escritura graba lo que sobra más 1 MB (antes todo lo sucio del disco); la expulsión vacía de 1 MB en 1 MB hasta que
+   haya un limpio al final del LRU; la tarea `sync-disco` vacía de 1 MB en 1 MB y deja el resto para la vuelta siguiente si alguien
+   espera la caché, salvo que quede un bloque sucio de más del doble del plazo de vaciado (lo escrito no se queda sin grabar).
+4. **Para probarlo:** `mkimagem.py --irq-prueba xhci-sondeo` (solo pruebas) deja el xHCI esperando sin interrupción tras arrancar,
+   como el HP. `/testes/latencia SEGUNDOS RUTA` deja cada segundo «latido RUTA: maximo N ms» (RUTA `-`: solo duerme; una ruta: la
+   consulta en cada vuelta; `+FICHERO`: lee 4 KB del fichero saltando 1 MB). La orden `usb` dice, para un xHCI sin interrupción, cuántas
+   veces durmió la espera por un tic atrasado.
+
+**Medidas** (`h611`, KVM, 4 CPU, 1 GB, disco del QEMU frenado a 8 MB/s de escritura y 40 MB/s de lectura, `cp` de 96 MB dentro del
+mismo ext2; en el QEMU sin frenar nada se nota, el disco es demasiado rápido):
+
+| caso | antes (eco TCP / lector del mismo disco / solo dormir) | después | velocidad antes → después |
+|---|---|---|---|
+| xHCI sin interrupción (el HP) | 6303 ms / 1400 ms / 100 ms | 28 ms / 390 ms / 30 ms | 7784 → 7754 KB/s |
+| xHCI con MSI-X | 2 ms / 140 ms / 20 ms | 1 ms / 140 ms / 20 ms | igual |
+| AHCI | 657 ms / 5680 ms / 150 ms (con el punto 2 ya puesto) | 300 ms / 920 ms / 30 ms | 8572 → 8880 KB/s |
+
+**Pendiente en el HP:** por qué deja de llegar el MSI-X del xHCI (con él funcionando las esperas duermen hasta la interrupción y todo
+esto apenas se usa); comprobar allí que la copia ya no para la interfaz ni el Wi-Fi, y la velocidad de copia (`[BLOCOS]`, `xhci`).
+
+**Segunda prueba en el HP (rama `debug-745g3-20261203c`, 2026-12-03):** con esta rama fusionada, el HP llega al escritorio y se queda
+colgado: el puntero se mueve, los clics no hacen nada y la red no sube en 11 min; el kernel anterior arranca bien. **No se ha
+reproducido en QEMU** (siempre llega al escritorio, el Terminal contesta a `usb` y a `ps` y nada se queda esperando). Se probó imagen
+persistente (`--raiz`, `--persist-mb`), `--smp`, `--uacpi`, `--irq-prueba xhci-sondeo,ehci-sin-irq`, pincho xHCI de arranque, hub con
+teclado y ratón en el xHCI, ratón y pincho en el EHCI, e1000, UEFI (OVMF x64, q35) y BIOS, KVM y TCG (300 s), con 1 GB y con 6 GB, y la
+imagen de la propia rama de depuración. Lo que se ha cambiado, aun sin poder confirmar que sea la causa:
+
+1. **Carrera en los cerrojos.** Las tareas del kernel corren con IF=1 y el tic les quita la CPU cuando se les acaba la porción;
+   `trava_pegar`/`trava_soltar` miraban y luego tomaban sin apagar las interrupciones, y el reparto justo de esta decisión (contar los que
+   esperan al soltar) ensanchaba esa ventana. Con mala suerte, dos dueños o un cerrojo reservado a nadie: todo lo que lo pida se queda
+   esperando para siempre (los clics y la red pasan por procesos que usan cerrojos; el puntero lo mueve la interrupción). Ahora
+   `trava_pegar`, `trava_soltar` y `trava_tentar` trabajan con las interrupciones apagadas (las vuelven a encender solo para dormir).
+2. **`giro_dormir`** bloqueaba el proceso antes de poner el plazo: si el tic llegaba en medio, dormía sin plazo y, sin interrupción del
+   dispositivo (el HP), no despertaba nunca. Ahora pone el plazo antes y con las interrupciones apagadas.
+3. **Interruptores para bisecar en el HP** sin compilar otro kernel, en `/sistema/conf/acpi-depurar.conf` (D514; se puede editar desde
+   el kernel anterior): `d614_justo no` (sin el reparto justo de los cerrojos), `d614_giro no` (sin dormir en las esperas del xHCI sin
+   interrupción), `d614_trozos no` (la caché de disco escribe de una vez, como antes). Si alguno está apagado se anota
+   «[D614] interruptores…». Con el fichero presente, `registro` vale sí por defecto (`registro no` para no escribir el registro de arranque).
+4. **Vigía de cerrojos** (en el tic de la CPU 0, una vez por segundo): si un proceso lleva más de 30 s esperando un cerrojo, o dormido
+   más de 5 s después de su plazo, vuelca la lista de procesos (estado, cerrojo esperado, CPU, dónde se paró y las vueltas de su pila) y
+   los cerrojos esperados (dueño, profundidad, cuántos esperan, a quién está reservado) al registro y al rastro (sobrevive a un reinicio
+   en caliente); en una **imagen de depuración**, también a la pantalla, en blanco sobre rojo. Como mucho tres veces, separadas 60 s.
+   Las direcciones se traducen con `addr2line -f -e build/kernel.elf DIRECCION` del mismo kernel.
+5. `--irq-prueba ehci-sin-irq`: el EHCI funciona sin interrupción (como en el HP por UEFI).
+6. **h611** gana dos modos: `travas` (autopruebas `travas`, varias tareas del kernel peleando por un cerrojo durante 3 s sin que entren
+   dos a la vez, y `vigia_travas`, un cerrojo tomado por quien duerme sin plazo: el vigía tiene que saltar y nombrarlo) y `escritorio`
+   (imagen como la del HP, arriba: escritorio listo, Terminal que contesta a `usb` y a `ps`, y que el vigía no salte).
+
+**Qué hacer en el HP:** arrancar con una imagen de depuración de esta rama; si se cuelga, esperar 40 s y fotografiar la pantalla roja
+del vigía (o, tras un reinicio en caliente, mirar el rastro). Si el vigía no sale, el cuelgue no es un cerrojo ni una espera sin plazo:
+bisecar con `d614_trozos no`, luego `d614_giro no`, luego `d614_justo no`, y mirar `/home/arranque-kernel.anterior.txt` si el registro
+estaba encendido.
+
+## D615. «Benteveo»: lector de noticias RSS y Atom (mantenedor, 2026-12-03; v8.5.9.1)
+
+**Petición.** Un lector de noticias sencillo «para ver noticias y otra info». Nombre: **Benteveo** (el pájaro *Pitangus sulphuratus*, «bien te veo», el que lo
+anuncia todo a gritos; los programas de SaguiOS llevan nombres de animales). Programa `benteveo`, en `/apps/bin` (como Abubilla y Lince), entrada en
+**Inicio > Internet** con un icono propio (pájaro con gorro y antifaz negros, ceja blanca, pecho amarillo y ala parda; dibujado por código en `kernel/gui/arte.c`).
+
+**Decisiones.**
+1. **Código propio, sin terceros.** Un solo programa (`userland/programas/benteveo.c`: descarga, ventana y órdenes de consola) y una cabecera sin llamadas al
+   sistema ni memoria dinámica, `benteveo_feed.h`, con todo el análisis: así el mismo código se prueba en el anfitrión (`tests/benteveo_unidad.c`, con
+   AddressSanitizer y UBSan) y en el SaguiOS (`benteveo --prueba`).
+2. **Analizador XML propio y tolerante, sin árbol.** Un lector de etiquetas que siempre avanza al menos un byte (nada lo cuelga: la prueba corta cada ejemplo
+   en todas las longitudes y le cambia bytes al azar), con CDATA, entidades (XML y las de HTML con nombre), comentarios, `DOCTYPE`, espacios de nombres
+   (se ignora el prefijo salvo en lo que importa: `dc:date`, `content:encoded`, `feedburner:origLink`), etiquetas sin cerrar o cruzadas (se cierra por el nombre
+   más cercano) y ficheros cortados (se aprovecha lo leído). Formatos: **RSS 2.0, RSS 1.0/RDF y Atom** (con `type="html"` y `type="xhtml"`; `link rel="alternate"`).
+   De cada campo se guarda solo el rango del fuente; después pasa por dos fases: (1) quitar el XML y (2) interpretar lo que queda como HTML sencillo (etiquetas
+   fuera, `script` y `style` descartados, párrafos, saltos y listas con saltos de línea y «- »). El texto del fuente va en UTF-8 (o Latin-1 / windows-1252 si el XML
+   lo declara) y sale en **Latin-1**, que es lo que dibuja la libsagui; lo que Latin-1 no tiene se cambia por un parecido (comillas, rayas, «...», EUR, (TM)) y
+   los emoticonos se descartan.
+3. **Fechas** RFC 822 (con zonas con nombre y desvíos, años de dos cifras) e ISO 8601 / RFC 3339 (fracciones, desvíos y solo con día) a UTC; la ventana las enseña
+   en la **hora local** del sistema (`hora_local` de la libsagui, zona de «Fecha y hora»). Sin fecha: la de la primera vez que se ve el artículo.
+4. **Descarga** con lo que ya hay (`http.c`, `libtls`): HTTP y HTTPS con verificación de certificados, redirecciones (hasta 8), `Accept-Encoding: gzip` con
+   `gzip_descomprimir` (se rechaza lo que declara más de 24 MB descomprimido), respuestas por trozos, tope de 4 MB y 20 s de espera. En la ventana va en **un
+   hilo** (`thread_create`) con una cola: la interfaz no se bloquea. Si la dirección es una **página HTML**, busca su `<link rel="alternate" type="application/rss+xml|atom+xml">`
+   y la sigue (una vez). Errores con texto claro: sin conexión, certificado no válido, 404, 401/403, errores del servidor, redirecciones sin fin, no es un feed, respuesta vacía.
+   No se hace GET condicional (ETag/If-Modified-Since): es una mejora pendiente.
+5. **Ventana** (libsagui, aspecto como el resto): barra de menús (Archivo, Fuente, Artículo, Actualización automática), botones, tres zonas (fuentes con el número de
+   sin leer, artículos con marca de sin leer, título y fecha, y el texto con su cabecera) y barra de estado. Teclado: Tab cambia de zona, flechas, F5/F6 actualizan, F2 renombra,
+   Supr quita, M marca leído o sin leer, Espacio salta al siguiente sin leer, Intro abre el artículo, Ctrl+N añade, Ctrl+O/S importan y exportan OPML, Ctrl+L marca todo leído.
+   Elegir un artículo lo marca como leído. **Abrir en el navegador** lanza Cipó (o NetSurf si no está); solo se abren enlaces `http://` y `https://`.
+   **Actualización automática** opcional (nunca, 15, 30 minutos, 1 o 3 horas) mientras la ventana está abierta; no hay servicio en segundo plano.
+6. **Datos** en `/home/.config/benteveo`: `fuentes` (una línea por fuente: id, sin leer, total, última descarga, dirección y nombre), `ajustes` (`auto=MINUTOS`) y
+   `fNN.cache` (hasta 100 artículos de cada fuente con el estado de leído, una línea por artículo con `\`-escapes; se leen sin red). Al actualizar, los artículos nuevos
+   se mezclan con los guardados por su identificador (guid, o el enlace) conservando el leído y se ordenan por fecha. Se escribe a un temporal y se renombra.
+   **OPML** 2.0 de entrada (anida las categorías, solo toma los `outline` con `xmlUrl`, no repite) y de salida.
+7. **Sin fuentes de serie.** La lista empieza **vacía**, con un texto de ayuda en la zona de lectura («Pulsa Añadir fuente...»): ninguna fuente precargada, ni de medios
+   comerciales ni de nadie (así tampoco SaguiOS decide qué se lee ni hace peticiones a un servidor ajeno sin que el usuario lo pida). La ayuda sugiere, como ejemplo, feeds de
+   proyectos de software libre.
+8. **Órdenes de consola** (sirven para scripts y pruebas): `--fuentes`, `--anadir URL [NOMBRE]`, `--quitar ID`, `--renombrar ID NOMBRE`, `--actualizar [ID]`, `--articulos ID`,
+   `--leer ID N`, `--marcar ID N|todos [no]`, `--importar`, `--exportar`, `--auto MINUTOS`, `--prueba`.
+9. **Textos** en español con catálogos `en` y `pt_BR` (`idiomas/*/benteveo.po`), y la ayuda (`rootfs/ayuda/benteveo*.md`, en tres idiomas).
+
+**Fuera de esta versión (pendiente).** Servicio en segundo plano con icono en la bandeja y aviso de artículos nuevos; GET condicional; JSON Feed; imágenes y enlaces dentro del
+texto (hoy es texto plano); buscar en los artículos; carpetas de fuentes; límite de la longitud de la dirección en el diálogo «Añadir» (127 caracteres: el del cuadro de texto de la libsagui).
+
+**Pruebas:** `tests/h613_benteveo.py` (`pc`, `consola`, `gui`): el analizador sobre ejemplos **sintéticos** (`tests/datos_benteveo`, nada de terceros) en el anfitrión con ASan/UBSan, y en QEMU un
+servidor HTTP del anfitrión con feeds de mentira (RSS, Atom, gzip, trozos, redirecciones, página con `<link>`, 404, 500, vacío, cortado, sin red), añadir, leído, actualizar, OPML y persistencia;
+capturas `docs/capturas/H613-*.png`.
+
+## D616. IA local: Qwen3.5 0.8B y Gemma 3 270M en el motor `llm` (mantenedor, 2026-12-03)
+
+**Decisión.** El motor propio `llm` (D380) ejecuta, además de LFM3, las arquitecturas **`qwen35`** y **`gemma3`**, y la lista
+de modelos (`/etc/ia/modelos.lista`) ofrece dos modelos pequeños para equipos lentos (p. ej. el HP 745 G3). Irán en una de
+las «rX» de la v8.5.9, no en la v8.5.9.
+
+1. **Modelos elegidos** (comprobados en la API de Hugging Face y con `sha256sum` el 2026-12-03; nunca en git ni en la imagen):
+   - `ggml-org/Qwen3.5-0.8B-GGUF`, `Qwen3.5-0.8B-Q4_0.gguf`, 563 036 064 bytes, SHA-256
+     `57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf`, **Apache-2.0**. Q4_0 y no el Q4_K_M de unsloth
+     (532 517 120 bytes): ese mezcla Q5_K, que el motor no tiene; Q4_0 es el que el motor hace más deprisa sin SSSE3.
+   - `ggml-org/gemma-3-270m-it-GGUF`, `gemma-3-270m-it-Q8_0.gguf`, 291 545 600 bytes, SHA-256
+     `0ef57d2c838458a1952664260dcba38e5bdda37494f3af732f06e4add24068e3`, **Gemma Terms of Use** (no libre; el repositorio
+     de Google pide aceptarlos). Q8_0 y no Q4: el 270M es sobre todo su embedding de 262144 × 640, y un modelo tan pequeño
+     pierde mucho con 4 bits; es el fichero oficial de ggml-org (público, sin registro).
+2. **Arquitecturas** (detalle en `docs/llm.md`): Gemma 3 con ventana deslizante 5 de 6, normas dobles, QK-norm, GEGLU con la
+   tabla f16 de ggml, embedding escalado y softcap; Qwen3.5 con Gated DeltaNet (convolución causal, normas L2, regla delta con
+   compuerta, estado en la caché) en 3 de cada 4 capas y atención completa con puerta y RoPE parcial en la cuarta. Nada de
+   código de terceros: se escribió a partir de la descripción de llama.cpp (MIT), que solo se usa en el PC para comparar.
+3. **Tokenizadores:** SPM «llama» con puntuaciones y tokens de byte (Gemma) y el pretokenizador `qwen35` (letras con marcas
+   Unicode, números de uno en uno). Los especiales, de más largo a más corto y por su primer byte (hay 6249 en Gemma).
+4. **Plantillas:** Qwen3.5 con herramientas (sus llamadas son el mismo XML que LFM3, así que la lectura de `<tool_call>` no
+   cambia); Gemma 3 no tiene herramientas en su plantilla: las que manden los agentes se ignoran y la respuesta es texto.
+5. **Mismos números en todas partes.** Toda la aritmética de float sigue en la x87: las rutas C, SSE2, SSSE3 y AVX2, cualquier
+   número de hilos, el motor del PC y SaguiOS dan los mismos logits (bit a bit). Frente a llama.cpp: tokenización idéntica;
+   Qwen3.5 los mismos tokens (coseno mínimo 0,992); Gemma 3 la misma respuesta (coseno mínimo 0,975, lo mismo que llama.cpp
+   se separa de sí mismo entre la caché f16 y la q8). DeltaNet suma con cuatro acumuladores (un 30 % más rápido en la x87).
+6. **Licencias en el catálogo:** dos campos nuevos y opcionales al final de cada línea, licencia y URL de los términos. Si hay
+   términos, `ia descargar` no baja el modelo sin `--acepto-licencia` (y dice dónde leerlos) y Configuración > IA local enseña
+   el aviso con el enlace al elegirlo y pide pulsar «Descargar» una segunda vez. Los pesos de Gemma nunca van dentro de
+   SaguiOS ni a GitHub; solo se bajan en el equipo de quien los acepta.
+7. **`llm --info`** estima con un banco de 0,3 s por cada tipo de peso del modelo (Q4_0 y Q8_0 no van al ritmo de Q4_K) más el
+   estado de DeltaNet; el embedding solo cuenta si también es la salida. En el PC (AVX2, un hilo): Qwen3.5 10,9 estimados y
+   11-14 medidos, Gemma 3 35 y 40-71 (antes salían 43 y 140).
+8. **La regla de la RAM baja a 1,5 GB** (mantenedor, 2026-12-03): `llm` y el logo «IA Powered» piden ahora más de 1,5 GB
+   (D380 decía 1,8 GB), la misma para todos los modelos; estos usan 0,35-0,7 GB. Con 1 GB sigue negándose (h388). Sin visión de Qwen3.5 (su GGUF no trae `mmproj`), sin la predicción
+   de varios tokens (`nextn`) y sin Q5_K (los Q4_K_M de Qwen3.5 lo usan).
+
+**Pruebas:** `tests/h614_llm_qwen_gemma.py` (sintéticos de `tools/llm_modelo_prueba.py --arq`; con llama.cpp y los modelos
+reales, también contra ellos; captura `H614-ia-local-licencia`), y `h388`/`h412` (LFM3 igual).
+
+## D617. Instalador: por defecto todo en `/`, con carpetas que pueden tener su propio sitio (mantenedor, 2026-12-03; v8.5.9.1)
+
+**Problema.** En un HP EliteBook 745 G3 (SSD M.2 SATA de 128 GB, GPT) el resumen del asistente decía «/tmp 0 MB | /logs 0 MB |
+SAGUI-RAIZ 554 MB» y todo lo demás iba a `/home`; los tamaños, en la práctica, no se podían ajustar. Con GPT el reparto clásico
+(D318/D379: `/home`, juegos, `/apps`, `/tmp`, `/logs` y una raíz pequeña) no cabía en las cuatro entradas que ve el kernel y
+`/tmp` y `/logs` se quedaban marcados con 0 MB.
+
+**Decisión.**
+
+1. **Por defecto, todo en `/`.** Con la raíz en disco (las imágenes de serie, D379) `instalar` crea la partición de SaguiOS (0xDA,
+   la que arranca), la EFI si se arranca por UEFI (o se pide `--esp`/GPT) y **una sola `SAGUI-RAIZ` ext2 que llena el disco** salvo
+   una **reserva libre al final**: el 1 % del disco, como mucho 1 GB, y nada por debajo de 8 GB (`--reserva MB` o «Libre al final
+   del disco» en el asistente; no puede pasar de la mitad del disco). `/home`, `/jogos` y `/apps` son carpetas de la raíz;
+   `/tmp` va en la memoria (`raiz_pos_fstab`) y los registros donde siempre. El `/etc/fstab` de la raíz deja comentada la línea de
+   `/home` («arranque»). En MBR la raíz es la última lógica (la extendida acaba antes de la reserva); en GPT es la tercera entrada.
+2. **Carpetas con su propio sitio (opcionales).** `--montar CARPETA=MB|DISCO|PARTICION[,fat32|,ext2][,conservar]` (hasta 6) y la
+   página «Reparto del disco» del asistente: una **partición nueva del destino** (≥ 16 MB, 34 en FAT32), **otro disco entero** (se
+   borra entero, también su GPT, y lleva un MBR con una partición) o **una partición de otro disco** (se formatea; con `conservar`
+   se usa tal cual si es ext2/3/4 o FAT32 con una etiqueta propia y única). Se montan por etiqueta desde el `/etc/fstab` de la raíz,
+   de menos a más profundo: en el destino `SAGUI-DATOS`/`SAGUI-JOGOS`/`SAGUI-APPS`/`SAGUI-TMP`/`SAGUI-LOGS` (las que ya conocen
+   `ampliar-home`, los registros y una reinstalación) o `SAGUI-P-NOMBRE`; en otro disco `SG<id de la instalación>-NOMBRE`
+   (FAT32: `SG<id><n>`), porque el kernel solo acepta `LABEL=SAGUI-*` en el disco de arranque (D120). Las carpetas del sistema
+   (`/bin`, `/sbin`, `/etc`, `/lib`, `/usr`, `/sistema`, `/dev`, `/proc`, `/initrd`, `/root`, `/mnt`, `/usb`, `/cd`, `/boot`,
+   `/lost+found`) no pueden tener sitio propio. Cada una recibe su contenido (`/home` el de la cuenta, `/jogos` los juegos, `/apps`
+   las aplicaciones; `/tmp` y `/home/compartido` 1777).
+3. **Seguridad de datos.** Nunca se elige el disco de arranque, un CD, el destino como «otro disco», algo montado, dos veces el
+   mismo sitio, una extendida, una partición EFI ni una de SaguiOS. Dentro de una GPT ajena no se formatea (solo el disco entero o
+   `conservar`). Todo se valida en `planejar` antes de escribir, y **el resumen y la confirmación dicen qué se borra en cada
+   disco** («; y en otros discos: hdc entero (…)», con las particiones de la GPT si la tenía). Los otros discos se reservan
+   (`DBLOCO_CONF_GPT` si tenían GPT) y se preparan después de formatear la raíz; la marca de la raíz sigue siendo lo último que se
+   escribe y el disco solo se hace arrancable al final. **Reinstalar** sobre una instalación con todo en `/` (una `SAGUI-RAIZ`
+   sin `SAGUI-DATOS` al lado) borraría su `/home`: en el Terminal no se hace sin `--formatear-home` (como la `SAGUI-DATOS`
+   de D379); en el asistente el resumen lo dice en mayúsculas («SE BORRA TAMBIÉN SU /home») y se confirma escribiendo el
+   nombre del disco. La configuración de la raíz de antes (`/etc` cambiado, `/root`) se sigue conservando.
+4. **GPT:** el kernel ve las cuatro primeras entradas (EFI, SaguiOS, raíz y una más): como mucho **una** partición nueva en el destino;
+   las demás, en otros discos (o MBR). En el reparto clásico con GPT ya no se marcan juegos, `/apps`, `/tmp` ni `/logs` (el 0 MB del HP).
+5. **El reparto de antes se conserva** para reinstalar conservando la `SAGUI-DATOS` de antes, cuando el sistema que corre no tiene la
+   raíz en disco, y con `--clasico` (lo implican `--home-mb`, `--apps-mb`, `--jogos-mb`, `--tmp-mb`, `--logs-mb`, `--fat32` y
+   `--sin-home`). Ahí solo se admiten carpetas en otros discos.
+6. **Compatibilidad.** El arranque no cambia (initramfs con `LABEL=SAGUI-RAIZ`, `raiz_valida` con la marca y el id): las instalaciones
+   de antes, con sus particiones, arrancan igual; las imágenes en vivo y de pendrive no cambian. `ampliar-home` y
+   `particiones ampliar /home` reconocen `/home` dentro de una raíz ext en disco y lo dicen sin tocar nada; `actualizar-arranque`
+   guarda la copia en `/home` si la raíz está en disco y no hay `SAGUI-DATOS`. `arranque probar` y la actualización de la raíz no
+   dependen del reparto.
+
+**Cuentas.** `compartido` ya no vale como nombre de cuenta en el instalador (choca con `/home/compartido`).
+
+**Cada cuenta en su carpeta, sagui también (mantenedor, 2026-12-04; fallos vistos al instalar el HP 745 G3).** Si el /home
+nuevo guarda dueños y lo prepara el instalador (todo en `/`, o `/home` ext2 en su partición; no con /home FAT32, sin /home,
+con la `SAGUI-DATOS` de antes conservada ni con una partición «tal cual»), la cuenta principal, **sagui incluida**, va en
+`/home/<cuenta>` (uid 1000, 0700); `/home` es de root 0755 y `/home/compartido` de root 1777; `/etc/usuarios` lleva
+`<cuenta>:1000:1000:/home/<cuenta>` y `/etc/migracion-home` = «hecha» desde el primer arranque, porque con todo en `/` la
+migración de D371 (fase 4) no corre (exige /home montado). El kernel traduce `/home/...` a la carpeta de cada cuenta
+(`permisos_casa_traduzir`), así que los programas con rutas fijas `/home/.config` siguen valiendo, y `sshd` lee
+`<casa>/.ssh/authorized_keys`. **Qué se copia de la sesión:** solo lo de la persona, desde su carpeta real
+(`casa_real_de_uid`: /home en la live de siempre, /home/sagui si ya tiene la suya); con /home entero se saltan
+`compartido`, `sagui` y las carpetas de otras cuentas (en el HP acabaron `/home/alejandro/compartido` y
+`/home/alejandro/sagui`). **«Instalar SaguiOS»** ya no sale en el menú ni en el escritorio de un disco instalado (su cabecera
+lleva «SGIN», D179). `compartido` no vale como nombre de cuenta en el instalador. Las imágenes vivas no cambian (sagui con
+/home entero, que ya migra D371 donde corresponde).
+
+**Pendiente.** Reservar `compartido` y `lost+found` también en `contas_gestao`/`usuarios` (las cuentas que se crean después).
+El «/home/.ssh» suelto de root que apareció en el HP no se reproduce en QEMU (h615 F/G): si vuelve, mirar quién lo crea
+(¿el sshd guardando su clave en `/home/.ssh` sin `SAGUI-CONF`?). `arranque probar` y `actualizar-arranque` en GPT: D620.
+
+**Pendiente.** Crecer la raíz hasta la reserva (o hasta un disco mayor) desde `particiones`; elegir carpetas con sitio propio en
+el modo «junto a lo que hay» con GPT; más de cuatro entradas GPT en el kernel.
+
+**Pruebas:** `tests/h615_reparto_instalar.py` (A: BIOS, todo en / y validaciones; B: MBR con `/home` en una lógica, `/jogos` en otro
+disco y 64 MB de reserva; A también: reinstalar encima sin `--formatear-home` se niega sin cambiar un byte; C: UEFI sobre un disco con una GPT de cuatro particiones como la del HP, que se borra entera; D: UEFI con
+`/home` en una partición nueva y `/jogos` en otro disco; E: `--clasico`; F y G: UEFI/GPT todo en / con la cuenta ana y con
+sagui: /home de root, /home/compartido 1777, la casa 0700 solo con lo suyo, y ssh con la clave copiada). En cada una arranca el disco instalado, comprueba los
+montajes, escribe, reinicia y comprueba que sigue, con `e2fsck` limpio.
+
+## D620. Kernel de prueba y actualización remota en discos GPT instalados por UEFI (2026-12-04; v8.5.9.1, rama `v8.5.9.1-arranque-gpt`)
+
+**Problema.** El HP EliteBook 745 G3 se instaló en su M.2 con el instalador de D617 (UEFI, disco entero: GPT con ESP, la
+partición de SaguiOS y `SAGUI-RAIZ` con todo `/`). `arranque estado/probar` y `actualizar-arranque` se negaban («tiene GPT:
+solo discos con MBR»): cualquier instalación UEFI de disco entero quedaba sin kernel de prueba (D392/D439) ni actualización
+remota (D492).
+
+**Qué faltaba (y qué no).**
+- **El cargador UEFI ya lo hacía** (D270 + D439): busca la cabecera en el LBA 1 y, si no, en el primer sector de la
+  partición de tipo SaguiOS de la GPT, y `decidir_ranura` borra la marca de «una vez» **en ese mismo sector** (escrito con
+  Block I/O, releído y comparado) antes de leer nada de la prueba; si no puede escribir, no la arranca. Las ranuras (bytes
+  256-511) y el orden prueba > último bueno > original son los mismos. No hace falta un `BOOTX64.EFI` nuevo: vale el que
+  pone el instalador desde la v8.5.5.2 (lo comprueba `arranque estado`: «Cargador UEFI (x64): sabe…»).
+- **El kernel** no dejaba reservar un disco GPT con particiones montadas (D213 lo excluía porque solo sabe simular la tabla
+  MBR), y en el HP la raíz es del mismo disco.
+- **`arranque` y `actualizar-arranque`** suponían la cabecera en el LBA 1 y la tabla MBR.
+
+**Decisión.**
+1. **Kernel (`blocos.c`, `discos.c`):** un disco GPT con particiones montadas se reserva **solo** con las tres banderas de
+   «arranque» (`DBLOCO_CONF_ARRANQUE | DBLOCO_CONF_MONTADO | DBLOCO_CONF_SAGUI`; cualquier otra combinación, `ERRO_OCUPADO`
+   como antes). Con esa reserva en GPT, cada escritura tiene que caer **entera dentro de la partición de SaguiOS sin
+   montar y sin tocar ninguna otra partición** (`disco_so_na_sagui`); la GPT y su copia ya las rechaza `toca_gpt`; descartar
+   (TRIM), nunca. No se simula la tabla (no se escribe). Un kernel de antes rechaza la reserva sin escribir nada.
+2. **libsagui (`gpt_particao_sagui`, `gpt.c`):** la partición de SaguiOS de la GPT como la busca el cargador: GPT principal
+   válida (CRC; con solo el respaldo válido no se toca), sectores de 512, **una sola** entrada del tipo de SaguiOS con `SGHD`
+   en su primer sector y entre las cuatro que ve el kernel (si no, no la protegería ni dejaría escribir en ella).
+3. **`arranque`:** la cabecera está en `D.cab_lba` (1 en MBR; el primer sector de la partición en GPT), que se lee, se
+   relee antes de escribir y se escribe en un sector, como siempre; si el kernel arrancó de ese disco, su `cab_lba` tiene que
+   coincidir con el de la GPT o no se toca nada. `probar` (en sitio libre de la partición: nunca la ESP en GPT, que lleva el
+   cargador), `confirmar`, `cancelar`, `original`, `opciones` y `estado` igual que en MBR. La **etapa 2 no se usa** en GPT
+   (el MBR protector no arranca por BIOS): no se exige ni se mira, y `arranque etapa2` se niega. Toda escritura se comprueba
+   también en el programa: la cabecera o dentro de la partición, nunca el LBA 0.
+4. **`actualizar-arranque`:** igual con la cabecera en la partición. La tabla del fichero (una imagen MBR) **no se compara**
+   con la GPT del disco: solo cambian kernel y ramdisk (en sitio libre de la partición) y la cabecera, al final y en un sector.
+   La etapa 2 del disco se conserva. La copia para `--volver` lleva el MBR protector y, como «LBA 1», la cabecera de la
+   partición: se lee igual que un extracto (la cabecera de la GPT no se guarda ni se escribe nunca).
+5. **`tools/actualizar_remoto.sh`:** con `--probar` lleva también el `arranque` de la copia a `/tmp` si el de la máquina no es
+   igual (como ya hacía con `actualizar-arranque`): una máquina con el programa viejo no se puede probar sin él.
+
+**Arranque de una máquina con el kernel de antes (el HP hoy).** Su kernel rechaza la reserva con la raíz montada, así que el
+primer kernel nuevo no se puede poner en remoto: «arranque» y «actualizar-arranque» lo dicen sin escribir nada. Sin nada
+montado del disco (modo rescate: M al arrancar y «4»; el `toram` no sirve, la raíz no cabe en la RAM) el kernel de antes sí
+deja escribir en la partición, con los programas nuevos. Una vez arrancado un kernel de D620, todo se hace por SSH.
+
+**Riesgos.** Los de D392/D439: la escritura de un sector de la cabecera (aquí en la partición) es el único momento en que un
+corte de luz puede dejar el disco sin arrancar; un firmware que no deje escribir con Block I/O no arranca la prueba (lo dice
+y arranca el normal). La partición de SaguiOS del instalador mide el doble del sistema (64 MB como mínimo): caben la prueba
+y el último bueno con el ramdisk normal; con ramdisk propio puede no caber y `probar` lo dice (en GPT no hay ESP de reserva).
+
+**Pruebas:** `tests/h618_arranque_gpt.py` (OVMF x64): instalar desde una live UEFI en un disco vacío (GPT, todo en `/`);
+con la raíz montada, `probar` (una vez y vuelta), un kernel que se cuelga (vuelve el original), `confirmar` (último bueno),
+otra prueba encima (vuelve el último bueno), `original`, `etapa2` se niega, `actualizar-arranque --comprobar`, fijo y
+`--volver`; la GPT, su respaldo, el MBR protector y la ESP siguen iguales byte a byte. Y h396 y h439 (MBR, BIOS y UEFI),
+h492, h270 y h615.
+
+## D618. r3 de las APU GCN 1.2: GART, SCLK por el SMU y 3D por el CP (v8.5.9r3, rama `v8.5.9r3-gcn3d`, `especialista-drivers`, EXPERIMENTAL)
+
+Pedido del mantenedor (2026-12-03), sobre la r2 (D608) ya probada en el **HP EliteBook 745 G3** (PRO A8-8600B, Carrizo,
+Radeon R6 `1002:9874`, 512 MB de memoria robada, UEFI). Tres fases, cada una usable antes de la siguiente: **r3a** GART,
+**r3b** SCLK por el SMU, **r3c** 3D por el anillo GFX. Prueba: `tests/h616_gcn3d.py` (fuentes, unidad, std).
+
+### Lo que dijo el 745 G3 con la r2 (2026-12-03, punto de partida)
+
+`MC_VM_FB_LOCATION f41ff400` (VRAM del MC `0xF4_0000_0000`-`0xF4_1FFF_FFFF`), `MC_VM_FB_OFFSET 280` (memoria robada en
+la física `0xA000_0000`), `VM_CONTEXT0_CNTL fffed8` (apagado), `L1_TLB_CNTL 503` (modo de acceso 0), apertura del sistema
+0-0, bus maestro encendido por la BIOS. El SDMA copia a **~4,5 GB/s** (COPY de 1 MB en 232 us) y rellena a **~8,6 GB/s**,
+pero cada paquete cuesta (valla sola ~10,6 us; 44 filas en una subventana 65 us) y la medida común da **GPU 818 us frente a
+CPU 339 us**: la CPU escribe por WC a ~5 GB/s y gana en las copias pequeñas de la pantalla. Con relojes de la BIOS.
+
+### r3a: la GART (contexto 0 de la memoria virtual de la GPU)
+
+**Qué es.** El contexto 0 con una tabla plana (`PAGE_TABLE_DEPTH` 0) de **16384 entradas** (64 MB de GART en el MC
+`0xFF_0000_0000`, donde la pone `amdgpu_gmc_gart_location` en esta máquina), la tabla (128 KB) y la página por defecto de
+la apertura en la memoria robada, justo detrás de la zona del SDMA (alineadas a 64 KB). Los valores son los de
+`gmc_v8_0_gart_enable` y `gmc_v8_0_mc_program` (Linux 6.6, MIT): `L1_TLB_CNTL` con TLB, fragmentos, `SYSTEM_ACCESS_MODE`
+3 y modelo avanzado (`503` → `55B` en el 745 G3); `VM_L2_CNTL` con caché, fragmentos, LRU de PTE/PDE0, página por defecto
+al sistema, cola 7 y contexto 1 en identidad; `VM_L2_CNTL2` invalida L1/L2; `VM_L2_CNTL3` con `BIGK` asociativa y
+fragmento 9; `VM_L2_CNTL4` sin los «TAP» físicos del contexto 0/1; apertura del sistema = la VRAM (para que el DCE y el
+SDMA sigan viendo la memoria robada como hasta ahora) y `VM_CONTEXT0_CNTL` con `RANGE_PROTECTION_FAULT_ENABLE_DEFAULT`
+(`fffed8` → `fffed9`). Entradas (PTE): válida, sistema, «snooped» (la CPU no tiene que vaciar su caché), lectura y, solo
+en la región de la vuelta, escritura. Invalidación: vaciado del HDP y `VM_INVALIDATE_REQUEST` = 1 (contexto 0), con una
+mirada de 2 ms a la respuesta solo para el registro (amdgpu no la espera).
+
+**Seguridad.** Solo APU VI (Carrizo, Stoney): en las dedicadas el bus maestro va apagado mientras el SDMA es nuestro
+(D608) y en CIK (`gmc_v7`) los registros no se han comprobado. Antes de escribir el MC: bus maestro encendido (no lo
+enciende la GART), contexto 0 apagado (si ya estaba encendido, no se toca), plan comprobado (`gcn_gart_planejar`: VRAM
+alineada, GART fuera de la VRAM, tabla y página por defecto dentro). Los 14 registros se guardan y se escriben en orden
+(el contexto 0 el último; al soltar, el primero) y vuelven a lo de la BIOS al soltar el volcado, al apagar el 2D y si
+falla algo. Toda la tabla apunta de entrada a una **página de relleno** de la RAM, **solo de lectura**, que es también
+la de los fallos: un acceso fuera de lo apuntado lee basura conocida y no escribe en ningún sitio. Antes de apuntar nada
+con escritura, el SDMA copia 64 bytes de esa página por la GART a la página de control; si no son los esperados, la GART
+se suelta y el volcado sigue con la CPU.
+
+**Uso.** El volcado común (D387: búfer de atrás de la RAM a la pantalla; región 0 y 1, solo lectura) y la vuelta (D391:
+cuadro de la pantalla o de la VRAM a la RAM del programa; región 2, con escritura), con `gcn_copiar_superficie`: una
+`COPY_LINEAR_SUB_WINDOW` por rectángulo con las bases bajadas a 256 bytes (el resto se suma a la x) o, si no cabe, una
+COPY por fila. Como la tarjeta no está en `volcado_confirmadas`, se enciende a mano: `acel2d volcado encender` (y `acel2d
+vuelta encender`); la capa común hace su autoprueba y su medida antes de usarlo.
+
+**¿Mapear la memoria robada directamente con caché?** Se mide al arrancar (solo lee, línea `gcnsdma: memoria robada:`):
+64 KB de la zona de paso por el BAR 0 sin caché, directos en WB tras `CLFLUSH` y directos ya en caché, con el tipo de
+la MTRR de esa física y si las dos vistas dan lo mismo. **Criterio** (se aplicará con los números del 745 G3, en otra
+tanda): si la lectura directa tras `CLFLUSH` es al menos **4 veces** más rápida que por el BAR 0 y las vistas coinciden,
+las lecturas de la VRAM por la CPU en las APU (vuelta del cuadro por la CPU, `glReadPixels`, la autoprueba) pasan a la
+física directa en WB con `CLFLUSH` por línea antes de leer (el SDMA y el 3D escriben por Garlic, sin «snoop»); las
+escrituras siguen por el BAR 0 en WC. Si la MTRR de `0xA000_0000` es UC, la PAT no basta (UC de la MTRR gana a WB de la
+PAT) y no se hace. Con la r2 la lectura por el BAR 0 sin caché no se ha medido aún en esta máquina.
+
+### r3b: la SCLK por el SMU de Carrizo
+
+**Por qué.** El SDMA y el 3D van al reloj que deja la BIOS (en una APU con DPM, el nivel bajo en reposo); la r2 midió
+el motor más lento que la CPU. amdgpu sube la SCLK por mensajes al SMU (`smu8_smumgr.c`, `smu8_hwmgr.c`).
+
+**Cómo.** `gcn_smu8.c` (lógica pura, probada con un SMU simulado): buzón `SMU_MP1_SRBM2P_MSG_0`/`RESP_0`/`ARG_0`,
+esperar a que `RESP_0` no sea 0 antes de escribir (si no, no se escribe nada), plazos de 50 ms antes y 100 ms por la
+respuesta. **Solo seis mensajes**: `GetFeatureStatus` (lee), `GetMaxSclkLevel` (lee), `SetSclkSoftMin`,
+`SetSclkSoftMax`, `EnableAllSmuFeatures` y `DisableAllSmuFeatures` (los dos últimos solo con la máscara de la SCLK y en
+modo `dpm`). Modo **alto** = `smu8_phm_force_dpm_highest`: `SoftMin(max)` y `SoftMax(max)`; modo **dpm** = antes enciende
+el DPM de la SCLK si `GetFeatureStatus` dice que la BIOS no lo dejó encendido. Comprobaciones: el máximo debe ser < 8 y
+≥ el nivel actual (`CURR_SCLK_INDEX` de `TARGET_AND_CURRENT_PROFILE_INDEX`, leído por `MP0PUB_IND_INDEX`/`DATA` dejando el
+índice como estaba); se espera hasta 50 ms a que el nivel cambie. Si el SMU rechaza algo, se deshace lo hecho. **Si un
+mensaje no contesta, no se manda ninguno más en ese arranque** (`mudo`) y el registro pide apagar del todo. Al apagar el
+2D: si la BIOS dejó el DPM de la SCLK encendido, `SoftMin(0)` y `SoftMax(máximo)` (todo el margen otra vez, como
+`smu8_phm_unforce_dpm_levels`: el nivel leído al arrancar era solo un instante); si no, `SoftMax(nivel del arranque)`,
+`SoftMin(nivel del arranque)`, esperar a que baje y, si se encendió, apagar el DPM.
+
+**Interruptor.** `kconfig smu_gcn=no|alto|dpm` (hueco 22; byte 170 de la cabecera, `mkimagem.py --smu-gcn`).
+**Automático (el valor de serie) = no tocar**: solo se lee el nivel de la BIOS para el registro. Así una imagen vieja
+(byte 170 a 0) no cambia nada. **Riesgo:** el SMU es el de toda la APU (potencia y temperatura compartidas con la CPU); un
+mensaje mal puesto puede dejarlo sin responder hasta apagar. Por eso va apagado de serie y se prueba primero `alto`.
+
+**La medida.** `medir_motor` se repite tras subir la SCLK (líneas `gcnsdma: medida (relojes de la BIOS)` y `medida
+(SCLK alta por el SMU)`), y la medida común de `acel2d` (`velocidad: … GPU … us, CPU … us`) viene después de `g_iniciar`:
+con la SCLK ya alta, dice si la GPU gana ahora. Si la diferencia es de cuello de bus (cada paquete cuesta ~10 us de
+valla), la SCLK no la cambiará: se verá en la línea de la valla sola.
+
+### r3c: 3D por el anillo GFX (gfx8) — avance y plan
+
+**Lo hecho en esta tanda (sin tocar la GPU: nada de la r3c se ejecuta todavía en el kernel).**
+- **Microcódigo:** `carrizo_pfp.bin`, `_me`, `_ce` y `_rlc` en `firmware/amdgpu/` (linux-firmware 20241110, SHA-256 en
+  `tools/firmware_amdgpu.sh`, tamaño y CRC-32 en `gcn_fw_conhecido`; van al initramfs como el del SDMA, ~62 KB).
+  `gcn_fw_analisar_gfx` lee la cabecera del CP (`gfx_firmware_header_v1_0`, 44 bytes, IP 8) y la del RLC
+  (`rlc_firmware_header_v2_0`, cabecera 2.0 de 104 bytes). Versiones: PFP 225, CE 129, ME 151, RLC 156; código desde el
+  byte 256. El MEC no va (256 KB, no hace falta para el GFX).
+- **`gcn_pm4.c`:** cabeceras `PACKET3`, `SET_CONTEXT/SH/UCONFIG_REG` con comprobación de rango, NOP, `PREAMBLE_CNTL`,
+  `CONTEXT_CONTROL`, `CLEAR_STATE`, `SET_BASE` del CE, `EVENT_WRITE`, la valla `EVENT_WRITE_EOP` con
+  `CACHE_FLUSH_AND_INV_TS`, `WRITE_DATA`, el dibujo sin índices, el arranque del GFX (`gfx_v8_0_cp_gfx_start` sin la tabla
+  del estado limpio), la prueba del anillo con `SCRATCH_REG0`, `CP_RB0_CNTL` de `cp_gfx_resume` y la **carga directa** del
+  CP (CP parado, PFP, CE, ME con su versión al final) y del RLC (solo con su F32 parado), por funciones de registro que da
+  quien llama. Probado con un CP de software (orden, puertos, palabras y versiones de los archivos de verdad).
+- **`gcn_isa.c`:** codificador de SOPP, SOP1, VOP1, VOP2, VOP3 (VI: sin literal), VINTRP, EXP, SMEM, MUBUF y MIMG,
+  comparado byte a byte con 44 casos «VI» de las pruebas de MC de LLVM 17, y los dos sombreadores del triángulo de prueba
+  (VS de 10 palabras: dos `buffer_load_format_xyzw` con `idxen`, `param0` y `pos0`; PS de 12: M0, interpolación de las
+  cuatro componentes, `mrt0` en 32 bits por canal).
+
+**Lo que falta para el primer triángulo (siguiente tanda; cada punto con `[GPU3D] gcn:` y su vuelta atrás):** el driver
+que use todo lo anterior en el 745 G3 (pasos 2 a 5 del plan), detrás de un interruptor propio apagado de serie (`gpu3d
+probar` como en las Radeon anteriores, que no se encienden solas). Antes de escribirlo conviene tener la prueba de la r3a
+en el 745 G3: el anillo GFX, los sombreadores y los vértices irán por la misma GART.
+
+**Plan de puesta en marcha** (en este orden, cada paso con su línea `[GPU3D] gcn:` y vuelta a la CPU si falla):
+1. **Microcódigo del CP y del RLC** (`carrizo_pfp.bin`, `_me`, `_ce`, `_rlc`, de linux-firmware 20241110, con SHA-256,
+   tamaño y CRC-32 como el del SDMA; el MEC no hace falta para el GFX y pasa de los 64 KB de `FW_MAX_ARQ`). El RLC lleva
+   cabecera **2.0** (`rlc_firmware_header_v2_0`): el lector común acepta solo 1.x, hace falta el suyo.
+2. **Carga directa** como Linux 4.13 (`gfx_v8_0_cp_gfx_load_microcode`, `fw_load_type` 0, la que ya usa el SDMA de la
+   r2): CP parado (`CP_ME_CNTL` con `ME_HALT`/`PFP_HALT`/`CE_HALT`), PFP por `CP_PFP_UCODE_ADDR`/`DATA`, CE por
+   `CP_CE_UCODE_ADDR`/`DATA`, ME por `CP_ME_RAM_WADDR`/`DATA`, y la versión en cada `ADDR` al final. El RLC
+   (`gfx_v8_0_rlc_load_microcode`: `RLC_GPM_UCODE_ADDR`/`DATA`) solo si `RLC_CNTL.ENABLE_F32` está apagado; si la BIOS lo
+   dejó corriendo, no se recarga.
+3. **Anillo GFX 0** en la GART (r3a): `CP_RB0_BASE`, `CP_RB0_CNTL`, `CP_RB0_RPTR_ADDR` (página de control), sin doorbell
+   ni interrupciones, `CP_ME_CNTL` a 0; **prueba**: `SET_UCONFIG_REG` de `SCRATCH_REG0` a `0xDEADBEEF` con plazo de 10 ms
+   (`gfx_v8_0_ring_test_ring`). Si no pasa: CP parado otra vez y todo como estaba.
+4. **Arranque del GFX** (`gfx_v8_0_cp_gfx_start`): `PREAMBLE_CNTL` + `CONTEXT_CONTROL`, el estado limpio (`vi_cs_data`:
+   la tabla de registros de contexto de Linux, MIT; se genera la nuestra a partir de los números), `PA_SC_RASTER_CONFIG`
+   = 0x00000002 / `_1` = 0 en Carrizo, `CLEAR_STATE`, `SET_BASE` del CE. `GB_ADDR_CONFIG` y los registros «golden» de
+   Carrizo (`gfx_v8_0_init_golden_registers`) se leen y solo se escriben si no coinciden.
+5. **Triángulo de prueba**: sombreadores fijos (VS que pasa posición y color, PS que interpola el color) codificados con
+   `gcn_isa.c`; `SPI_SHADER_PGM_LO/HI_VS/PS`, `RSRC1/2`, `SPI_PS_INPUT_ENA`/`ADDR`, `SPI_VS_OUT_CONFIG`, `SPI_SHADER_POS_FORMAT`,
+   `SPI_SHADER_COL_FORMAT`, `CB_COLOR0_*` (lineal, 8888), `DB` apagado, `PA_SC_SCREEN_SCISSOR`, `PA_CL_VTE_CNTL`
+   (coordenadas ya en ventana), `VGT_PRIMITIVE_TYPE`, `DRAW_INDEX_AUTO`, y una valla `EVENT_WRITE_EOP` con
+   `CACHE_FLUSH_AND_INV_TS_EVENT` a la página de control. El resultado se compara con el rasterizador por software
+   (la autoprueba común del gpu3d, como en la X1400 y la HD 4500).
+6. **Backend gpu3d** (`gpu3d_driver_t`): borrar (por el SDMA, que ya funciona), triángulos con color, textura
+   (`image_sample` con un recurso de 8 palabras, lineal), profundidad (`DB_*` en la VRAM). Los sombreadores de SaguiGL 2.0
+   desde la RI común (D491/D518) al codificador de `gcn_isa.c`; mientras tanto, sombreadores fijos por combinación de estado.
+
+**Riesgos.** Un CP colgado no se recupera sin `GRBM_SOFT_RESET` (que la r3c no hará: se para el CP y se apaga el 3D);
+una dirección mal puesta en un recurso de memoria escribe por la GART (por eso la tabla rellena con una página de solo
+lectura). La pantalla no se toca: se dibuja en una superficie de la VRAM y se copia por el SDMA.
+
+### Resultados en el 745 G3 (2026-12-03, 6.º kernel de depuración) y lo que cambia
+
+- **r3a, bien a la primera:** 205 volcados y 22 vueltas sin ningún fallo del contexto 0, 53 invalidaciones sin ninguna
+  perdida, `acel2d probar` con 0 píxeles distintos; vuelta GPU 521 us frente a CPU 141 ms, volcado GPU 464 us frente a CPU
+  394 us. AGP 0-0. Al soltar, el MC como al arrancar (`L1_TLB_CNTL 503`, `VM_CONTEXT0_CNTL fffed8`). Pantalla bien con un
+  juego 3D por software encima. La medida de la memoria robada no salió (`fisica 0:a0492600, no se mide`): la zona de paso
+  no empieza en una página; ahora se mide desde la página siguiente.
+- **La vuelta desde la VRAM de GCN:** `retorno_copiar` (capa común) rechazaba orígenes por encima de 4 GB del MC y sin las
+  alineaciones del motor 2D de las R6xx; la VRAM de Carrizo está en `f4:…`. Nuevo campo `origem_mc40` en `acel_volcado_t`
+  (solo GCN lo pone): la capa solo comprueba que no sea nulo ni pase de 40 bits y el driver comprueba el rango y el paso.
+- **r3b:** `smu_gcn=alto`: todos los mensajes bien, pero `GetFeatureStatus 5c8c08e4` (bit 21 a 0): la BIOS deja el **DPM
+  de la SCLK apagado** y el nivel sigue en 0. `smu_gcn=dpm`: `EnableAllSmuFeatures(80000)` bien y nivel 0 -> 5 en 394 us.
+  Con la SCLK alta: valla vacía 10,4 -> 4,8 us, COPY de 1 MB 4536 -> 5034 MB/s, relleno 8587 -> 10480, subventana 3626
+  -> 4624, franjas 2144 -> 3296; la autoprueba común GPU 813 -> 569 us frente a CPU 342 (sigue ganando la CPU en las copias
+  pequeñas). **Pero en reposo la temperatura sube de ~50-57 °C a 74-75 °C** (el límite del mantenedor para la CPU es 82 °C y
+  quiere ahorrar batería). **Decisión: la SCLK no se queda fija en el máximo.** Política nueva:
+  - **`smu_gcn=libre`** (valor 4, `mkimagem.py --smu-gcn libre`): enciende el DPM de la SCLK si la BIOS lo dejó apagado y
+    le da todo el margen al SMU (`SetSclkSoftMin(0)`, `SetSclkSoftMax(máximo)`, como `smu8_phm_unforce_dpm_levels`), sin
+    forzar ni esperar nivel. Se mide el motor otra vez («DPM de la SCLK libre») y se registra el nivel justo después: dice
+    si el SMU sube solo con la carga del SDMA. Al apagar el 2D, como «dpm»: nivel del arranque y DPM apagado.
+  - **Suelo solo con trabajo 3D:** `smu8_piso(nivel)` (`SetSclkSoftMin`) y `gcn_smu_carga_3d(bool)` en el driver: el
+    backend del gpu3d lo llamará al empezar a dibujar (suelo al máximo) y al quedar en reposo (suelo 0), solo en modo libre.
+    Si el SMU sube solo con la carga, el suelo puede no hacer falta.
+  - `alto` y `dpm` se quedan para medir, no para el uso diario. El valor de serie sigue siendo no tocar.
+
+### r3c: el anillo GFX en el driver (`acel_gcn_gfx.c`, `kconfig gfx_gcn=anillo`, apagado de serie)
+
+Interruptor `gfx_gcn` (hueco 23, **el último de los 24 de kconfig**; byte 171 de la cabecera, `mkimagem.py --gfx-gcn anillo`).
+Solo en Carrizo (es el microcódigo que se lleva) y tras el SDMA y el SMU. Zona del GFX (256 KB) detrás de la tabla de la GART
+en la memoria robada: anillo de 64 KB, página de control (puntero de lectura, WRITE_DATA, valla) y 188 KB libres para el
+primer dibujo. Secuencia (Linux 4.13 `gfx_v8_0`, carga directa como el SDMA de la r2):
+1. solo leer CP, GRBM y RLC (línea `antes (BIOS)`); si la GPU está ocupada con el CP en marcha o lee todo unos, no se toca;
+2. el PFP, el CE y el ME del ramdisk (cabecera, tamaño y CRC-32 de linux-firmware);
+3. guardar los registros que se cambian, parar el CP (HALT, 50 us) y cargar los tres;
+4. anillo 0 como `cp_gfx_resume` (VMID 0, `RB_RPTR_WR_ENA`, puntero de lectura en la página de control, sin doorbell ni
+   interrupciones, `CP_MAX_CONTEXT` 7, `CP_ENDIAN_SWAP` 0, `CP_DEVICE_ID` 1), arrancar el CP y mandar el arranque del GFX;
+5. pruebas con plazo de 10 ms: **1** `SCRATCH_REG0` por `SET_UCONFIG_REG` (la de amdgpu), **2** `WRITE_DATA` de cuatro
+   palabras a la memoria, **3** valla `EVENT_WRITE_EOP` con `CACHE_FLUSH_AND_INV_TS`; después, 16 vallas para medir.
+Si la prueba 1 falla y el **RLC** estaba parado, se carga su microcódigo, se enciende (`RLC_ENABLE_F32`) y se repite una
+vez (sin `GRBM_SOFT_RESET`, que no se usa nunca). Si algo falla: CP parado y registros como estaban (el RLC también, si se
+encendió aquí); el 2D sigue igual. Con todo bien, el CP queda en marcha y vacío; al apagar el 2D (o con el vigilante) se
+para antes que la GART. Líneas `[GPU3D] gcn:`; con `acel2d probar --detalle`, el estado del CP y las cuentas.
+
+**Siguiente (tras probar el anillo en el 745 G3):** `SH_MEM_CONFIG`/`SH_MEM_BASES` del VMID 0 y los registros «golden» de
+Carrizo, el primer dibujo (limpiar y el triángulo con los sombreadores de `gcn_isa.c`, comparado con el rasterizador por
+software) y el backend del gpu3d, con `gcn_smu_carga_3d` alrededor del trabajo.
+
+### Pruebas en el 745 G3 (qué ejecutar)
+
+Ver `docs/gpus.md`, «GCN 1.1-1.2 por el SDMA», pasos 7 (r3a/b) y 8 (anillo GFX): sin tocar el SMU primero (`dmesg | grep -E "gcnsdma|GCN-SMU"`,
+`acel2d volcado encender`, `acel2d vuelta encender`, `acel2d probar --detalle`), y solo después `kconfig smu_gcn=alto`.
+
+### Revisión de `depurador-drivers` (2026-12-03, antes de probar en el 745 G3)
+
+Comparado con Linux 6.6 `gmc_v8_0.c` (`gmc_v8_0_mc_program`, `gmc_v8_0_gart_enable`), `smu8_smumgr.c`, `smu8_hwmgr.c` y Linux
+4.13 `gfx_v8_0.c`/`cz_hwmgr.c`. Registros, máscaras y orden de la GART coinciden con amdgpu (apertura, L1, L2, contexto 0;
+al soltar, el contexto 0 primero y el modo de acceso de la L1 antes de devolver la apertura a 0-0). Corregido:
+- **SMU (grave en modo `dpm` y al soltar):** `GetFeatureStatus` contesta el «scoreboard»; el DPM de la SCLK encendido es el
+  bit 21 (`SMU_EnabledFeatureScoreboard_SclkDpmOn`, 0x00200000), no `SCLK_DPM_MASK` (bit 19, el argumento de
+  `EnableAllSmuFeatures`). Con el bit equivocado el criterio de restauración fallaba y el modo `dpm` podía apagar al soltar
+  el DPM de la BIOS. Con `smu_gcn=no` ya no se lee ni `TARGET_AND_CURRENT_PROFILE_INDEX` (la lectura escribe
+  `MP0PUB_IND_INDEX`; es lo que hace `cz_smc_rreg` y se deja el índice como estaba, pero así queda una salida del todo).
+- **GART (media):** tras una espera agotada la región 2 se quedaba con escritura sobre páginas del programa (la capa llama
+  con `npag = 0` y el driver devolvía antes de vaciar); ahora se vacía siempre y solo se apunta lo nuevo con el motor
+  parado. Al soltar con el motor ocupado, el motor se para antes de devolver el MC al modo 0. La apertura AGP de la BIOS
+  (amdgpu la apaga; aquí no se toca) se comprueba: si pisara la GART, no se enciende.
+- **CP (r3c, aún sin ejecutar):** pausa de 50 µs tras los `HALT`, como `gfx_v8_0_cp_gfx_enable(false)`.
+
+Dudas que quedan (para la prueba): el DCE sigue leyendo la pantalla porque está dentro de la apertura del sistema (amdgpu
+6.6 hace este mismo cambio con la pantalla del firmware encendida, sin parar el MC, así que no se espera pantalla negra; si
+la hubiera, `acel2d volcado apagar` por SSH lo deshace); la carga directa del CP y del RLC en Carrizo solo se usa en Linux con
+`powerplay` apagado y `fw_load_type=0` (por defecto la hace el SMU), aunque la del SDMA, con la misma condición, ya
+funcionó en la r2. Con la r3 el `gcnsdma` del 745 G3 deja de apagarse tras la medida (modo D434: copias por la CPU y el
+motor reservado al volcado), porque ahora tiene volcado; con `smu_gcn=alto` la SCLK se queda alta mientras tanto.
+
+### Referencias
+
+Linux 6.6 `gmc_v8_0.c`, `smu8_smumgr.c`, `smu8_hwmgr.c`, `cz_ppsmc.h`, `smu_8_0_d.h`, `gmc_8_1_*.h`; Linux 4.13
+`gfx_v8_0.c`, `cz_hwmgr.c`, `cz_smumgr.c`, `amdgpu_ucode.c`; las codificaciones de la ISA de GCN 3 se comprueban con las
+pruebas de MC de LLVM 17 (`llvm/test/MC/AMDGPU/*.s`, solo como valores esperados). Todo MIT o Apache-2.0 con excepción
+LLVM, consultado; código propio (`docs/terceros.md`).
+
+## D619. Driver e1000e: Intel I219 (Tiger Lake/Alder Lake) y 82574L, experimental (2026-12-04)
+
+**Contexto.** El Fujitsu LIFEBOOK U7411 (i5-1135G7) lleva una I219-LM `8086:15fb` (00:1f.6, sin línea INTx: IRQ 255) y
+SaguiOS decía «Sin driver». El `e1000.c` es el del 82540 y no sirve: en el I219 el MAC está en el PCH y el PHY fuera,
+unido por PCIe/SMBus, con el ME de por medio.
+
+**Decisión.**
+1. **Driver propio nuevo** (`kernel/rede/e1000e.c` + `e1000e_logica.h`, GPL-3.0-only) para dos familias: las I219 de los PCH
+   «tgp» (Tiger Lake: 15fb/15fc/15f9/15fa/15f4/15f5) y «adp» (Alder/Raptor Lake: 1a1e/1a1f/1a1c/1a1d/550c/550d/0dc5-0dc8), que
+   comparten camino en la referencia, y la **82574L** (10d3), que el QEMU emula y permite probar envío, recepción y DHCP de verdad.
+   Fuera, por ahora: SPT (otra errata de TARC/IOSFPC), CNP (sin comprobar) y MTP y posteriores (tiempo de salida de K1 distinto).
+2. **Referencias**: documentación de Intel y el código compartido de Intel de **em(4) de FreeBSD** (BSD-3-Clause/BSD-2-Clause):
+   solo valores y orden de los pasos, nada de código (fila en `docs/terceros.md`). **Nada del e1000e de Linux** (GPL-2.0-only).
+   Compila igual con `SEM_GPL=1`.
+3. **Experimental** como r8169/alc/bge: el arranque solo detecta y **solo lee** (nunca el ICR); `ifconfig eth0 experimental` lo enciende.
+   Cuando el I219 del Fujitsu funcione, su ID pasa a `e1000e_confirmado()` (como la 5762 B0 en D611).
+4. **Secuencia del I219** al encender: puerta de la configuración automática del PHY; salida forzada del ULP (con ME: H2ME y esperar
+   `FWSM.ULP_CFG_DONE` hasta 2,5 s; sin ME: LANPHYPC, CV_SMB_CTRL, K1, ULP_CONFIG1 y reinicio del PHY); comprobar que el PHY contesta
+   por MDIO probando tal cual, con el MAC forzado a SMBus, conmutando LANPHYPC (solo si `FWSM.RSPCIPHY` lo permite) y quitando el SMBus;
+   reinicio del PHY; PBA de 26 KB; **vaciado de los anillos** si el bit 8 del registro 0xE4 de configuración lo pide, pero sobre anillos
+   **propios** (con TCTL/RCTL parados se apuntan TDBA/RDBA a memoria del driver; la recepción, sin descriptores libres): la referencia usa
+   el anillo que haya, que tras la UEFI es memoria que ya puede ser del kernel; parada del maestro PCIe; reinicio conjunto MAC+PHY con el
+   semáforo `EXTCNF_CTRL.SWFLAG` y `LAN_INIT_DONE`; los bits de inicio de las PCH (TARC, TXDCTL, RFCTL, ECC, `FFLT_DBG` bit 12 de TGP+,
+   sin «no snoop», `DRV_LOAD`); autonegociación 10/100/1000 sin control de flujo. Las erratas que dependen de la velocidad (IPGT, EMI
+   `RX_CONFIG`, puerta del PLL, `K1_CLK_REQ`, registro 776/20, baliza de FEXTNVM4) se aplican al subir el enlace.
+5. **MAC**: la de RAL/RAH tras el reinicio (la carga el hardware de la NVM); si no es válida, la que había antes (BIOS); si tampoco,
+   una local inventada. **La flash SPI del PCH no se toca** (ni se lee).
+6. **Sin interrupciones** (sondeo a cada tic, como el bge), sin MSI, sin ME/AMT, sin WoL, sin EEE, sin LTR/K0s, sin la configuración del
+   PHY por software desde la NVM (si `FEXTNVM` bit 27 la pide, se avisa en el klog), sin reinicio automático si el envío se atasca (solo aviso).
+7. **Seguridad**: toda espera con límite y medida por TSC; si el PHY no contesta, el driver no se enciende; DMA por debajo de 4 GB.
+
+**Pruebas.** `tests/h617_red_e1000e.py`: lógica en el anfitrión, fuentes (enganche, licencia, la detección no escribe), 82574L en QEMU
+(detectada, `ifconfig eth0 experimental`, DHCP, ping), e1000 de siempre igual y sin tarjeta. **El I219 no está probado en hardware.**
+
+**Revisión antes del hardware (2026-12-04, depurador-drivers).** Contrastado con `e1000_ich8lan.c`/`e1000_phy.c`/`if_em.c` de em(4)
+(rama `main` de FreeBSD): (a) el reinicio global escribe en `STRAP` el ID de fabricante leído del espacio de configuración antes y
+después de `CTRL.RST`, como la referencia, porque la última lectura de `EXTCNF_CTRL` del semáforo puede cruzarse con el reinicio y
+colgar el sistema; (b) la recepción y el envío que dejó la UEFI se paran **antes** de dar el maestro de bus, y si el encendido falla el
+comando PCI vuelve a como estaba; (c) el vaciado de los anillos sigue sobre memoria propia (la referencia, al arrancar, deja que la
+tarjeta escriba de vuelta en los anillos de la UEFI), pero ocupando la página entera de descriptores (256) para que ninguna escritura
+de vuelta salga de ella; (d) la página del PHY se elige siempre en la dirección MDIO 1 y la 768 se escribe como 0; (e) el reinicio solo
+del PHY mira antes `FWSM.RSPCIPHY`. Igual que la referencia, no se tocan `FEXTNVM7.SIDE_CLK_UNGATE` ni `FEXTNVM9.IOSFSB_*` (em(4) no
+los usa) y la configuración del PHY por software (FEXTNVM bit 27) solo se avisa: necesita leer la NVM de la flash SPI.
+
+**Pendiente.** Probarlo en el Fujitsu; si funciona, confirmar la 15fb; MSI (el kernel ya lo ofrece) en lugar del sondeo; CNP/SPT.
+
+## D621. TRIM útil de verdad: el espacio libre de lo montado, semanal y también en NVMe (v8.5.9.1, 2026-12-04)
+
+**Problema.** El TRIM de la D179 exigía reservar el disco entero sin nada montado, así que en un sistema instalado (todo montado, el
+de arranque incluido) no servía para lo que importa en un SSD: avisarle de lo que el usuario borra. Solo AHCI lo mandaba; el NVMe, no.
+
+**Decisión (como Linux por defecto: TRIM periódico, no `discard` en cada borrado).** Un `fstrim` en el kernel, una orden y una tarea semanal.
+1. **NVMe** (`nvme.c`): Dataset Management (0x09, AD) si Identify Controller anuncia ONCS bit 2; solo entonces el disco es `TRIM_SIM`.
+   Rangos de 16 bytes, hasta 256 por orden, encogidos hacia dentro al bloque del namespace (`docs/nvme.md`).
+2. **Dónde va: `DBLOCO_TRIM_FS` = 9 de `SIS_DISCO_BLOCOS`** (punto de montaje, `trim_fs_t`), no una llamada nueva: es lo mismo (acceso a
+   discos, solo root por la tabla de permisos, porque solo `DBLOCO_INFO` es libre) y no gasta número en `SIS_MAX`. No pide reserva ni la
+   confirmación del disco de arranque: no escribe datos. Está en el kernel (`trim_fs.c`) porque solo él sabe qué está libre sin carreras.
+   Cada sistema de archivos ofrece `sistema_arquivos_t.trim(priv, &cursor, &est)`, que mira UN trozo (un grupo de bloques de ext2, ~64.000
+   clústeres de la FAT) y llama a `trim_fs_tramo`. **ext2, ext3 y ext4 con escritura** (con diario, desde D622: ver allí) y **FAT32 con escritura**;
+   exFAT, XFS, ISO y demás devuelven `ERRO_NAO_SUPORTADO`.
+3. **Seguridad frente a carreras (lo crítico).** Un bloque asignado entre leer el mapa y descartar perdería datos. Por eso, para cada trozo:
+   (a) se toma `trava_fs`, el cerrojo de TODAS las operaciones de archivos (D095): nadie asigna ni libera nada mientras se mira el mapa y se
+   descarta; (b) antes de mirar, el sistema de archivos y la caché de discos (`cache_disco`) se graban enteros (`terminar` + `disco_sincronizar`), de modo
+   que «libre en memoria» es «libre en el disco» y un corte de luz justo después no deja un inodo en disco apuntando a un bloque descartado;
+   (c) el tramo se encoge hacia dentro a bloques de 4 KB de la caché (sector múltiplo de 8 del disco entero); (d) tras el descarte se olvidan los bloques
+   de la caché que caen enteros dentro (`cache_disco_invalidar`; nada sucio hay: se vació en (b)); (e) se suelta el cerrojo y se cede un tic, así
+   el sistema no se congela (mismo espíritu que D614). Cada trozo vuelve a leer el mapa, así que lo asignado entre trozos nunca se pisa.
+   El montaje se revalida con el cerrojo tomado (`geracao`, solo lectura). Los metadatos del formato están marcados usados en los mapas; el sector 0
+   del volumen no es nunca un bloque libre; los grupos `BLOCK_UNINIT` de ext4 se calculan en un búfer sin tocar el mapa.
+4. **Tamaño mínimo** del tramo: 1 MB (`--min KB`).
+5. **Userland:** `particiones trim /punto` y `particiones trim --todos [-q] [--min KB]` informan de lo descartado; en un disco sin TRIM (IDE, pendrive)
+   dicen «no admitido». Valen para el disco de arranque montado sin confirmación doble. **Semanal:** línea `@weekly particiones trim --todos -q` en
+   `/etc/crontab` (con la recuperación de tareas perdidas del cron, D216); silenciosa y sin efecto en una live o un pendrive. Se desactiva
+   comentando la línea. No hay opción en Configuración (no hay sitio natural; el fichero basta).
+
+**Riesgos.** El TRIM de QEMU se emula con `fallocate(PUNCH_HOLE)`; en un SSD real los descartes no deterministas o lentos (algunos SSD tardan segundos
+en un DSM grande): AHCI tiene plazo ×20 y NVMe 15 s por orden; un tramo enorme se parte en 256 rangos por orden. Un firmware que mienta en ONCS lo
+sufriría igual que Linux. Un SATA tras un puente USB no pasa por aquí (los USB no mandan TRIM). La caché de discos se vacía entera de ese disco en cada trozo.
+
+**Prueba:** `tests/h619_trim_fs.py` (AHCI, NVMe e IDE; imagen dispersa con `discard=unmap`; bloques asignados del anfitrión, sumas, e2fsck y
+fsck.vfat, escritura concurrente durante el TRIM).
+
+## D623. XFS, fase 2: reproducir el diario y escribir con `-o rw` (2026-12-04; v8.5.9.1, rama `v8.5.9.1-xfs2`)
+
+**Qué.** Fase 2 de `docs/xfs.md`, sobre D446: `kernel/fs/xfs_diario.c` (reproducción del diario y transacciones) y
+`kernel/fs/xfs_escrita.c` (asignación, inodos, mapas, carpetas y las operaciones del VFS); `kernel/fs/xfs_int.h` reúne
+lo común con `kernel/fs/xfs.c`.
+
+**Licencia.** Igual que D446: escrito desde cero con la especificación pública «XFS Algorithms & Data Structures» y los
+formatos del disco (y lo que se ve con `xfs_db`/`xfs_logprint` sobre imágenes); nada copiado ni traducido de Linux ni de
+xfsprogs (GPL-2.0-only). El kernel de Linux y xfsprogs solo se ejecutan **en el PC** para fabricar y comprobar las imágenes
+de la prueba (`tests/xfs_linux.py` baja los paquetes de Ubuntu con `apt-get download`): no van dentro de SaguiOS.
+
+**2a. Diario al montar.** Se busca la cabeza (búsqueda binaria por ciclos), se recorren los registros desde la cola con
+sus sumas y se aplican las transacciones completas: inodos (campo a campo, del orden de la máquina al del disco, con el
+formato de fechas de cada uno), búferes por regiones (con las cancelaciones y el LSN de v5), `icreate`, y se cuentan las
+EFI/EFD. Con `-o rw` lo reproducido va al disco, se recalculan los contadores del superbloque, se limpian los bloques del
+ciclo viejo y se escribe el registro de desmontar; sin `-o rw` va a una capa en memoria y el disco no cambia. Si queda algo
+que la fase 2 no sabe acabar (EFI sin su EFD, intentos de rmap/refcount, inodos desenlazados pendientes) se reproduce solo
+en memoria y el volumen se monta en solo lectura con un aviso. Si no se puede reproducir (formato que no se entiende,
+suma mal en medio), solo lectura con un aviso que dice que lo último puede no verse: nunca se ignora un diario sucio en
+silencio.
+
+**2b. Escritura.** Solo si se pide (`-o rw`, `MONTAR_LEITURA_ESCRITA`) y el volumen es v5 con ftype, sin reflink, rmapbt,
+cuotas, tiempo real, diario externo, sectores de diario de 4 KB, `log_incompat` ni inodos desenlazados pendientes. Si no,
+solo lectura y se dice por qué (`mount` lo enseña).
+- **Transacciones:** una por operación (escribir: una por MB), sin CIL. Los metadatos cambian en búferes retenidos; al
+  confirmar se sellan (LSN y CRC32C), se escriben en el diario como elementos de búfer (más `icreate` para los trozos de
+  inodos nuevos), se sincroniza, se escriben en su sitio y se vuelve a sincronizar. La cola de cada registro es el propio
+  registro: tras un corte solo se reproduce la última transacción, que ya es idempotente. Un fallo a medias de la escritura
+  del diario deja el volumen en solo lectura (`erro_grave`).
+- **Datos:** no van al diario. Se escriben antes de confirmar en bloques recién asignados (si se corta, siguen libres) o
+  encima de los suyos; nunca en bloques liberados en la misma transacción.
+- **Espacio:** bnobt y cntbt (con fusión de vecinos), AGFL rellenada y recortada antes de cada operación, el bloque
+  siguiente al último extent como objetivo; inodos en trozos de 64 alineados, con inobt y finobt (`sparse` se respeta al
+  leer los registros) y contadores de la AGI y del superbloque (este, con lazysbcount, solo al desmontar).
+- **Ficheros:** el mapa entero en memoria; si no cabe en el inodo, el bmbt se rehace (en sus bloques mientras haya) con
+  las hojas repartidas por igual. Los trozos «sin escribir» se convierten al escribir en ellos; al alargar se ponen a cero
+  los bytes que estaban detrás del final; al acortar o borrar, los bloques se liberan en transacciones de 64 extents.
+- **Carpetas:** se **rehacen enteras** en cada cambio, en la forma más pequeña que cabe (shortform, block, leaf con un
+  bloque de hojas, node con da-btree e índice de libres); los bloques que siguen en su sitio se reutilizan y solo se
+  escriben si cambian. Es O(n) por operación (una carpeta de 3000 entradas reescribe sus hojas en cada alta), a cambio de
+  un código pequeño y fácil de comprobar: «correcto antes que rápido» del plan.
+- **Fechas, dueños y modos:** bigtime o el formato clásico según el volumen; el dueño y el modo los de quien crea
+  (`permisos_dono_novo`, D282); `fixar_meta` y `fixar_datas` como en ext2.
+- **Abiertos:** no se borra un fichero abierto (`ERRO_OCUPADO`), así no hace falta la lista de desenlazados.
+- **CRC32C** a 8 bytes por vuelta (`kernel/lib/crc32c.c`, «slice-by-8»; ext4 también lo usa).
+- Lectura: una carpeta leaf con un solo bloque de datos mide lo mismo que una block; se distingue por la magia.
+
+**Límites conocidos.** Carpetas muy grandes: cada alta o baja rehace la carpeta (lento con decenas de miles de entradas).
+No se escriben enlaces simbólicos, dispositivos ni atributos extendidos (los atributos existentes se conservan; al borrar
+un fichero con un árbol de atributos se devuelve `ERRO_NAO_SUPORTADO`). Las EFI pendientes de un diario de Linux no se
+terminan: ese disco se monta en solo lectura hasta que Linux lo monte una vez.
+
+**Por qué con `-o rw` y no por defecto.** Es un sistema de archivos que el mantenedor usa en Linux con datos de verdad; la
+prueba compara con `xfs_repair -n` y con el XFS de Linux, pero aún no ha escrito en discos físicos. Por defecto sigue en
+solo lectura (D446) y la escritura se pide a propósito.
+
+**Pruebas:** `tests/h621_xfs_escrita.py` (miles de operaciones al azar contra un modelo, carpeta de 3000 entradas,
+`xfs_repair -n` tras cada paso, el XFS de Linux lee lo mismo, mkfs por defecto en solo lectura sin cambiar un byte, diario
+sucio de verdad hecho por Linux con `xfs_godown`, y escritura desde el shell en QEMU) y `h446` (fase 1) sin cambios de fondo.
+
+## D626. «Coruja»: calculadora avanzada de resolución de problemas, con sintaxis cercana a la de Scilab (mantenedor, 2026-12-04; v8.5.9.1, rama `v8.5.9.1-coruja`)
+
+**Pedido:** «una calculadora con resolución avanzada de problemas (aunque más simple que Scilab)». La Calculadora de siempre
+(D023, punto fijo con cuatro decimales) **se queda**: es de 296x392 píxeles, sin FPU y exacta con los decimales; Coruja es otra
+cosa y va junto a ella en Inicio > Accesorios. El nombre (el búho) no choca con ningún programa ni crate del repositorio.
+
+**La FPU ya se podía usar (D032, D038):** el kernel guarda x87/SSE por proceso con `FXSAVE` perezoso, así que Coruja usa `double`
+sin tocar nada del kernel (**no se ha tocado memoria, planificador, VFS ni arranque**; el único cambio fuera de la app es una línea
+de entrada en `kernel/gui/barra.c`). Se compila con `-mfpmath=387` y la libc común (D210) más su libm de doble precisión (como
+sqlite3, lince o el motor de Macaco): sin SSE y sin libgcc (ni divisiones de 64 bits; el generador de números aleatorios es un
+xorshift de 64 bits que solo usa desplazamientos).
+
+**Estructura** (código propio, GPL-3.0-only; nada de terceros, así que `docs/terceros.md` no cambia):
+- `userland/coruja/numerico.c`: algoritmos puros sobre arreglos de `double`, escritos aquí: LU con pivote parcial, QR de Householder,
+  SVD de Jacobi por un lado (rango, pseudoinversa, mínimos cuadrados), autovalores de matrices reales generales (Hessenberg y QR
+  complejo con desplazamiento de Wilkinson), Jacobi para las simétricas, Brent (raíces y mínimos), Newton con respaldo de Brent,
+  Gauss-Kronrod 7-15 adaptativo (con límites infinitos por cambio de variable), derivadas por extrapolación de Richardson,
+  Newton amortiguado para sistemas, Dormand-Prince 5(4) y spline natural. No usan la libc salvo `math.h`.
+- `userland/coruja/motor.c`: el intérprete. Lexer con las reglas de Scilab para `'` (transpuesta o texto) y los espacios dentro de
+  `[ ]`, análisis descendente recursivo con la precedencia de Scilab (`-2^2 = -4`, `2^3^2 = 64`), evaluación sobre matrices
+  por columnas con partes real e imaginaria, `if/elseif/else`, `for` (por columnas), `while`, `select/case`, `break/continue/return`,
+  funciones de la persona (`function ... endfunction` y `deff`, varias salidas, recursión limitada), `exec` de scripts `.sce`,
+  índices con `$`, máscaras lógicas, ampliación y borrado (`A(2,:) = []`). Los errores salen en español y con la línea. Todo lo
+  temporal va a un arena que se libera sentencia a sentencia; los programas largos no crecen. Solo usa la libc: se prueba en el PC.
+- `userland/programas/coruja.c` (programa), `coruja_gui.h` (ventana) y `coruja_trazado.h` (dibujo de curvas sobre un búfer de píxeles,
+  compartido por la ventana y por `xs2png`). Un solo binario: `coruja` (consola), `coruja archivo.sce`, `coruja -e orden`, `coruja -g`
+  (ventana). Va a `/apps/bin` (APPS_MOVER_FIJO, 205 KB; la libc va en `/lib/libc.so.1`), no al ramdisk.
+
+**Qué resuelve** (unas 190 entradas de ayuda; `help` dentro de Coruja y `docs/coruja.md`): ecuaciones (`fsolve`, `fzero`, `roots`, `poly`),
+sistemas lineales (`A\b`, `inv`, `det`, `rank`, `cond`, `lu`, `qr`, `svd`, `spec`) y no lineales (`fsolve` con vectores), `intg`,
+`integral`, `integrate`, `derivative`, `fminbnd`, `fmaxbnd`, `extremos`, `ode` (primer orden y sistemas), regresión
+(`polyfit` con R², `reglin`), interpolación (`interp1` lineal, cúbica y vecino), estadística, números primos, combinatoria, complejos,
+fracciones (`format("frac")`, `rat`), unidades (`convertir`) y constantes (`constante`).
+
+**Decisiones de diseño y diferencias con Scilab** (documentadas en `docs/coruja.md`):
+1. `sort` ordena de mayor a menor por omisión, como Scilab (`sort(x, "g", "i")` de menor a mayor). `mod` es `modulo` (signo del dividendo).
+2. Los polinomios son vectores de coeficientes **de mayor a menor grado** (como `roots`/`polyval` de Scilab y Matlab), no el tipo polinomio de
+   Scilab: `poly(r)` devuelve los coeficientes, `roots(p)` toma los coeficientes.
+3. Una fila de textos dentro de `[ ]` se une en un solo texto; no hay matrices de textos, estructuras ni listas. Los textos como argumento de función
+   sirven de expresión en `x` (`fsolve(1, "x^2-2")`, `intg(0,1,"sin(x)")`; en EDO, en `t` e `y`); también valen los nombres de funciones y `deff`.
+4. Un error de sintaxis en un script se detecta antes de ejecutar nada; un error de ejecución para el script en esa línea.
+5. Autovectores solo de matrices simétricas o con autovalores reales distintos; las matrices complejas solo admiten aritmética elemental,
+   producto y las funciones elementales (no `inv`, `det`, `\` ni `spec`).
+6. La posición de un mínimo o máximo tiene la precisión que da el método de Brent (unas 1e-8); sus valores, la de la máquina.
+
+**Ventana** (`coruja -g`, Inicio > Accesorios > Coruja): pestaña **Consola** (historial, línea con historial con ↑↓, Tab completa funciones y
+muestra su ayuda, lista de variables con doble clic para insertarlas), pestaña **Resolver** (diez tipos de problema con campos, ejemplo,
+método usado, las órdenes equivalentes de la consola, resultado y vista previa del gráfico) y pestaña **Gráfico** (varias curvas, rejilla,
+leyenda, puntos marcados, rueda del ratón = zoom con Mayús/Ctrl para un solo eje, arrastrar = mover, doble clic o `0` = ajustar,
+`+`/`-` y flechas, «Guardar PNG»). Las curvas de `fplot` se vuelven a muestrear al hacer zoom, así que no pierden calidad.
+
+**Pruebas:** `tests/h624_coruja.py` (`pc`, `consola`, `gui`): `pc` compila el motor con `tests/coruja_unidad.c` y comprueba 661 casos
+(cada conjunto dos veces, normal y con AddressSanitizer + UBSan) contra `math`/`cmath` de Python y soluciones exactas (Hilbert, raíces
+conocidas, integrales, EDO con solución analítica, mensajes de error); `consola` en QEMU: `-e`, script `.sce`, REPL por entrada
+estándar, código de salida 1 con error y `xs2png` (PNG válido); `gui` en QEMU con KVM: abre la ventana, consola, gráfico (píxeles de la
+curva, zoom, arrastre, ajuste) y la pestaña Resolver (ecuación, integral y EDO con su resultado en el registro). Capturas `H624-*` con
+datos sintéticos.
+
+**Pendiente (anotado, fuera del alcance de esta rama):** traducción de la interfaz (idiomas/) y de la página de ayuda a inglés y portugués;
+matrices de textos y estructuras; `lsode` rígido (`stiff`); autovectores complejos; icono propio (usa el de la Calculadora).
+
+## D627. Vim 9.1 en modo terminal, y termios, TIOCGWINSZ y SIGWINCH de verdad (mantenedor, 2026-12-04: «quiero vim»; v8.5.9.1, rama `v8.5.9.1-vim`)
+
+**Contexto.** El mantenedor pidió Vim (el de verdad, no un clon). Es el primer programa de pantalla completa de terceros que exige a la libc y a
+la terminal lo que un Unix da por hecho: modo bruto con `tcsetattr`, el tamaño con `ioctl(TIOCGWINSZ)`, `SIGWINCH` al redimensionar, `select()` con
+plazo y que un `write` bloqueante escriba todo. Hasta ahora `tcgetattr` fallaba con ENOTTY (D477) y `tcsetattr` no hacía nada.
+
+**Decisión.**
+1. **Vim 9.1.2148** (la última 9.1 estable; la 9.2 ya existe) en `/apps/bin/vim` (2,1 MB), no en la base: la partición de aplicaciones (D194) lleva
+   también `/apps/vim` (`vimrc`, `runtime/` de 7,4 MB, léeme y licencia). Versión **normal** (`FEAT_NORMAL`: sintaxis, plegado, ratón, deshacer
+   persistente, ayuda; sin `+terminal`, sin GUI, sin X, sin Python/Perl/Ruby/Lua/Tcl). Las fuentes no van a git (`tools/vim_fuentes.sh`, SHA-256 fijado);
+   lo nuestro es `userland/terceros/vim/` (`vim.mk`, `plataforma/auto/config.h` a mano —sin ./configure—, `pathdef.c`, `compat.c`, `vimrc`).
+   Sin biblioteca de termcap: Vim usa sus **termcaps incorporados** (xterm); el `vimrc` de sistema les añade lo que no traen (256 colores, pantalla
+   alternativa `?1049`, `t_XM` vacío para que no use la sintaxis de terminfo) y trata tmux/screen/rxvt... como `xterm-256color`.
+2. **Licencia.** La licencia de Vim (charityware) permite en su cláusula II.2.e distribuir el Vim modificado bajo la **GPL v2 o posterior** si la GPL se
+   aplica a los cambios; los de SaguiOS son GPL-3.0, así que queda bajo la GPL v2+ (compatible con la v3) y el texto de la licencia va sin cambios
+   en `/apps/vim/LICENCIA-VIM.txt`; la cláusula II.3 pide avisar de que está modificado en `:version` y en la pantalla de inicio: `-DMODIFIED_BY="SaguiOS-Extended"`. Registrado en `docs/terceros.md`; `tools/auditar_licencias.py` cuadra.
+3. **termios (libc/termios.c, cambia D477).** `tcgetattr`/`tcsetattr` funcionan sobre la terminal (consola del kernel, Terminal, pty del sshd): el estado
+   (`c_lflag`, `c_cc`...) es del proceso y arranca en «línea con eco»; **`ICANON` elige el modo de la terminal** (con él, `TERM_LINHA`; sin él,
+   `TERM_BRUTO`, que ya existía: sin eco, sin edición, cada tecla al instante). `ECHO`, `ISIG`, `VMIN` y `VTIME` se guardan pero no cambian nada más
+   (el modo bruto ya no hace eco y entrega Ctrl+C como el byte 3 al programa que lo puso). Nuevos: `cfmakeraw`, `cfget/setispeed/ospeed`, `tcflush`,
+   `tcdrain`, `tcflow`. Fuera de una terminal siguen dando ENOTTY. **valkey-cli (linenoise) no cambia**: su `valkey_sagui.h` fuerza ENOTTY en
+   `tcgetattr` para que siga leyendo líneas con `fgets` (con el modo bruto no vería las flechas, que el Terminal manda como ESC + letra fuera del modo xterm).
+4. **Tamaño y SIGWINCH (kernel, no es el núcleo: la terminal virtual de `kernel/fs/tv.c`).** Llamada nueva **`SIS_TV_TAMANHO` (162)**: `tv_t` guarda
+   `lin` y `col`; quien dibuja (el **Terminal**, al crear la sesión y al redimensionar la ventana, y el **sshd**, con el `pty-req` y cada `window-change`)
+   los fija sobre su extremo maestro y, si cambian, el kernel manda **SIGWINCH** al grupo en primer plano. La libc responde `ioctl(TIOCGWINSZ)` con
+   ese tamaño (si no se conoce, con `LINES`/`COLUMNS` del entorno; si no, ENOTTY) y `TIOCSWINSZ` lo fija. En la consola del kernel (no es una
+   terminal virtual) no hay tamaño: Vim no está pensado para ella.
+5. **`write()` escribe todo (libc/posix.c).** La terminal virtual y las tuberías devolvían escrituras parciales cuando se llenaba el búfer (como
+   permite POSIX para un descriptor sin bloqueo); Vim hace **un** `write` y no mira el resultado, y perdía trozos de pantalla (filas `~` que no salían).
+   Ahora `write` insiste hasta escribirlo todo; si la segunda vuelta falla o devuelve 0, devuelve lo escrito. Afecta a todos los programas de la libc
+   (más POSIX, nunca menos).
+6. **El Terminal ya sabía lo demás** (D320): DECSTBM, IL/DL/ICH/DCH, pantalla alternativa, SGR de 8/16/256 colores (aproximados a los 16 del tema),
+   DECCKM, `?25`, `?2004`, ratón SGR (D366). **No hizo falta cambiarlo.** Lo único: Vim tiene que encender el modo xterm del Terminal (`CSI ? 7700 h`, D320)
+   para recibir F-teclas y el ratón; el `vimrc` lo añade a `t_ti`/`t_te` (se salta si hay `SSH_CLIENT`, como htop).
+7. **Codificación.** Vim trabaja en UTF-8 (`encoding=utf-8`) y la terminal de SaguiOS es Latin-1 (D027, D068; el `ssh` y el `sshd` convierten): el
+   `vimrc` pone `termencoding=latin1` (Vim convierte él, sin iconv) y `fileencodings=ucs-bom,utf-8,latin1`; los ficheros se leen y se guardan en
+   **UTF-8**. Lo que no está en Latin-1 sale como `?` en pantalla (la fuente del Terminal es la de 8x16 Latin-1).
+8. **Lo que no hay.** Textos de Vim en español (haría falta gettext: la libc no lo tiene); `:terminal`, `+clientserver`, `+channel`, `+sound`; truecolor
+   (Vim usa la paleta de 256 y el Terminal la aproxima a 16); el cambio de tamaño del Terminal desde Vim (`t_WS`) y el color de fondo detectado
+   (`t_RV`/`t_RB` vacíos: se queda con `background=dark`, como el Terminal); `/proc`, sockets AF_UNIX (servidor de Vim). `:!orden` funciona (fork/exec,
+   D401); en la consola del kernel no hay tamaño de pantalla.
+
+**Arreglo de `fstat`** (descubierto al probar `vi -es -u NONE`): con la copia de seguridad por defecto, Vim compara `st_ino` de `stat` y de `fstat` antes de escribir y daba E949 («File changed while writing»), porque `fstat` devolvía 0. La libc recuerda ahora el resumen de ruta con que se abrió cada descriptor (tabla de 256 por proceso) y `fstat` lo da como `st_ino`, igual que `stat`. El `vimrc` ya no es necesario para poder escribir.
+
+**`vi`** (mantenedor, 2026-12-04): `/apps/bin/vi` es un programa mínimo (29 KB, `plataforma/vi.c`) que hace `execv` de `/apps/bin/vim` con los mismos argumentos y `argv[0]="vim"`: es el mismo Vim, no el modo compatible con vi (solo con `vi -C` o `:set compatible`). Sin enlace simbólico porque mkimagem no los admite en /apps. Mensajes en español (gettext): no por ahora.
+
+**Tamaños.** `/apps/bin/vim` 2.155.912 bytes; `/apps/vim/runtime` 7,4 MB (sintaxis de C, C++, Python, sh, Markdown, Makefile, Lua, vim, diff y
+otras 20; ftplugin e indent de los mismos; 40 esquemas de color; ayuda sin lo que no aplica, con su `tags` filtrado).
+
+**Cambios y su riesgo.** Kernel: una llamada nueva y dos campos en `tv_t` (no toca memoria, planificador, VFS ni arranque). Libc: `termios.c` nuevo
+(antes eran dos funciones débiles en `servidores.c`, que quedan retiradas), `ioctl` con `TIOCGWINSZ`/`TIOCSWINSZ` (el resto sigue en ENOTTY), `write` en
+bucle. Riesgo para otros programas: un programa que llame a `tcgetattr` y antes cayera por ENOTTY ahora entra en modo bruto (solo valkey-cli lo
+hacía; está contenido); `write` bloqueante tarda más cuando el lector es lento, que es lo normal. Probado: `h368` (htop), `h320` (Terminal VT y vim/less/htop
+contra tmux), `h477` (valkey-cli), `h393` y `h263` (Terminal) siguen pasando.
+
+**Pruebas.** `tests/h625_vim.py` (`pc`, `saguios`, `ssh`): ver su cabecera. `userland/testes/tvtam.c` prueba termios, TIOCGWINSZ y SIGWINCH.
+Captura `H625-1-vim-sintaxis.png` (datos sintéticos). Documentación: `docs/vim.md`, `/ayuda/vim.md`.
+
+## D624. Paneles táctiles: reconocimiento PS/2 robusto (HP EliteBook 745 G3), clickpad, pulgar e inercia (decidido el 2026-12-04; v8.5.9.1, rama `v8.5.9.1-touchpad`, `especialista-drivers`)
+
+**Problema.** En el HP EliteBook 745 G3 (AMD Carrizo, UEFI) el panel táctil se quedaba como ratón PS/2 simple. El
+dmesg (kernel v8.5.9): `[I8042] config lida fa, gravada 47; mouse: padrao=fa reset=ffffffff id=0 ligar=fa -> ligado`,
+`[I2CHID] ningun PNP0C50 usable en ACPI` y **ninguna línea `[PAINEL]`**. El DSDT del HP (leído por SSH con
+`tablasacpi`) tiene `\_SB.PCI0.LPCB.PS2M` con `_HID` SYN3035/SYN3036/SYN3034/SYN3032/SYN3033 (según PRDT) y `_CID`
+SYN0100, SYN0002, PNP0F13: es un **Synaptics por PS/2** (no I2C-HID; esos SYN30xx no están entre los que Linux pasa a
+SMBus por defecto).
+
+**Lo que dice el dmesg.** `reset=ffffffff` no es un reinicio fallido: es el valor «no se hizo» (el F6 contestó FA a la
+primera y no hizo falta FF). Sin ninguna línea `[PAINEL]`, `reconhecer` salió por el único camino mudo: el informe E6
+no era de Elantech ni de ALPS y la consulta «identificar» de Synaptics falló (alguna orden sin FA o un byte que no
+llegó) o no traía 0x47. La causa exacta no se puede ver sin otra prueba en la máquina; lo que cambia, por orden de
+probabilidad:
+1. **El orden.** D407 mandaba primero `E6 E6 E6 E9` (Elantech/ALPS) y después la orden especial de Synaptics, que
+   exigía FA en cada uno de los ocho bytes. La guía de Synaptics, Linux (`psmouse_extensions`) y los BSD (`pms(4)`)
+   preguntan **primero a Synaptics, justo tras F6**, y luego el resto con otro F6 en medio. Ahora es así.
+2. **Bytes tardíos.** Las esperas eran 500000 lecturas del puerto (en un PC real ~0,5 s, pero no medido): un byte que
+   llega tarde se tomaba como respuesta de la orden siguiente y todo lo de después se desplazaba. Ahora las esperas son
+   por TSC (`prazo.h`), y entre pasos se tiran los bytes tardíos (hasta 20 ms sin nada) y se cuentan.
+3. **El reinicio.** Si algo no contesta (ni FA ni los bytes del E9), se reinicia el ratón (FF) esperando **hasta 2 s**
+   a `AA 00` (algunos Synaptics tardan casi 1 s; antes 0,5 s, y el `00` tardío se leía como ACK de la orden siguiente)
+   y se prueba una vez más. Un ratón que contesta limpio que no es panel no se reinicia (QEMU: igual que antes).
+4. **Cada salida deja una línea** con los bytes: `[PAINEL] intento N: identificar Synaptics contesta|NO contesta (id),
+   informe E6 ... (bytes), K sin respuesta, B bytes tardios: ...`, `[PAINEL] reinicio del raton (FF): fa aa 0 en N ms`,
+   `[PAINEL] Synaptics 8.2: id ..., modelo ..., capacidades CAP/E09/E0C, x ... (clickpad, AGM, intertouch...)` y
+   `[PAINEL] sin panel tactil reconocido (...)`. Con un `dmesg | grep -E "I8042|PAINEL"` se sabe qué contestó.
+
+El reconocimiento pasa a `kernel/dispositivos/painel_reconhecer.h` (puro, con las órdenes por funciones): en el PC,
+`tests/painel_unidad.c` lo prueba con dispositivos PS/2 simulados byte a byte (el ratón de QEMU, un Synaptics 8.2
+clickpad como el del HP, uno que no contesta a E8 hasta reiniciarlo y tarda 900 ms en dar AA 00, uno que tarda 2,5 s,
+bytes que llegan 600 ms tarde, ALPS y Elantech). Las órdenes especiales llevan un E6 delante, como en la guía.
+
+**Synaptics modernos (el del HP).**
+- **Clickpad** (bit 20 de 0x0C): el clic llega en el bit del «central» (`(b0 ^ b3) & 1`); antes se perdía (o salía
+  como central). El botón se decide al hundir: si el dedo más bajo está en el 20 % inferior, su mitad (derecha =
+  derecho, izquierda = izquierdo); si no, dos dedos = derecho y uno = izquierdo. Se mantiene hasta soltar.
+- **Mínimos** (0x0F, bit 13 de 0x0C, con 7 consultas o más) además de los máximos (0x0D).
+- **Paquetes AGM por tipo** (bits 4-5 del byte 5): 1 = posición del segundo dedo, 2 = cuántos dedos (W = 1 da 3 o
+  más con esa cuenta). Antes cualquier W = 2 era una posición.
+- **Palanca por el puerto de paso:** en modo absoluto se le manda F4 por el puerto de paso (orden especial + tasa
+  0x28) y se tira su respuesta; si no contesta, el panel sigue igual (registro `palanca por el puerto de paso ...`).
+- **Intertouch** (bit 14 de 0x0C): solo se registra. **Fase siguiente (no hecha):** si un Synaptics solo diera el modo
+  absoluto completo por SMBus (RMI4, como hace Linux con `psmouse.synaptics_intertouch=1`), habría que escribir un
+  controlador SMBus del FCH de AMD (piix4-smbus, puertos 0xB00/0xB20 del SB800/FCH) y RMI4 (F01/F11/F12); con lo que
+  dice la guía PS/2 el modo absoluto con W funciona en todos los Synaptics intertouch, así que no se ha hecho.
+
+**Gestos (comunes a PS/2 e I2C-HID, `painel_logica.h`).**
+- **Aceleración por tiempo:** la velocidad se mide en milésimas del ancho por cada 12 ms (un paquete de Synaptics), no
+  por paquete: un panel I2C que informa cada 7-10 ms acelera igual con el mismo gesto.
+- **Inercia** del desplazamiento con dos dedos (opción, de serie sí): al levantar los dedos deprisa (al menos una
+  muesca cada 150 ms, y desplazándose en los últimos 80 ms), la rueda sigue y se frena un 4 % cada 10 ms (~250 ms de
+  constante, como mucho 2 s); apoyar un dedo o pulsar la para; respeta el sentido natural.
+- **Pulgar** (clickpads): un dedo que se apoya en el 15 % inferior no mueve el cursor hasta que sale de esa franja; con
+  dos dedos, si uno está en la franja y el otro no, cuenta como un dedo (el índice mueve, no desplaza; el pulgar pulsa).
+  En I2C-HID el clickpad es el del «Button 1» del panel de precisión; su botón se decide igual (el U7411 lo tenía con
+  «dos dedos = derecho» aunque el segundo fuera el pulgar que pulsa abajo a la izquierda).
+- Ya estaban (D407): toque = clic, dos dedos = derecho, tres = central, doble toque para arrastrar, palma (W/presión o
+  sin confianza), al escribir.
+
+**Opción.** `panel_inercia` en `sagui.conf` (el `pad0` de `info_painel_t` pasa a `inercia`; un programa viejo que mande
+0 la apaga), en `panel`/`configuracion panel` (`inercia=0|1`) y una casilla en Configuración > Teclado > Panel táctil
+(«Desplazamiento con inercia»), con traducción en `en` y `pt_BR`.
+
+**Problema 2 (Fujitsu U7411, I2C-HID, D514).** Sin acceso a la máquina hoy. Lo de arriba (aceleración por tiempo,
+inercia, pulgar, botón del clickpad) le llega. **No se ha hecho** el GPIO de interrupción (pad del INT34C5 de Tiger
+Lake): leer el registro RX del pad exige la tabla de comunidades y desplazamientos de cada PCH y un fallo ahí no se
+puede probar en QEMU; el sondeo a 100 Hz funciona (miles de informes en la prueba de D514). Queda para cuando se pueda
+probar en el U7411.
+
+**Seguridad.** Nada nuevo escribe fuera del puerto del ratón: las mismas órdenes PS/2 que D407 (más FF, que ya se
+usaba, y F4 a la palanca por el puerto de paso). Todas las esperas acotadas por TSC (lo peor, un ratón que no contesta
+a nada: ~2 s más de arranque una vez). Si algo falla, el ratón queda en relativo con sus valores de serie (F6), y la
+vigilancia de D407 sigue (paquetes fuera de formato -> vuelta al PS/2).
+
+**Pruebas.** `tests/h622_panel_tactil2.py`: unidad (`painel_unidad.c`, 149 comprobaciones con las 93 de h408, y
+`i2c_hid_unidad.c` con el pulgar del clickpad I2C) y QEMU (el ratón PS/2 de QEMU: «raton PS/2 comun» al primer intento,
+sin reinicio, IntelliMouse id 3, clic y rueda; `panel inercia=0` llega al kernel). Siguen h408 y h514. **Sin probar en
+hardware**: lo que tiene que mirar el coordinador en el HP está en el informe de la rama (`dmesg | grep -E
+"I8042|PAINEL"`, `panel`).
+
+**Primera prueba en el HP (2026-12-04, kernel c4f3e2c9).** `[PAINEL] intento 1: identificar Synaptics contesta (00 46 12),
+informe E6 contesta (00 02 64), 0 sin respuesta, 0 bytes tardios`: todas las órdenes con FA y sin bytes de más, pero el
+byte del medio de la identificación es **0x46** (no 0x47) y el informe E6 es el de un ratón normal. No es un estado de
+ratón (la resolución no puede valer 0x46). Para saber qué es sin adivinar: **`panel sondear`** (o `configuracion panel
+sondear`; solo root, `INFO_PAINEL_GRAVAR` con `versao = PAINEL_SONDEAR`): con el ratón parado y las interrupciones
+apagadas, manda secuencias crudas y deja una línea `[SONDA]` por secuencia con lo que contesta cada orden, los bytes
+leídos (con `k` si vinieron del teclado), los que siguen llegando en 60 ms (`+xx`, delatan un desfase) y el tiempo: estado
+inicial, identificar antes de reiniciar, FF real (FA AA 00), F2, E9, identificar sin y con E6, las consultas 00, 01,
+02, 03, 08, 09, 0C, 0D, 0F y 10, los informes E6 y E7, y la identificación otra vez tras 1 s. Después el ratón se
+reinicia y se reconoce como al arrancar. En QEMU (h622): `00 00 64` en todas, el ratón sigue.
+
+**Resultado del sondeo en el HP y decisión (2026-12-04).** Sin desfases (ningún `+xx` ni `k`); el FF real no cambia nada.
+Todas las consultas contestan como un Synaptics, pero con **0x46** en el byte del medio donde Synaptics pone 0x47:
+identificar `00 46 12` (versión 2.0, modelo 1), modos `3b 46 00`, capacidades `a4 46 10` (extendidas, **2** consultas
+extendidas, botón central, sin varios dedos, sin palma, sin puerto de paso), modelo `c2 a0 a1`, 0x09 `76 00 7b`; 0x0C,
+0x0D y 0x0F contestan bytes que no se usan (con 2 consultas extendidas Synaptics no las tiene; 0x0D daría y máx. 740,
+absurdo), 0x10 repite la identificación. Es un panel **compatible con Synaptics de otro fabricante** (o un firmware
+que se identifica así): por eso «versión 2.0» no casa con un Synaptics moderno. Decisión: la firma 0x46 se acepta como
+Synaptics (`syn_firma_ok`) **solo si repite la firma en las capacidades** y tiene capacidades extendidas (modo W); sin
+la regla de «versión 4 o más» de 0x47; solo las consultas que permite su número de consultas extendidas (rango
+nominal de la guía); modo absoluto 0xC5 comprobado leyendo 0x01 con su firma. Si sus paquetes no son los de Synaptics,
+la vigilancia de D407 lo devuelve al ratón PS/2 (y lo dice el registro). Como no dice cuántos dedos hay, no hay
+desplazamiento con dos dedos: el registro lo avisa (`panel borde=1` para desplazar por el borde). Nombre: «compatible
+Synaptics 2.0 (46)». El simulado del HP, con esos bytes, va en `tests/painel_unidad.c` (155 comprobaciones).
+`panel sondear` ya no guarda `sagui.conf` (devolvía 0 y `configuracion` lo reescribía).
+
+### Nota (D625, 2026-12-04)
+
+La primera prueba del anillo GFX en el 745 G3 falló (PFP colgado en el arranque) y `smu_gcn=libre` no subió la SCLK con la
+medida del SDMA. Causas, cambios y qué probar: **D625**. Lo de arriba sobre la r3c («si la prueba 1 falla y el RLC estaba
+parado, se carga y se repite») queda sustituido: el RLC va antes que el CP, como en Linux.
+
+## D625. Arranque del anillo GFX de Carrizo y DPM libre del SMU tras la prueba en el 745 G3 (2026-12-04; rama `v8.5.9r3-gcn3d`, `depurador-drivers`, EXPERIMENTAL)
+
+Revisión de la r3 (D618) con los registros reales del **HP EliteBook 745 G3** (Carrizo `1002:9874`) del 2026-12-04
+(`kconfig gfx_gcn=anillo`, y aparte `smu_gcn=libre`). Referencias: Linux 6.6 `gfx_v8_0.c` (`gfx_v8_0_hw_init`,
+`cz_mgcg_cgcg_init`, `cz_golden_settings_a11`, `gfx_v8_0_rlc_resume`, `gfx_v8_0_init_pg`, `gfx_v8_0_cp_gfx_resume`,
+`gfx_v8_0_check_soft_reset`, `gfx_v8_0_soft_reset`), `gfx_8_0_d.h`/`_sh_mask.h`, `gmc_8_1_d.h`/`_sh_mask.h` (`GMCON_DEBUG`),
+`smu8_hwmgr.c`/`.h` (`smu8_enable_dpm_tasks`, `smu8_program_voting_clients`, `SMU8_VOTINGRIGHTSCLIENTS_DFLT0`),
+`smu_8_0_sh_mask.h` (`CG_FREQ_TRAN_VOTING_0`). Todo MIT/X11 (cabecera comprobada en cada fichero); solo números y
+secuencias, código propio.
+
+### Fallo 1: el CP no ejecuta el anillo
+
+**Lo que dijeron los registros.** Microcódigo PFP 225, CE 129, ME 151 cargado; anillo de 64 KB en `f4:8f0000` (`RB0_CNTL
+418b0d`). Prueba 1 (arranque del GFX + `SET_UCONFIG_REG` de `SCRATCH_REG0`): FALLO, `SCRATCH_REG0 cafedead`, `RPTR 88`,
+`WPTR 100`, puntero en memoria 0. Después: `CP_ME_CNTL 0`, **`CP_STAT 90008200`**, `GRBM_STATUS a0003028`, `GRBM_STATUS2
+50000008`. Antes (BIOS): **`RLC_CNTL e06a386e`** (F32 parado), **`RLC_CGCG_CGLS_CTRL 733e891`** (CGCG_EN a 1),
+**`RLC_PG_CNTL a000739d`** (GFX_POWER_GATING_ENABLE, PER_CU y PIPELINE a 1, CP_PG_DISABLE a 0), `RB0_BASE fedcbaef` y el
+puntero en memoria `5b5c0119` (la BIOS nunca inicializó el CP). El reintento con el RLC encendido: `RPTR 0` y el mismo
+`CP_STAT`; y tras «dejarlo como estaba», **`CP_STAT 90008200`** otra vez (la BIOS lo tenía a 0).
+
+**Descifrado.** `CP_STAT 90008200` = `CP_BUSY` (31) | `ROQ_CE_RING_BUSY` (28) | `PFP_BUSY` (15) | `ROQ_RING_BUSY` (9): el
+CPF trajo 0x88 palabras a las colas del PFP y del CE, el PFP se quedó ocupado en un paquete y el **ME nunca recibió nada**
+(`ME_BUSY` a 0; `SET_UCONFIG_REG` lo ejecuta el ME). `GRBM_STATUS a0003028` = `GUI_ACTIVE` | `CP_BUSY` (los demás bloques
+quietos); `GRBM_STATUS2 50000008` = `CPF_BUSY` | `CPG_BUSY`, **`RLC_BUSY` a 0**. El puntero en memoria a 0 no es un fallo de
+la escritura de vuelta: el CP solo la escribe al consumir bloques de `RB_BLKSZ`, y no consumió ninguno.
+
+**Causa más probable.** `acel_gcn_gfx.c` (tip `635e45d0`) cargaba y soltaba el CP (líneas 278-285) **con el RLC parado y
+el «clock gating» de grano grueso y el «power gating» del GFX y del CP de la BIOS encendidos**. Linux nunca arranca el CP
+así: `gfx_v8_0_hw_init` (gfx_v8_0.c:4790) escribe primero `cz_mgcg_cgcg_init` (gfx_v8_0.c:599: `RLC_CGTT_MGCG_OVERRIDE`
+= `0xffffffff`, todos los relojes de grano medio forzados; `CP_RB_WPTR_POLL_CNTL` = `0x00900100`; `RLC_CGCG_CGLS_CTRL`) y
+`cz_golden_settings_a11` (gfx_v8_0.c:571: `RLC_CGCG_CGLS_CTRL` con CGCG y CGLS a 0), después `gfx_v8_0_rlc_resume` (RLC
+parado, reinicio, en 4.13 `RLC_PG_CNTL` = 0, microcódigo y RLC en marcha) y **solo entonces** `gfx_v8_0_cp_resume`. Con el
+RLC parado nadie gobierna el CGCG ni el PG que dejó encendidos la BIOS, y el PFP (en el dominio de reloj del GFX) se queda
+a medias mientras el CPF (que sí trae palabras) sigue. El reintento de la r3c no podía salir bien: **un CP colgado no se
+despega con `HALT`**; hace falta `GRBM_SOFT_RESET` (gfx_v8_0_soft_reset, gfx_v8_0.c:5031), que no se hacía, y por eso el
+CP se quedó también colgado al soltarlo. Hipótesis descartadas con los datos: la GART o la dirección del anillo (el CPF
+leyó 0x88 palabras del anillo en `f4:8f0000`, y el SDMA usa la misma memoria robada), las interrupciones/doorbell
+(apagadas, como `gfx_v8_0_set_cpg_door_bell` sin doorbell), la tabla de saltos del CP (`RLC_JUMP_TABLE_RESTORE`,
+`cz_init_cp_jump_table`: solo la usa el RLC para **restaurar** el CP tras apagarlo por PG; con `RLC_PG_CNTL` = 0 no se
+apaga) y el «save/restore» del RLC (`gfx_v8_0_init_pg`: también para el PG). Quedan abiertas, para la siguiente prueba,
+el `CLEAR_STATE` sin `RLC_CSIB_*` (Linux 6.6 los pone siempre en Carrizo dentro de `gfx_v8_0_init_pg`; en 4.13 solo con
+PG) y los registros «golden» del resto del GFX: la prueba 0 y el diagnóstico de abajo dicen si hacen falta.
+
+**Cambios (`acel_gcn_gfx.c`, `gcn_pm4.c`, todo detrás de `kconfig gfx_gcn=anillo`, apagado de serie):**
+1. **Orden de Linux:** CP parado → `gcn_gfx_relogios_fixar` (MGCG forzado a `ffffffff`, CGCG/CGLS a 0, PG a 0,
+   `CP_RB_WPTR_POLL_CNTL 00900100`; se guardan los cuatro) → si el CP ya estaba colgado, su reinicio → **RLC reiniciado,
+   cargado y en marcha antes que el CP** (`gcn_rlc_arrancar`, solo si estaba parado) → microcódigo del CP → anillo →
+   CP en marcha → pruebas.
+2. **`CP_RB_WPTR_POLL_ADDR`** apuntado a la página de control (la BIOS deja basura y el CP sondea esa dirección tras
+   `IDLE_POLL_COUNT`), con la copia del puntero de escritura escrita antes que el registro.
+3. **Prueba 0**: `SET_UCONFIG_REG` de `SCRATCH_REG0` **sin** el arranque del GFX delante; después la prueba 1 de siempre
+   (arranque + registro). Separan «el CP no lee el anillo» de «se queda en el arranque (CLEAR_STATE…)».
+4. **Diagnóstico** al fallar (solo lee): `CP_STAT` por nombres, `CP_BUSY_STAT`, `CP_STALLED_STAT1/2/3`, `CP_CPF_STATUS`,
+   `CP_CPF_BUSY_STAT`, `CP_CPF_STALLED_STAT1` y **la última cabecera vista por el PFP, el ME y el CE**
+   (`CP_*_HEADER_DUMP`, con el nombre del paquete).
+5. **Vuelta atrás completa:** CP parado → RLC parado (si se encendió aquí) → si `GRBM_STATUS`/`GRBM_STATUS2` siguen
+   ocupados, **reinicio del CP como `gfx_v8_0_soft_reset`** (`GMCON_DEBUG.GFX_STALL|GFX_CLEAR`, `GRBM_SOFT_RESET`
+   `CP|GFX|CPF|CPC|CPG` según `gfx_v8_0_check_soft_reset`, 50 us, quitar, `GMCON_DEBUG` como estaba) → registros del
+   anillo, punteros y `WPTR_POLL_ADDR` → RLC → PG, CGCG, MGCG y `POLL_CNTL` de la BIOS. El reinicio solo toca el GFX
+   (el SDMA, el DCE y el MC no están en `GRBM_SOFT_RESET`) y solo si el CP está colgado.
+
+### Fallo 2: con `smu_gcn=libre` la SCLK no sube con el SDMA
+
+**Lo que dijeron.** DPM de la SCLK encendido y libre entre 0 y 5, todos los mensajes «bien»; «nivel justo tras la medida»
+0; `CG_FREQ_TRAN_VOTING_0 3fffc000`; 40 °C en reposo (bien).
+
+**Causa más probable (dos cosas).** (a) La medida (`medir_motor`, `acel_gcn_sdma.c`:1655 en el tip) dura unos pocos ms
+con esperas entre paquetes, y el nivel se leía una vez al final: el SMU decide por periodos de actividad con histéresis,
+así que **la medida no decía si sube con carga**. (b) amdgpu, antes de encender el DPM, escribe los votantes
+(`smu8_enable_dpm_tasks` → `smu8_program_voting_clients`, smu8_hwmgr.c:946/1031) con
+**`SMU8_VOTINGRIGHTSCLIENTS_DFLT0` = `0x3FFFC102`** (smu8_hwmgr.h:34), y la BIOS deja `0x3FFFC000`: le faltan el **HDP**
+(bit 1) y el **SDMA** (bit 8). La nota de la r3b «amdgpu pone c00033» (`gcn_smu8.h`, y la línea de `acel_gcn_sdma.c`:1658)
+estaba mal.
+
+**Cambios (`gcn_smu8.c`, `acel_gcn_sdma.c`, solo con `smu_gcn=dpm|libre`):** `smu8_subir` escribe los votantes de amdgpu
+antes de `EnableAllSmuFeatures` (y antes de dejar libre si la BIOS ya lo tenía encendido), guarda el de la BIOS y
+`smu8_restaurar` lo devuelve al final; en modo libre, tras la medida, **`medir_dpm_carga`**: 300 ms de COPY de 1 MB
+seguidas mirando el nivel tras cada una y 300 ms de reposo mirándolo cada ms (línea `carga sostenida (DPM libre)`), y lo
+mismo con el **suelo al máximo** (`smu8_piso`, lo que hará el 3D con `gcn_smu_carga_3d`) y otra vez a 0 (línea `con el
+suelo al maximo (lo del 3D)`). No se fuerza el máximo fuera de esa prueba de 100 ms. **Criterio:** si con los votantes el
+SMU sube solo con la carga y baja en reposo, se queda así; si no sube, el 3D usa el suelo (`gcn_smu_carga_3d`, ya está) y
+para el 2D se valorará un gobernador propio en el volcado (subir el suelo con trabajo seguido, bajarlo tras ~0,5 s sin
+él), con los números de esa línea.
+
+### Pruebas
+
+`tests/h623_gcn_gfx_arranque.py` (fuentes, unidad, std). La unidad **compila el driver de verdad** (`acel_gcn_gfx.c`, con
+`tests/gcn_gfx_stub/`) sobre un banco de registros y un CP de software que **se cuelga como el del 745 G3** (PFP ocupado,
+`CP_STAT 90008200`, `RPTR 88`) si se arranca con el RLC parado, CGCG o PG encendidos o sin `WPTR_POLL_ADDR`: con la
+secuencia nueva pasa las pruebas 0-3 y al parar todo vuelve a lo de la BIOS; un CP que se cuelga siempre se reinicia y
+deja todos los registros que toca como estaban; los paquetes del arranque palabra a palabra frente a `gfx_v8_0_cp_gfx_start`;
+`CP_STAT 90008200` por nombres; los bits del reinicio con los valores del 745 G3 (`f0001`). El SMU simulado de
+`tests/gcn3d_unidad.c` (h616) aprende `CG_FREQ_TRAN_VOTING_0`: libre lo pone a `3fffc102` y al soltar vuelve `3fffc000`;
+alto no lo toca. `std`: sin GCN no sale ninguna línea, también con `smu_gcn=libre gfx_gcn=anillo`.
+
+### Qué probar en el 745 G3 (en este orden; cada paso, arranque en frío)
+
+1. `kconfig smu_gcn=libre gfx_gcn=defecto`: `dmesg | grep GCN-SMU` → `CG_FREQ_TRAN_VOTING_0 3fffc000 -> 3fffc102`,
+   `carga sostenida (DPM libre): … maximo N (sube a los M ms) … en reposo 300 ms: nivel K`, `con el suelo al maximo …`;
+   temperatura en reposo unos minutos (`sensores`).
+2. `kconfig smu_gcn=defecto gfx_gcn=anillo`: `dmesg | grep GPU3D` → `relojes como Linux antes del CP`, `RLC reiniciado,
+   cargado y en marcha`, `prueba 0`, `prueba 1`, `prueba 2`, `prueba 3`, `anillo GFX en marcha`. Si falla: las líneas
+   `CP por dentro`, `ultima cabecera vista` y `el CP estaba colgado al soltarlo … ahora CP_STAT 0`; el estado final debe
+   tener `CP_STAT 0`, y el 2D seguir igual.
+3. Con los dos: `kconfig smu_gcn=libre gfx_gcn=anillo`, y `acel2d probar --detalle`.
+
+**Addenda (integración de la v8.5.9.1, 2026-12-08).** La revisión rápida de `depurador-drivers` lo dio por bueno en el núcleo (bajo `trava_fs`, tramos encogidos a 4 KB, rangos comprobados), pero la tarea `@weekly particiones trim --todos -q` de `rootfs/etc/crontab` queda **comentada de serie** hasta probar los descartes en SSD AHCI/NVMe reales; `particiones trim` a mano sigue igual.
+
+## D622. ext3 y ext4 completos: formatear, índice htree mantenido y discos de Linux reciente (v8.5.9.1; prueba h620)
+
+- **Formatear ext3 y ext4 desde SaguiOS** (`userland/libsagui/formatacao.c`, `fs_formatar_ext3` y `fs_formatar_ext4`; el ext2 sigue
+  igual por la misma función). Lo escrito se hace con la especificación pública de los formatos, sin copiar código de e2fsprogs ni de
+  Linux. Se ofrece en `particiones crear|formatear ... ext3|ext4` y en Discos (menús «Crear ext3/ext4» y «Formatear en ext3/ext4»).
+  - **ext3** = ext2 (inodos de 128 bytes) + `has_journal` (inodo 8, superbloque JBD2 v2 vacío, `s_start = 0`, mapa clásico
+    directos/indirecto/doble indirecto), `ext_attr` y `dir_index` (con semilla de hash `half_md4` aleatoria y la copia del mapa del
+    diario en el superbloque, como Linux).
+  - **ext4** = ext3 con inodos de 256 bytes (`i_extra_isize` 32, `i_crtime`), `extent`, `flex_bg` (`s_log_groups_per_flex` 4; cada
+    grupo conserva sus mapas y tabla de inodos en su sitio, que es válido), `huge_file`, `dir_nlink`, `extra_isize` y
+    `metadata_csum` (CRC32c de superbloque, descriptores, mapas, inodos y carpetas con su cola de 12 bytes; el diario sin suma). La
+    raíz, `lost+found` y el diario usan extents (máximo 4 en el inodo: el diario se reduce si hiciera falta más).
+  - **Diario** con el tamaño de `ext2fs_default_journal_size` (1024 bloques hasta 32768 bloques de volumen, 4096 hasta 256 K, ...,
+    con tope de 131072) y como mucho 1/8 del volumen; se pone en el grupo del medio. **Se pone a cero entero** (restos de otro diario
+    con la misma secuencia se reproducirían). Mínimo 8 MB.
+  - No se activa `64bit` (los volúmenes de SaguiOS caben en 2^32 sectores), `orphan_file` ni `bigalloc`; sin `lazy_itable_init`:
+    las tablas de inodos se escriben siempre (D388).
+  - Lo que se escribe pasa `e2fsck -fn` en el PC (volúmenes de 8 MB a 2 GB, bloques de 1 y 4 KB) y se lee, escribe y reproduce con
+    `kernel/fs/ext2.c`. **Pendientes:** el instalador sigue eligiendo ext2/FAT32 (no cambia su valor por defecto); `reparar`, el
+    redimensionado y «ampliar /home» siguen siendo solo para ext2 (D397): un ext3/ext4 formateado por SaguiOS se amplía o repara con
+    las herramientas de Linux.
+- **htree mantenido** (`ext2.c`, `dx_adicionar`): al añadir una entrada a una carpeta con índice se calcula el hash del nombre
+  (`half_md4`, `tea` o el antiguo, con o sin signo según `s_flags`, semilla del superbloque), se baja por la raíz y, con un nivel más,
+  por el nodo, hasta la hoja; si cabe se inserta como en una carpeta lineal y, si no, se parte la hoja por la mediana de sus hashes
+  (con el bit de continuación si hay hashes iguales), se añade la entrada al índice y, si el nodo está lleno, la raíz gana un nivel o el
+  nodo se parte en dos. Con `metadata_csum` se rehacen las sumas `dx_tail` (tipo de bloque nuevo `TB_DX`); el `..` movido por un
+  `rename` también. Quitar una entrada ya no quita el índice (la hoja puede quedar vacía, que es válido). Lo que no se sabe (dos niveles
+  llenos, hash desconocido, bloque con aspecto raro) hace lo de antes: el índice se quita de forma válida (D326). **No se crea un
+  índice nuevo** en carpetas que crecen (Linux lo hace al llenarse el primer bloque): quedan como lista, y `e2fsck -D` en Linux las
+  indexa. Verificado en el PC con 8000 a 30000 entradas añadidas, borradas y renombradas sobre carpetas indexadas por `e2fsck -D`.
+- **Discos de Linux reciente:** un `mkfs.ext4` por defecto (e2fsprogs 1.47: `has_journal ext_attr resize_inode dir_index filetype extent
+  64bit flex_bg metadata_csum huge_file dir_nlink extra_isize`), con `orphan_file` (por defecto desde 1.47.1) y/o
+  `metadata_csum_seed` ya se monta con escritura y queda limpio para `e2fsck -fn` (el kernel no usa la lista de huérfanos del disco: lo
+  que hubiera abierto y borrado al cortarse la luz queda como inodo huérfano que e2fsck recupera). Con `orphan_present` (huérfanos
+  pendientes), `large_dir`, `inline_data`, `casefold`, cifrado, `bigalloc`, cuotas... sigue montándose de solo lectura con el nombre
+  de la característica.
+- **Fallo encontrado y corregido (diario):** con un archivo grande escrito rápido, la transacción abierta se llenaba (256 bloques sucios) A MITAD
+  de una operación y `achar_slot` la confirmaba partida: el mapa de bloques con el bloque ya asignado y el inodo sin él, de modo que un corte
+  de luz dejaba un bloque perdido (`e2fsck -fn` con «Block bitmap differences»; benigno pero no limpio). Ahora `terminar_dados` confirma en la
+  frontera entre operaciones cuando hay la mitad de `CACHE_SUAVE` bloques sucios. El arnés lo reproduce con `RELOJ_LENTO=1 GRANDE=1` (sin la
+  corrección falla en el corte 22440; con ella, 0 fallos en 1213 estados). Es lógica de transacciones de `ext2.c`, no del núcleo (memoria,
+  planificador, VFS, arranque).
+- **TRIM con diario (D621 ampliada):** `e2_trim` ya funciona en ext3/ext4 con diario. Con `trava_fs` tomado, `terminar` hace un commit
+  completo (los bloques liberados de la transacción abierta pasan al mapa, al diario, a su sitio y el diario queda vacío) y se comprueba que
+  no quede nada liberado sin confirmar ni el volumen en solo lectura antes de mirar el mapa; los bloques del diario (inodo 8) están
+  usados en el mapa y no se descartan nunca. Prueba: h620 (parte QEMU) y h619 con ext3/ext4.
+- **Documentación:** el comentario de `kernel/fs/montagem.c` decía que ext3/ext4 eran siempre de solo lectura (desfasado desde D337);
+  D326 gana una nota; ayuda de la carpeta `rootfs/ayuda/sistemas-operativos/08-sistemas-de-archivos.md`.
+- **Prueba:** `tests/h620_ext34_formatear.py`: formateo en el PC (e2fsck, `debugfs stats`), carga con el kernel y cortes de luz sobre
+  volúmenes formateados por SaguiOS, htree con 3 tamaños de bloque y tres hashes, y en QEMU: formatear ext3/ext4 en un pendrive,
+  escribir árboles y una carpeta de miles de entradas, sumas en el anfitrión, discos de `mkfs` por defecto y un corte de QEMU a mitad
+  de escritura cuyo diario se reproduce al volver a montar.
+- **Riesgos en discos reales:** el formateo escribe tablas de inodos y diario enteros (más lento que el de Linux con
+  `lazy_itable_init`); el índice htree solo se probó contra `e2fsck` 1.47.0 y el kernel propio, no contra el ext4 de Linux montado;
+  un ext3/ext4 formateado por SaguiOS usa `flex_bg` con los metadatos repartidos por grupo (Linux lo acepta; no es el reparto
+  agrupado de mke2fs).
+
+
+## D603. «Llamar a casa»: acceso remoto de pruebas por un túnel SSH inverso, solo en imágenes de depuración (decidido el 2026-11-29; v8.5.9.1, rama `v8.5.9.1-ssh-tunel`)
+
+**Contexto.** Los portátiles con SaguiOS que se prueban fuera de casa no se pueden alcanzar por SSH (otra red, NAT). El mantenedor
+quiere que, **solo en las imágenes de depuración privadas**, el portátil llame al servidor de casa y le abra la entrada a su `sshd`.
+
+**Decisión.**
+1. **Cliente `ssh` con redirecciones:** `-R [dir:]puerto:destino:puerto` (el servidor escucha y cada conexión llega como canal
+   `forwarded-tcpip`; el destino es siempre el de la redirección pedida, nunca el que diga el servidor), `-L` con varios túneles a la
+   vez, `-N` (sin sesión), `-v`, `-o ServerAliveInterval/ServerAliveCountMax` (si el servidor deja de contestar se corta),
+   `-o ExitOnForwardFailure` y `-o UserKnownHostsFile`. Código en `userland/programas/ssh.c`, `ssh_tunel.h` y
+   `ssh_cliente_logica.h` (analizador con prueba de unidad `tests/ssh_cliente_unidad.c`). El `sshd` de SaguiOS sigue sin aceptar `-R` de quien entra (D253).
+2. **Servicio `tunel`** (`userland/programas/tunel.c`, `rootfs/etc/servicios/tunel.conf`): lanza `ssh -N -R 127.0.0.1:2222:127.0.0.1:22` hacia
+   el servidor y, si se cae la conexión o no hay red, vuelve a llamar con espera creciente (5 s, 10 s, 20 s... hasta `espera_max`, 300 s). Una conexión
+   que dura más de 2 minutos reinicia la espera. Estado en `/tmp/.tunel/estado` (lo lee Configuración); registro del servicio en `/logs/servicios/tunel.log`.
+   Órdenes: `tunel --estado | --activar | --desactivar | --ajustar clave=valor... | --instalar-clave ARCHIVO`.
+3. **REGLA DURA: apagado de serie.** En toda imagen que no sea de depuración (incluida la privada completa y las públicas):
+   `/etc/ssh/tunel.conf` con `activado=no`, `servidor=` y `usuario=` vacíos, sin clave ni `tunel_known_hosts`, y el servicio sin arranque automático.
+   El nombre del servidor de casa **no va en la configuración de serie**. `tunel --activar` se niega sin servidor, usuario y clave.
+4. **Solo las imágenes de depuración lo traen activado:** `make debug_variantes DEBUG_TUNEL_CLAVE=~/.ssh/saguios_tunel [DEBUG_TUNEL_HOSTKEY=PUB_DEL_SERVIDOR]`
+   (`tools/debug_conf.py` rechaza una clave que esté dentro del repositorio o no sea privada de OpenSSH ed25519 sin frase) escribe la clave
+   en SAGUI-CONF (modo 600, solo la lee root, `permisos.c`), la marca `TUNEL-DEPURACION-D603-NO-DISTRIBUIR` y la configuración activada
+   contra el servidor de casa. La clave privada real vive solo en el PC del mantenedor, **nunca en git**.
+5. **Guardias:** `tools/tunel_clave_prohibida.sh` (gancho pre-commit, `tools/publicar.sh` y la prueba) busca ficheros `tunel_ed25519*` o
+   `saguios_tunel*`, claves privadas de OpenSSH en rutas con «tunel» y la marca en árboles e imágenes; `publicar-excluir.txt` los excluye.
+6. **Seguridad del túnel:** solo expone el `sshd` de la propia máquina (el destino no se puede cambiar) y este sigue pidiendo su clave pública;
+   la clave del servidor de casa se fija con `tunel_known_hosts` (si cambia, no se conecta; sin él, se guarda la primera); en el servidor, el usuario
+   `tunel` solo puede escuchar en 127.0.0.1 (`permitlisten`), sin consola.
+7. **Configuración > Red > Acceso remoto de pruebas:** casilla para permitirlo, servidor, puerto, usuario y puerto remoto, estado y aviso de que solo
+   se active si lo piden y se confía en el servidor. Textos traducidos a en y pt_BR.
+
+**Corrección que salió de la prueba.** Al llegar el CLOSE del servidor justo detrás de los datos (lo que hace OpenSSH), el cliente descartaba lo que
+aún no había cabido en el socket; ahora lo entrega antes de cerrar.
+
+**Prueba.** `tests/h603_ssh_tunel.py`: servidor «de casa» en Python (sobre el de h317) con `permitlisten`, entra por el túnel el `ssh` del anfitrión al
+`sshd` de SaguiOS (órdenes, tres a la vez, 120 KB de vuelta y 300 KB de ida íntegros), keepalive, corte y reconexión del servicio, `-R` prohibido, `-L`
+hacia un servidor web, la clave no legible por una cuenta normal, y la imagen normal apagada y vacía. Docs: `docs/debug-ssh.md`, `docs/ssh.md`.
+
+**Pendiente.** Probar con un portátil real fuera de casa (túnel de verdad contra el servidor, usuario `tunel`).
+
+## D628. El instalador ofrece ext3 y ext4 (beta) para la raíz y /home (v8.5.9.1; prueba h626)
+
+- **Qué:** `instalar` (Terminal y asistente) puede formatear SAGUI-RAIZ (y con ella `/home`, en el reparto «todo en /») o SAGUI-DATOS
+  (`--clasico`) en **ext3 o ext4**, con las funciones de formateo de D622. Terminal: `--fs-raiz ext2|ext3|ext4` y
+  `--fs-home ext2|ext3|ext4` (esta implica `--clasico`); `--montar CARPETA=...,ext3|ext4`. Asistente, página Opciones: tres botones
+  «ext2 / ext3 (beta) / ext4 (beta)» junto a Servicios. **ext2 sigue siendo el valor por defecto y el recomendado.** El resumen y la
+  salida del Terminal dicen «ext3 (beta)» / «ext4 (beta)» y avisan de lo que se pierde.
+- **Qué se pierde (solo ext2, D397/D388):** «ampliar /home» (`ampliar-home`, `particiones ampliar`), `reparar`/`particiones comprobar`
+  y el redimensionado. Con ext3/ext4 no se rompen: `home_planejar_ate` responde con un mensaje («es ext3/ext4 (beta): ampliarlo solo está
+  hecho para ext2») sin tocar nada, y `fs_redimensionar_ext2`/`fs_verificar` rechazan el volumen («aquí solo se redimensiona ext2»).
+  El TRIM semanal sí cubre ext3/ext4 (`particiones trim --todos` ya no los salta).
+- **Raíz en ext3/ext4:** el kernel (`raiz.c`) monta cualquier ext (tipo del superbloque) con escritura y reproduce el diario; el cargador
+  (BIOS/UEFI) lee el kernel de la partición de SaguiOS, no del ext. SAGUI-CONF (la pequeña de antes) sigue siempre en ext2.
+- **Prueba:** `tests/h626_instalar_ext34.py`: instala en QEMU con ext3 (BIOS), ext4 (UEFI) y `--clasico --fs-home ext4`, arranca el disco
+  instalado, comprueba la raíz/ /home con su tipo, escribe, reinicia, comprueba que sigue y `e2fsck -fn` limpio en el anfitrión.
+
+## D629. Anillo GFX y DPM de la SCLK de Carrizo tras la segunda prueba en el 745 G3: registros de oro, MEC, conclusión del diagnóstico y actividad del SMU (2026-12-04; rama `v8.5.9r3-gcn3d`, `especialista-drivers`, EXPERIMENTAL)
+
+Revisión de D625 con los registros del **HP EliteBook 745 G3** (Carrizo `1002:9874`) del 2026-12-04 por la tarde
+(`/home/aanun/SO/debug/hp-pruebas/20261204-gfx-anillo-D625.txt`, `20261204-smu-libre.txt`, `20261204-smu-libre-y-anillo.txt`).
+Referencias: Linux 4.13 y 6.6 `gfx_v8_0.c` (`cz_golden_settings_a11`, `cz_golden_common_all`, `cz_mgcg_cgcg_init`,
+`gfx_v8_0_init_golden_registers`, `gfx_v8_0_gpu_init`, `gfx_v8_0_cp_compute_enable`, `gfx_v8_0_cp_gfx_load_microcode`),
+`gfx_8_0_d.h`/`_sh_mask.h` (`CP_CSF_STAT`, `CP_ROQ_AVAIL`, `CP_ROQ_RB_STAT`, `CP_CPF_STALLED_STAT1`, `RLC_GPM_STAT`...),
+`gmc_8_1_d.h`, `oss_3_0_d.h` (`HDP_ADDR_CONFIG`), `dce_11_0_d.h` (`DMIF_ADDR_CALC`), `smu8_hwmgr.c` (`smu8_read_sensor`,
+`smu8_enable_dpm_tasks`), `cz_ppsmc.h` (`PPSMC_MSG_GetAverageGraphicsActivity` 0x269, `GetAverageGioActivity` 0x26A),
+`smu8_smumgr.h`. Todo MIT/X11; solo números y secuencias, código propio.
+
+### Fallo 1: el CP sigue sin ejecutar el anillo con los relojes y el RLC como Linux
+
+**Lo que dijeron los registros.** Con el orden de D625 (MGCG forzado, CGCG y PG fuera, RLC reiniciado y en marcha, CP
+cargado), la prueba 0 (solo `SET_UCONFIG_REG` de `SCRATCH_REG0`, 3 palabras más 253 NOP) falla igual: `RPTR 88`, puntero en
+memoria 0, `WPTR 100`, `CP_STAT 90008200`, **`CPF_STATUS 94000223`** (`CPF_BUSY`, `CPF_GFX_BUSY`, `ROQ_CE_RING`, `ROQ_RING`,
+`CSF_BUSY`, `POST_WPTR_GFX_BUSY`), **`CPF_BUSY_STAT 2`** (`CSF_RING_BUSY`), **`CPF_STALLED_STAT1 1`**
+(**`RING_FETCHING_DATA`**) y las cabeceras de PFP, ME y CE **`deadbeef`** (ningún paquete decodificado; ojo: `0xDEADBEEF`
+tiene los dos bits altos a 1 y parecía una cabecera de tipo 3: ahora se trata como «ninguna»).
+
+**Lectura.** El CPF pidió el anillo (el `RPTR` del registro avanza al pedir, 0x88 palabras) y está parado **esperando los
+datos**; ni el PFP ni el ME han visto ninguna cabecera. Con el RLC y los relojes ya como Linux, lo que queda distinto de
+amdgpu está en el **camino de lectura del CP**: a diferencia del SDMA (que lee directamente del MC, y funciona con la misma
+memoria robada), el CP lee por la **caché L2 del GFX** (`TCIU` → `TCC` → MC), que la BIOS (UEFI GOP, nunca usa el GFX) no
+tiene por qué haber configurado. amdgpu, antes del RLC y del CP, escribe `gfx_v8_0_init_golden_registers` (para Carrizo
+`cz_mgcg_cgcg_init`, `cz_golden_settings_a11` con `TCC_CTRL`, `TCC_EXE_DISABLE`, `TCP_ADDR_CONFIG`, `TCP_CHAN_STEER_LO`, y
+`cz_golden_common_all` con `GRBM_GFX_INDEX` en difusión, `GB_ADDR_CONFIG` 0x22010001, `PA_SC_RASTER_CONFIG`,
+`SPI_RESOURCE_RESERVE_*`) y `gfx_v8_0_gpu_init` (`GRBM_CNTL.READ_TIMEOUT`, `GB/HDP/DMIF_ADDR_CONFIG`), y para el MEC
+(`gfx_v8_0_cp_compute_enable(false)`) mientras carga. Ninguno de esos se escribía. Un `TCP_CHAN_STEER`/`TCC` sin
+configurar que mande la lectura a un canal que no existe se queda exactamente así (petición hecha, dato que nunca vuelve).
+Tampoco se miraba `GMCON_DEBUG` de la BIOS (con `GFX_STALL` el GFX no llega al MC). Hipótesis menores que el nuevo
+diagnóstico separa: el microcódigo cargado por la carga directa no se queda (en Linux, Carrizo lo carga **el SMU**
+—`AMDGPU_FW_LOAD_SMU` por defecto, `pp_enabled` en 4.13—; la carga directa es la opción `fw_load_type=0`, que funcionó en el
+SDMA), o el PFP espera algo (RLC, CE) antes del primer paquete.
+
+**Cambios (`acel_gcn_gfx.c`, `gcn_pm4.c`, solo con `kconfig gfx_gcn=anillo`, apagado de serie):**
+1. **Registros de oro de Carrizo** (`gcn_gfx_ouro_aplicar`): la tabla de Linux (formato de
+   `amdgpu_device_program_register_sequence` en VI: máscara entera → valor; si no, `(viejo & ~máscara) | valor`), sin
+   `RLC_CGCG_CGLS_CTRL` (ya en `gcn_gfx_relogios_fixar`), más `GRBM_CNTL.READ_TIMEOUT = 0xFF`. **`GB_ADDR_CONFIG` solo si es 0
+   o no coincide con `HDP_ADDR_CONFIG`** (entonces el del HDP, que es lo que la BIOS programó para la CPU, o el de oro si ese
+   también es 0); **`HDP_ADDR_CONFIG` y `DMIF_ADDR_CALC` no se tocan** (son de la CPU y de la pantalla, que ya funcionan). Cada
+   registro se guarda y vuelve en orden inverso (`GRBM_GFX_INDEX` el último). Va tras los relojes y antes del RLC, como Linux.
+2. **MEC parado** (`CP_MEC_CNTL` con `MEC_ME1_HALT|MEC_ME2_HALT`) si no lo estaba, y **`GMCON_DEBUG` sin `GFX_STALL|GFX_CLEAR`**
+   si la BIOS los dejó; los dos vuelven al soltar.
+3. **Diagnóstico** (solo lee): antes de tocar nada y con los de oro, `memoria del GFX` (`GMCON_DEBUG`, `GB/HDP/DMIF`,
+   `TCC_CTRL`, `TCC_EXE_DISABLE`, `TCP_ADDR_CONFIG`, `TCP_CHAN_STEER`, `GRBM_CNTL`, `GRBM_GFX_INDEX`), `memoria virtual del GFX`
+   (`L1_TLB_CNTL`, `VM_CONTEXT0_CNTL`, apertura, ATC) y `energia del GFX` (`RLC_GPM_STAT` con GFX/reloj encendidos o
+   apagados, `CP_PWR_CNTL`, `CP_MEM_SLP_CNTL`, `CP_MEC_CNTL`, `CGTT_*`); **el microcódigo leído de vuelta** (`*_UCODE_ADDR` a 0
+   y lecturas de `*_UCODE_DATA`/`CP_ME_RAM_DATA`, al final `ADDR` = versión como tras cargarlo): «N/M iguales» y la primera
+   diferencia; **el CP recién soltado sin paquetes** (1 ms con `WPTR` 0: debe salir `CP_STAT 0`); y al fallar, además de lo
+   de D625, **`colas del CP`** (`CSF_STAT` con las lecturas pedidas, `ROQ_AVAIL` con las palabras del anillo que han llegado a
+   la cola del PFP, `ROQ_RB_STAT`, `CE_ROQ_RB_STAT`, `MEQ_*`), `mas del CP`, `memoria` (fallo del contexto 0 de la VM, cliente y
+   dirección; `GMCON_DEBUG`; `RLC_GPM_STAT`; dos lecturas más de las cabeceras) y una **`conclusion`** (`gcn_cp_diagnosticar`,
+   lógica pura probada): «el CP pidió el anillo a la memoria y no le llega nada» (camino TC/MC) / «el anillo está en la cola
+   del PFP y el PFP no lo toma» (microcódigo o espera) / «se quedó en un paquete: …».
+4. Ninguna línea pasa de 511 caracteres (el `klog` corta a 512; la unidad lo comprueba).
+
+**Si sigue sin pasar con los de oro**, la conclusión dice por dónde seguir: con «no le llega nada», la siguiente pieza es
+`SH_MEM_CONFIG`/`SH_MEM_APE1` del VMID 0 y la apertura del sistema del MC (`MC_VM_SYSTEM_APERTURE` 0-0 con `L1_TLB_CNTL`
+`SYSTEM_ACCESS_MODE` 0) para el cliente del GFX, o el anillo por la GART; con «el PFP no lo toma» o el microcódigo leído de
+vuelta distinto, cargarlo como Linux por el SMU (`PPSMC_MSG_LoadUcodes` con la tabla de `smu8_smumgr.c`, hoy prohibido en
+`smu8_mensagem` a propósito: toca la memoria del SMU).
+
+### Fallo 2: con `smu_gcn=libre` la SCLK no sube con el SDMA
+
+**Lo que dijeron.** `GetFeatureStatus` antes: `5c8c08e4` (el bit 21 `SclkDpmOn` a 0); `EnableAllSmuFeatures(80000)`,
+`SetSclkSoftMin(0)`/`SoftMax(5)` contestan 1; con 300 ms de COPY de 1 MB seguidas el nivel se queda en 0 (3,1 GB/s), con
+`SoftMin 5` sube a 5 (4,9 GB/s) y baja en 2 ms al soltarlo. `CG_FREQ_TRAN_VOTING_0`: se leía **`c007cfff` antes y después de
+escribir `3fffc102`** (la escritura no se queda) y **`3fffc000` tras encender el DPM** (lo pone el propio SMU).
+
+**Lectura.** (a) Los votantes no son la causa: el SMU gobierna ese registro (no deja escribirlo y lo cambia al encender el
+DPM), y sus bits (`*_FREQ_THROTTLING_VOTE_EN`) dicen qué clientes pueden **retrasar** una transición de frecuencia, no qué
+cuenta como carga. (b) El DPM de la SCLK de Carrizo decide por la **actividad de los gráficos** (lo que da
+`GetAverageGraphicsActivity`, el «GPU load» de amdgpu); el SDMA no es el GFX y **probablemente no cuenta**, y además con el
+RLC parado (como lo deja la BIOS) puede que nadie le dé al SMU la actividad del GFX. (c) Nunca se comprobó que
+`EnableAllSmuFeatures` encendiera de verdad el DPM (se respondía «bien» y no se volvía a preguntar).
+
+**Cambios (`gcn_smu8.c`, `acel_gcn_sdma.c`, solo con `smu_gcn=dpm|libre`):**
+1. **`GetFeatureStatus` otra vez tras `EnableAllSmuFeatures`**: línea `tras EnableAllSmuFeatures: funciones X -> Y, DPM de la
+   SCLK ENCENDIDO` o `SIGUE APAGADO` (`e->dpm_confirmado`).
+2. **Los ocho votantes** (`CG_FREQ_TRAN_VOTING_0..7`) antes de escribir y con el DPM encendido; tras escribir, `se queda` o
+   `NO SE QUEDA`; con el DPM encendido se escribe una vez más el de amdgpu (orden de Linux: antes de encender; el SMU lo
+   cambia al encender) y se dice si se queda. Al soltar vuelve el de la BIOS, como en D625.
+3. **La actividad** (`smu8_atividade`, `PPSMC_MSG_GetAverageGraphicsActivity` 0x269; también se admite `GetAverageGioActivity`
+   0x26A): los dos **solo leen** (Linux los manda como sensor en cualquier momento); se añaden a la lista cerrada de
+   `smu8_mensagem` y van sin línea en el registro si salen bien (`e->calado`). En `medir_dpm_carga`: en reposo antes, cada
+   ~50 ms durante los 300 ms de carga, y la línea **`actividad grafica que ve el SMU (…): en reposo A %, con el SDMA a tope
+   media B % y maximo C %`** (con `EL SMU NO VE EL SDMA COMO CARGA` si el máximo no llega al 5 %).
+4. **La carga sostenida otra vez con el RLC en marcha** (`gcn_gfx_ctx_t.com_rlc`): con `smu_gcn=libre` **y**
+   `gfx_gcn=anillo`, el arranque del GFX llama a `gfx_com_rlc` con el RLC ya encendido, los relojes como Linux y el CP aún sin
+   cargar: `carga sostenida (DPM libre, con el RLC en marcha)` y su línea de actividad. Si así sube y con el RLC parado no,
+   el RLC es lo que le da la actividad al SMU (y el anillo GFX en marcha lo dejará encendido).
+
+**Criterio para lo siguiente:** si la actividad con el SDMA es 0 en los dos casos, el SMU no verá nunca el 2D: el 3D sube con
+el suelo (`gcn_smu_carga_3d`, ya está) y para el 2D hará falta un gobernador propio (subir el suelo con trabajo seguido del
+SDMA, bajarlo tras ~0,5 s sin él), en la capa de energía (`gpu_energia`, que ya tiene el «auto») mejor que en el envío. Si la
+actividad sube y el nivel no, mirar el bit `SclkDpmOn` y, si sigue apagado, la tabla de relojes (`smu8_upload_pptable_to_smu`,
+que la BIOS quizá no subió).
+
+### Pruebas
+
+`tests/h623_gcn_gfx_arranque.py` (fuentes, unidad, std). La unidad (`tests/gcn_gfx_unidad.c`) añade: la tabla de oro
+(valores con y sin máscara, `GB_ADDR_CONFIG` igual al HDP, distinto, o los dos a 0, y la vuelta), la lectura de vuelta del
+microcódigo con una memoria que avanza al leer (bien y con una palabra cambiada), la conclusión con las tres fotos
+(«sin datos» como el 745 G3, «PFP parado», «paquete») y la vacía; en el CP simulado, el modelo del 745 G3 ahora tampoco
+recibe el anillo sin los de oro (y con `GMCON_DEBUG` con `GFX_STALL`, el MEC suelto y `GB_ADDR_CONFIG` a 0 en la BIOS), dos
+modelos nuevos (siempre sin datos; datos sin que el PFP los tome) que fallan con plazo, lo dicen en la conclusión y dejan
+todo como la BIOS, la medida con el RLC llamada una vez con el RLC en marcha y el CP parado, y ninguna línea de más de 511
+caracteres. `tests/gcn3d_unidad.c` (h616): el SMU simulado aprende un votante que no deja escribir y que cambia al encender,
+un SMU que acepta `EnableAllSmuFeatures` sin encender el DPM, y la actividad (sin línea en el registro).
+
+### Qué probar en el 745 G3 (arranque en frío cada vez)
+
+1. **`kconfig smu_gcn=libre gfx_gcn=anillo`** (las dos cosas en un arranque). `dmesg | grep -E "GCN-SMU|GPU3D" > /home/d629.txt`.
+   - SMU: `tras EnableAllSmuFeatures: funciones … DPM de la SCLK …`, `CG_FREQ_TRAN_VOTING_0..7 (…)`, `… se queda`/`NO SE QUEDA`,
+     las dos `carga sostenida (DPM libre, RLC parado…)` y `(…, con el RLC en marcha)` con su `actividad grafica que ve el SMU`.
+   - GFX: `memoria del GFX (antes (BIOS))`, `memoria virtual del GFX`, `energia del GFX`, `registros de oro de Carrizo: N de M
+     cambiados` y las líneas de debajo, `GMCON_DEBUG … -> …` si sale, `MEC parado`, `microcodigo leido de vuelta: PFP …/4192`,
+     `CP soltado y sin paquetes (1 ms): CP_STAT 0 (nada)`, y `prueba 0 … bien`. Si falla: `colas del CP`, `mas del CP`,
+     `memoria (prueba 0)` y sobre todo **`conclusion (prueba 0): …`**; al final, `parado y como estaba: … CP_STAT 0` y el 2D igual.
+2. Si el anillo pasa: `acel2d probar --detalle` y `sensores` en reposo unos minutos (el RLC queda encendido con el anillo).
+
+### Tercera prueba en el 745 G3 (`/home/aanun/SO/debug/hp-pruebas/20261204-d629.txt`, `smu_gcn=libre gfx_gcn=anillo`)
+
+**SMU.** `EnableAllSmuFeatures` sí enciende el DPM (`5c8c08e4 -> 5cac08e4`, `SclkDpmOn` a 1) y los votantes los gobierna el
+SMU (`NO SE QUEDA` antes y después). `GetAverageGraphicsActivity` da **0 % con el SDMA a tope**, con el RLC parado y en
+marcha: el SMU no ve el SDMA y la SCLK no sube sola con el 2D (3,1 GB/s en el nivel 0; con el suelo al máximo, 4,9 GB/s,
+sube al instante y baja en 2 ms). **Cambio: el gobernador del 2D** (`acel_gcn_sdma.c`, solo con `smu_gcn=libre`, como
+`intel_rps.c` de D434): cada paquete del SDMA (`pacote`) sube el suelo (`SetSclkSoftMin` al nivel más alto) si estaba a 0, y
+la tarea `gcn-sclk` (cada 100 ms) lo baja a 0 tras 500 ms sin trabajo del SDMA ni del 3D (`gcn_smu_carga_3d` cuenta como
+trabajo). Todo con las interrupciones cerradas (el buzón del SMU es uno solo: el gobernador, el 3D y el GFX lo comparten);
+tres fallos seguidos o el SMU mudo lo paran; se para antes de soltar el SMU (`smu_restaurar`). En el registro, las dos
+primeras subidas y bajadas y la línea `gobernador del 2D (…)` en el detalle.
+
+**GFX.** Los registros de oro se aplicaron (18 de 20) y la prueba 0 falla igual, ahora con «el anillo esta en la cola del
+PFP y el PFP no lo toma». Dos cosas en la línea de la lectura de vuelta:
+1. **La lectura de vuelta no vale.** `PFP 26/4192 iguales … PFP 0 lee 1a, CE 0 lee 3a, ME 0 lee f0a96`: 0x1a, 0x3a y
+   0xf0a96 son **la última palabra** de la imagen del PFP, el CE y el ME (la última de la tabla de saltos), y 26, 75 y 33 son
+   exactamente las veces que esa palabra sale en cada imagen. Es decir, `*_UCODE_DATA` no lee la memoria del microcódigo:
+   devuelve lo último que se le escribió. El CP simulado de la unidad, que guarda el registro, da los mismos números. Ahora
+   `gcn_cp_lido_t.eco` lo detecta y la línea dice `NO SIRVE: UCODE_DATA devuelve la ultima palabra escrita`; no se sabe si
+   la carga por registros se quedó.
+2. **`RLC_GPM_STAT 9770e139` y `RLC_STAT d8581dcc` no cambian al encender el RLC** (iguales antes de tocar nada, con los de
+   oro y tras la prueba). Esos dos los escribe el microcódigo del RLC: con valores así (bits de «encendiéndose» y
+   «apagándose» a la vez) y sin cambiar, lo más probable es que **el microcódigo del RLC no corre**, y el «GFX apagado» que
+   decía el diagnóstico no vale (ahora la línea `energia del GFX` lo advierte con el RLC parado). Nueva línea
+   `RLC cargado por …: RLC_STAT x -> y, RLC_GPM_STAT x -> y: cambian, su microcodigo corre` / `NO CAMBIAN`.
+
+Con las dos cosas, la hipótesis más fuerte es la que apuntaba D629: **en Carrizo el microcódigo del CP y del RLC no se
+carga por registros sino por el SMU**, y el SMU además apaga VDDGFX cuando el GFX está quieto y, al encenderlo, lo
+repone con su lista de trabajos (`JOB_GFX_RESTORE` de la tabla de Linux: CE, PFP, ME, MEC, RLC_G y las copias del RLC).
+La BIOS no le ha dado ninguna tabla, así que lo cargado por registros se perdería en cuanto el SMU apaga VDDGFX.
+
+**Cambios (solo con `gfx_gcn=anillo`, y sin `smu_gcn=no`):**
+1. **El GFX encendido por el SMU** (`smu8_gfx_manter`, antes del RLC): `DisableAllSmuFeatures(VDDGFX_MASK)` y
+   `DisableAllSmuFeatures(GFX_CU_PG_MASK)` (`cz_ppsmc.h`), cada uno entre dos `GetFeatureStatus`; lo que cambió el marcador
+   vuelve con `EnableAllSmuFeatures` al soltar (`smu8_gfx_soltar`, en `devolver`). Siempre en la dirección segura (que no
+   apague; más consumo, nunca menos tensión: no es el DPM de la tensión sino el apagado del raíl). Se lee VDDGFX
+   (`ixSMUSVI_GFX_CURRENTVID`, en mV como `smu8_read_sensor`) antes y después: línea `VDDGFX A mV -> B mV`. Linux no manda
+   nunca `VDDGFX_MASK`; aquí hace falta porque no le damos al SMU la lista para reponer el GFX.
+2. **La carga del microcódigo por el SMU** (`smu8_carregar_ucode` y `carregar_por_smu`), como `smu8_request_smu_load_fw`:
+   las imágenes (sin cabecera) del CE, el PFP, el ME y, si el RLC lo encendimos nosotros, el RLC_G, en la zona del GFX desde
+   132 KB (páginas de 4 KB); la tabla (`smu_ucode_xfer_cz.h`: `JobList` todo `IGNORE_JOB`, tareas `TASK_TYPE_UCODE_LOAD`
+   enlazadas) en 128 KB; `UcodeLoadStatus` (cabecera del firmware del SMU, `0x1001FF98`) a 0; `DriverDramAddrHi/Lo`,
+   `InitJobs`, `ExecuteJob(0)` y esperar (100 ms) a que `UcodeLoadStatus` tenga los bits pedidos (0x11C). Ni el SDMA (lo
+   usa el 2D) ni el MEC (parado). Con el CP y el RLC parados; después el RLC se reinicia y se enciende **sin** cargarlo
+   (`gcn_rlc_arrancar` con NULL, como `gfx_v8_0_rlc_resume` con `AMDGPU_FW_LOAD_SMU`). Los cuatro mensajes nuevos entran en
+   la lista cerrada de `smu8_mensagem` (doce en total; `LoadUcodes` 0x37 sigue fuera).
+3. **Orden de la prueba**: primero como hasta ahora (por registros, con el GFX ya mantenido encendido) y la prueba 0; si
+   falla y hay SMU, el CP se para, se reinicia si se colgó (`el CP estaba colgado tras la prueba con lo cargado por
+   registros`), la carga por el SMU y **otra vez** el anillo y la prueba 0 (`microcodigo cargado por el SMU`). Así un solo
+   arranque dice si bastaba con el GFX encendido o hacía falta el SMU. Si la carga por el SMU falla, se carga otra vez por
+   registros (también el RLC) y se prueba; si todo falla, como siempre: CP parado, el SMU como estaba y todo como la BIOS.
+4. **`GB_ADDR_CONFIG` solo si es 0** (con el de oro). La regla de la segunda versión («si no es igual que el HDP, el del
+   HDP») cambió el `22010001` de la BIOS (que ya era el de oro) por `2011003`, porque el HDP del 745 G3 vale `42011003`.
+
+**Riesgos para `depurador-drivers`:** la tabla y las imágenes quedan en la zona del GFX (memoria robada reservada para ella)
+y el SMU guarda su dirección (`DriverDramAddr`) hasta reiniciar: con todos los trabajos en `IGNORE_JOB` no debería volver a
+leerla, pero si la zona se reutiliza para otra cosa en el mismo arranque, la tabla debería quedar igual (hoy no se borra al
+soltar, a propósito). Los mensajes del SMU van con las interrupciones cerradas (hasta 150 ms en el peor caso, si el SMU
+tarda). `VDDGFX_MASK` en el marcador de `GetFeatureStatus` no está documentado: si no cambia nada, al soltar no se manda
+nada (y el raíl se queda sin apagarse hasta reiniciar si el bit no salía en el marcador: solo consumo).
+
+**Pruebas:** h623 (unidad: el CP simulado con un modelo 5 que solo toma el anillo con el microcódigo cargado por el SMU y
+el GFX mantenido; comprueba la tabla escrita en la zona, el CP y el RLC parados al cargar, la prueba 0 que falla por
+registros y pasa a la segunda, el SMU devuelto al parar, y la carga por el SMU que falla; la lectura de vuelta que solo
+devuelve la última palabra; `GB_ADDR_CONFIG` del 745 G3 sin tocar), h616 (el SMU simulado: tabla palabra a palabra,
+`VDDGFX` encendido y devuelto, carga completa, incompleta y con el SMU mudo; doce mensajes), fuentes (orden de todo, el
+gobernador con su tarea, las interrupciones cerradas y parado antes de soltar el SMU).
+
+**Qué probar:** `kconfig smu_gcn=libre gfx_gcn=anillo`, arranque en frío, `dmesg | grep -E "GCN-SMU|GPU3D" > /home/d629b.txt`.
+Ver `docs/gpus.md`, paso 9.
+
+### Cuarta prueba en el 745 G3 (`/home/aanun/SO/debug/hp-pruebas/20261204-d629b.txt`, df96a5f0)
+
+**Lo que dijo:** arranque estable; el gobernador del 2D sube el suelo a 5 y lo baja a 0. `DisableAllSmuFeatures(VDDGFX)` y
+`(CU_PG)` contestan bien y no cambian el marcador (VDDGFX 875 mV antes y después). Por registros, igual que antes (el PFP
+no toma el anillo). **Con la carga por el SMU (`UcodeLoadStatus 11c`, todo cargado) el CP consume el anillo**: RPTR 100 =
+WPTR (también en memoria), `CP_STAT 0`, última cabecera del PFP `ffff1000` (el NOP de relleno), del ME `c0017900`
+(`SET_UCONFIG_REG`), `CP_STALLED_STAT1 c00`, `MEQ_STAT 30003`; pero **`SCRATCH_REG0` sigue con `cafedead`**. `RLC_STAT
+d8581dcc` y `RLC_GPM_STAT 9770e139` no cambian ni con el RLC cargado por el SMU (ni tras su reinicio por `GRBM_SOFT_RESET`).
+
+**Análisis:**
+1. **La dirección del paquete es la de Linux:** `mmSCRATCH_REG0` = 0xC040 (`gfx_8_0_d.h`), `PACKET3_SET_UCONFIG_REG_START` =
+   0xC000, y el paquete fue `c0017900 00000040 deadbee0`, palabra a palabra lo de `gfx_v8_0_ring_test_ring`. No es eso.
+2. **`CP_STALLED_STAT1 c00`** = `ME_HAS_ACTIVE_CE_BUFFER_FLAG` (0x400) | `ME_HAS_ACTIVE_DE_BUFFER_FLAG` (0x800): el ME tiene
+   activos los indicadores de búfer del CE y del DE (lo normal sin haber mandado nunca el preámbulo ni `CONTEXT_CONTROL`);
+   ninguno de los bits de espera (`ME_WAITING_ON_REG_READ_DATA`, `RCIU_WAITING_ON_GRBM_FREE`, `RCIU_HALTED_BY_REG_VIOLATION`,
+   `ME_STALLED_ON_TC_WR_CONFIRM`) está puesto: el ME no está esperando a nada.
+3. **`MEQ_STAT 30003`**: `MEQ_RPTR` (bits 9:0) = 3 y `MEQ_WPTR` (bits 25:16) = 3: la cola del ME está vacía, el ME tomó las
+   tres palabras que le pasó el PFP (la cabecera y las dos del cuerpo). El ME **ejecutó** el paquete y la escritura no llegó
+   al registro (o llegó a otro sitio): falta saber si es solo `SET_UCONFIG_REG` (p. ej. el ME descarta las escrituras de
+   «uconfig» hasta el arranque del GFX), cualquier escritura de registro del ME, o también la memoria.
+4. **El RLC:** con la carga por el SMU, Linux 4.13 hace en `gfx_v8_0_rlc_resume` lo mismo que nosotros (parar, CG y PG
+   fuera, `GRBM_SOFT_RESET.SOFT_RESET_RLC`, sin cargar, `RLC_ENABLE_F32` y 50 µs; `gfx_v8_0_init_pg` solo con «power
+   gating», que no usamos). No hay más arranque que eso. Pero `RLC_STAT`/`RLC_GPM_STAT` con valores que parecen basura y que
+   ni el reinicio cambia no prueban nada: puede que solo los escriba el microcódigo. Hace falta una pregunta que conteste
+   el microcódigo.
+
+**Cambios (cuarta prueba):**
+1. **Las pruebas 0 y 1 con variantes, cada una sola en el anillo, con su plazo (10 ms) y su línea**, en el mismo arranque:
+   `a` `SET_UCONFIG_REG` a `SCRATCH_REG0` (`gfx_v8_0_ring_test_ring`); `b` `WRITE_DATA` del ME a `SCRATCH_REG1` (DST_SEL 0);
+   `c` `WRITE_DATA` del PFP (ENGINE_SEL 1) a `SCRATCH_REG2` (`gfx_v8_0_ring_emit_wreg` del anillo GFX); `d` `WRITE_DATA` del
+   ME a la memoria; `e` la valla `EVENT_WRITE_EOP`; `f` `COPY_DATA` de `SCRATCH_REG0` a la memoria (`gfx_v8_0_ring_emit_rreg`:
+   lo que el CP lee en el registro, que se compara con lo que lee la CPU; si el CP ve su propia escritura y la CPU no, la
+   escritura va a otra copia). Si una variante no llega pero el CP la consume, se sigue con la siguiente; si el CP no
+   termina el paquete (RPTR no alcanza WPTR o `CP_STAT` ocupado), se para ahí con el diagnóstico. Al final, una línea con
+   las que llegan y las que no. La prueba 1 manda antes el arranque del GFX (`gfx_v8_0_cp_gfx_start` sin la tabla:
+   preámbulo, `CONTEXT_CONTROL`, `PA_SC_RASTER_CONFIG`, `CLEAR_STATE`, `SET_BASE` del CE), espera a que termine y repite las
+   seis; se hace siempre que el CP no se haya quedado con un paquete, **aunque en la 0 no llegara nada** (si el arranque
+   del GFX es lo que faltaba, se ve). Para dejar el anillo en marcha hacen falta, en la 1, `SET_UCONFIG_REG` (el 3D lo usa
+   para `VGT_PRIMITIVE_TYPE`), la memoria y la valla; si no, todo vuelve como estaba. Las antiguas pruebas 2 y 3 quedan
+   dentro (1d y 1e); la medida de 16 vallas sigue igual.
+2. **El RLC por dentro** tras encenderlo (las dos veces): el contador de reloj de la GPU (`RLC_CAPTURE_GPU_CLOCK_COUNT`,
+   `gfx_v8_0_get_gpu_clock_counter`) antes y después de 100 µs (si avanza, el bloque tiene reloj) y **el modo seguro**
+   (`iceland_enter_rlc_safe_mode`, el de Carrizo en Linux): `RLC_SAFE_MODE` con CMD 1 y MESSAGE 1, y esperar (10 ms) a que el
+   microcódigo baje CMD; si contesta, su microcódigo corre, y se sale como `iceland_exit_rlc_safe_mode` (CMD 1, MESSAGE 0,
+   esperar); si no contesta, se retira la petición (`RLC_SAFE_MODE` a 0). Lo que dicen `RLC_STAT`/`RLC_GPM_STAT` ya no se
+   da por bueno («puede que solo los escriba su microcódigo»).
+3. En el diagnóstico, `CP_STALLED_STAT1` por nombres (`gcn_cp_parado_nomes`) y `MEQ_STAT` partido («el ME leyó X de Y
+   palabras de su cola»).
+4. `gcn_pm4`: `gcn_pm4_escrever_reg` (WRITE_DATA a registro por el ME o el PFP) y `gcn_pm4_copiar_reg` (COPY_DATA registro
+   -> memoria), con los valores de Linux palabra a palabra en la prueba.
+
+**Riesgos para `depurador-drivers`:** `COPY_DATA` lee un registro desde el ME (`ME_WAITING_ON_REG_READ_DATA` si el camino
+de lectura no contesta): va la última, con plazo, y si el CP se queda, el reinicio de siempre al soltar. El modo seguro
+pide al RLC que mantenga encendidos los relojes del GFX; se sale siempre (o se retira la petición) antes de seguir. Cada
+variante que no llega cuesta 10 ms más la espera del RPTR (como mucho unos 150 ms por arranque en total).
+
+**Pruebas:** h623 (unidad: dos modelos nuevos del CP simulado: el 6, que consume `SET_UCONFIG_REG` sin escribirlo (lo del
+745 G3), falla sin colgarse, dice en las dos pruebas qué llega y deja todo como estaba, con un RLC que no contesta al modo
+seguro; el 7, en el que `SET_UCONFIG_REG` solo llega tras `CLEAR_STATE`, y el anillo arranca con la prueba 1; los paquetes
+nuevos palabra a palabra; `CP_STALLED_STAT1 c00` por nombres; el modo seguro con entrada y salida), h616 (las líneas de
+las pruebas), fuentes (cada variante con su paquete y su plazo, parar si el CP se queda, el modo seguro con plazo).
+
+**Qué probar:** lo mismo (`kconfig smu_gcn=libre gfx_gcn=anillo`, arranque en frío, `dmesg | grep -E "GCN-SMU|GPU3D" >
+/home/d629c.txt`). Ver `docs/gpus.md`, paso 9.
+
+### Quinta prueba en el 745 G3 (2026-12-07, arranque en frío, 6992eb69; `depurador-drivers`): la ventana del BAR 5 era corta
+
+**Lo que dijo** (`/home/alejandro/SO/debug/hp-pruebas/20261207-d629c.txt`): por registros, como siempre (la 0a se queda:
+PFP sin ninguna cabecera). Con la carga por el SMU (`UcodeLoadStatus 11c`): 0a, 0b y 0c «el CP lo consumió y no llegó»,
+**0d (`WRITE_DATA` a la memoria) y 0e (valla `EVENT_WRITE_EOP`) bien**, y **0f (`COPY_DATA` de `SCRATCH_REG0` a la memoria)
+escribe `5a600000`**, lo que puso la 0a, mientras la CPU sigue leyendo `cafedead` (se dio por «el CP no termina» porque
+`CP_STAT` aún estaba ocupado al mirar; después `CP_STAT 0` y RPTR = WPTR). El RLC «por dentro»: el reloj de la GPU
+`eeba1f49:e2fa1f4d` idéntico en las dos medidas (separadas cientos de ms) y el modo seguro sin respuesta.
+
+**Causa:** el GFX usa la ventana del MMIO del 2D (`acel_gcn_sdma.c`), que mapeaba **128 KB** del BAR 5, y `rd`/`wr` de
+`acel_gcn_gfx.c` no miraban el límite. Todo registro por encima de 0x8000 palabras caía **fuera de la ventana, en la página
+siguiente de la franja del kernel** (memoria de otro): `SCRATCH_REG0-2` (0xC040), `GRBM_GFX_INDEX` (0xC200), todo el RLC
+(0xEC00-0xEC49: `RLC_CNTL`, `RLC_STAT`, `RLC_GPM_STAT`, `RLC_SAFE_MODE`, el reloj, CG y PG), los CGTT (0xF09F-0xF0B1), los
+`UCODE_ADDR/DATA` del PFP, CE, ME y RLC (0xF814-0xF83D) y `PA_SC_RASTER_CONFIG(_1)`. Eso explica **todas** las rarezas de
+D625-D629: la «carga por registros» nunca llegó al CP (de ahí que el PFP no arrancase y que solo funcionara la del SMU), el
+RLC nunca se encendió ni se paró por nosotros, «la lectura de vuelta da la última palabra escrita», `RLC_STAT`/`RLC_GPM_STAT`
+que «no cambian», el reloj «QUIETO», el modo seguro «NO CONTESTA», 17 de 19 de oro «cambiados» y `SCRATCH_REG0` con lo que
+puso la CPU. El CP con el microcódigo del SMU **sí funciona** (0d, 0e y 0f). Además, cada prueba con `gfx_gcn=anillo`
+escribía en la memoria de al lado (riesgo de corromper otra ventana).
+
+**Arreglo** (rama `v8.5.9r3-gcn3d-sec`): `GCN_GFX_MMIO_TAM` (256 KB, el `rmmio_size` de amdgpu en CIK/VI; el registro más
+alto que usa el GFX es `RLC_GPM_UCODE_DATA`, 0x3E0F4) en `gcn_gfx.h`; el 2D mapea el BAR 5 con él, y `rd`/`wr` del GFX no
+salen nunca de la ventana (0xFFFFFFFF y nada). h623 (fuentes) comprueba que todos los `GCN_mm*` caben y falla con 128 KB.
+Sin probar en el 745 G3 (hace falta una imagen nueva). Se espera: la carga por registros quizá ya funcione, el RLC con
+reloj y modo seguro que contesta, 0a-0c bien. Ojo: la tarjeta de pruebas de la unidad (`gcn_gfx_unidad.c`) simulaba 256 KB,
+por eso no lo vio.
+
+### Sexta prueba en el 745 G3 (2026-12-08, arranque en frío, imagen 55e7ed5c; `depurador-drivers`): la prueba 1 era un falso negativo
+
+**Datos** (`/home/alejandro/SO/debug/hp-pruebas/20261208-d629d.txt`): con la ventana de 256 KB todo lo de la quinta se
+confirma: microcódigo cargado por registros y leído de vuelta igual (PFP/CE/ME), RLC en marcha (`RLC_CNTL` 1, `RLC_STAT`
+3, reloj que avanza, modo seguro que contesta) y **las seis variantes de la prueba 0 bien** (0a-0c registros, 0d memoria,
+0e valla EOP, 0f COPY_DATA), cada una en 2-4 us. La prueba 1 (arranque del GFX, 17 palabras) decía «NO LO TERMINA en 6 us»
+con `RPTR` = `WPTR` = 0x700 y `CP_STAT` 90008200; justo después, `CP_STAT` 0, `CP_BUSY_STAT` 0, el ME había leído 38 de 38
+palabras (`MEQ_STAT` 260026), su última cabecera era la del paquete siguiente y la conclusión, «parado y sin nada
+pendiente».
+
+**Causa:** `cp_terminou()` miraba `CP_STAT` **una vez**, en el instante en que el `RPTR` alcanzaba `WPTR`. El `RPTR` lo
+mueve el PFP al leer; el ME aún estaba con el `CLEAR_STATE`. No había cuelgue: el criterio era malo.
+
+**Arreglo:** `cp_terminou()` espera, con plazo (`PRAZO_MS`), a que el `RPTR` alcance `WPTR` y después a `CP_STAT` 0 (vale
+también para el «atascado» de las variantes). h623 (fuentes) lo vigila. **Siguiente paso** en el 745 G3: la misma imagen
+con este cambio debería pasar la prueba 1 y sus variantes (1a-1f) y llegar a medir las vallas; si la 1 sigue sin acabar
+con el plazo de 10 ms, ya sería un cuelgue de verdad en el arranque del GFX (mirar `CLEAR_STATE` y `SET_BASE` del CE, que
+Linux manda con el CE en marcha).
+
+## D631. NVIDIA moderna: solo Turing TU116/TU117 (GTX 1650/1660), por el firmware GSP y tras la v10 (mantenedor, 2026-12-05)
+
+**Decisión.** De las NVIDIA con firmware firmado (Maxwell 2 en adelante) solo interesan las **GTX 1650, 1650 Ti, 1660, 1660 Ti
+y 1660 Super** (Turing TU116/TU117). El resto sigue solo con VESA/GOP.
+
+**Cómo.** Como nouveau desde Turing: cargar el firmware GSP de NVIDIA (`linux-firmware`, redistribuible) y pedirle por RPC la
+gestión de la GPU (energía, relojes, memoria, canales). Código propio; el protocolo se sigue con nouveau (MIT) y con los módulos
+abiertos de NVIDIA (`open-gpu-kernel-modules`, MIT/GPLv2) como guía. Primero pantalla nativa y 2D; después un backend de SaguiGL
+(no tienen RT ni Tensor cores).
+
+**Por qué no cargar los módulos de NVIDIA tal cual.** Solo existen para 64 bits, son enormes (piden una capa «tipo Linux»: DMA,
+IOMMU, MSI-X, hilos del kernel) y el 3D encima sigue siendo propietario (OpenGL/Vulkan/CUDA de NVIDIA son bibliotecas ELF de Linux);
+NVK habla con la interfaz de nouveau, no con la suya.
+
+**Cuándo.** Tras la v10 (x86-64): el GSP y sus estructuras son de 64 bits. Tabla en `docs/gpus.md` (discusión #19).
+## D632. IOMMU de Intel (VT-d) y de AMD (AMD-Vi): informe y modo «vigilar» (mantenedor, 2026-12-05: «IOMMU y MSI-X serían interesantes para mi OS»; v8.5.9.1, rama `v8.5.9.1-iommu`)
+
+**Qué.** `kernel/arch/iommu.c` (`kernel/inc/iommu.h`), en dos fases:
+
+1. **Informe (siempre).** `iommu_capturar` copia las tablas DMAR e IVRS antes de la paginación; `iommu_iniciar`, con la raíz montada, dice en el
+   registro (`[IOMMU]`) cada unidad: versión, niveles, bits de dirección, páginas grandes, registros de fallos, remapeo de interrupciones, qué
+   dispositivos cubre, las zonas reservadas (RMRR, IVMD) y si el firmware ya la dejó encendida. Solo lee.
+2. **Vigilar (apagado de serie).** Con `modo vigilar` en `/sistema/conf/iommu.conf` enciende la traducción con un **mapa identidad** en bloques
+   de 2 MB de todo lo que puede ser destino legítimo de un DMA: las zonas del E820 (RAM y reservado), RMRR/IVMD y el primer MB. Los drivers no
+   cambian (las direcciones de bus siguen siendo las físicas); un DMA fuera de esas zonas se para y una tarea (`iommu`) lee cada segundo los
+   registros de fallos (VT-d) o el registro de eventos (AMD-Vi) y lo escribe como `[IOMMU] FALLO de DMA: bus:disp.fun lee/escribe en dirección (motivo)`.
+
+**Por qué así.** Un dominio por dispositivo con mapas exactos de cada búfer obliga a tocar todos los drivers (cada `memfisica_alocar` para DMA
+tendría que mapearse); el mapa identidad da ya lo útil para un SO de pruebas en hardware real: **ver** qué driver programa mal una dirección (en
+vez de que escriba en memoria ajena en silencio) y proteger lo que está fuera de la RAM, sin riesgo para los drivers que funcionan. Va en un fichero
+de configuración y no en `kconfig` porque los 24 huecos de `KCONF_HUECOS` están llenos.
+
+**Configuración** (`clave valor`): `modo no|informar|vigilar` (informar), `graficos si|no` (no: en Intel no se toca la unidad que solo cubre la
+gráfica integrada, como `intel_iommu=igfx_off`), `prueba si|no` (si). El modo rescate nunca la enciende. Si el firmware la dejó encendida, no se toca.
+
+**Límites (fase 2).** VT-d necesita páginas de 2 MB (`SLLPS`); 3 o 4 niveles según la memoria y `SAGAW`; invalidación por registros (sin cola de
+invalidación). AMD-Vi con 3 niveles (hasta 512 GB). No hay remapeo de interrupciones (las MSI y el IOAPIC siguen igual) ni dominios por dispositivo.
+**Fase 3** (con la v10 y el kernel SMP de verdad): dominios por driver, remapeo de interrupciones y MSI-X con vectores por CPU.
+
+**Autoprueba** (solo QEMU, con `-device edu`): el edu recibe su propio dominio (2) con solo dos páginas de 4 KB; un DMA RAM→edu→RAM tiene que
+pasar igual y uno a una tercera página de RAM fuera de su mapa tiene que pararse (la página no cambia) y anotarse. El AMD-Vi de QEMU para el DMA a una
+entrada vacía pero no escribe evento (el hardware real sí): la prueba lo admite.
+
+**Pruebas.** `tests/h628_iommu.py`: `intel` (q35 + `intel-iommu`, informe), `vigilar-intel` (más edu y e1000: autoprueba y red por el IOMMU),
+`vigilar-amd` (q35 + `amd-iommu`), `sin` (i440fx). Documentación: `docs/iommu.md`.
+## D633. Llamadas al sistema sin el cerrojo general: primer paso para partirlo (mantenedor, 2026-12-05: «¿cuál sería el siguiente paso?» … «sí, hazlo»; v8.5.9.1, rama `v8.5.9.1-smp-bkl`)
+
+**Contexto.** Desde la v6.7 el kernel ya no es maestro/esclavo: cualquier CPU entra con el cerrojo general (D165, por turnos D169),
+hay planificadores por CPU (D174) y las IRQ se reparten (D168). Lo que limita ahora es que **toda** entrada al kernel toma ese
+cerrojo, también las llamadas que solo leen un número. El siguiente paso de un kernel SMP es sacar trabajo del cerrojo, por partes.
+
+**Qué.** `tratar_interrupcao` (`kernel/arch/idt.c`), antes de tomar el cerrojo, ofrece la llamada a `sistema_rapida`
+(`kernel/nucleo/sistema.c`). Si es de las «rápidas» la atiende allí y vuelve, sin cerrojo y con las interrupciones apagadas (la
+puerta 0x80 es de interrupción: ni el tic ni una IPI entran en medio); `kernel_saida` no suelta nada porque esta CPU no lo tiene.
+Las rápidas por ahora: `SIS_TEMPO` (los ms desde el arranque: `tempo_ms`, que usan `clock_gettime`, `SDL_GetTicks` y los bucles
+de los juegos), `SIS_PID`, `SIS_HILO_ID` y **`SIS_CEDER` cuando nadie espera CPU** (ni un proceso listo que ninguna CPU tenga, mirado
+sin el cerrojo con `processo_algum_pronto_livre`, ni un cambio pedido por el planificador): ceder entonces es no hacer nada. Así
+esperan el runtime de Go (su futex es un bucle de `hilo_ceder`), sgldemo, el terminal, sshd y vncd; antes cada vuelta tomaba el
+cerrojo y hacía esperar a las demás CPU. Si mirar sin el cerrojo falla por poco, cede en la vuelta siguiente o al acabar la rebanada. Condiciones para entrar en la lista: no tocar memoria del programa (resultado en EAX:
+ni `usuario_ok` ni la puerta de la D351), leer solo datos del propio proceso o una palabra que otra CPU escribe de una vez (el
+contador de tics), no bloquear, no despertar, no planificar y ser libre en `permisos.c`. Van por el camino de siempre si la llamada
+anterior se estaba repitiendo (D010/D401) o el proceso no está en `P_EXECUTANDO`. Las señales pendientes se entregan en la
+siguiente entrada con cerrojo (llamada normal o tic). Cuenta por CPU (`sistema_rapidas`). `-DSIN_RAPIDAS` quita el camino (para medir).
+
+**Medida** (KVM, 4 CPU, `--smp`, `bench 4 s`: dos millones de `SIS_PID` con algo de cálculo por proceso; misma máquina, seguidas):
+
+| | 1 proceso | 4 procesos | ganancia |
+|---|---|---|---|
+| con el cerrojo (`-DSIN_RAPIDAS`) | 1110 ms | 2700 ms | 1,64x |
+| sin el cerrojo (D633) | 960 ms | 1010 ms | **3,80x** |
+
+Ceder la CPU (`bench 4 y`, nuevo: lo mismo con `hilo_ceder` y nadie más listo): **3770 → 1060 ms** con un proceso (3,5 veces
+menos) y **2730 → 990 ms** con cuatro. Aquí la «ganancia» del bench no sirve (con el cerrojo, un proceso ya era lento: 5,52x
+frente a 4,28x); la prueba compara tiempos.
+
+**Pruebas.** `tests/h629_smp_rapidas.py` (con `SAGUI_KVM=1` exige ≥ 2,5x en `bench 4 s`; con `-DSIN_RAPIDAS` da 1,64x y falla, así
+que la prueba distingue; en la parte `y`, ceder con un proceso tiene que costar como mucho el doble que pedir el pid: con el
+cerrojo costaba 3,4 veces). Con KVM pasan h05, h126, h129, h133, h140, h141, h144, h146, h403 y h629, y la batería reducida (73/73); tras añadir `SIS_CEDER`, h629, h140, h141, h144, h126, h133, h254, h248, h250, h366
+(TinyGo), h119, h403 y las del terminal (h09, h24, h263, h320).
+
+**Lo siguiente (por orden, cada uno con su medida):**
+1. Más rápidas con el mismo criterio: `SIS_FUTEX_ACORDAR` sin nadie esperando (necesita publicar la espera antes de mirar la
+   palabra, como Linux), `SIS_HORA` (con
+   una lectura coherente de la hora: secuencia par/impar).
+2. **Un cerrojo propio para la memoria física** (`memfisica_alocar`/`liberar`) y la caché de páginas: el primer subsistema que sale
+   del general, para que los fallos de página de un programa no esperen a otra CPU.
+3. Las tareas del kernel en cualquier CPU (hoy solo la 0) y MSI/MSI-X hacia otras CPU (D519: hoy todas a la 0); con eso, la
+   afinidad de IRQ por carga y los vectores por cola (NVMe, red).
+4. VFS y caché de bloques con sus cerrojos; red; GUI. El cerrojo general queda para lo que nadie haya sacado.
+
+## D630. 3D activo por defecto en las Intel ya probadas: lista de tarjetas confirmadas (decidido el 2026-12-04; rama `srv-intel3d-defecto`)
+
+**Contexto.** El 3D de Intel Gen9 (D438) y Gen12 (D500) arrancaba **apagado** en todas las tarjetas: solo `gpu3d probar`, `gpu3d encender`
+o `--gpu3d=intel` al grabar lo ponían en marcha. Era lo prudente mientras no se había probado en hardware, pero dos tarjetas ya pasan la
+autoprueba entera: la **UHD 620 `8086:3ea0`** del Dell (D438, 8 de 8; D448, 27 069 puntos) y la **Iris Xe `8086:9a49`** del Fujitsu U7411
+(D500, `gpu3d probar` BIEN 8 de 8 el 2026-11-28 y el 2026-12-03, 34 181 puntos). Decisión del mantenedor (2026-12-04, pasada por el PC):
+dejar el 3D activo por defecto en las Intel ya probadas.
+
+**Decisión.**
+1. `kernel/gui/gpu3d.c` tiene una lista **`intel3d_confirmadas`** (fabricante y modelo exactos), como `gart_confirmadas` de las R7xx
+   (`gpu3d_r600.c`). Hoy: `8086:9a49` y `8086:3ea0`.
+2. Al arrancar, una Intel Gen9 o Gen12 de la lista queda **«sin probar»** en vez de «apagado»: no se toca la GPU al arrancar; el primer
+   programa que abre el motor la enciende y la **autoprueba sigue decidiendo** (si falla, se apaga con el motivo y SaguiGL sigue por
+   software, como siempre). `gpu3d` lo dice: `Intel Gen12 8086:9a49: tarjeta confirmada (D630): 3D sin probar todavia (se prueba con el primer uso)`.
+3. Las demás Intel Gen9/Gen12 siguen **apagadas** hasta `gpu3d probar` (y Gen12 sigue marcada EXPERIMENTAL). `--gpu3d=no`, `SGL_MOTOR=software`
+   y el modo seguro de la aceleración (D323) lo evitan también en las confirmadas.
+4. Una tarjeta entra en la lista solo después de pasar `gpu3d probar` (8 de 8) en hardware real, con la fecha y la máquina en el comentario.
+
+**Riesgo.** Un programa 3D en una de esas dos máquinas ahora enciende la GPU sin pedirlo. El encendido ya tiene vigilante y autoprueba
+(D285) y se ha hecho a mano muchas veces en las dos; lo nuevo es solo que no hace falta pedirlo.
+
+**Pruebas.** `tests/h627_intel3d_confirmadas.py` (sin QEMU: QEMU no emula GPU de Intel): la lista, que solo cambia el estado inicial de las
+confirmadas y que el resto sigue apagado; `h438` y `h500` siguen pasando.
+
+## D634. El primer triángulo por el anillo GFX de Carrizo: autoprueba `gfx_gcn=triangulo` (2026-12-08; rama `v8.5.9r3-gcn3d-sec`, `especialista-drivers`, EXPERIMENTAL)
+
+**Contexto.** Con D629 el anillo GFX de Carrizo funciona en el HP EliteBook 745 G3 (`1002:9874`): microcódigo cargado
+por el SMU, RLC en marcha, pruebas 0a-0f y 1a-1f bien y el arranque del GFX terminado en 6 us. El paso siguiente de la
+D618 es que la GPU **dibuje**: un triángulo comprobado leyendo la memoria, antes de conectar SaguiGL 2.0.
+
+**Decisión.** Una autoprueba del kernel detrás de `kconfig gfx_gcn=triangulo` (valor 3; `anillo` sigue siendo solo el
+anillo), en `gcn_gfx_triangulo()` (`acel_gcn_gfx.c`), con la lógica pura en `gcn_tri.c`/`gcn_tri.h` y los sombreadores en
+`gcn_isa.c`. Todo en la zona del GFX de la memoria robada, VMID 0, sin IB (los paquetes van en el anillo):
+
+1. **Destino** de 64x64 RGBA8 en 96 KB de la zona, relleno por la CPU con `0x11223344`. Lineal alineado: la BIOS no
+   rellena la tabla de mosaicos, así que se escribe `GB_TILE_MODE8` = `ARRAY_LINEAR_ALIGNED` (el `modearray[8]` de Carrizo
+   en `gfx_v8_0_tiling_mode_table_init`) y el destino usa el índice 8; así la CPU lo lee tal cual. `PA_SC_FIFO_SIZE` solo
+   se toca si la BIOS lo dejó a 0 (entonces, el de Linux). Los dos vuelven al parar el anillo.
+2. **Sombreadores a mano** (documentados instrucción a instrucción en `gcn_isa.c`, hechos con el codificador ya
+   comprobado frente a LLVM): el **VS** no lee memoria: saca la posición del índice del vértice (`v0`, `VGPR_COMP_CNT` 0)
+   con `v_and_b32`, `v_cvt_f32_u32` y `v_add_f32`: vértices (-1,-1), (1,-1) y (-1,1). El **PS** es el `ps_const` de las
+   pruebas de libdrm palabra por palabra: el color en cuatro SGPR de usuario (`SPI_SHADER_USER_DATA_PS_0..3`),
+   `v_cvt_pkrtz_f16_f32` y exportación comprimida a `mrt0` (`SPI_SHADER_COL_FORMAT` FP16_ABGR). Se eligió el de libdrm
+   porque está probado en hardware de AMD y deja ya el camino del color uniforme que usará SaguiGL.
+3. **Estado completo** (118 registros, tabla con nombres en `gcn_tri.c`): el arranque del GFX manda `CLEAR_STATE` sin la
+   tabla `vi_cs_context_def`, así que no se da nada por supuesto: Z y plantilla apagados, todos los recortes, la ventana,
+   `PA_CL_*`/`PA_SU_*`/`PA_SC_*`, las máscaras de muestras (`PA_SC_AA_MASK_*`: a 0 no sale nada), `CB_COLOR_CONTROL` en modo
+   normal (a 0 el CB no escribe), `CB_TARGET_MASK`, los otros siete destinos sin formato, `VGT_*` sin GS ni teselado,
+   `SPI_*`, y de los sombreadores `RSRC1/2`, la dirección y **`SPI_SHADER_PGM_RSRC3_VS/PS` con todas las CU** (a 0 no
+   corre ninguna onda; radeonsi lo pone desde CIK). Valores de radeonsi (`si_init_config` y sus estados).
+4. **Tres entregas**, cada una terminada en una valla EOP con plazo de 10 ms y su línea: **A** el estado sin dibujar (y
+   después los registros leídos de vuelta por MMIO y unos pocos por el propio CP); **B** `VGT_PRIMITIVE_TYPE` y
+   `DRAW_INDEX_AUTO` de 3 vértices, y la lectura del destino; **C**, solo si B no dio los píxeles,
+   `FLUSH_AND_INV_CB_PIXEL_DATA` + `SURFACE_SYNC` del CB 0 y otra lectura (separa «la caché del CB no se vació» de «no se
+   dibujó»). La valla ya lleva `CACHE_FLUSH_AND_INV_TS`, como las de amdgpu.
+5. **Comprobación** píxel a píxel: dentro (x + y < 63) el color `0xFF4080FF` con tolerancia de 2 por canal, fuera el
+   fondo intacto, la diagonal vale de las dos formas, nada de otro color. Si sale reflejado o de otro color lo dice.
+   El destino se pinta en el registro como un mapa de 32x16 caracteres.
+6. **Seguridad:** solo con el anillo en marcha; si una entrega no termina, `GRBM_STATUS*`, el diagnóstico del CP y
+   `gcn_gfx_parar()` (que reinicia el CP colgado y deja todos los registros como la BIOS); el 2D por SDMA no se entera.
+   Si termina pero los píxeles no están, el anillo sigue en marcha y se dice qué se leyó. Sin coma flotante en el kernel
+   (los `float` van como bits).
+
+**Alternativas descartadas.** (a) Dibujar con un búfer de vértices (los sombreadores `gcn_isa_vs_cor`/`ps_cor` que ya
+había): más cosas que pueden fallar a la vez (descriptor del búfer, `MUBUF`, interpolación); quedan para el paso
+siguiente. (b) Un IB: en el VMID 0 el anillo sirve igual y evita otra pieza. (c) Exportar en 32 bits por canal
+(`32_ABGR`): vale, pero el camino FP16 es el que usan libdrm y radeonsi para UNORM8. (d) Dejar el triángulo dentro de
+`gfx_gcn=anillo`: se prefirió un valor aparte para poder volver al anillo solo si el dibujo cuelga la tubería.
+
+**Diagnóstico** (todo `[GPU3D] gcn: triangulo…`): `antes:` (RB, `GB_ADDR_CONFIG`, `PA_SC_FIFO_SIZE`, mosaicos),
+`configuracion:`, `memoria:`, `A0, los registros de contexto a cero`, `A, el estado … terminado/NO TERMINA en N us`,
+`estado leido de vuelta por MMIO` (los de contexto no cuentan), `segun el CP: …`, `tuberia (contadores …)`,
+`B, el dibujo …`, `tras el dibujo: GRBM_STATUS …, VM_CONTEXT0 fallo …`, `leido tras la valla: N pixeles del color …`, el
+mapa y **`triangulo: BIEN`** o **`triangulo: FALLO: …`**.
+
+**Pruebas:** `tests/h630_gcn_triangulo.py` (fuentes, unidad, std) y h623/h616 al día. La unidad
+(`tests/gcn_gfx_unidad.c`) compila el driver de verdad con una **GPU de software**: un intérprete de la ISA escrito
+aparte del codificador (ejecuta el VS para los tres índices y el PS con sus SGPR) y un rasterizador que solo escribe si el
+estado recibido lo permite (modo del CB, máscaras, CU habilitadas, mosaico lineal, formato…). Casos: sale (2016 píxeles);
+el dibujo cuelga el CP (falla con plazo, anillo parado, CP reiniciado y todo como la BIOS); la GPU no escribe nada; los
+píxeles solo llegan con `SURFACE_SYNC`; reflejado en y; otro color.
+
+**Referencias** (D073; solo números, campos y secuencias; código propio): Mesa radeonsi `si_state.c`/`sid.h`, libdrm
+`tests/amdgpu/basic_tests.c` (`ps_const_shader_gfx9` y sus registros), Linux `gfx_v8_0.c` (tabla de mosaicos de Carrizo,
+`PA_SC_FIFO_SIZE`), la ISA de GCN 3. Todo MIT; vale para `SEM_GPL=1`.
+
+### D634, las pruebas en el 745 G3 (2026-12-08): el triángulo SALE
+
+Cinco arranques de prueba por SSH (`actualizar_remoto.sh --probar`, imágenes `sagui-20261208c` a `f`), ninguno colgó nada
+y el 2D siguió igual. Registros en `/home/alejandro/SO/debug/hp-pruebas/20261208-d634*.txt`.
+
+1. **Primera (`d634b`):** estado y dibujo terminan en 4-8 us y el destino sigue intacto. «36 de 117 registros coinciden»
+   por MMIO, con basura en los de contexto.
+2. **Segunda (`d634c`):** `VGT_PRIMITIVE_TYPE` e `IA_MULTI_VGT_PARAM` con **índice 1** y `VGT_LS_HS_CONFIG` con 2
+   (`gcn_pm4_reg_idx`; radeonsi `radeon_set_*_reg_idx`, libdrm `0x10000242`), `IA_MULTI_VGT_PARAM` = `0x2010007F`
+   (`WD_SWITCH_ON_EOP`, obligatorio con menos de 4 SE). Diagnóstico nuevo: **contadores de la tubería**
+   (`PIPELINESTAT_START` y dos `SAMPLE_PIPELINESTAT`, antes y después) y **seis registros leídos por el propio CP**
+   (`COPY_DATA`). Resultado: el CP ve lo mandado (lo de MMIO **no era un fallo: por MMIO se lee otro de los 8 contextos**);
+   IA 3 vértices y 1 primitiva, **VS 3** (la GPU ejecuta el sombreador de vértices), recorte entra 1 y sale 1, **PS 0**.
+3. **Tercera (`d634d`):** `PA_SC_MODE_CNTL_1` como radeonsi para un destino lineal (`0x76060185`) y, si el triángulo no
+   sale, **nueve variantes en el mismo arranque** (rectángulos, punto con un VS de posición fija, recortes, DB, PS de 32
+   bits, ventana al revés…), cada una con sus contadores. Solo una cambió algo: **sin el recorte de la ventana el PS
+   corrió 2016 veces** (justo las esperadas) **y el destino seguía intacto**: la geometría, el VS y el rasterizado estaban
+   bien, pero el triángulo caía fuera de los 64x64.
+4. **Causa:** el arranque del GFX manda `CLEAR_STATE` **sin** la tabla del estado limpio de Linux (`vi_cs_context_def`),
+   así que los registros de contexto que la autoprueba no escribía tenían lo que hubiera; el sospechoso,
+   `PA_SU_HARDWARE_SCREEN_OFFSET` (desplaza todo el rasterizado en pasos de 16 píxeles).
+5. **Arreglo y cuarta/quinta (`d634e`): BIEN.** Entrega **A0**: los 885 registros de contexto **a cero** en los siete
+   tramos de `clearstate_vi.h` (`gcn_tri_zerar`; `PA_SC_RASTER_CONFIG` aparte, como allí) antes del estado;
+   `PA_SU_HARDWARE_SCREEN_OFFSET` 0 y `PA_SC_RASTER_CONFIG(_1)` en la tabla; y **los cuatro recortes al tamaño del destino**
+   (pantalla, ventana, genérico y el de la ventana 0), para que ningún estado pueda escribir fuera de su memoria. En el
+   HP: `A0 … terminado en 9 us`, `IA 3 vertices y 1 primitivas, VS 3, recorte entran 1 y salen 1, PS 2016 pixeles`,
+   `leido tras la valla: 2016 pixeles del color, 2080 de fondo, 0 otros; 0 fuera de sitio`, el mapa con el triángulo y
+   **`triangulo: BIEN: 2016 pixeles del color ff4080ff dentro y 2080 de fondo fuera`**. No hizo falta `SURFACE_SYNC`: la
+   valla EOP con `CACHE_FLUSH_AND_INV_TS` basta para leer el destino.
+
+**Lo que queda dicho para el paso siguiente (la capa gpu3d de GCN):** (a) todo estado empieza por poner el contexto a
+cero (o la tabla de Linux) tras `CLEAR_STATE`; (b) los registros de contexto no se pueden comprobar por MMIO, sí con
+`COPY_DATA`; (c) los contadores de la tubería dicen en qué etapa muere un dibujo; (d) el formato FP16 comprimido, el
+destino lineal por `GB_TILE_MODE8` y los sombreadores en el VMID 0 dentro de la memoria robada funcionan; (e) las
+variantes de diagnóstico siguen en el driver (solo corren si el triángulo falla). **Aviso:** en la tercera prueba la
+variante 4 dejó correr el PS con todos los recortes abiertos; si el CB llegó a escribir, fue fuera del destino, en la VRAM
+de detrás de la zona del GFX. No se vio ningún efecto (no se comprobó); con los recortes de ahora no puede repetirse.
+**Sin probar:** arranque en frío, suspensión, SMP con carga, y el triángulo con el 2D trabajando a la vez por el SDMA.
+
+### D634, revisión (`depurador-drivers`, 2026-12-08)
+
+Contrastado con las fuentes (no de memoria): Linux `drivers/gpu/drm/amd/amdgpu/clearstate_vi.h` y `gfx_v8_0.c`,
+`include/asic_reg/gca/gfx_8_0_sh_mask.h` (rama master, MIT) y Mesa 20.0.8 `radeonsi/si_state.c` (MIT).
+
+1. **Los siete tramos de `gcn_tri_zerar` son los de `vi_SECT_CONTEXT_defs`** (0xA000+212, 0xA0D6+274, 0xA1F5+6, 0xA200+157,
+   0xA2A0+2, 0xA2A3+1, 0xA2A5+233; 885 registros, 19 paquetes, 923 palabras). **`GCN_FIFO_SIZE_LINUX` 0x98184020 es
+   correcto** (0x20, 0x100, 0x30 y 0x130 de Carrizo con los desplazamientos 0, 6, 15 y 23 del `sh_mask`).
+2. **`PA_SC_MODE_CNTL_1` no era el de radeonsi:** 0x76060185 llevaba el bit 18 (`MULTI_GPU_SUPERTILE_ENABLE`, que
+   radeonsi no pone nunca) y no llevaba `WALK_FENCE_SIZE` 2 (sin efecto con `WALK_FENCE_ENABLE` a 0). Pasa al valor de
+   radeonsi para un destino lineal con 2 canales, **0x760201A5**. En un 64x64 el bit 18 no se nota (salió bien), pero en
+   destinos grandes podría dejar supertiles sin dibujar. **Hay que repetir una vez `gfx_gcn=triangulo` en el 745 G3**; si
+   saliera FALLO, la variante 3 (`PA_SC_MODE_CNTL_1` a 0) y volver a 0x76060185 lo aclaran.
+3. **`o_tile8`/`o_fifo`:** guardan lo que había al empezar, no «lo de la BIOS». En frío es basura que cambia de arranque en
+   arranque (0x3400f84, 0x3c00f80 en `d634b`/`d634c`) y tras un reinicio en caliente sin apagar el 2D, el 4 de la sesión
+   anterior (`d634d`/`e`). Las dos cosas dan igual: solo el triángulo usa el índice 8 de la tabla de mosaicos; el SDMA
+   copia en lineal y la pantalla (DCE) tiene su propio modo de mosaico. Se restaura en `devolver()` (al parar el anillo o
+   apagar el 2D). Comentario corregido.
+4. **Desbordes:** A0 son 923 palabras + la valla en `tri_buf` de 1024 (con tope y `erro`); `enviar()` comprueba el sitio
+   libre del anillo (16384 palabras). Las dos muestras de `SAMPLE_PIPELINESTAT` (11 contadores de 64 bits, como radeonsi en
+   SI-VI) ocupan 176 bytes desde `CTRL_ESTAT` y no llegan a `CTRL_REGS`; añadidos dos `_Static_assert` (zona del triángulo
+   entre `GCN_GFX_LIVRE` y la carga del SMU; contadores y `COPY_DATA` dentro de la página de control).
+5. **Escrituras:** el CB solo escribe en el destino (los cuatro recortes a 64x64, `CB_COLOR1..7_INFO` a 0,
+   `CB_SHADER_MASK` 0xF, sin Z, sin streamout, sin scratch); ninguna variante abre más de un recorte. **Plazos:** cada
+   entrega con valla de 10 ms y, si no llega, `gcn_gfx_parar()`. **De serie (automático/no) no cambia nada:**
+   `gfx_iniciar` vuelve antes de tocar el CP y `devolver()` solo restaura si el triángulo corrió.
+6. **Variantes de diagnóstico:** se quedan para esta release, detrás de la opción (solo con `gfx_gcn=triangulo` y solo si
+   el triángulo falla): servirán en el primer Stoney/Carrizo distinto. Quitarlas cuando la capa gpu3d de GCN tenga su
+   propia autoprueba.
+7. Las dos cadenas de `gfx_gcn` de `opcoes_kernel.c`, traducidas a mano en `idiomas/{en,pt_BR}/libsagui.po` (sin
+   `extraer`, que reordena 52 catálogos; la de `smu_gcn` sigue sin traducir desde D618).
+
+h630, h623 y h616 (KVM) y h81 pasan.
+
+## D635. Cipó: scripts externos en paralelo y en orden, y como mucho 6 conexiones por servidor (decidido el 2026-12-08; v8.5.9.1, rama `v8.5.9.1-cipo-paralelo`)
+
+**Punto de partida.** La red por hilos de D522 ya bajaba el documento, las hojas de estilo y las imágenes a la vez (cola por
+pestaña, hasta `hilos` hijos, prioridades, cancelación sin esperar, TLS reentrante). Faltaban dos cosas: el Cipó **no corría los
+`<script src>`** (solo los scripts en línea) y no había **límite por servidor** (con 12 hilos, 12 conexiones a un mismo host).
+
+**Decisión.**
+- `ges_especular` (cipo_rede.h) pide también los `<script src>` del documento (hasta 12, solo con JavaScript activado, sin
+  `type=module`) en cuanto llega, con prioridad 2 (tras el CSS, antes de fuentes e imágenes), como el analizador especulativo
+  de los navegadores. El motor no los entrega por `motor_entregar`: `ges_colher` y `ges_ocupado` ignoran los `RT_JS` listos.
+- `cipo.c`: cada `<script src>` se toma de la cola con `motor_baixar` (espera solo si aún se está bajando) y corre
+  **en el orden del documento** aunque lleguen desordenados; un script que no baja o falla se registra y la página sigue.
+  Máximo 24 externos por página. No se distingue `async`/`defer` (todos en orden: correcto para `defer`, inocuo para `async`).
+- `GE_POR_SERVIDOR = 6`: `ges_escolher` salta los pedidos de un servidor (`esquema://host:puerto`) que ya tiene 6 descargas en
+  curso y toma otro.
+- Cancelación y cerrojos sin cambios (D522): el estado de TLS vive en cada conexión; el DOM y el JS solo los toca el hilo principal.
+
+**Medidas** (`tests/h631_cipo_paralelo.py --medir`; QEMU con KVM en anfitrión AMD, `--smp` 4 CPU, 2 CSS + 6 JS + 24 imágenes de
+dos servidores locales, 150 ms de latencia por recurso; «recursos listos»):
+
+| | 1 hilo | 4 hilos | 12 hilos | máx. conexiones a un servidor (12 hilos) |
+|---|---|---|---|---|
+| antes (D522) | 4200 ms | 1490 ms | 860 ms | 12 |
+| después (D635) | 4210 ms | 1470 ms | 1000 ms | 6 |
+
+Imágenes y CSS no cambian (ya iban en paralelo: x2,9 con 4 hilos, x4,2-4,9 con 12). Con 12 hilos sube de 860 a 1000 ms porque ahora
+son 6 por servidor y la prueba usa dos. Lo nuevo: antes los 6 scripts **no corrían**; ahora se bajan junto al resto y corren en
+orden dentro de esos mismos tiempos.
+
+**Prueba.** `tests/h631_cipo_paralelo.py`: con 4 hilos carga bastante más rápido que con 1; los scripts se piden en paralelo y
+corren en el orden del documento aunque el primero sea el más lento del servidor; con 12 hilos nunca más de 6 conexiones a un
+servidor. Una vez el arranque con 12 hilos agotó el plazo sin explicación; no se repitió en 3 ejecuciones más (se vigila).
+
+## D636. Administrador de tareas: frecuencia efectiva y «turbo» por núcleo, también en AMD (decidido el 2026-12-08; v8.5.9.1, rama `v8.5.9.1-cipo-paralelo`)
+
+**Problema.** Las cajas de cada núcleo lógico (Rendimiento > CPU, y `tareas -t`) sacaban el texto solo del estado P de cada CPU
+(nombre y frecuencia **nominal** del estado) y lo perdían si el estado no se leía. En el HP 745 G3 (AMD Carrizo, 15h) el hardware
+sube por encima de P0 (1600 MHz) hasta 3000 MHz con el boost y el estado P de las CPU de un módulo no dice lo que corre de verdad
+(`infopc -t`: «P2 1200 MHz (efectiva 2709 MHz)»). El kernel ya entregaba la frecuencia efectiva por CPU (APERF/MPERF,
+`info_freq_nucleo_t.real_khz`, D613); el Administrador no la usaba, y en Intel (sin boost por encima de lo anunciado) pasaba
+desapercibido. No es un MSR solo de Intel: faltaba usar el dato que el kernel ya daba.
+
+**Decisión.** `tareas_freq.h` (función pura, probada en el anfitrión): el texto de cada CPU es «P0 2607 MHz turbo»: nombre del estado
+(si se leyó), la frecuencia **efectiva** si existe (si no, la nominal del estado, como antes en Intel) y «turbo» cuando la efectiva
+supera la nominal (P0 o TSC) en más de un 5 %. Sin datos por CPU (sin driver de frecuencia), cada caja usa la frecuencia del monitor
+de hardware (APERF/MPERF). No cambia el kernel ni la ABI. Intel y el driver simulado dan lo mismo que antes («P0 2100 MHz»).
+
+**Prueba.** `tests/h632_tareas_frecuencia_amd.py`: 12 casos en el anfitrión con los datos reales del HP (P0 1600 con efectiva 2607 ->
+«P0 2607 MHz turbo»; P2 1200 con 2709 -> «P2 2709 MHz turbo»; Intel sin efectiva; margen del 5 %; sin estado; tope de texto) y, en
+QEMU con `--smp` 4, `tareas -t` en «P0 2100 MHz» por CPU. h145 sigue pasando. Con KVM sobre un anfitrión AMD el invitado no expone
+P-states ni APERF («no disponible»), así que lo real solo se vio en el HP (solo lectura: `tareas -t` con la imagen anterior daba
+«P0 1600 MHz» / «P2 1200 MHz», sin la efectiva).
+
+## D637. Energía de la APU AMD Carrizo: «clock gating» del GFX, UVD/VCE apagados, tabla de la SCLK y medidas (2026-12-08; rama `v8.5.9r4-gcn-energia`, `especialista-drivers`, EXPERIMENTAL)
+
+**Contexto.** Pedido del mantenedor: aprovechar bien la GPU del HP EliteBook 745 G3 (Carrizo `1002:9874`, revisión PCI
+c6), y **primero la gestión de energía**. De la D618/D629 ya había: el DPM de la SCLK por el SMU (`smu_gcn=libre`), el
+gobernador del suelo (el SMU no ve el SDMA como carga) y el anillo GFX con el RLC en marcha. Faltaba: (a) el anillo GFX
+arranca con **todos los relojes forzados** (MGCG forzado, CGCG y CGLS fuera: lo de `gfx_v8_0_hw_init` antes de
+`late_init`), así que el GFX no descansa nunca; (b) UVD y VCE (vídeo), que no usamos, siguen como los deja la BIOS;
+(c) los niveles de la SCLK eran solo índices (0-5), sin MHz; (d) no había medidas de reposo frente a carga del GFX.
+
+**Decisión.** Un valor nuevo de la opción que ya gobierna el SMU, **`kconfig smu_gcn=ahorro`** (5; `mkimagem.py
+--smu-gcn ahorro`), porque los 24 huecos de `kconfig` están ocupados y esto es la misma pieza. Automático (0) y «no»
+no cambian nada (ni se lee la tabla). «ahorro» = «libre» (DPM de la SCLK con el gobernador de la D629) y además:
+
+1. **«Clock gating» del GFX** (`gcn_pm4.c`, `gcn_cg_ligar`/`gcn_cg_desligar`/`gcn_cg_ler`; lógica pura): la secuencia de
+   `gfx_v8_0_update_gfx_clock_gating(true)` de Linux 6.6 para Carrizo (`cg_flags`: MGCG, MGLS, RLC_LS, CP_LS, CGTS,
+   CGTS_LS, CGCG, CGLS). Primero MGCG: modo seguro del RLC, `RLC_MEM_SLP_CNTL` y `CP_MEM_SLP_CNTL` con LS,
+   `RLC_CGTT_MGCG_OVERRIDE` sin CPF/RLC/MGCG (en una APU, GRBM se queda forzado), orden al BPM por el serdes (quitar
+   `MGCG_OVERRIDE`), `CGTS_SM_CTRL_REG` = `0x96940200` (el de oro `0x96E00200` con SM_MODE 2, sin OVERRIDE ni
+   LS_OVERRIDE) y salida del modo seguro. Después CGCG: modo seguro, sin el bit CGCG del override, BPM (quitar
+   `CGCG_OVERRIDE`, poner `CGLS_EN`), sin el bit CGLS, `RLC_CGCG_CGLS_CTRL` = `0x0020003F` (el de
+   `cz_mgcg_cgcg_init`: umbral de reposo y retardos, con CGCG_EN y CGLS_EN) y los avisos de reposo del CP
+   (`CP_INT_CNTL_RING0`: CMP_BUSY, CNTX_BUSY, CNTX_EMPTY, GFX_IDLE), que el RLC usa para saber si el GFX está quieto.
+   Con el GFX quieto, el RLC le para los relojes; la SCLK baja al nivel 0 (200 MHz, 875 mV) a los 500 ms sin trabajo.
+2. **UVD y VCE apagados** (`gcn_smu8.c`, `smu8_multimedia_desligar`/`_ligar`). Primero se mira
+   `TARGET_AND_CURRENT_PROFILE_INDEX_2`: si es 0 (así los deja la BIOS del 745 G3) **no se manda nada** y al soltar no
+   se encienden (encenderlos clava la SCLK en el nivel 5; segunda prueba, abajo). Solo si no es 0 se apagan por el SMU como
+   `smu8_dpm_powergate_uvd`/`_vce`: `DisableAllSmuFeatures(UVD_DPM_MASK)` + `PPSMC_MSG_UVDPowerOFF` (0x7) y
+   `DisableAllSmuFeatures(VCE_DPM_MASK)` + `PPSMC_MSG_VCEPowerOFF` (0x9). Solo si la revisión del chip
+   (`ATI_REV_ID_FUSE_MACRO`, bits 12:9) no es 0, como `vi_common_early_init`. Vuelven con `UVDPowerON(0)`,
+   `VCEPowerON` y, si el marcador de funciones cambió al apagar su DPM, `EnableAllSmuFeatures` con esa máscara (es
+   decir, al soltar vuelven a como los dejó la BIOS: encendidos solo si lo estaban). Los
+   cuatro mensajes entran en la lista cerrada de `smu8_mensagem` (siguen fuera ACP, SDMA, XDMA y todo lo demás).
+3. **La tabla de niveles de la SCLK** (`smu8_tabela_sclk`): de la BIOS de vídeo ATOM que el firmware UEFI deja en la
+   tabla **VFCT** del ACPI (`acpi_tabela_copia`, nueva en `info_hardware.c`), `PowerPlayInfo` →
+   `usVddcDependencyOnSCLKOffset` (lo que `smu8_hwmgr` usa como `vddc_dependency_on_sclk`). Lectura acotada y solo
+   si la imagen es de la misma tarjeta. En el 745 G3: **0: 200 MHz (875 mV), 1: 288 (912), 2: 351 (937), 3: 450
+   (1012), 4: 553 (1087), 5: 654 (1150), 6: 685 (1187), 7: 720 (1200)**; `GetMaxSclkLevel` da 5 (654 MHz).
+4. **Medidas y control a mano** (solo el administrador, `INFO_ACEL2D_CTL` 60-67): **`acel2d gcn [estado | medir |
+   relojes-si | relojes-no | video-apagar | video-encender | ahorro-si | ahorro-no]`**. `medir`, por piezas cortas (en
+   el kernel no se duerme: primera prueba, abajo; quien duerme entre piezas es el programa): 1 s en reposo (5 muestras),
+   1,5 s con el **triángulo de la D634 en bucle** (60 piezas de 25 ms; unas 90 `DRAW_INDEX_AUTO` por entrega, cada
+   entrega con su valla) dejando decidir al SMU, 1,5 s igual con el suelo de la SCLK al máximo y 2 s de reposo (10
+   muestras); una foto por muestra de reposo y cada 4 piezas de carga (100 ms): nivel de la SCLK y sus MHz, VDDGFX, la actividad gráfica que ve el SMU y la temperatura
+   (`THM_TCON_CUR_TMP`). Líneas `[GCN-SMU] medida, …` y `[GCN-SMU] energia (…)`/`[GPU3D] gcn: energia (…)`.
+5. **En el administrador de tareas e `infopc`** (`INFO_GPU_ENERGIA`): sin driver ATOM de energía y con el SMU nuestro,
+   `gpu_energia_info` rellena el driver `gcn-smu8`, el nivel como estado, su reloj, VDDGFX, la temperatura y un texto
+   («Carrizo por el SMU: SCLK nivel 0 de 5, DPM libre, relojes del GFX con gating, UVD/VCE apagados»).
+
+**Seguridad.** (a) Si el RLC no contesta al modo seguro **no se escribe ningún registro de relojes**; todas las
+esperas (modo seguro, serdes) tienen tope de 10 ms; si a medias el RLC deja de contestar o lo escrito no se lee de
+vuelta, se deshace con el camino de vuelta de Linux y cada registro vuelve a lo que había. (b) Tras cambiar los relojes
+se manda **una valla**: si no llega se apaga el «clock gating» otra vez y, si ni así, se para el anillo (todo como la
+BIOS; el 2D no se entera). (c) Los avisos de reposo del CP solo se encienden si el IH está apagado (`IH_RB_CNTL` e
+`IH_CNTL` bit 0 a 0, como lo deja la BIOS): no llega ninguna interrupción a la CPU. (d) Al parar el anillo
+(`devolver()`), el «clock gating» se apaga **antes** de parar el CP y el RLC; al apagar el 2D, UVD y VCE (solo si los
+apagamos nosotros) vuelven antes de soltar la SCLK. (g) Dentro de las llamadas al sistema (interrupciones cerradas) no
+se duerme ni se llama a `cpu_espera`; cada pieza dura como mucho 25 ms y cada espera de registros tiene su tope. (e) Solo registros del GFX/RLC/CP y los mensajes del SMU de la lista; nada fuera de la zona del GFX.
+(f) Las GPU que no son Carrizo no ejecutan nada de esto (`gcn_gfx_cg` exige el anillo de Carrizo; `smu_da_familia`).
+
+**Alternativas descartadas.** (a) Una opción nueva `energia_gcn`: no queda hueco en `kconfig` (24 de 24) y ampliar la
+zona guardada cambia la cabecera de arranque. (b) El driver en la capa `gpu_energia` (D399): esa capa cambia relojes
+por la BIOS ATOM con el motor parado; aquí el reloj lo lleva el SMU y no hay nada que parar; se reutiliza solo su
+ventana de información. (c) **«Power gating» del GFX** (`cz_enable_gfx_cg_power_gating`,
+`cz_enable_gfx_pipeline_power_gating`, VDDGFX fuera por el SMU): necesita las listas de guardar y reponer del RLC
+(`gfx_v8_0_init_save_restore_list`, el búfer del estado limpio, `RLC_JUMP_TABLE_RESTORE`) y que el CP reponga su
+contexto al volver; es la pieza siguiente y se hará con el anillo ya usado por la capa gpu3d (para saber qué hay que
+reponer). Hoy la D629 pide al SMU justo lo contrario (que no apague VDDGFX mientras el anillo está en marcha).
+(d) ACP (audio) y XDMA: no son nuestros; no se tocan. (e) Leer el consumo de la APU: el 15h modelo 60h solo da un
+acumulador por núcleo (MSR C001_007A), no el de la GPU; se usa la descarga de la batería (`bateria`, desenchufado).
+
+**Diagnóstico.** `dmesg | grep -E "GCN-SMU|GPU3D"`: `niveles de la SCLK segun la BIOS de video`, `UVD (…): su DPM
+fuera … APAGADO por el SMU`, `«clock gating» del GFX ENCENDER: bien en N us; antes … -> ahora MGCG CGCG CGLS CGTS …;
+N esperas del serdes (0 agotadas), modo seguro del RLC en N us`, `el anillo sigue vivo con los relojes nuevos: valla
+en N us`, `energia (…)` con todos los registros, y las cuatro líneas `medida, …`.
+
+**Pruebas.** `tests/h633_gcn_energia.py` (fuentes, unidad, std). La unidad (`tests/gcn_energia_unidad.c`) lleva un
+RLC simulado (modo seguro, serdes, BPM; cuenta las escrituras de relojes fuera del modo seguro), un SMU simulado y una
+BIOS ATOM de juguete con los ocho niveles del 745 G3: sale con los valores de Linux y vuelve; sin avisos de reposo;
+RLC que no contesta (nada escrito, con tope); RLC parado; RLC que deja de contestar a medias (deshecho); registro que
+no se queda; serdes siempre ocupado; UVD/VCE (apagar, volver, revisión 0, VCE rechazado, SMU mudo, lista cerrada);
+temperatura; tabla (y nueve imágenes que no valen). h630, h623 y h616 siguen pasando.
+
+**Referencias** (D073; solo números y secuencias, código propio; todo MIT, vale para `SEM_GPL=1`): Linux 6.6
+`gfx_v8_0.c` (`gfx_v8_0_update_medium/coarse_grain_clock_gating`, `gfx_v8_0_send_serdes_cmd`,
+`gfx_v8_0_wait_for_rlc_serdes`, `gfx_v8_0_set/unset_safe_mode`, `cz_mgcg_cgcg_init`), `gfx_8_0_d.h`/`_sh_mask.h`,
+`oss_3_0_d.h`, `vi.c` (`cg_flags`/`pg_flags` de Carrizo, `vi_get_rev_id`), `smu8_hwmgr.c`
+(`smu8_dpm_powergate_uvd/vce`, `smu8_thermal_get_temperature`, `smu8_read_sensor`), `cz_ppsmc.h`, `smu_8_0_d.h`,
+`atombios.h` (`UEFI_ACPI_VFCT`, `VFCT_IMAGE_HEADER`) y `pptable.h` (`ATOM_PPLIB_POWERPLAYTABLE4`).
+
+**Sin probar en hardware** al escribir esto: todo salvo la tabla de la SCLK (leída de la VFCT del 745 G3 por SSH y
+contrastada: el nivel 0 son 200 MHz = `ulBootUpEngineClock` y 875 mV = el VDDGFX que ya salía en el registro).
+
+### D637, primera prueba en el 745 G3 (2026-12-08): el triángulo confirmado y un cuelgue por dormir dentro de una llamada
+
+Kernel de prueba `bb851dbf` por `actualizar_remoto.sh --probar`, con `smu_gcn=libre gfx_gcn=3` (sin `ahorro`). Registros
+en `/home/alejandro/SO/debug/hp-pruebas/20261208-d637*.txt`.
+
+1. **Arranque bien.** `triangulo: BIEN: 2016 pixeles … (PA_SC_MODE_CNTL_1 760201a5)`: queda confirmado en el hardware el
+   valor de la revisión de la D634. Y la tabla: `niveles de la SCLK segun la BIOS de video (VFCT, PowerPlayInfo): 0: 200
+   MHz (875 mV), 1: 288 (912), 2: 351 (937), 3: 450 (1012), 4: 553 (1087), 5: 654 (1150), 6: 685 (1187), 7: 720 (1200)`.
+2. **Cuelgue** al lanzar por SSH `acel2d gcn estado; acel2d gcn medir` (la máquina bloqueada; el mantenedor la reinició
+   y volvió el kernel confirmado). No se había encendido nada (ni «clock gating» ni UVD/VCE). **Causa (fallo de
+   software de la D637, no del SMU ni del RLC):** la medida dormía el tramo de reposo con `relogio_dormir_ms()` dentro
+   de la llamada al sistema; las llamadas corren con las interrupciones cerradas (D165) y `cpu_espera()`, con ellas
+   cerradas, hace un `hlt` que solo despierta un NMI (`trava_geral.c`): la CPU se para para siempre con el cerrojo
+   general cogido. QEMU no lo vio porque sin Carrizo la orden vuelve antes.
+3. **Arreglo.** En el driver no se duerme: el kernel hace piezas cortas (orden 61: una muestra; 68/69: 250 ms del
+   triángulo en bucle, sin y con el suelo de la SCLK al máximo, y su muestra) y quien duerme entre piezas es el programa
+   (`acel2d gcn medir`: 5 muestras de reposo, 6 + 6 piezas de carga y 10 muestras de reposo). h633 comprueba que esa
+   parte del driver no llama a `relogio_dormir_ms` ni a `cpu_espera`.
+4. **Fallo aparte, sin arreglar (apuntado a petición del coordinador):** `relogio_dormir_ms()`/`cpu_espera()` son una
+   trampa para cualquier código que se alcance desde una llamada al sistema: no avisan ni vuelven. Los demás usos
+   mirados están en tareas del kernel o en el arranque (`acpi.c` `tarefa_apagar`, `sessao.c` `matar_tudo` desde su
+   tarea, `hda.c` `pci_para_d0`/`tentar`, `autoteste.c`, `principal.c`, `info_hardware.c` al medir el TSC) o abren antes
+   las interrupciones (`energia.c` `aviso_pode_apagar`, `trava.c`). **Sin confirmar** desde dónde se llega a
+   `supervisor_parar_servicos` (`supervisor.c:142`), `teclado_ler` (`teclado.c:335`), `sb16.c:261` y `raiz.c:373`: si
+   alguno se alcanza desde una llamada con las interrupciones cerradas, cuelga igual. Propuesta: que `cpu_espera()` con
+   las interrupciones cerradas y fuera del arranque deje una línea en el registro (o un `PANICO` en las imágenes de
+   depuración) en vez de pararse en silencio.
+
+### D637, segunda prueba en el 745 G3 (2026-12-08, kernel `05c33f97`): medidas
+
+Por pasos y por SSH, cada uno con su registro (`20261208-d637c-0…7*.txt`); la máquina siguió bien todo el rato.
+Enchufada al cargador (sin medida de batería), escritorio en reposo, `smu_gcn=libre gfx_gcn=3`.
+
+| | SCLK | VDDGFX | actividad (SMU) | dibujos/s | temperatura |
+|---|---|---|---|---|---|
+| reposo, relojes forzados (como arranca el anillo) | nivel 0, 200 MHz | 875 mV | 0 % | - | 48-49 °C, `RLC_GPM_STAT 17` (reloj encendido) |
+| triángulo en bucle, el SMU decide solo | sube solo a 5 (654 MHz) y se queda en 3-0 | 1162 → 987 mV | 2 → 14 % | 455-492 mil | 48 °C |
+| triángulo en bucle, suelo al máximo | 3 (450 MHz) | 987 mV | 16 → 26 % | 462-483 mil | 48 °C |
+| **reposo con «clock gating»** (20 s) | nivel 0 | 875 mV | 0 % | - | **42-45 °C, `RLC_GPM_STAT 1a` (reloj PARADO)** |
+| triángulo en bucle con «clock gating» | igual | igual | igual | 467-493 mil (igual) | 52 °C |
+| reposo con UVD/VCE ENCENDIDOS (`UVDPowerON`/`VCEPowerON`) | **nivel 5 clavado, 654 MHz** | **1162 mV** | 0 % | - | **51 → 66 °C** |
+| lo mismo tras `video-apagar` otra vez | nivel 0 a los 5 s | 875 mV | 0 % | - | 58 → 47 °C en 20 s |
+
+1. **El «clock gating» funciona:** `ENCENDER: bien en 135 us … 5 esperas del serdes (0 agotadas), modo seguro del RLC en
+   10 us`, `MGCG_OVERRIDE ffffffe0, CGCG_CGLS_CTRL 20003f, CGTS_SM_CTRL 96941200`, `el anillo sigue vivo: valla en 11
+   us`; en reposo el RLC para el reloj del GFX (`RLC_GPM_STAT 1a`), el triángulo sigue saliendo bien y a la misma
+   velocidad; se apaga en 226 us y los registros vuelven (`ffffffff`, `3c`, `600200`).
+2. **El SMU SÍ ve el trabajo del GFX** (a diferencia del SDMA, D629): `GetAverageGraphicsActivity` sube y, con el DPM
+   libre, la SCLK sube sola al nivel 5 al empezar y se ajusta después. Para el 3D el suelo forzado no hace falta (ni
+   parece mandar: con el suelo pedido al máximo el nivel leído era 2-3); se puede quitar `gcn_smu_carga_3d` del camino
+   del 3D cuando exista la capa gpu3d, dejándolo solo para el SDMA.
+3. **UVD y VCE: la BIOS ya los deja apagados** (`PROFILE_INDEX_2` 0). `UVDPowerOFF`/`VCEPowerOFF` contestan bien y no
+   cambian nada; lo que cambia es **encenderlos** (`ahorro-no` los encendía «para dejarlo como estaba»):
+   `PROFILE_INDEX_2` pasa a `7777`, la SCLK se queda clavada en el nivel 5 y la APU sube a 66 °C en reposo. Corregido:
+   si `PROFILE_INDEX_2` es 0 no se manda nada y al soltar no se encienden (`ja_desligados`); solo se apagan (y se
+   reponen) si alguna BIOS los deja encendidos. `estado` dice `apagados`/`ENCENDIDOS` por ese registro.
+4. La revisión del chip es 1 (Linux usaría PG de UVD/VCE y del GFX); el IH está apagado (`IH_RB_CNTL 0`).
+5. **Pendiente de mirar:** cada pieza de carga dura 31 ms y no los 250 pedidos (`acel_prazo` con las interrupciones
+   cerradas se agota antes: su tope de vueltas); no afecta a la medida, sí a su duración. Y la medida de consumo con
+   batería (desenchufado), que tiene que hacer el mantenedor.
+
+### D637, revisión (`depurador-drivers`, 2026-12-08): comparada con Linux 6.6 y tres arreglos pequeños
+
+Contrastado con las fuentes (Linux 6.6 `gfx_v8_0.c`, `vi.c`, `smu8_hwmgr.c`, `cz_ppsmc.h`, `gfx_8_0_sh_mask.h`), no de memoria.
+
+1. **`CGTS_SM_CTRL_REG` = `0x96940200`: es lo que deja Linux.** Linux aplica antes `cz_mgcg_cgcg_init` (`0x96E00200` con
+   la máscara entera) y después `gfx_v8_0_update_medium_grain_clock_gating(true)`: SM_MODE 2, SM_MODE_ENABLE, sin
+   OVERRIDE ni LS_OVERRIDE, ON_MONITOR_ADD_EN y ON_MONITOR_ADD 0x96: `0x96940200`. Partiendo del `0x600200` de la BIOS
+   sale lo mismo, y `stoney_mgcg_cgcg_init` lo trae tal cual. El `0x96941200` leído en el 745 G3 es MGCG_ENABLED (bit
+   12), que pone el hardware. `RLC_CGCG_CGLS_CTRL` = `0x0020003F` es el de `cz_mgcg_cgcg_init` (`cz_golden_settings_a11`
+   quita después los dos EN; Linux los vuelve a poner). La orden al BPM es la rama de `gfx_v8_0_send_serdes_cmd` que no
+   es de Stoney (Stoney no entra: `gcn_gfx_cg` exige Carrizo). El modo seguro escribe solo CMD y MESSAGE (Linux 6.6 mete
+   además el valor de `RLC_CNTL`, que no pinta nada en ese registro).
+2. **El apagado deja los registros como estaban.** Primero va el camino de vuelta de Linux (todo forzado). Después se
+   escriben los siete valores del principio fuera del modo seguro. Con los override ya puestos, eso solo cambia el
+   umbral y SM_MODE a los de la BIOS, sin efecto en el «gating». En el 745 G3 vuelven `ffffffff`, `3c` y `600200`.
+3. **Avisos de reposo:** nada del kernel enciende el IH (solo se leen `IH_RB_CNTL` e `IH_CNTL`). Los bits son los de
+   `gfx_v8_0_enable_gui_idle_interrupt` y vuelven a lo que había al apagar. Bien.
+4. **Mensajes del SMU:** `cz_ppsmc.h` confirma UVDPowerOFF/ON 0x7/0x8, VCEPowerOFF/ON 0x9/0xA, `UVD_DPM_MASK`
+   0x10000 y `VCE_DPM_MASK` 0x400000. La guarda de h616 sigue cerrando la lista, con estos cuatro de más y nada más.
+   Linux, además, apaga UVD/VCE en Stoney con revisión 0 y en Bristol Ridge. Aquí no (más prudente).
+5. **«`PROFILE_INDEX_2` = 0 → apagados»** sale de una sola máquina. El registro dice en qué nivel de DPM están UVD y
+   VCE, no si tienen energía. Si en otra Carrizo sale 0 con ellos encendidos, no se manda nada y no se ahorra, pero
+   nada cambia respecto a la BIOS. Si sale distinto de 0, se apagan como Linux y al soltar se encienden otra vez.
+   Eso solo devuelve lo que la BIOS dejó encendido: la subida de reloj y de temperatura de la segunda prueba vino de
+   encenderlos cuando la BIOS los había dejado apagados, y eso ya no pasa. En Stoney no se ha probado. Para
+   confirmarlo en otra máquina, mirar `PWR_UVD_RESP` y `PWR_VCE_RESP` en `acel2d gcn estado`.
+6. **La pieza de 31 ms en vez de 250 no era por las interrupciones:** `acel_prazo` recorta en sesión todo plazo a
+   `PRAZO_SESION_MS` (30 ms, D244). Además, 250 ms sin el tic es demasiado para una llamada al sistema. Arreglo
+   (`beda3c2a`): la pieza es de 25 ms (`EN_CARGA_MS`), el programa encadena 60 por fase (1,5 s, como se pensó) y el
+   kernel junta 4 piezas en cada línea `medida` (una cada 100 ms). h633 comprueba que la pieza cabe en el plazo de la
+   sesión.
+7. **`acpi_tabela_copia` y la VFCT** (`beda3c2a`): el límite de tamaño (512 KB) y el filtro de la RAM libre ya
+   estaban bien. Faltaban dos cosas. (a) En `en_ler_tabela`, `off + 28 > tam` daba la vuelta con un desplazamiento
+   cercano a 4 GB y dejaba leer fuera del búfer: ahora es `off > tam - 28`. (b) La copia va por direcciones de 32 bits:
+   una tabla que pase de 4 GB se rechaza.
+8. **Traducciones** (`b936b560`): el título y la ayuda de `smu_gcn` (sin traducir desde la D618), a mano en `en` y
+   `pt_BR` (`libsagui.po`), sin `extraer`.
+9. **Lo crítico, mirado:** con `smu_gcn` automático o «no» no se lee la tabla ni se manda nada, y con alto, dpm o
+   libre solo se lee (la VFCT y la línea de INFO_GPU_ENERGIA). Las GPU que no son Carrizo/Stoney no entran, y con
+   `-vga std` tampoco (h633 std). Las llamadas no duermen: todo es `pausa` con TSC y tope de vueltas, `acel_prazo` o
+   `cg_esperar` (1000 × 10 us). Las escrituras son del GFX/RLC/CP, dentro del BAR 5 (`wr` lo comprueba), más los
+   mensajes del SMU de la lista. Lo único que no queda atado a `smu_gcn`: un administrador puede usar a mano `acel2d
+   gcn video-*/relojes-*` con `smu_gcn` automático. Es a propósito (así se midió) y no cambia nada al arrancar.
+
+## D638. 3D de base y backend `gpu3d_gcn` para SaguiGL en la APU Carrizo: vértices de un búfer, textura, Z, mezcla, sombreadores fijos (2026-12-08; rama `v8.5.9r5-gcn-3d`, `especialista-drivers`, EXPERIMENTAL)
+
+**Contexto.** Con la D634 la GPU del HP EliteBook 745 G3 (`1002:9874`) dibuja un triángulo de color constante sin leer
+memoria, y con la D637 el GFX se queda encendido sin calentar. El objetivo del mantenedor es que SaguiGL y los juegos 3D
+dibujen por ella. Faltaba todo lo que hay entre un triángulo y un driver: vértices de un búfer, interpolación, textura,
+Z, mezcla, varios dibujos por entrega, y el enganche con la capa común `gpu3d` (D285).
+
+**Decisión.** Un valor más de la opción que ya había, **`kconfig gfx_gcn=3d`** (4; los huecos de kconfig están llenos;
+apagado de serie: con «automático», «no», «anillo» o «triangulo» nada de esto corre). Tres piezas:
+
+1. **`gcn_3d.c` / `gcn_3d.h` (lógica pura, probada en el PC):**
+   - **Sombreadores fijos hechos a mano** con el codificador de `gcn_isa.c` (al que se añade VOPC). El **VS** lee los
+     vértices de la capa tal cual (`gpu3d_vert_t` de 32 bytes o `gpu3d_vert2_t` de 88) con `buffer_load_format_xyzw` y
+     tres descriptores **V#** en sus SGPR de usuario (float4 para x y z rhw, 8_8_8_8 UNORM con los canales cambiados para
+     `0xAARRGGBB`, float2 o float4 para las coordenadas de textura); **transforma** de píxeles a recorte (`x·2/W − 1`,
+     `y·2/H − 1`, con 2/W y 2/H en s12 y s13) y multiplica por `w = 1/rhw`, para que la GPU divida e interpole con
+     perspectiva; exporta posición, color, coordenadas y especular. El **PS** con textura empieza palabra por palabra
+     como el `ps_tex` de las pruebas de libdrm (probado en hardware de AMD): máscara de primitivas a M0, `s_wqm_b64`,
+     `v_interp`, `image_sample` con el **T#** en s[0:7] y el **S#** en s[8:11]; después color × texel (o sustituir, RGB
+     y alfa por separado), más especular, **niebla** (mezcla con un color por el alfa del especular) y **prueba de alfa**
+     (`v_cmpx_*_f32`, con `KILL_ENABLE`); exporta comprimido en FP16, como el triángulo. Las variantes del PS (64 × 8
+     funciones) se montan la primera vez que se piden.
+   - **Descriptores**: V# con `NUM_RECORDS` en bytes (GFX8, VMEM sin `SWIZZLE_ENABLE`); T# 2D 8_8_8_8 lineal alineado
+     (índice 8 de la tabla de mosaicos, paso múltiplo de 64) sin niveles; S# con envoltura, filtro y `COMPAT_MODE`.
+   - **Estado**: la tabla fija es la del triángulo de la D634 (la que salió en el 745 G3) sin lo que cambia; por destino,
+     CB 0 (BGRA8 lineal, `COMP_SWAP` ALT), **Z de 16 o 24 bits en mosaico 1D** (`DB_DEPTH_INFO` con `ARRAY_MODE` 2 y
+     `PIPE_CONFIG` P2, `TILE_SPLIT` 2 KB como el modo 5 de la tabla de Carrizo, sin HiZ ni plantilla), ventana y **los
+     cuatro recortes al tamaño visible**; por dibujo, `DB_DEPTH_CONTROL`, `CB_BLEND0_CONTROL` (los once factores, tres
+     ecuaciones, alfa aparte), `CB_TARGET_MASK`, tijera (recortada al destino) y los sombreadores.
+   - **La escena de la autoprueba** (64x64): fondo, un triángulo con textura de 8x8 (cada texel distinto: dice si sale
+     reflejada o con los canales cambiados), otro liso que comparte la diagonal, un cuadrado a media profundidad que solo
+     debe verse sobre el segundo (Z), uno semitransparente (mezcla), dos con prueba de alfa (uno no sale) y uno con
+     niebla; y su **referencia calculada por la CPU**, con la que se compara píxel a píxel (tolerancia de 4 por canal; en
+     la diagonal compartida vale cualquiera de los dos triángulos).
+2. **`gpu3d_gcn.c` (el driver de la capa `gpu3d`):** v1 entero y de v2 lo que cabe en los sombreadores fijos (una unidad
+   con sustituir o modular, alfa, niebla, tijera, máscaras, las ocho funciones de Z, mezcla extendida, `LIMPAR2`,
+   texturas que no son potencia de 2); lo demás contesta `G3D_NAO` y SaguiGL lo dibuja por software. Memoria: hasta 32 MB
+   de la memoria robada detrás de la zona del GFX; la CPU **escribe por el BAR 0** (WC) y **lee el cuadro por la RAM con
+   caché** tras `CLFLUSH` (D618: por el BAR 0 sin caché son 10 MB/s). Los dibujos se juntan en un **lote** que se entrega
+   con una **valla EOP**; solo se espera cuando hace falta (leer, cambiar una textura, búfer de vértices lleno), con
+   plazo (`prazo.h`, no `acel_prazo`, que en sesión se recorta a 30 ms) y cediendo la CPU (`gpu3d_respirar`); **no se
+   duerme** (D637). Si una valla no llega: diagnóstico del CP, **anillo parado** (el 2D sigue por el SDMA) y `G3D_FALHA`
+   (la capa apaga el 3D y SaguiGL sigue por software). Con `smu_gcn=libre|ahorro`, el suelo de la SCLK sube mientras hay
+   trabajo 3D y vuelve al cerrar el programa.
+3. **Enganche:** con `gfx_gcn=3d`, al arrancar el 2D se pone en marcha el anillo (como con «anillo»), se mapea la memoria
+   del 3D y corre **la escena en vez del triángulo**; la capa `gpu3d` elige `gpu3d_gcn` solo en `1002:9874` y con la
+   opción: «sin probar» (se prueba con el primer uso: las ocho pruebas comunes) si la escena salió, apagado si no. Lo de
+   v2 solo se anuncia con la escena superada. `acel2d gcn escena` y `escena-pasos` (un dibujo por entrega, con los
+   contadores de la tubería) la repiten sin reiniciar; `/sistema/conf/gpu3d-gcn.conf` (D390) cambia registros de contexto
+   y de sombreadores sin recompilar, salvo los que dicen dónde escribe o lee la GPU.
+
+**Alternativas descartadas.** (a) Vértices ya transformados con `VTX_XY_FMT` (como las pruebas de libdrm): se prefirió
+la tubería que ya salió en el 745 G3 (ventana y recorte encendidos) y transformar en el VS. (b) Prueba de alfa por
+registro (`SX_ALPHA_TEST_CONTROL`): no está en las cabeceras de gfx8; se descarta en el PS, como radeonsi. (c) Generar el
+PS de las combinaciones de v2: los sombreadores fijos cubren los modos clásicos, que es lo que usan los juegos; el
+generador queda para cuando haga falta. (d) Leer el cuadro con el SDMA y la GART: la RAM con caché es más simple y rápida.
+(e) Un valor de kconfig aparte para la escena: la escena es la autoprueba del 3D, no tiene sentido sin él.
+
+**Seguridad.** VMID 0. La GPU solo escribe en el destino (cuatro recortes, `CB_COLOR1..7_INFO` a 0, Z dentro de su
+búfer). Todo plazo acotado (`GPU3D_PRAZO_MS`). Nada por MMIO fuera de lo del anillo (`GB_TILE_MODE8`, que vuelve al
+parar). El modelo exacto se comprueba antes de tocar nada. Con la opción en automático no cambia nada en ninguna GPU.
+
+**Pruebas:** `tests/h634_gcn_3d.py` (fuentes, unidad, std). La unidad (`tests/gcn_3d_unidad.c`) lleva una **GPU de
+software escrita aparte**: intérprete de PM4, intérprete de la ISA (decodifica cada palabra por sus campos; comprueba
+SGPR/VGPR declarados, la máscara de primitivas, `KILL_ENABLE`…) y rasterizador con perspectiva, Z, mezcla y recortes. La
+escena sale píxel a píxel (4096 de 4096) y la comparación nota lo que falta (sin Z, sin mezcla, sin textura, sin alfa,
+sin niebla, reflejada). Encontró un fallo antes del hardware: la exportación comprimida lleva solo dos orígenes.
+
+**Referencias** (D073; números, campos y secuencias; código propio): Mesa radeonsi `si_state.c`, `si_descriptors.c`,
+`si_state_shaders.c`; libdrm `tests/amdgpu/basic_tests.c` (`ps_tex` y sus registros); Linux `gfx_v8_0.c` (tabla de
+mosaicos de Carrizo) y `gfx_8_0_sh_mask.h`; ACO `aco_opcodes.py` (códigos de VI). Todo MIT; vale para `SEM_GPL=1`.
+
+**Sin probar en hardware** cuando se escribió: todo (ver las addendas).
+
+### D638, las pruebas en el 745 G3 (2026-12-08)
+
+Kernels de prueba por SSH (`actualizar_remoto.sh --probar`), registros en `/home/alejandro/SO/debug/hp-pruebas/20261208-d638*`.
+Como la rama se fusionó con main (v8.5.9.1, para llevar el driver de la Wi-Fi 7265) y la raíz del HP es v8.5.9, los kernels
+de prueba se compilaron con `SAGUI_VERSAO "v8.5.9"` como cambio local sin confirmar.
+
+1. **Primer arranque (`d638a`, c986d420):** el anillo y el triángulo bien; `acel2d gcn escena` no llegaba al driver: el
+   filtro de `INFO_ACEL2D_CTL` solo dejaba pasar hasta la orden 69 (arreglado). La 7265 «no funcionaba» porque la serie GCN
+   r3-r5 salía de antes de la D612: fusionado main.
+2. **Segundo (`d638b`, 51086d2d): la escena SALE a la primera** (4096 de 4096 píxeles, 131 us; por pasos, los contadores
+   de la tubería cuadran: 2016, 2080, 528, 256, 128, 128 y 64 píxeles), `gpu3d probar` 8 de 8 (2,4 M triángulos/s, 570
+   Mpíxeles/s), `sgldemo -g` BIEN en las siete escenas. **Paisaje de sgldemo** (6504 triángulos por cuadro, en memoria):
+   640x480 **7,1 fps por software, 37,3 por la GPU**; con mipmaps por software 4,6; 1024x768 **3,1 frente a 31,4**.
+   Cube iba por software (6 fps): pide `GL_COMBINE` con escala 2 → se añadió la combinación general (`G3D_CAP_COMBINAR`).
+3. **Tercero (`d638c`, 33fb0ec2):** con la presentación directa (D432) encendida, AoEN en su menú se veía mal y después
+   la pantalla quedó revuelta en bloques; el DCE no se había tocado (`GRPH_CONTROL a10800a`, lineal, superficie y paso de
+   siempre) y al cerrar AoEN el escritorio estaba bien: era el contenido. Cube por la GPU: 150-195 fps, pero con las
+   texturas en bloques de 8x8 sin textura.
+4. **La causa de los bloques: la caché de instrucciones de las CU.** Cada variante del PS vive en un trozo fijo de la
+   memoria de sombreadores y los trozos se reutilizan con otra variante de un encendido a otro; tras escribir un sombreador
+   no se invalidaba `SH_ICACHE`, y las CU que ya habían ejecutado el código anterior de esa dirección seguían con él.
+   Aislado con `g3dprueba` 6 (el mismo rectángulo con textura, 65536 píxeles): modular clásico 0 distintos, clásico con
+   niebla 0, `GL_COMBINE` x2 43662 distintos, en bloques y todos con el color del vértice: lo que daba el sombreador que
+   ocupó ese trozo en la escena del arranque. No era el Z (`g3dprueba` 5), ni los VGPR, ni `GB_TILE_MODE8`. **Arreglo:**
+   `SURFACE_SYNC` con `SH_ICACHE_ACTION_ENA | SH_KCACHE_ACTION_ENA` (radeonsi) antes del primer dibujo tras escribir un
+   sombreador y al encender; y la escena de la autoprueba se repite con los sombreadores montados en otros trozos.
+5. **Presentación directa:** se queda **apagada de serie** (`acel2d gcn presentar-si` y `gpu3d apagar; gpu3d encender`
+   para probarla), con una comprobación que lee 64 píxeles de la pantalla contra la fuente; `GB_TILE_MODE8` se vigila
+   antes de cada entrega (avisa y repone si deja de ser lineal). La memoria del 3D pasa a 48 MB (AoEN llenaba 32).
+6. Otras medidas: leer el cuadro de 1366x768 por la RAM con caché, 3 ms (640x480: 1,9 ms); subir una textura de
+   1024x1024, 1 ms; 2000 rectángulos de 48x48 con su lectura, 10-11 ms por cuadro.
+
+7. **Cuarto arranque (`d638e`, ea955c1c): el arreglo, confirmado.** La escena sale las dos veces (la segunda con los
+   sombreadores en otros trozos), `g3dprueba` entero bien (`GL_COMBINE` x2 con y sin niebla: 0 distintos de 65536),
+   `GB_TILE_MODE8` no cambió nunca (esa sospecha queda descartada), Cube se ve bien. **Medidas, software frente a GPU, en
+   el mismo equipo:** Cube (640x480, en ventana) **8 fps → 139-195**; Brumacanto (1000x562) **2,0 fps → 14,2** (60.000
+   vértices y 23 lotes por cuadro: 51 ms en SaguiGL transformando y recortando con la CPU, 5-7 ms en el kernel, 4 ms en
+   volver a la RAM: el límite es la CPU, el paso siguiente es gpu3d v3); es11demo por la GPU: partículas 689 fps, mundo 72.
+   `es11demo -g 2` da 8116 píxeles distintos del software, igual que el driver simulado de QEMU (8129): no es de GCN.
+8. **AoEN** (SDL 2 por gpu3d v1, 1366x768): 10 fps por la GPU, y solo el 12 % del cuadro es del driver y de la GPU (7
+   dibujos y 3175 vértices por cuadro, 1,3 franjas de 512 KB re-subidas, una lectura de 3,4 ms): el resto es CPU del juego.
+   La barra y el panel que faltaban NO son del driver: la traza enseña que sus dibujos no llegan; `franja_cajas()` de
+   `userland/juegos/aoen/gpu.c` no cierra la caja que llega al borde derecho cuando el ancho no es múltiplo de 64 (1366).
+9. **Sin probar todavía:** la presentación directa con el arreglo de la caché (AoEN no arranca por SSH; sigue apagada de
+   serie), arranque en frío con `gfx_gcn=3d`, suspensión, varias horas de uso, SMP con carga.
+
+**Herramientas que quedan:** `/testes/g3dprueba [ancho alto]` (gpu3d v1 y v2 directo, sin SaguiGL ni la SDL: resubir
+texturas, franjas que no son potencia de 2, borrar solo el Z, las combinaciones de Cube, tiempos), `acel2d gcn traza`
+(las 300 llamadas siguientes al driver, con la caja de cada dibujo) y `acel2d gcn cuentas` (tiempos por tipo de llamada),
+`SAGUI_GL_DIAG=4` (SaguiGL dice en el registro qué capacidad le falta al driver cuando un dibujo cae a software).
+
+### D638, revisión antes de main (2026-12-08, `depurador-drivers`, Opus)
+
+Revisión rápida de lo crítico para llevar la rama a main con el 3D **apagado de serie**:
+
+- **Apagado de serie:** con `gfx_gcn` en automático, «no», «anillo» o «triangulo» no corre nada de la D638 y no se mapea
+  memoria: `gpu3d_gcn_disponible()` da 0 si no es «3d» (la capa no elige el driver), `gfx_iniciar()` solo llama a la escena
+  con 4 y sale antes en lo que no es Carrizo, y las ventanas de la memoria del 3D solo se piden en `gfx_m3d()` (desde
+  `gcn_gfx_3d_tomar()`, que exige el anillo en marcha). En otras GCN y en QEMU no se llega ni al anillo. Lo único a mano con
+  «anillo» o «triangulo» es `acel2d gcn escena`, solo del administrador (`permisos.c`).
+- **Plazos:** ninguna espera duerme; todas por TSC (`prazo.h`) con `GPU3D_PRAZO_MS` (2 s) o 200 ms al apagar, cediendo con
+  `gpu3d_respirar` como los demás drivers de la capa. Si vencen: anillo parado y `G3D_FALHA` (SaguiGL sigue por software).
+- **Escrituras de la GPU:** solo en el destino (los cuatro recortes al tamaño visible, tijera recortada a él, `CB_COLOR0_SLICE`
+  y el Z a su búfer). Lo que llega del usuario por `gpu3d` lo valida la capa (`usuario_ok`, recuentos múltiplos de 3, hasta
+  `GPU3D_MAX_VERT`, `bytes` exactos de la textura, huecos sin signo) y el driver vuelve a mirar lados (`MAX_TEX`, `MAX_ALVO`),
+  huecos y el tamaño del búfer de vértices; las texturas y los vértices solo se leen (V# con `NUM_RECORDS`, T# con su lado).
+  **Arreglo:** en los ajustes de `/sistema/conf/gpu3d-gcn.conf` se prohíben además `DB_DEPTH_VIEW` (0xA002: con `SLICE_START`
+  el Z se escribiría fuera de su búfer) y `PA_SU_HARDWARE_SCREEN_OFFSET` (0xA08D). Es un fichero del administrador; ahora
+  ningún ajuste puede mover dónde escribe la GPU.
+- **Presentación directa:** apagada (`apres_ativa` falso; solo `acel2d gcn presentar-si`, del administrador).
+- **`GB_TILE_MODE8`:** se quita la vigilancia antes de cada entrega (`gcn_gfx_3d_mosaico`): no saltó nunca en el 745 G3 y era
+  una lectura MMIO por entrega. El índice 8 se sigue poniendo al tomar el 3D y vuelve al parar el anillo.
+- **Pendiente** (no bloquea con el 3D apagado): las pruebas del punto 9 de arriba; si `gcn_desligar` no ve la valla en
+  200 ms, el siguiente `ligar` reescribe la memoria del 3D sin parar el anillo (solo con la GPU ya colgada).
+
+## D639. Port de raylib 5.5: plataforma propia sobre la libsagui y OpenGL ES 2.0 de la SaguiGL (decidido el 2026-12-08; v8.5.9.1, rama `v8.5.9.1-raylib`)
+
+**Qué es.** raylib (https://www.raylib.com/, licencia **zlib**, compatible con la GPL v3) es una biblioteca de C99 para juegos y
+herramientas: ventana, formas, texturas, texto, modelos 3D y sonido con una API sencilla. Pedido del mantenedor (fila «Port de raylib» del
+ROADMAP). Las fuentes son el `src/` del tag 5.5, aisladas en `userland/terceros/raylib/` (ORIGEN.md y fila en `docs/terceros.md`);
+no se copiaron GLFW, RGFW ni las plataformas de escritorio, web, DRM y Android.
+
+**Camino de gráficos: `GRAPHICS_API_OPENGL_ES2` (no el OpenGL 1.1 de reserva).** La SaguiGL 2.0 (D475) da GLSL ES 1.00, VBO,
+`glVertexAttribPointer`, texturas con NPOT y mipmaps, FBO con color y profundidad y `GL_OES_element_index_uint`: todo lo que pide
+rlgl en ES 2.0, así que raylib corre con sus sombreadores y su lote de dibujo de siempre y, cuando la SaguiGL use la GPU (Carrizo,
+Intel, R6xx...), irá acelerado sin tocar nada. El único hueco son las extensiones `GL_OES_vertex_array_object` y las de instanciado,
+que la SaguiGL no anuncia: rlgl las da por ausentes (usa el camino sin VAO, que es el normal en ES 2.0) y no hay `DrawMeshInstanced`.
+Como la `gl2ext.h` de SaguiGL no trae los *tipos* de esas extensiones, `rlgl.h` los declara (cambio marcado `SAGUI`).
+
+**Plataforma `PLATFORM_SAGUIOS`.** `fuentes/platforms/rcore_saguios.c` (nuevo, unas 450 líneas; incluido desde `rcore.c`) y
+`plataforma/saguios_janela.c` (todo lo que toca `jan_t` y `evento_t`: las cabeceras de la libsagui y las de raylib chocan en nombres
+como `Color` o `Image`, así que raylib solo ve punteros opacos, como hace glmark2 con `janela.c`). Sin SDL.
+- Ventana y contexto: `jan_abrir` + EGL (`eglCreateWindowSurface` sobre la ventana, ES 2.0, Z de 24). Cambios de tamaño
+  (`FLAG_WINDOW_RESIZABLE`, F11 del sistema) y `ToggleFullscreen` por `jan_tela_cheia`; la superficie EGL sigue sola al búfer nuevo.
+- Teclado: el **mapa de teclas pulsadas del kernel** (`teclas_seguradas`, códigos de rastreo del conjunto 1) da `IsKeyDown` y las
+  transiciones exactas, sin depender de la distribución; los **eventos** de teclado dan los caracteres (`GetCharPressed`) y enganchan
+  las pulsaciones más cortas que un cuadro (con un cuadro lento un toque breve pasaría entre dos lecturas del mapa).
+- Ratón: posición, tres botones y rueda (vertical y horizontal); `DisableCursor` usa la captura del ratón del sistema (D242) y acumula
+  los desplazamientos crudos, como GLFW con el cursor desactivado (la cámara en primera persona funciona).
+- Tiempo (`clock_gettime`), portapapeles de texto (`copiar_texto`/`colar_texto`) y salida con la X o Esc. Sin mandos, sin pantalla
+  táctil, sin `SetWindowSize/Position/Icon` (avisan, como en la plantilla).
+- El lanzador `principal_raylib.c` entra en `/apps/raylib` (los ejemplos cargan `resources/...` con rutas relativas) y llama a `main`.
+
+**Sonido (raudio + miniaudio), ya en esta fase.** miniaudio compila solo con su backend **nulo** (los demás con `MA_NO_*`) y su hilo de
+dispositivo. El único cambio (`external/miniaudio.h`, marcado `SAGUI`): `ma_device_write__null`, que antes descartaba los cuadros, los
+entrega a `sgr_audio_saida` (`saguios_janela.c`), que convierte float a 16 bits con recorte y llama a `audio_escrever` (bloquea hasta
+que cabe: da el ritmo real). La tarjeta se abre con la primera escritura y se cierra al cerrar el dispositivo; sin tarjeta, el audio
+se tira. Además `-DMA_NO_THREAD_PRIORITY` (la capa pthread de SaguiOS no tiene prioridades) y un `wchar.h` mínimo.
+No se usó un *custom backend*: no existe en la miniaudio 0.11 que trae raylib 5.5.
+
+**Compilación.** `userland/terceros/raylib/raylib.mk`, incluido por el Makefile (`RAYLIB=0` lo deja fuera; sin GPL no hace falta
+quitarlo, zlib es compatible). `build/raylib/libraylib.a` (rcore, rshapes, rtextures, rtext, rmodels, raudio, utils; C puro con x87 y
+`-DNDEBUG`) y cada ejemplo oficial (sin tocar, en `ejemplos/`) como programa `/apps/bin/rl_<nombre>` de unos 700 KB a 1 MB; los
+recursos (el logo y las fuentes de mapa de bits del propio raylib) van a `/apps/raylib/resources` (partición de apps, D324).
+Ejemplos: `core_basic_window`, `shapes_basic_shapes`, `textures_logo_raylib`, `text_raylib_fonts`, `core_3d_camera_first_person`,
+`models_geometric_shapes`, `audio_raw_stream`, `core_input_mouse`. No hay `models_cube` en raylib 5.5: se sustituyó por la cámara en
+primera persona y las formas geométricas.
+
+**Prueba.** `tests/h635_raylib.py` (en QEMU, software): cada ejemplo arranca con la plataforma SAGUIOS, dibuja (comprobación de píxeles
+de la captura), sale con Esc con código 0 y `Window closed successfully` y sin excepción ni falta de página; el teclado mueve la cámara;
+el ratón mueve el círculo y los clics cambian su color; el audio de `audio_raw_stream` llega al WAV que graba QEMU (HDA).
+
+**Pendiente.** Mandos (`mandos.c`), `SetWindowSize/Position`, más ejemplos y entrada en el menú Inicio > Juegos con ayuda en
+los tres idiomas, las herramientas hechas con raylib/raygui que sean libres (revisar la licencia de cada una), `DrawMeshInstanced` y
+VAO en la SaguiGL (hoy no anuncia `GL_OES_vertex_array_object` ni `GL_EXT_instanced_arrays`: ver abajo), y medir con la GPU de
+Carrizo/Intel cuando 3D vaya por la GPU.
+
+**Lo que necesita la SaguiGL (sin tocarla):** (1) `GL_OES_vertex_array_object` (rlgl lo usa si existe y ahorra reenlazar los atributos
+en cada dibujo); (2) `GL_EXT_instanced_arrays` (`DrawMeshInstanced`, `rlDrawVertexArrayInstanced`); (3) tipos `PFN...` de esas
+extensiones en `gl2ext.h`; (4) `GL_OES_vertex_half_float` y `GL_OES_texture_float` (raylib los consulta para mallas y texturas de
+coma flotante; sin ellas avisa y no las usa).
+
+**Revisión «se ve raro» de `models_geometric_shapes` (2026-12-08).** No hay fallo de profundidad en la plataforma ni en SaguiGL: el
+contexto tiene Z de 24 bits, rlgl activa `GL_DEPTH_TEST` con `LEQUAL`, y las líneas respetan la profundidad
+(`tests/sgl/es20_zlineas.c`, en el anfitrión: una línea detrás de un cuadrado sólido no se ve y la de delante sí, con el near 0,01 y el
+far 1000 de raylib). Las líneas de la rejilla que se ven sobre el cubo rojo son correctas: la rejilla está en y = 0, el cubo llega a
+y = -2,5, y la parte de la rejilla delante del cubo se proyecta sobre su mitad inferior (el suelo no es opaco: no se dibuja).
+Lo que **sí** falta son las aristas DARKBLUE del `DrawCylinderWires` del tronco azul (y parte de las rosas del cono): son líneas
+exactamente sobre el plano del sólido y SaguiGL da a la línea una Z constante a lo ancho (el sólido varía, sobre todo en caras casi
+de canto), así que con `LEQUAL` filas enteras de píxeles quedan detrás (z-fighting: en el caso mínimo se pierde cerca del 75 % de
+los píxeles de las líneas). **Pendiente de SaguiGL** (no se toca aquí): que `linha()` de `sgl2_desenho.c` calcule la Z de cada píxel con el plano del
+polígono que la contiene o aplique un sesgo por pendiente a las líneas; el caso reproduce con `h635_raylib.py zlineas` (hoy informa
+«PENDIENTE aristas coplanares (se pierden)» sin fallar).
+
+### D639, ampliación (fase 2, 2026-12-08, misma rama)
+
+**Menú y ayuda.** Inicio > Programación > «raylib: ejemplos» (`/apps/bin/raylib`, el lanzador `plataforma/lanzador_raylib.c`: una ventana
+con un botón por ejemplo; Esc cierra cada uno; `--lista` imprime los nombres) e Inicio > Multimedia > «rFXGen (efectos de sonido)».
+Icono propio `arte_mini_raylib` (el cuadrado negro del logo con una «r»), traducciones en `idiomas/en` y `idiomas/pt_BR`
+(`kernel.po` y la plantilla) y ayuda en los tres idiomas (`rootfs/ayuda/raylib.md`, `raylib_EN.md`, `raylib_PT.md`).
+
+**SaguiGL 2.0 (solo `userland/libsgl/sgl2*` y `gl2ext.h`).**
+- `GL_OES_vertex_array_object`: `glGenVertexArraysOES`, `glBindVertexArrayOES`, `glDeleteVertexArraysOES`, `glIsVertexArrayOES`. Un VAO guarda
+  los atributos y el búfer de índices; el VAO ligado vive en el contexto (`at`, `buf_elem`) y al cambiar se copia el estado, así que ni el
+  dibujo por la CPU ni el de la GPU (`sgl2_at_preparar`) cambian. Borrar un búfer limpia también los VAO que lo usaban.
+- `GL_EXT_instanced_arrays`: `glVertexAttribDivisorEXT`, `glDrawArraysInstancedEXT`, `glDrawElementsInstancedEXT`. Cada instancia es un dibujo
+  (`inst_atual`) y un atributo con divisor lee el elemento `instancia / divisor` (`atrib_ler`); mientras haya divisores el dibujo no va a la GPU
+  (que no los conoce) y sigue por la CPU. Se anuncian en `GL_EXTENSIONS`, `eglGetProcAddress` las conoce y los tipos `PFN...` están en
+  `gl2ext.h`, así que `rlgl.h` ya no necesita su apaño (solo dos constantes de OES). rlgl pasa a usar VAO y `DrawMeshInstanced`.
+- Prueba: `tests/sgl/es20_vao_inst.c` (11 comprobaciones, en el anfitrión): VAO desligado = sin atributos, atributos e índices dentro del VAO,
+  tres instancias por `DrawElementsInstanced`, divisor 2 en `DrawArraysInstanced`, borrado.
+- **Aristas coplanares (`GL_LINES` sobre un sólido): no se cambia, y se explica.** El caso mínimo `tests/sgl/es20_zlineas.c` (ahora con lectura
+  correcta del búfer: la primera versión contaba píxeles de la imagen anterior y daba 0) muestra que con `LEQUAL` se ven 26 de unos 115 píxeles de
+  líneas puestas exactamente en el plano de un cuadrado casi de canto. La causa es la que se espera de una línea de ancho 1: su Z es la del eje de
+  la línea (constante a lo ancho) y la del sólido cambia dentro del propio píxel, así que según el desplazamiento del centro del píxel respecto
+  al eje la línea queda delante o detrás por el valor mínimo de la Z. Es lo que da la especificación (la Z de una línea se interpola a lo largo
+  de ella y nada garantiza el mismo valor que el polígono) y lo que hacen los rasterizadores por software conocidos (la línea ancha se trocea en
+  dos triángulos de Z constante a lo ancho); lo normal es que la aplicación use `glPolygonOffset` (que ES 2.0 no aplica a líneas) o dibuje las
+  aristas con la Z desplazada. Un sesgo fijo en SaguiGL taparía líneas legítimas cerca de las esquinas y cambiaría las sumas de conformidad
+  (h101, h475), así que no se hace. Es el motivo de las aristas que faltan en el `DrawCylinderWires` de `models_geometric_shapes`.
+
+**Ejemplos nuevos (22 en total, más el de raygui).** `shapes_colors_palette`, `shapes_bouncing_ball`, `core_2d_camera`, `core_input_keys`, `core_window_letterbox`
+(redimensionable, con FBO), `text_format_text`, `textures_image_generation`, `models_mesh_generation`, `models_rlgl_solar_system`,
+`shaders_basic_lighting` y `shaders_eratosthenes` (GLSL ES 1.00 de `resources/shaders/glsl100`), `shaders_mesh_instancing` (instanciado de verdad),
+`audio_sound_loading` (WAV y OGG) y `audio_music_stream` (MP3), más el `controls_test_suite` de raygui. **Solo se llevan recursos CC0** (sonidos de
+raysan5 y emegeme, `LICENSE-audio-CC0.md`; sombreadores del propio raylib): se descartaron `scarfy` y `fudesumi` (CC-BY-NC), `wabbit_alpha`, `cat`,
+`space.png` y `parrots` (licencia sin determinar) y `mini1111.xm` (licencia Mod Archive). `hypotf` (que la libc no trae) va débil en
+`plataforma/matematica_extra.c`.
+
+**raygui 4.0 (zlib)** en `userland/terceros/raylib/raygui/` (`raygui.h`, estilos y el ejemplo oficial, sin tocar).
+
+**Herramientas de raylib technologies / raysan5 y su licencia** (comprobada con la API de GitHub y el `LICENSE` de cada repositorio, 2026-12-08):
+
+| Herramienta | Licencia del código | ¿Portada? |
+| --- | --- | --- |
+| rFXGen (generador de efectos de sonido) | zlib | **sí**: `/apps/bin/rfxgen`, con `CUSTOM_MODAL_DIALOGS` (sin tinyfiledialogs); guarda y abre en `$HOME` |
+| rGuiStyler (editor de estilos de raygui) | zlib | no, todavía: trae diálogos de ficheros y recursos propios; candidata |
+| rGuiLayout (editor de interfaces de raygui) | zlib | no, todavía; candidata |
+| rIconPacker (empaquetador de iconos) | zlib | no, todavía; candidata |
+| rTexPacker, rTexViewer, rResPacker | sin repositorio público de fuentes (herramientas de venta de raylib technologies) | **no se portan** |
+Las que son zlib se pueden portar el día que haga falta; hay que revisar también las bibliotecas y recursos (fuentes, estilos, iconos) que traiga cada una.
+
+**Pruebas (h635 ampliada).** `ejemplos2` (13 ejemplos con colores y variedad de colores, y el lanzador), `pantalla` (F11: la ventana pasa a pantalla
+completa, el contexto la sigue y el texto conserva su tamaño; y el redimensionado con `core_window_letterbox`: las barras negras crecen),
+`teclado2` (flecha mantenida mueve la pelota), `sonido2` (Espacio toca un WAV; el MP3 suena), `rfxgen`, `vao` y `menu`.
+
+**Fallos que salieron al probar (y su arreglo).**
+- La lista de `GL_EXTENSIONS` de SaguiGL acababa sin espacio y raylib, que la parte por los espacios, perdía **la última** extensión (antes
+  `GL_OES_packed_depth_stencil`, que nadie notó; ahora habría sido el instanciado): se añade el espacio final, como hace Mesa. Sin ello rlgl
+  llamaba a `glDrawArraysInstanced` nulo y el ejemplo de instanciado caía con un fallo de página.
+- Al **salir de la pantalla completa** de una ventana redimensionable el proceso caía (fallo de página al escribir): la superficie EGL solo
+  adopta el búfer nuevo de la ventana en `eglQuerySurface`/`eglSwapBuffers`, y el primer dibujo tras el cambio usaba el tamaño y el puntero
+  viejos. `rcore_saguios.c` pide `EGL_WIDTH` en cuanto llega el tamaño nuevo (el idioma normal de EGL).
+- Un **clic más corto que un cuadro** (la pulsación y la suelta llegaban juntas en el mismo sondeo) se perdía: ahora la suelta se aplaza al
+  cuadro siguiente. Con QEMU en software, un cuadro dura más que el clic de la prueba; en una máquina lenta pasaba igual.
+- Una ventana de tamaño fijo en pantalla completa (F11) **se amplía** (el sistema escala su búfer; el texto pasa de 1956 a 3852 píxeles); la
+  redimensionable (`core_window_letterbox`, `FLAG_WINDOW_RESIZABLE`) cambia de tamaño de verdad: el juego de 640x480 llena los 1024x768 sin
+  barras negras (antes 90036 píxeles negros, ahora 72).
+
+**Resultados de la fase 2 (QEMU, software).** h635 completa: fuentes, ejemplos, teclado, raton, sonido, zlineas, vao (14 comprobaciones),
+menu, ejemplos2 (12 ejemplos + lanzador), pantalla, teclado2, sonido2 (WAV con el pico de 16682 y MP3 con 22526 en el WAV de QEMU) y rfxgen
+(pico 8644 al pulsar «Pickup/Coin»). h101 y h475 (sumas de conformidad de SaguiGL) sin cambios; h315, h455, h540 y h363 (menú, idiomas y ayuda) bien.
+El instanciado dibuja 10000 cubos a 1 FPS por la CPU. **Pendiente**: aristas coplanares de líneas (SaguiGL), rGuiStyler/rGuiLayout/rIconPacker,
+mandos y táctil, SetWindowSize/Position, y medir con la GPU cuando el 3D vaya por ella.

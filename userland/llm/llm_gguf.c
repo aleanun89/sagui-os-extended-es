@@ -283,6 +283,15 @@ bool gguf_arr_u32(const gguf_t *g, const char *nome, uint64_t i, uint32_t *v)
     return ok;
 }
 
+/* Elemento i de un vector de float32 (D616). El lector ya comprobó que el vector cabe en la cabecera. */
+bool gguf_arr_f32(const gguf_t *g, const char *nome, uint64_t i, float *v)
+{
+    const gguf_kv_t *kv = gguf_kv(g, nome);
+    if (!kv || kv->tipo != GGUF_ARRAY || kv->arr_tipo != GGUF_FLOAT32 || i >= kv->arr_n) return false;
+    llm_memcpy(v, kv->dados + i * 4u, 4);
+    return true;
+}
+
 /* El siguiente texto de un vector, sin pasar de «fim» (el final real de la cabecera). NULL si no cabe. */
 const uint8_t *gguf_arr_texto(const uint8_t *p, const uint8_t *fim, llm_texto_t *t)
 {

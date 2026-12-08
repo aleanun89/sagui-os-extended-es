@@ -102,6 +102,9 @@ Some verifiable details:
   INIT-SIPI sequence in `kernel/nucleo/smp.c` and the trampoline `kernel/arch/ap_trampolim.asm`: each one starts in real
   mode and repeats the switch to protected mode in miniature (assembly annex).
 - Background services are managed by the supervisor `kernel/nucleo/supervisor.c` (decision D216).
+- **Testing a kernel without risking the disk** (decisions **D392** and **D439**). `arranque probar KERNEL` copies a kernel to
+  a free slot on the disk and marks it "boot once"; stage 2 (or the UEFI loader) **clears the mark before loading it**. If
+  the new kernel hangs, the next reboot goes back to the normal one. It is the idea of `grub-reboot`.
 
 ![SaguiOS boot chain: firmware, stage 1, stage 2, kernel, ramdisk and root](img/arranque.png)
 
@@ -126,6 +129,8 @@ Some verifiable details:
 3. Type `df` to see which file systems are mounted and where. The root `/` should be `ext2` on `SAGUI-RAIZ` if you
    booted from disk.
 4. Type `servicios` to see the services the supervisor started.
+5. As administrator, type `arranque estado`: it shows the kernel and ramdisk on the disk, the test slot (D392) and which
+   kernel was used for this boot.
 
 ![Visor de registros with the kernel boot stages](img/cap-visorlogs.png)
 
@@ -151,7 +156,8 @@ which one the 100 Hz clock is set and at which one the processes get their 20 ms
 ## 5. Answers
 
 1. Because `0x7C00` is the address the firmware uses by convention: the firmware does not know the file system and can
-   only copy a sector. The code in the sector is the one that knows how to read more.
+   only copy a sector. The code in the sector is the one that knows how to read more. Also, the CPU only executes instructions that are in memory:
+   the disk is not memory, so the firmware must first bring the sector into RAM.
 2. In real mode, bit 20 of the address is forced to zero for compatibility with the 8086, so addresses above 1 MB
    "wrap around". Without A20, the kernel cannot occupy high memory.
 3. Because 512 bytes are not enough to understand a file system. The header (LBA 1) says where each part is, and stage 2

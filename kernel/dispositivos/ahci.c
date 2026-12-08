@@ -46,6 +46,8 @@
 #include "portas.h"
 #include "texto.h"
 #include "info_hardware.h"
+#include "giro.h"
+#include "trava.h"
 
 /* Registros del HBA (capítulo 3 de la especificación AHCI). */
 #define HBA_CAP   0x00   /* capacidades */
@@ -168,26 +170,8 @@ static inline uint64_t ahci_tsc(void)
     return ((uint64_t)hi << 32) | lo;
 }
 
-typedef struct { uint64_t fim; uint32_t voltas; } prazo_t;
-
-static prazo_t prazo_ms(uint32_t ms)
-{
-    prazo_t p = { 0, 0 };
-    uint32_t khz = hw_tsc_khz();
-    if (khz) p.fim = ahci_tsc() + (uint64_t)khz * ms;
-    else p.voltas = ms * 1000u;
-    return p;
-}
-
-/* true cuando el plazo ha vencido; si no, hace una pausa corta. */
-static bool prazo_vencido(prazo_t *p)
-{
-    porta_pausa();
-    if (p->fim) return ahci_tsc() >= p->fim;
-    if (!p->voltas) return true;
-    p->voltas--;
-    return false;
-}
+/* prazo_t, prazo_ms y prazo_vencido: los de prazo.h (la misma lógica, que salió de aquí, D199;
+ * D614: giro.h los incluye). */
 
 /* El FIS de registro del disco al host (tipo 0x34). Se busca en las ocho
  * posiciones del área de recepción: el ICH9 y el QEMU lo ponen en la misma
@@ -280,6 +264,34 @@ static int transferidos(ahci_ctl_t *c, int porta, const ata_comando_t *cmd, uint
     return (int)n;
 }
 
+/* D614: el AHCI esperaba girando sin soltar nunca la CPU: nadie más podía entrar mientras tanto.
+ * Ahora la espera puede dormir un tic (giro.h), y otro proceso podría entrar en medio de una orden
+ * (la ranura 0 de cada puerto y el búfer del controlador son de una orden cada vez): las entradas
+ * de la capa de discos toman trava_ahci. Sin él tomado (el arranque, una IRQ), no se duerme. */
+static void ahci_roubada(void);
+static trava_t trava_ahci = { .ao_roubar = ahci_roubada };
+static giro_t giro_ahci;
+
+/* El dueño de trava_ahci murió durmiendo en medio de una orden (lo terminaron mientras esperaba):
+ * la orden puede seguir en marcha en la ranura 0. Antes de que otro la use, se espera a que acabe
+ * (1 s como mucho) y, si no, se recupera el puerto. */
+static void ahci_roubada(void)
+{
+    for (int i = 0; i < qtd_ctls; i++) {
+        ahci_ctl_t *c = &ctls[i];
+        if (!c->ok) continue;
+        for (int p = 0; p < c->portas && p < AHCI_MAX_PORTAS; p++) {
+            if (!c->porta[p].ocupada || !(reg(c, p, P_CI) & 1)) continue;
+            prazo_t pz = prazo_ms(1000);
+            while ((reg(c, p, P_CI) & 1) && !prazo_vencido(&pz)) ;
+            if (reg(c, p, P_CI) & 1) {
+                klog("[AHCI] puerto %d: la orden de un proceso terminado no acaba: se recupera el puerto\n", p);
+                recuperar_porta(c, p);
+            }
+        }
+    }
+}
+
 /* Manda un comando al disco y espera a que termine. Devuelve los bytes transferidos
  * (>= 0), -1 si falla o -2 si el dispositivo dijo ERR (el error en c->porta[].erro). */
 static int executar_espera(ahci_ctl_t *c, int porta, const ata_comando_t *cmd, uint32_t bytes, uint32_t espera)
@@ -310,6 +322,7 @@ static int executar_espera(ahci_ctl_t *c, int porta, const ata_comando_t *cmd, u
     reg_escreve(c, porta, P_CI, 1);
 
     prazo_t prazo = prazo_ms(espera);
+    bool dormir = giro_pode_dormir() && trava_ahci.dono == processo_atual() && trava_ahci.profundidade;
     for (;;) {
         uint32_t ci = reg(c, porta, P_CI);
         uint8_t *f = procurar_fis_d2h(c, porta);
@@ -346,6 +359,10 @@ static int executar_espera(ahci_ctl_t *c, int porta, const ata_comando_t *cmd, u
         }
         /* La pausa (puerto 0x80) va dentro: el QEMU procesa el DMA. */
         if (prazo_vencido(&prazo)) break;
+        /* D614: sin interrupción se gira; si el tic se atrasa, se duerme hasta él (giro.h): una
+         * copia grande al disco SATA ya no deja sin reloj, red ni interfaz al resto. El búfer y la
+         * ranura 0 los protege trava_ahci (ver arriba). */
+        if (dormir && giro_tic_atrasado(&giro_ahci)) giro_dormir(&giro_ahci, c);
     }
     klog("[AHCI] puerto %d: comando %x sin respuesta (tiempo agotado; TFD %x, SERR %x, IS %x, SSTS %x)\n",
          porta, cmd->comando, reg(c, porta, P_TFD), reg(c, porta, P_SERR), reg(c, porta, P_IS), reg(c, porta, P_SSTS));
@@ -376,7 +393,7 @@ static void copiar_texto_ata(char *dest, const uint16_t *id, int ini, int palavr
     dest[k] = 0;
 }
 
-static int ler_setores(disco_t *k, uint32_t lba, uint32_t n, void *buf)
+static int ler_setores_sem_trava(disco_t *k, uint32_t lba, uint32_t n, void *buf)
 {
     ahci_disco_t *a = k->dono;
     ahci_ctl_t *c = a->ctl;
@@ -394,7 +411,15 @@ static int ler_setores(disco_t *k, uint32_t lba, uint32_t n, void *buf)
     return 0;
 }
 
-static int escrever_setores(disco_t *k, uint32_t lba, uint32_t n, const void *buf)
+static int ler_setores(disco_t *k, uint32_t lba, uint32_t n, void *buf)
+{
+    trava_pegar(&trava_ahci);
+    int r = ler_setores_sem_trava(k, lba, n, buf);
+    trava_soltar(&trava_ahci);
+    return r;
+}
+
+static int escrever_setores_sem_trava(disco_t *k, uint32_t lba, uint32_t n, const void *buf)
 {
     ahci_disco_t *a = k->dono;
     ahci_ctl_t *c = a->ctl;
@@ -415,10 +440,18 @@ static int escrever_setores(disco_t *k, uint32_t lba, uint32_t n, const void *bu
     return executar_espera(c, a->porta, &f, 0, ESPERA_LARGA) < 0 ? -1 : 0;
 }
 
+static int escrever_setores(disco_t *k, uint32_t lba, uint32_t n, const void *buf)
+{
+    trava_pegar(&trava_ahci);
+    int r = escrever_setores_sem_trava(k, lba, n, buf);
+    trava_soltar(&trava_ahci);
+    return r;
+}
+
 /* TRIM (D179): DATA SET MANAGEMENT con la lista de rangos por DMA. Cada entrada
  * son 8 bytes: LBA de 48 bits y cuántos sectores (hasta 65535). Un bloque de 512
  * bytes lleva 64 entradas; se manda un bloque cada vez. */
-static int descartar_setores(disco_t *k, uint32_t lba, uint32_t n)
+static int descartar_setores_sem_trava(disco_t *k, uint32_t lba, uint32_t n)
 {
     ahci_disco_t *a = k->dono;
     ahci_ctl_t *c = a->ctl;
@@ -437,6 +470,14 @@ static int descartar_setores(disco_t *k, uint32_t lba, uint32_t n)
         if (executar_espera(c, a->porta, &cmd, TAM_SETOR, ESPERA_LARGA) < 0) return -1;
     }
     return 0;
+}
+
+static int descartar_setores(disco_t *k, uint32_t lba, uint32_t n)
+{
+    trava_pegar(&trava_ahci);
+    int r = descartar_setores_sem_trava(k, lba, n);
+    trava_soltar(&trava_ahci);
+    return r;
 }
 
 /* ------------------------------------------------------------- arranque */
@@ -587,7 +628,7 @@ static void recuperar_leve(ahci_ctl_t *c, int p)
 /* D207: un paquete ATAPI. Con DMA si el lector lo admite (features bit 0); si no, por
  * PIO con el límite de bytes por bloque en LBA mid/high. Los datos pasan por el búfer
  * de DMA del controlador (32 KB). */
-static int sata_pacote(atapi_t *a, const uint8_t *cdb, void *buf, uint32_t bytes, uint32_t espera_ms)
+static int sata_pacote_sem_trava(atapi_t *a, const uint8_t *cdb, void *buf, uint32_t bytes, uint32_t espera_ms)
 {
     ahci_ctl_t *c = a->transporte;
     int p = a->unidade;
@@ -600,6 +641,14 @@ static int sata_pacote(atapi_t *a, const uint8_t *cdb, void *buf, uint32_t bytes
         return ATAPI_FALHA;
     }
     if (buf && r) memcpy(buf, c->buffer, (uint32_t)r);
+    return r;
+}
+
+static int sata_pacote(atapi_t *a, const uint8_t *cdb, void *buf, uint32_t bytes, uint32_t espera_ms)
+{
+    trava_pegar(&trava_ahci);
+    int r = sata_pacote_sem_trava(a, cdb, buf, bytes, espera_ms);
+    trava_soltar(&trava_ahci);
     return r;
 }
 

@@ -27,7 +27,7 @@ def esperado_rootfs():
 
 
 def main():
-    img = imagem_de_teste("sgfs")
+    img = imagem_de_teste("sgfs", clasica=True)   # D379: el ramdisk de siempre, no la raíz en disco
     with Maquina("h08", "ide", imagem=img) as m:
         m.esperar_serial("[TESTE] sgfs ", 60)
         serial = m.serial().replace("\r", "")

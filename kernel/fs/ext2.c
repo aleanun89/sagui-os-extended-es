@@ -25,8 +25,10 @@
  *     alargar el último extent), descriptores de 64 bytes, flex_bg, grupos sin
  *     inicializar (BLOCK_UNINIT/INODE_UNINIT) y las sumas CRC32c de metadata_csum
  *     (superbloque, descriptores, mapas de bits, inodos, extents y carpetas) o la CRC16
- *     de uninit_bg. Las carpetas con índice htree que se modifican pierden el índice de
- *     forma válida (sus bloques del índice pasan a ser bloques de entradas vacíos).
+ *     de uninit_bg. Las carpetas con índice htree conservan el índice al añadir y quitar
+ *     entradas (D622: hash half_md4/tea/legacy, hojas que se parten, nodos que se parten o
+ *     ganan un nivel, sumas dx_tail); solo con casos que no sabe (tres niveles, hash raro)
+ *     el índice se quita de forma válida (sus bloques pasan a ser bloques de entradas vacíos).
  *   - Lo que no se conoce (inline_data, cifrado, casefold, bigalloc, cuotas...) deja el
  *     volumen en solo lectura con el nombre de la característica.
  * Los nombres se graban en UTF-8 (como Linux) y se muestran en Latin-1 (D027). */
@@ -38,6 +40,7 @@
 #include "texto.h"
 #include "crc32c.h"
 #include "jbd2.h"
+#include "trim_fs.h"
 
 /* Características (superbloque). */
 #define COMPAT_DIARIO        0x0004
@@ -120,6 +123,7 @@
 #define TB_OUTRO   0
 #define TB_PASTA   1
 #define TB_EXTENT  2
+#define TB_DX      3                /* raíz o nodo del índice htree: su suma lleva la cola dx_tail (D622) */
 
 /* Marcas por grupo. */
 #define GR_DESCR   0x01             /* el descriptor cambió: recalcular su suma */
@@ -302,6 +306,15 @@ static void selar_bloco(e2_t *v, int i)
     uint8_t *b = v->cache[i].dados;
     if (v->cache[i].tipo == TB_PASTA) {
         if (tem_cauda(v, b)) st32(b + v->bloco - 4, crc32c(v->cache[i].semente, b, v->bloco - 12));
+    } else if (v->cache[i].tipo == TB_DX) {
+        /* Raíz (con "." de 12 bytes) o nodo (entrada falsa de todo el bloque); los límites ya se comprobaron al montarla */
+        uint32_t o = le16(b + 4) == 12 ? 0x20 : 8, lim = le16(b + o), cnt = le16(b + o + 2);
+        if (cnt <= lim && o + lim * 8 + 8 <= v->bloco) {
+            uint8_t *t = b + o + lim * 8, zero[4] = { 0, 0, 0, 0 };
+            uint32_t c = crc32c(v->cache[i].semente, b, o + cnt * 8);
+            c = crc32c(c, t, 4);
+            st32(t + 4, crc32c(c, zero, 4));
+        }
     } else if (v->cache[i].tipo == TB_EXTENT) {
         uint32_t o = ext_cauda_off(v, b);
         if (o && le16(b) == EXT_MAGIA) st32(b + o, crc32c(v->cache[i].semente, b, o));
@@ -1574,6 +1587,315 @@ static int desindexar(e2_t *v, inode_t *dir)
     return 0;
 }
 
+/* ------------------------------------------------------------ htree (D622)
+ *
+ * El índice de las carpetas grandes (dir_index): el bloque 0 es la raíz (tras "." y ".."), con
+ * hasta ~500 entradas (hash, bloque); con un nivel más, cada una apunta a un nodo con otras ~500; las
+ * hojas son bloques de carpeta normales con sus entradas SIN orden. Hash half_md4, tea o el viejo, con
+ * la semilla del superbloque, como lo definen el formato de ext3 y e2fsprogs. Añadir una entrada va a
+ * la hoja que toca; si no cabe se parte la hoja por la mediana de sus hashes (y, si el nodo está lleno,
+ * se parte el nodo o se añade un nivel). Lo que no se sabe hacer (tres niveles, hash raro, bloque
+ * extraño) devuelve 1 y el llamador quita el índice como antes (desindexar). Quitar una entrada no
+ * toca el índice. */
+
+static uint32_t rol32(uint32_t x, int s) { return (x << s) | (x >> (32 - s)); }
+
+static void dx_str2buf(const uint8_t *msg, int len, uint32_t *buf, int num, bool sem_sinal)
+{
+    uint32_t pad = (uint32_t)len | ((uint32_t)len << 8), val;
+    pad |= pad << 16;
+    val = pad;
+    if (len > num * 4) len = num * 4;
+    for (int i = 0; i < len; i++) {
+        if (i % 4 == 0) val = pad;
+        int c = sem_sinal ? (int)(uint8_t)msg[i] : (int)(int8_t)msg[i];
+        val = (uint32_t)c + (val << 8);
+        if (i % 4 == 3) { *buf++ = val; val = pad; num--; }
+    }
+    if (--num >= 0) *buf++ = val;
+    while (--num >= 0) *buf++ = pad;
+}
+
+static void dx_md4(uint32_t buf[4], const uint32_t in[8])
+{
+    uint32_t a = buf[0], b = buf[1], c = buf[2], d = buf[3];
+#define DXF(x, y, z) ((z) ^ ((x) & ((y) ^ (z))))
+#define DXG(x, y, z) (((x) & (y)) + (((x) ^ (y)) & (z)))
+#define DXH(x, y, z) ((x) ^ (y) ^ (z))
+#define DXR(f, a, b, c, d, x, s) (a += f(b, c, d) + (x), a = rol32(a, s))
+    const uint32_t K2 = 0x5A827999u, K3 = 0x6ED9EBA1u;
+    DXR(DXF, a, b, c, d, in[0], 3);  DXR(DXF, d, a, b, c, in[1], 7);  DXR(DXF, c, d, a, b, in[2], 11); DXR(DXF, b, c, d, a, in[3], 19);
+    DXR(DXF, a, b, c, d, in[4], 3);  DXR(DXF, d, a, b, c, in[5], 7);  DXR(DXF, c, d, a, b, in[6], 11); DXR(DXF, b, c, d, a, in[7], 19);
+    DXR(DXG, a, b, c, d, in[1] + K2, 3);  DXR(DXG, d, a, b, c, in[3] + K2, 5);  DXR(DXG, c, d, a, b, in[5] + K2, 9);  DXR(DXG, b, c, d, a, in[7] + K2, 13);
+    DXR(DXG, a, b, c, d, in[0] + K2, 3);  DXR(DXG, d, a, b, c, in[2] + K2, 5);  DXR(DXG, c, d, a, b, in[4] + K2, 9);  DXR(DXG, b, c, d, a, in[6] + K2, 13);
+    DXR(DXH, a, b, c, d, in[3] + K3, 3);  DXR(DXH, d, a, b, c, in[7] + K3, 9);  DXR(DXH, c, d, a, b, in[2] + K3, 11); DXR(DXH, b, c, d, a, in[6] + K3, 15);
+    DXR(DXH, a, b, c, d, in[1] + K3, 3);  DXR(DXH, d, a, b, c, in[5] + K3, 9);  DXR(DXH, c, d, a, b, in[0] + K3, 11); DXR(DXH, b, c, d, a, in[4] + K3, 15);
+#undef DXF
+#undef DXG
+#undef DXH
+#undef DXR
+    buf[0] += a; buf[1] += b; buf[2] += c; buf[3] += d;
+}
+
+static void dx_tea(uint32_t buf[4], const uint32_t in[4])
+{
+    uint32_t sum = 0, b0 = buf[0], b1 = buf[1], a = in[0], b = in[1], c = in[2], d = in[3];
+    for (int n = 16; n > 0; n--) {
+        sum += 0x9E3779B9u;
+        b0 += ((b1 << 4) + a) ^ (b1 + sum) ^ ((b1 >> 5) + b);
+        b1 += ((b0 << 4) + c) ^ (b0 + sum) ^ ((b0 >> 5) + d);
+    }
+    buf[0] += b0; buf[1] += b1;
+}
+
+/* El hash de un nombre (con el bit bajo a cero); false si la versión del hash no se conoce. */
+static bool dx_hash(e2_t *v, uint32_t versao, const uint8_t *nome, uint32_t nl, uint32_t *saida)
+{
+    if (versao <= 2 && (le32(v->sb + 0x160) & 2)) versao += 3;   /* s_flags: hash sin signo */
+    if (versao > 5) return false;
+    bool us = versao >= 3;
+    uint32_t buf[4] = { 0x67452301u, 0xefcdab89u, 0x98badcfeu, 0x10325476u }, in[8], h = 0;
+    const uint8_t *sem = v->sb + 0xEC;
+    if (le32(sem) | le32(sem + 4) | le32(sem + 8) | le32(sem + 12))
+        for (int k = 0; k < 4; k++) buf[k] = le32(sem + 4 * k);
+    switch (versao % 3) {
+    case 0: {
+        uint32_t h0 = 0x12a3fe2du, h1 = 0x37abe8f9u;
+        for (uint32_t i = 0; i < nl; i++) {
+            int c = us ? (int)(uint8_t)nome[i] : (int)(int8_t)nome[i];
+            uint32_t x = h1 + (h0 ^ (uint32_t)(c * 7152373));
+            if (x & 0x80000000u) x -= 0x7fffffffu;
+            h1 = h0; h0 = x;
+        }
+        h = h0 << 1;
+        break;
+    }
+    case 1:
+        for (const uint8_t *p = nome; p < nome + nl; p += 32) { dx_str2buf(p, (int)(nl - (uint32_t)(p - nome)), in, 8, us); dx_md4(buf, in); }
+        h = buf[1];
+        break;
+    default:
+        for (const uint8_t *p = nome; p < nome + nl; p += 16) { dx_str2buf(p, (int)(nl - (uint32_t)(p - nome)), in, 4, us); dx_tea(buf, in); }
+        h = buf[0];
+        break;
+    }
+    h &= ~1u;
+    if (h == 0xfffffffeu) h = 0xfffffffcu;
+    *saida = h;
+    return true;
+}
+
+typedef struct { uint32_t hash, off, len; } dx_ent_t;
+
+/* Copia un bloque de la carpeta a "dest"; 0 o error. */
+static int dx_copiar(e2_t *v, uint32_t fis, uint8_t *dest)
+{
+    uint8_t *x = bloco(v, fis);
+    if (!x) return ERRO_ACESSO;
+    memcpy(dest, x, v->bloco);
+    return 0;
+}
+
+/* Graba "src" en el bloque "fis" (caché) con el tipo para su suma. */
+static int dx_gravar(e2_t *v, uint32_t fis, const uint8_t *src, uint8_t tipo, uint32_t sem)
+{
+    uint8_t *x = bloco(v, fis);
+    if (!x) return ERRO_ACESSO;
+    memcpy(x, src, v->bloco);
+    sujar_t(v, fis, tipo, sem);
+    return 0;
+}
+
+/* Un bloque nuevo al final de la carpeta: devuelve su bloque físico (0 = error) y su número lógico. */
+static uint32_t dx_bloco_novo(e2_t *v, inode_t *dir, uint32_t *lb)
+{
+    uint32_t n = I_TAM(dir) / v->bloco;
+    bool novo;
+    uint32_t fis = mapear(v, dir, n, true, &novo);
+    if (!fis) return 0;
+    if (!bloco_novo(v, fis)) return 0;
+    st32(dir->b + 4, (n + 1) * v->bloco);
+    *lb = n;
+    return fis;
+}
+
+/* Las entradas de un nodo del índice: "base" = b + 0x20 (raíz) o b + 8. Busca la última con hash <= h. */
+static uint32_t dx_achar(const uint8_t *base, uint32_t count, uint32_t h)
+{
+    uint32_t k = 0;
+    for (uint32_t m = 1; m < count; m++) {
+        if (le32(base + 8 * m) > h) break;
+        k = m;
+    }
+    return k;
+}
+
+static void dx_empacotar(e2_t *v, uint8_t *dst, const uint8_t *src, const dx_ent_t *e, uint32_t n)
+{
+    uint32_t d = 0, ult = 0;
+    memset(dst, 0, v->bloco);
+    for (uint32_t i = 0; i < n; i++) {
+        memcpy(dst + d, src + e[i].off, e[i].len);
+        st16(dst + d + 4, e[i].len);
+        ult = d;
+        d += e[i].len;
+    }
+    st16(dst + ult + 4, v->bloco - cauda(v) - ult);
+    if (v->csum) por_cauda(v, dst);
+}
+
+/* Añade la entrada en una carpeta con índice. 0 = hecho; 1 = no se sabe (quitar el índice); <0 = error. */
+static int dx_adicionar(e2_t *v, inode_t *dir, const uint8_t *nome, uint32_t nl, uint32_t ino, uint8_t tipo)
+{
+    if (!v->tipo_dir) return 1;
+    const uint32_t bs = v->bloco, util = bs - cauda(v), cola = v->csum ? 8 : 0;
+    const uint32_t sem = semente_de(v, dir), precisa = (8 + nl + 3) & ~3u;
+    /* R raíz, N nodo, P1 y P2 borradores, L la hoja (con 512 bytes más para la entrada nueva) y la lista de entradas */
+    uint8_t *mem = kmalloc(5 * bs + 512 + (bs / 12 + 4) * sizeof(dx_ent_t));
+    if (!mem) return ERRO_SEM_MEMORIA;
+    uint8_t *R = mem, *N = mem + bs, *P1 = mem + 2 * bs, *P2 = mem + 3 * bs, *L = mem + 4 * bs;
+    dx_ent_t *ent = (dx_ent_t *)(mem + 5 * bs + 512);
+    int ret = 1;
+
+    for (int tentativa = 0; tentativa < 4; tentativa++) {
+        uint32_t fis0 = mapear(v, dir, 0, false, NULL);
+        if (!fis0) { ret = v->erro ? ERRO_ACESSO : 1; break; }
+        if ((ret = dx_copiar(v, fis0, R)) < 0) break;
+        ret = 1;
+        /* La raíz: "." (12), ".." hasta el final, y la información del índice. */
+        if (le16(R + 4) != 12 || le16(R + 16) != bs - 12 || R[0x1D] != 8 || R[0x1E] > 1) break;
+        uint32_t niveis = R[0x1E], hv = R[0x1C], rlim = le16(R + 0x20), rcnt = le16(R + 0x22);
+        if (!rcnt || rcnt > rlim || 0x20 + rlim * 8 + cola > bs) break;
+        uint32_t h;
+        if (!dx_hash(v, hv, nome, nl, &h)) break;
+        uint32_t kr = dx_achar(R + 0x20, rcnt, h), lb_no = 0, fis_no = 0, lb_folha, k = kr;
+        uint8_t *pai = R;
+        uint32_t poff = 0x20, pcnt = rcnt, plim = rlim, fis_pai = fis0;
+        lb_folha = le32(R + 0x24 + 8 * kr) & 0x0FFFFFFFu;
+        if (niveis == 1) {
+            lb_no = lb_folha;
+            fis_no = mapear(v, dir, lb_no, false, NULL);
+            if (!fis_no || (ret = dx_copiar(v, fis_no, N)) < 0) { ret = fis_no ? ret : 1; break; }
+            ret = 1;
+            uint32_t ncnt = le16(N + 10), nlim = le16(N + 8);
+            if (le32(N) != 0 || le16(N + 4) != bs || !ncnt || ncnt > nlim || 8 + nlim * 8 + cola > bs) break;
+            k = dx_achar(N + 8, ncnt, h);
+            lb_folha = le32(N + 12 + 8 * k) & 0x0FFFFFFFu;
+            pai = N; poff = 8; pcnt = ncnt; plim = nlim; fis_pai = fis_no;
+        }
+        uint32_t fis_f = mapear(v, dir, lb_folha, false, NULL);
+        if (!fis_f || lb_folha >= I_TAM(dir) / bs || (ret = dx_copiar(v, fis_f, L)) < 0) { ret = fis_f ? ret : 1; break; }
+        ret = 1;
+        if (v->csum && !tem_cauda(v, L)) break;
+        /* ¿Cabe en la hoja? Se reparte el hueco como en una carpeta lineal. */
+        bool coube = false, estragada = false;
+        for (uint32_t d = 0; d + 8 <= util; ) {
+            uint8_t *p = L + d;
+            uint32_t rec = le16(p + 4), eino = le32(p), enl = p[6];
+            if (rec < 8 || rec % 4 || d + rec > util) { estragada = true; break; }
+            uint32_t real = eino ? ((8 + enl + 3) & ~3u) : 0;
+            if (rec >= real && rec - real >= precisa) {
+                if (eino) { st16(p + 4, real); p += real; rec -= real; }
+                gravar_entrada(v, p, ino, rec, nome, nl, tipo);
+                coube = true;
+                break;
+            }
+            d += rec;
+        }
+        if (estragada) break;
+        if (coube) { ret = dx_gravar(v, fis_f, L, TB_PASTA, sem); break; }
+
+        /* No cabe: antes de partir la hoja tiene que haber sitio en su nodo. */
+        if (pcnt >= plim) {
+            uint32_t ln = (bs - 8 - cola) / 8;
+            if (niveis == 0) {   /* la raíz pasa su contenido a un nodo nuevo y apunta solo a él */
+                uint32_t lbn, fisn = dx_bloco_novo(v, dir, &lbn);
+                if (!fisn) { ret = v->erro ? ERRO_ACESSO : ERRO_SEM_MEMORIA; break; }
+                memset(P1, 0, bs);
+                st16(P1 + 4, (uint16_t)bs);
+                memcpy(P1 + 8, R + 0x20, rcnt * 8);
+                st16(P1 + 8, ln);
+                memset(R + 0x28, 0, rcnt * 8 - 8);
+                st16(R + 0x22, 1);
+                st32(R + 0x24, lbn);
+                R[0x1E] = 1;
+                if ((ret = dx_gravar(v, fisn, P1, TB_DX, sem)) < 0) break;
+                if ((ret = dx_gravar(v, fis0, R, TB_DX, sem)) < 0) break;
+                ret = 1;
+                continue;
+            }
+            /* con un nivel: partir el nodo en dos si la raíz tiene sitio */
+            if (rcnt >= rlim) break;
+            uint32_t m = pcnt / 2, lbn, fisn = dx_bloco_novo(v, dir, &lbn);
+            if (!fisn) { ret = v->erro ? ERRO_ACESSO : ERRO_SEM_MEMORIA; break; }
+            uint32_t chave = le32(N + 8 + 8 * m);
+            memset(P1, 0, bs);
+            st16(P1 + 4, (uint16_t)bs);
+            memcpy(P1 + 8, N + 8 + 8 * m, (pcnt - m) * 8);
+            st16(P1 + 8, ln); st16(P1 + 10, pcnt - m);
+            memset(N + 8 + 8 * m, 0, (pcnt - m) * 8);
+            st16(N + 10, m);
+            /* en la raíz, tras la entrada del nodo partido */
+            memmove(R + 0x20 + 8 * (kr + 2), R + 0x20 + 8 * (kr + 1), (rcnt - kr - 1) * 8);
+            st32(R + 0x20 + 8 * (kr + 1), chave);
+            st32(R + 0x24 + 8 * (kr + 1), lbn);
+            st16(R + 0x22, rcnt + 1);
+            if ((ret = dx_gravar(v, fisn, P1, TB_DX, sem)) < 0) break;
+            if ((ret = dx_gravar(v, fis_no, N, TB_DX, sem)) < 0) break;
+            if ((ret = dx_gravar(v, fis0, R, TB_DX, sem)) < 0) break;
+            ret = 1;
+            continue;
+        }
+
+        /* Partir la hoja por la mediana de los hashes: la entrada nueva va con las demás. */
+        uint32_t n = 0, total = 0;
+        for (uint32_t d = 0; d + 8 <= util; ) {
+            uint8_t *p = L + d;
+            uint32_t rec = le16(p + 4), eino = le32(p), enl = p[6];
+            if (rec < 8 || rec % 4 || d + rec > util) { estragada = true; break; }
+            if (eino) {
+                ent[n].off = d; ent[n].len = (8 + enl + 3) & ~3u;
+                if (!dx_hash(v, hv, p + 8, enl, &ent[n].hash)) { estragada = true; break; }
+                total += ent[n].len;
+                n++;
+            }
+            d += rec;
+        }
+        if (estragada || n < 2) break;
+        /* La entrada nueva se pone tras el bloque de la hoja (en L + bs) y entra en la lista como una más. */
+        memset(L + bs, 0, 264);
+        gravar_entrada(v, L + bs, ino, precisa, nome, nl, tipo);
+        ent[n].hash = h; ent[n].off = bs; ent[n].len = precisa;
+        total += precisa;
+        n++;
+        /* Orden estable por hash. */
+        for (uint32_t i = 1; i < n; i++) {
+            dx_ent_t t = ent[i];
+            uint32_t j = i;
+            while (j > 0 && ent[j - 1].hash > t.hash) { ent[j] = ent[j - 1]; j--; }
+            ent[j] = t;
+        }
+        uint32_t acc = 0, s = n - 1;
+        for (uint32_t i = 0; i < n; i++) { if (i >= 1 && acc >= total / 2) { s = i; break; } acc += ent[i].len; }
+        uint32_t chave = ent[s].hash | (ent[s].hash == ent[s - 1].hash ? 1u : 0u);
+        uint32_t lbn, fisn = dx_bloco_novo(v, dir, &lbn);
+        if (!fisn) { ret = v->erro ? ERRO_ACESSO : ERRO_SEM_MEMORIA; break; }
+        dx_empacotar(v, P1, L, ent, s);
+        dx_empacotar(v, P2, L, ent + s, n - s);
+        if ((ret = dx_gravar(v, fis_f, P1, TB_PASTA, sem)) < 0) break;
+        if ((ret = dx_gravar(v, fisn, P2, TB_PASTA, sem)) < 0) break;
+        /* El índice: la entrada nueva tras la de la hoja partida. */
+        memmove(pai + poff + 8 * (k + 2), pai + poff + 8 * (k + 1), (pcnt - k - 1) * 8);
+        st32(pai + poff + 8 * (k + 1), chave);
+        st32(pai + poff + 8 * (k + 1) + 4, lbn);
+        st16(pai + poff + 2, pcnt + 1);
+        ret = dx_gravar(v, fis_pai, pai, TB_DX, sem);
+        break;
+    }
+    kfree(mem);
+    return ret;
+}
+
 /* Añade una entrada en la carpeta "num_dir" (relee el inodo: puede haber cambiado). */
 static int dir_adicionar(e2_t *v, uint32_t num_dir, const char *nome_l1, uint32_t ino, uint8_t tipo)
 {
@@ -1583,6 +1905,14 @@ static int dir_adicionar(e2_t *v, uint32_t num_dir, const char *nome_l1, uint32_
     uint8_t nome[256];
     int nl = nome_para_disco(nome_l1, nome, 255);
     if (nl <= 0) return ERRO_INVALIDO;
+    if (I_FLAGS(&dir) & FL_INDICE) {   /* D622: se mantiene el índice; si no se sabe, se quita como antes */
+        r = dx_adicionar(v, &dir, nome, (uint32_t)nl, ino, tipo);
+        if (r < 0) return r;
+        if (r == 0) {
+            inode_tempos(v, &dir, false, true);
+            return inode_gravar(v, &dir);
+        }
+    }
     if ((r = desindexar(v, &dir)) < 0) return r;
     uint32_t sem = semente_de(v, &dir);
     uint32_t precisa = (8 + (uint32_t)nl + 3) & ~3u;
@@ -1634,8 +1964,7 @@ static int dir_remover(e2_t *v, uint32_t num_dir, const char *nome, uint32_t *in
     inode_t dir;
     int r = inode_ler(v, num_dir, &dir);
     if (r < 0) return r;
-    if ((r = desindexar(v, &dir)) < 0) return r;
-    dentrada_t e;
+    dentrada_t e;   /* D622: quitar una entrada no toca el índice htree (la hoja puede quedar vacía) */
     r = dir_buscar(v, &dir, nome, txt_tamanho(nome), &e);
     if (r < 0) return r;
     uint8_t *x = bloco(v, e.fis);
@@ -1716,9 +2045,21 @@ static bool modificavel(e2_t *v, const inode_t *i)
 /* Las escrituras de datos seguidas (un cp, por ejemplo) no graban los metadatos en
  * cada trozo: como mucho una vez por segundo y siempre al cerrar el archivo.
  * Los datos de bloques enteros ya fueron directo al disco. */
+/* Bloques sucios en la caché (la transacción abierta, con diario). */
+static uint32_t n_sujos(e2_t *v)
+{
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < v->ncache; i++) if (v->cache[i].valido && v->cache[i].sujo) n++;
+    return n;
+}
+
 static int terminar_dados(e2_t *v, int r)
 {
-    if (relogio_tiques() - v->ultima_gravacao >= TIQUES_POR_SEGUNDO) return terminar(v, r);
+    /* D622: con diario, una transacción que se llena A MITAD de una operación se confirma partida (el mapa de bloques
+     * con el bloque ya asignado y el inodo sin él: un bloque perdido tras un corte, que e2fsck -n no acepta). Se
+     * confirma en la frontera entre operaciones, con la mitad de la caché libre para la siguiente. */
+    if (relogio_tiques() - v->ultima_gravacao >= TIQUES_POR_SEGUNDO || (v->diario && n_sujos(v) >= CACHE_SUAVE / 2))
+        return terminar(v, r);
     if (v->erro) { if (r >= 0) r = v->erro; v->erro = 0; }
     return r;
 }
@@ -2146,7 +2487,8 @@ static int e2_renomear(void *priv, const char *de, const char *para)
         dentrada_t e;
         if (inode_ler(v, src.num, &d) == 0 && dir_buscar(v, &d, "..", 2, &e) == 0) {
             uint8_t *x = bloco(v, e.fis);
-            if (x) { st32(x + e.desl, pai_para.num); sujar_t(v, e.fis, TB_PASTA, semente_de(v, &d)); }
+            /* con índice htree, el ".." vive en la raíz del índice (su suma es la del dx) */
+            if (x) { st32(x + e.desl, pai_para.num); sujar_t(v, e.fis, (I_FLAGS(&d) & FL_INDICE) && e.desl == 12 ? TB_DX : TB_PASTA, semente_de(v, &d)); }
         }
         ligacoes(v, pai_de.num, -1);
         ligacoes(v, pai_para.num, +1);
@@ -2683,6 +3025,50 @@ static int e2_sincronizar(void *priv, void *arq)
     return terminar(v, 0);
 }
 
+/* D621: TRIM del espacio libre, un grupo de bloques por llamada (*cursor = el grupo). Con trava_fs
+ * tomado (trim_fs.c). ext2, ext3 y ext4. Antes de mirar el mapa, TODO lo pendiente del
+ * volumen (los metadatos retrasados de terminar_dados y la caché de discos) se graba: lo que el mapa
+ * dice «libre» ya lo dice también el disco. D622: con diario (ext3/ext4) ese «terminar» es un commit
+ * completo: los bloques liberados de la transacción abierta vuelven al mapa, van al diario, a su sitio
+ * y el diario queda vacío (jbd2_avancar); nada liberado queda sin confirmar. Los bloques del propio
+ * diario están marcados como usados en el mapa (son el inodo 8), así que nunca salen como libres. El mapa se lee tal cual está (no se modifica nada); un
+ * grupo BLOCK_UNINIT se calcula en un búfer aparte. */
+static int e2_trim(void *priv, uint32_t *cursor, trim_est_t *est)
+{
+    e2_t *v = priv;
+    if (v->so_leitura) return ERRO_NAO_SUPORTADO;
+    uint32_t g = *cursor;
+    if (g >= v->grupos) return 0;
+    if (terminar(v, 0) < 0 || trim_fs_sincronizar(v->d) < 0) return ERRO_ACESSO;
+    /* D622: con diario, tras el commit no puede quedar nada liberado sin confirmar ni el volumen en solo lectura */
+    if (v->so_leitura || v->n_liberados) return ERRO_ACESSO;
+    uint8_t *tmp = NULL;
+    const uint8_t *m;
+    if (gd_flags(v, g) & BG_BLOCK_UNINIT) {
+        tmp = kmalloc(v->bloco);
+        if (!tmp) return ERRO_SEM_MEMORIA;
+        iniciar_mapa_blocos(v, g, tmp);
+        m = tmp;
+    } else {
+        if (gd_campo(v, g, GD_LIVRES_B, GD_LIVRES_B_A) == 0) { *cursor = g + 1; return g + 1 < v->grupos; }
+        m = mapa(v, g, false);
+        if (!m) { v->erro = 0; return ERRO_ACESSO; }
+    }
+    uint32_t qtd = blocos_no_grupo(v, g), base = v->primeiro_bloco + g * v->bpg;
+    int x = 0;
+    for (uint32_t bit = 0; bit < qtd && x == 0; ) {
+        if (m[bit / 8] & (1 << (bit % 8))) { bit++; continue; }
+        uint32_t fim = bit;
+        while (fim < qtd && !(m[fim / 8] & (1 << (fim % 8)))) fim++;
+        x = trim_fs_tramo(v->d, (base + bit) * v->spb, (fim - bit) * v->spb, est);
+        bit = fim;
+    }
+    if (tmp) kfree(tmp);
+    if (x < 0) return x;
+    *cursor = g + 1;
+    return g + 1 < v->grupos;
+}
+
 const sistema_arquivos_t fs_ext2 = {
     .nome = "ext2", .tam_arq = sizeof(e2_arq_t),
     .montar = e2_montar, .desmontar = e2_desmontar, .info = e2_info, .datas = e2_datas, .listar = e2_listar,
@@ -2691,5 +3077,6 @@ const sistema_arquivos_t fs_ext2 = {
     .renomear = e2_renomear, .espaco = e2_espaco,
     .meta = e2_meta, .fixar_meta = e2_fixar_meta,   /* D282 */
     .fixar_datas = e2_fixar_datas,                  /* D341 */
+    .trim = e2_trim,                                /* D621 */
 };
 

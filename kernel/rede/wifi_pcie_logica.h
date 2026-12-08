@@ -30,7 +30,7 @@ typedef enum {
     WPCI_FAM_ATH_9003,      /* Atheros AR9003: AR9380, AR9485, AR9462, AR9565 (el de ar9485.c) */
     WPCI_FAM_BRCM_SMAC,     /* Broadcom 802.11n «softmac» (brcmsmac): BCM4313, BCM43224... con microcódigo */
     WPCI_FAM_RALINK_PCI,    /* Ralink/MediaTek RT2860/RT3090 PCI(e): rt2800 con firmware rt2860.bin */
-    WPCI_FAM_INTEL_IWL      /* Intel iwlwifi (familia 22000: AX200/AX201 y las siguientes); firmware, sin driver (D516) */
+    WPCI_FAM_INTEL_IWL      /* Intel iwlwifi (22000: AX200/AX201 y siguientes, D516; 7000: 7265, D612) */
 } wpci_fam_t;
 
 typedef enum {
@@ -81,6 +81,8 @@ static const wpci_chip_t wpci_catalogo[] = {
     { 0x8086, 0x02f0, "Intel AX201 (iwlwifi)",  WPCI_FAM_INTEL_IWL, 2, true,  WPCI_ESTADO_IDENTIFICADA, "OTP del chipset y del modulo CRF", "intel/iwlwifi/iwlwifi-Qu-c0-hr-b0-77.ucode (o Qu-b0)", "portatiles Comet Lake" },
     { 0x8086, 0x06f0, "Intel AX201 (iwlwifi)",  WPCI_FAM_INTEL_IWL, 2, true,  WPCI_ESTADO_IDENTIFICADA, "OTP del chipset y del modulo CRF", "intel/iwlwifi/iwlwifi-Qu-c0-hr-b0-77.ucode (o Qu-b0)", "portatiles Comet Lake" },
     { 0x8086, 0x4df0, "Intel AX201 (iwlwifi)",  WPCI_FAM_INTEL_IWL, 2, true,  WPCI_ESTADO_IDENTIFICADA, "OTP del chipset y del modulo CRF", "intel/iwlwifi/iwlwifi-QuZ-a0-hr-b0-77.ucode", "portatiles Jasper Lake" },
+    { 0x8086, 0x095a, "Intel Dual Band Wireless-AC 7265 (iwlwifi)", WPCI_FAM_INTEL_IWL, 2, true, WPCI_ESTADO_IDENTIFICADA, "NVM de la tarjeta (NVM_ACCESS)", "intel/iwlwifi/iwlwifi-7265D-29.ucode (o 7265-17)", "HP EliteBook 745 G3 (mantenedor; D612)" },
+    { 0x8086, 0x095b, "Intel Dual Band Wireless-AC 7265 (iwlwifi)", WPCI_FAM_INTEL_IWL, 2, true, WPCI_ESTADO_IDENTIFICADA, "NVM de la tarjeta (NVM_ACCESS)", "intel/iwlwifi/iwlwifi-7265D-29.ucode (o 7265-17)", "portatiles 2015-2016 (D612)" },
     { 0x8086, 0x2723, "Intel AX200 (iwlwifi)",  WPCI_FAM_INTEL_IWL, 2, true,  WPCI_ESTADO_IDENTIFICADA, "OTP de la tarjeta", "intel/iwlwifi/iwlwifi-cc-a0-*.ucode (sin driver)", "tarjetas M.2 PCIe 2019-2021" },
     { 0x8086, 0x2725, "Intel AX210 (iwlwifi)",  WPCI_FAM_INTEL_IWL, 2, true,  WPCI_ESTADO_IDENTIFICADA, "OTP de la tarjeta", "intel/iwlwifi/iwlwifi-ty-a0-gf-a0-77.ucode + .pnvm", "tarjetas M.2 PCIe 2021 (y 6 GHz)" },
     { 0x8086, 0x51f0, "Intel familia So (iwlwifi, Alder Lake)", WPCI_FAM_INTEL_IWL, 2, true, WPCI_ESTADO_IDENTIFICADA, "OTP del chipset", "intel/iwlwifi/iwlwifi-so-a0-*.ucode (sin driver)", "portatiles Alder Lake" },

@@ -43,16 +43,7 @@ __attribute__((weak)) ssize_t readv(int fd, const struct iovec *v, int n)
 
 __attribute__((weak)) int flock(int fd, int op) { (void)fd; (void)op; return 0; }
 
-__attribute__((weak)) int tcgetattr(int fd, struct termios *t) { (void)fd; (void)t; errno = ENOTTY; return -1; }
-__attribute__((weak)) int tcsetattr(int fd, int cuando, const struct termios *t) { (void)fd; (void)cuando; (void)t; return 0; }
-
-/* Sin ioctl en el sistema: FIONBIO y FIONREAD los hacen fcntl y disponivel; el resto, ENOTTY. */
-__attribute__((weak)) int ioctl(int fd, unsigned long pedido, ...)
-{
-    (void)fd; (void)pedido;
-    errno = ENOTTY;
-    return -1;
-}
+/* tcgetattr, tcsetattr e ioctl: libc/termios.c (D627) */
 
 __attribute__((weak)) void openlog(const char *ident, int opciones, int facilidad) { (void)ident; (void)opciones; (void)facilidad; }
 __attribute__((weak)) void syslog(int prioridad, const char *fmt, ...) { (void)prioridad; (void)fmt; }

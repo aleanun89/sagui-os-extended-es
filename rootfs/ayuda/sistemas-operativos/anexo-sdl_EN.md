@@ -46,7 +46,10 @@ or Wayland (it has neither): it implements the SDL interface on top of its own g
 - **Software and GPU renderer**: with `SDL_CreateRenderer(..., SDL_RENDERER_ACCELERATED)` the canvas goes to the GPU if there is one with 3D; if not, it
   stays in software without the program noticing (decision D288, `docs/sdl-gpu.md`). `SDL_RenderGeometry` draws triangles (D436 uses it in AoEN).
 - **Full screen without going through RAM**: the GPU writes the frame to the screen (decision D432).
-- **OpenGL ES 1.1**: `userland/libsdl2/sdl2_gl.c` implements `SDL_GL_*` over EGL and SaguiGL (decision D425).
+- **OpenGL ES 1.1**: `userland/libsdl2/sdl2_gl.c` implements `SDL_GL_*` over EGL and SaguiGL (decision D425). An ES 2.0 context
+  through `SDL_GL_*` is not offered yet (SaguiGL 2.0 is used with EGL directly, decision D475).
+- **Game controllers and relative mouse**: the system's joysticks and controllers (decision D307) appear as `SDL_Joystick` and
+  `SDL_GameController`, and `SDL_SetRelativeMouseMode` uses the kernel's mouse capture (decision D242).
 
 ### 2.2 Two libraries: SDL 1.2 and SDL 2
 
@@ -55,7 +58,7 @@ or Wayland (it has neither): it implements the SDL interface on top of its own g
 - Examples of ports that use these libraries: Command & Conquer (D230 and D247), DOOM with Chocolate Doom (D383), Freeciv (D374), mGBA (D322),
   Brumacanto (D444) and AoEN (D393, D431, D436).
 
-**What is missing.** There is no `SDL_AddTimer` (it returns an error) nor timers with callbacks, nor game controllers, nor relative mouse, and custom cursors
+**What is missing.** There is no `SDL_AddTimer` (it returns an error) nor timers with callbacks, and custom cursors
 are accepted but not drawn. The header comment of `userland/libsdl2/SDL.h` used to say there were no threads or OpenGL; it is no longer true (D393 added
 threads and `sdl2_gl.c` implements OpenGL ES) and the header is up to date.
 

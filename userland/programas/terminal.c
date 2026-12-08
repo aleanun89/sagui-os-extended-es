@@ -710,6 +710,7 @@ static void novo_tamanho(bool avisar)
         sessao_t *s = sess[i];
         bool mudou = s->vt.cols != nc || s->vt.lins != nl;
         vt_redimensionar(&s->vt, nc, nl);
+        if (mudou && s->mestre >= 0) tv_tamanho(TV_TAM_FIJAR, s->mestre, nl, nc);   /* D627: TIOCGWINSZ y SIGWINCH (Vim, less...) */
         if (mudou && s->vt.aviso_tam) vt_aviso_tamanho(&s->vt);   /* D385: el prompt de sagsh lo pide (modo 2048) */
         s->sel_ativa = s->selecionando = false;
         if (s->volta > s->hist_n) s->volta = s->hist_n;
@@ -750,6 +751,7 @@ static sessao_t *sessao_nova(void)
     s->shell = -1;
     int tv[2];
     if (abrir_tv(tv) < 0) goto falta;
+    tv_tamanho(TV_TAM_FIJAR, tv[0], LINS, COLS);   /* D627: el tamaño de la terminal, para TIOCGWINSZ */
     /* El shell nace con el esclavo como 0, 1 y 2. */
     int g0 = duplicar(ENTRADA, 13), g1 = duplicar(SAIDA, 14), g2 = duplicar(ERROS, 15);
     duplicar(tv[1], ENTRADA);

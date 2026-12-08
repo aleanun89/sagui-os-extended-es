@@ -36,7 +36,7 @@ __pycache__/
 
 # Contenido propio del que compila la distribución (juegos completos, apps, datos que no
 # pueden ir en el repositorio ni descargarse con un guion): docs/input_share.md
-/input_share/
+/input_share
 # Marcas de descarga de Windows (flujos alternativos copiados a WSL)
 *:Zone.Identifier
 
@@ -103,3 +103,5 @@ Windows_*.wav
 /entrega/**/*.vdi
 /entrega/**/*.iso
 /entrega/**/*.xz
+/userland/terceros/galeria/datos/
+/userland/terceros/vim/fuentes

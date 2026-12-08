@@ -23,6 +23,18 @@ def principal():
     app.confirmar_auto = True
     ed = app.editor
 
+    # --- #41 (D581): volver a guardar sobre una carpeta y un fichero que ya existen no da EEXIST
+    base = "/tmp/vps-regrabar/a"
+    for vez in range(3):
+        DS.mkdirs(base)
+        f = open(base + "/codigo.py", "w")
+        f.write("vez %d" % vez)
+        f.close()
+    f = open(base + "/codigo.py")
+    leido = f.read()
+    f.close()
+    comprobar(leido == "vez 2", "guardar: reescribir una carpeta y un fichero que ya existen (3 veces)")
+
     # --- deshacer y rehacer del diseñador
     comprobar(n_ctl(app) == 0, "diseñador: proyecto vacío")
     app.crear_control("Boton", 16, 16)

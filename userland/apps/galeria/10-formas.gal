@@ -1,0 +1,68 @@
+GAL1|formas|Formas básicas|GPL-3.0-or-later|SaguiOS-Extended (formas propias, GPL v3)|67
+I|rectangulo|Básicas|Rectángulo|rectangle caja cuadrado box|1000|600|60,60,940,940|0|45
+I|cuadrado|Básicas|Cuadrado|square|1000|1000|60,60,940,940|45|47
+I|redondeado|Básicas|Rectángulo redondeado|rounded rectangle esquinas redondas|1000|600|60,60,940,940|92|147
+I|pastilla|Básicas|Cápsula|pill capsule terminal pastilla|1000|500|200,120,800,1000|239|151
+I|elipse|Básicas|Elipse|ellipse oval ovalo|1000|600|150,250,850,1000|390|117
+I|circulo|Básicas|Círculo|circle redondo|1000|1000|150,150,850,850|507|120
+I|triangulo|Básicas|Triángulo|triangle|1000|866|250,496,750,1000|627|38
+I|triangulo-rect|Básicas|Triángulo rectángulo|right triangle|1000|800|60,500,560,1000|665|36
+I|rombo|Básicas|Rombo|diamond rhombus|1000|700|250,250,750,750|701|48
+I|pentagono|Básicas|Pentágono|pentagon|1000|950|150,263,850,894|749|59
+I|hexagono|Básicas|Hexágono|hexagon|1000|866|150,173,850,981|808|66
+I|heptagono|Básicas|Heptágono|heptagon|1000|980|150,204,850,867|874|79
+I|octagono|Básicas|Octágono|octagon stop|1000|1000|150,150,850,850|953|83
+I|paralelogramo|Básicas|Paralelogramo|parallelogram|1000|600|180,66,820,933|1036|46
+I|trapecio|Básicas|Trapecio|trapezoid|1000|600|180,66,820,933|1082|46
+I|estrella4|Básicas|Estrella de 4 puntas|star four sparkle destello|1000|1000|300,300,700,700|1128|89
+I|estrella5|Básicas|Estrella|star five estrella|1000|950|300,347,700,800|1217|108
+I|estrella6|Básicas|Estrella de 6 puntas|star six david|1000|866|300,288,700,715|1325|129
+I|estrella8|Básicas|Estrella de 8 puntas|star eight sello|1000|1000|250,250,750,750|1454|169
+I|estrella12|Básicas|Sello de 12 puntas|burst seal explosion explosión|1000|1000|200,200,800,800|1623|245
+I|cruz|Básicas|Cruz|cross plus mas más|1000|1000|350,350,650,650|1868|127
+I|x|Básicas|Aspa|times x cancel cancelar|1000|1000|300,300,700,700|1995|127
+I|mas|Básicas|Más|plus add sumar|1000|1000|60,60,940,940|2122|131
+I|menos|Básicas|Menos|minus subtract restar|1000|400|60,60,940,940|2253|49
+I|igual|Básicas|Igual|equals|1000|700|60,60,940,940|2302|98
+I|flecha-der|Básicas|Flecha a la derecha|arrow right flecha|1000|600|30,316,600,683|2400|76
+I|flecha-izq|Básicas|Flecha a la izquierda|arrow left flecha|1000|600|400,316,970,683|2476|79
+I|flecha-arriba|Básicas|Flecha arriba|arrow up flecha|600|1000|316,400,683,970|2555|79
+I|flecha-abajo|Básicas|Flecha abajo|arrow down flecha|600|1000|316,30,683,600|2634|76
+I|flecha-doble|Básicas|Flecha doble|arrow double bidirectional|1000|600|300,316,700,683|2710|106
+I|flecha-cuatro|Básicas|Flecha de cuatro direcciones|arrow four move mover|1000|1000|60,60,940,940|2816|249
+I|flecha-u|Básicas|Flecha en U|arrow u turn|1000|800|60,60,940,940|3065|106
+I|flecha-curva|Básicas|Flecha curva|arrow curved curva|1000|800|60,60,940,940|3171|108
+I|chevron|Básicas|Chevrón|chevron arrow pentagon|1000|600|250,100,700,900|3279|64
+I|pentagono-flecha|Básicas|Pentágono de flecha|homeplate arrow proceso|1000|600|60,100,720,900|3343|54
+I|corazon|Básicas|Corazón|heart love|1000|900|200,133,800,688|3397|158
+I|nube|Básicas|Nube|cloud|1000|640|130,234,880,921|3555|214
+I|luna|Básicas|Luna|moon crescent|700|1000|214,250,714,750|3769|115
+I|sol|Básicas|Sol|sun|1000|1000|300,300,700,700|3884|370
+I|rayo|Básicas|Rayo|lightning bolt electricidad energia|600|1000|60,60,940,940|4254|77
+I|gota|Básicas|Gota|drop water agua|700|1000|214,500,785,900|4331|114
+I|anillo|Básicas|Anillo|ring donut|1000|1000|60,60,940,940|4445|237
+I|marco|Básicas|Marco|frame marco|1000|800|150,187,850,812|4682|88
+I|forma-l|Básicas|Forma en L|l shape|1000|1000|60,60,940,940|4770|67
+I|cilindro|Básicas|Cilindro|cylinder can|700|1000|71,300,928,850|4837|189
+I|cubo|Básicas|Cubo|cube box caja 3d|1000|900|30,322,710,966|5026|130
+I|cono|Básicas|Cono|cone|700|1000|285,500,714,880|5156|80
+I|piramide|Básicas|Pirámide|pyramid|1000|800|60,60,940,940|5236|75
+I|esfera|Básicas|Esfera|sphere ball|1000|1000|150,150,850,850|5311|253
+I|globo-rect|Básicas|Globo de diálogo|speech bubble callout dialogo bocadillo|1000|800|40,50,960,575|5564|172
+I|globo-ovalo|Básicas|Globo ovalado|speech bubble oval round bocadillo|1000|800|120,100,880,650|5736|151
+I|globo-pensar|Básicas|Globo de pensamiento|thought bubble pensar|1000|900|120,133,880,600|5887|362
+I|llave-der|Básicas|Llave de cierre|brace curly right|300|1000|60,60,940,940|6249|136
+I|llave-izq|Básicas|Llave de apertura|brace curly left|300|1000|60,60,940,940|6385|138
+I|corchete-der|Básicas|Corchete|bracket right|250|1000|60,60,940,940|6523|43
+I|parentesis|Básicas|Paréntesis|parenthesis|250|1000|60,60,940,940|6566|40
+I|cinta|Básicas|Cinta|ribbon banner|1000|560|160,71,840,928|6606|141
+I|pergamino|Básicas|Pergamino|scroll pergamino|1000|700|110,85,890,828|6747|248
+I|nota|Básicas|Nota con esquina|note folded corner nota|1000|800|40,50,760,975|6995|93
+I|onda|Básicas|Onda|wave|1000|500|60,240,940,800|7088|130
+I|prohibido|Básicas|Prohibido|no forbidden not allowed|1000|1000|150,150,850,850|7218|170
+I|verificar|Básicas|Marca de verificación|check tick ok correcto|1000|800|60,60,940,940|7388|68
+I|pastel|Básicas|Sector circular|pie chart sector|1000|1000|300,300,800,800|7456|107
+I|arco-bloque|Básicas|Arco de bloque|block arc semicircle|1000|600|60,60,940,940|7563|127
+I|llamada|Básicas|Línea de llamada|callout line|1000|600|40,66,960,600|7690|74
+I|sticker|Básicas|Etiqueta|tag label etiqueta|1000|600|200,216,680,783|7764|184
+I|cuadro-texto|Básicas|Cuadro de texto|text box texto|1000|400|20,50,980,950|7948|53

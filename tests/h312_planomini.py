@@ -23,7 +23,7 @@ from qemu import Maquina, verificar, criar_pendrive, pendrive_qemu, mtools, SAID
 import pdf_validar  # noqa: E402
 
 PROTO = b"PLANOMINI 1\nL 10 10 200 80 0\nC 100 60 0 0 25\nR 20 100 120 160 0\nP 150 150 0 0 0\n"
-TIPOS_DXF = {"LINE", "CIRCLE", "ARC", "POLYLINE", "VERTEX", "SEQEND", "TEXT", "POINT", "SOLID", "LWPOLYLINE", "MTEXT", "DIMENSION"}
+TIPOS_DXF = {"LINE", "CIRCLE", "ARC", "POLYLINE", "VERTEX", "SEQEND", "TEXT", "POINT", "SOLID", "LWPOLYLINE", "MTEXT", "DIMENSION", "INSERT", "BLOCK", "ENDBLK"}
 
 
 def validar_dxf(texto):
@@ -458,6 +458,111 @@ def parte2(m, sacar):
     esperar_desde(m, "planomini: fechado", pos, 20)
 
 
+def parte3(m, sacar):
+    """D570: órdenes nuevas dentro de SaguiOS (sin ventana y con ventana)."""
+    out = m.comando("planomini --orden 'ELIPSE 0,0 40,0 15' 'SPLINE 0,0 20,30 50,-10 80,20' '<Intro>' 'REC 100,0 120,10' 'BLOQUE' 'CAJA' '100,0' '#2' '<Intro>' "
+                    "'INSERTA CAJA 150,0' 'XLINEA 0,0 1,1' '<Intro>' 'ARANDELA' '2' '8' '60,60' '<Intro>' 'TEXTOM' '0,90' 'Hola' 'mundo' '<Intro>' "
+                    "'COTAHOR 0,0 40,0 20,-20' 'COTACONT' '70,0' '<Intro>' 'AREA' 'Objeto' '#0' --guardar /usb/n.pmini --dxf /usb/n.dxf "
+                    "--pdf /usb/n.pdf --png /usb/n.png", 120)
+    e = ents(out)
+    tipos = [v[0] for v in e.values()]
+    for t_ in ("ELIPSE", "SPLINE", "INSERCION", "XLINEA", "ARANDELA", "TEXTO", "COTA"):
+        verificar(t_ in tipos, "orden nueva: se crea %s" % t_)
+    verificar(tipos.count("COTA") == 2, "COTACONT añade una cota")
+    verificar("Área = " in out and "[error]" not in out.split("AREA")[-1][:200], "AREA por objeto: %s" % [l for l in out.splitlines() if "Área" in l][:1])
+    dxf = sacar("n.dxf").decode("latin-1")
+    tipos_dxf = validar_dxf(dxf)
+    verificar(tipos_dxf.get("INSERT", 0) >= 1 and "BLOCK" in dxf and "ENDBLK" in dxf and tipos_dxf.get("POLYLINE", 0) >= 2, "el DXF lleva bloques, inserciones y la elipse y la spline como polilíneas: %s" % tipos_dxf)
+    pdf = pdf_validar.analizar(sacar("n.pdf"))
+    t = " ".join(pdf_validar.texto_de(pdf["contenidos"][0]))
+    verificar(pdf["paginas"] == 1 and "Hola" in t and "mundo" in t, "el PDF lleva el texto de varias líneas: %r" % t[:100])
+    verificar(sacar("n.png")[:4] == b"\x89PNG", "PNG con todo lo nuevo")
+    out = m.comando("planomini --abrir /usb/n.pmini --listar", 60)
+    e2 = ents(out)
+    verificar(len(e2) == len(e) and "INSERCION" in [v[0] for v in e2.values()], "el .pmini v3 se reabre con todo (%d entidades)" % len(e2))
+    out = m.comando("planomini --orden 'PLANTILLA A3' --listar", 60)
+    verificar("planomini:" in out and len(ents(out)) >= 12, "PLANTILLA A3 crea el marco y el cajetín")
+
+    pos = lanzar(m, "planomini")
+    esperar_desde(m, "planomini: pronto", pos, 60)
+    time.sleep(1.5)
+    w = janela(m, "Sin título - PlanoMini", pos)
+    ser = m.serial()[pos:]
+    botones = {int(a): (int(b), int(c)) for a, b, c in re.findall(r"planomini: boton (\d+) (\d+) (\d)", ser)}
+    verificar(200 in botones and botones[200][1] == 3 and len(botones) >= 65, "la tercera barra trae los iconos nuevos (%d botones)" % len(botones))
+
+    def boton(i):
+        x, fila = botones[i]
+        m.clique(w["x"] + x + 10, w["y"] + 20 + (fila - 1) * 28 + 14)
+        time.sleep(0.5)
+
+    def escribir(t, espera=0.05):
+        m.digitar(t + "\n", espera)
+        time.sleep(0.5)
+
+    def mark():
+        return len(m.serial())
+
+    k = mark()
+    boton(200)                                   # ELIPSE
+    escribir("100,100"); escribir("160,100"); escribir("25")
+    esperar_desde(m, "planomini: n=1", k, 20)
+    time.sleep(0.4)
+    verificar(any(v[0] == "ELIPSE" for v in ents(m.serial()[k:]).values()), "el icono de ELIPSE dibuja una elipse")
+    escribir("SPLINE"); escribir("20,20"); escribir("60,70"); escribir("100,30"); escribir("140,80"); escribir("")
+    escribir("REC 20,110 60,150"); escribir("BLOQUE"); escribir("CASA"); escribir("20,110"); escribir("Todo"); escribir("")
+    escribir("INSERTA"); escribir("CASA"); escribir("Escala"); escribir("0.5"); escribir("200,40")
+    escribir("INSERTA"); escribir("CASA"); escribir("Giro"); escribir("30"); escribir("230,90")
+    escribir("REC 180,120 240,160"); escribir("H"); escribir("Patron"); escribir("ANSI32"); escribir("Espaciado"); escribir("2"); escribir("200,140"); escribir("")
+    escribir("ARANDELA"); escribir("4"); escribir("12"); escribir("40,170"); escribir("")
+    escribir("TEXTOM"); escribir("90,170"); escribir("Texto de"); escribir("varias lineas"); escribir("")
+    escribir("COTAHOR"); escribir("100,100"); escribir("160,100"); escribir("130,60"); escribir("COTACONT"); escribir("200,100"); escribir("")
+    escribir("XLINEA"); escribir("0,0"); escribir("10,10"); escribir("")
+    time.sleep(1.0)
+    s = m.serial()[k:]
+    tipos = [v[0] for v in ents(s).values()]
+    verificar(tipos.count("INSERCION") >= 1 or "planomini: n=" in s, "bloque insertado con escala y giro")
+    m.captura("H570-1-ordenes-nuevas")
+    boton(202)                                   # TEXTOM abierto por el icono y cancelado
+    m.tecla("esc"); time.sleep(0.4)
+
+    # el grosor y el rastreo desde la barra de estado
+    k = mark()
+    boton(37)
+    time.sleep(0.8)
+    m.captura("H570-2-grosor")
+    boton(37)
+
+    # cota asociada: mover la línea con un pinzamiento no se prueba aquí; sí mover por órdenes
+    escribir("L"); escribir("300,20"); escribir("340,20"); escribir("")
+    escribir("COTAHOR"); escribir("300,20"); escribir("340,20"); escribir("320,0")
+
+    # autoguardado (OPCIONES AUTOSEG 2) tras un cambio
+    escribir("OPCIONES AUTOSEG 2")
+    escribir("C 330,120 8")
+    for i in range(12):                              # el autoguardado se comprueba con cada evento: se mueve el ratón
+        if "planomini: autoguardado" in m.serial()[pos:]:
+            break
+        m.mouse_para(w["x"] + 300 + (i % 2) * 20, w["y"] + 250)
+        time.sleep(0.6)
+    verificar("planomini: autoguardado" in m.serial()[pos:], "el autoguardado escribe el archivo de rescate")
+    # opciones: diálogo
+    k = mark()
+    boton(38)
+    time.sleep(1.5)
+    dl = janela(m, "Opciones de PlanoMini", k)
+    m.captura("H570-3-opciones")
+    m.tecla("esc"); time.sleep(0.8)
+
+    w = janela(m, "Sin título - PlanoMini", pos)
+    m.clique(w["x"] + w["l"] + 4 - 2 - 20 + 8 - 2, w["y"] - 12)
+    time.sleep(1.0)
+    ser = m.serial()[pos:]
+    if "planomini: fechado" not in ser:
+        m.tecla("ret"); time.sleep(0.8)
+    esperar_desde(m, "planomini: fechado", pos, 20)
+
+
 def main():
     unidad()
     pen = criar_pendrive("h312-pen", rotulo="PLANOMINI", arquivos={"proto.pmini": PROTO})
@@ -481,6 +586,8 @@ def main():
             parte1(m, sacar)
         if not solo or solo == "2":
             parte2(m, sacar)
+        if not solo or solo == "3":
+            parte3(m, sacar)
         m.comando("umount /usb")
     print("H312 OK")
 

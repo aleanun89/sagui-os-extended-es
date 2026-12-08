@@ -157,6 +157,7 @@ extern modo_vbe_t modos_vbe[MODOS_MAX];
 #define CAB_ACEL_SIN_RETORNO     0x10   /* D391: --sin-vuelta-gpu / kconfig vuelta_gpu=no */
 #define CAB_ACEL_RETORNO_FALLO   0x20   /* D391, pruebas: la autoprueba de la vuelta ve un píxel distinto */
 #define CAB_ACEL_RETORNO_CUELGUE 0x40   /* D391, pruebas: la simulada deja de contestar en la 4.ª vuelta */
+#define CAB_ACEL_SIN_SDMA_GCN    0x80   /* D608: --sin-sdma-gcn / kconfig sdma_gcn=no: el 2D de GCN 1.1-1.2 por el SDMA, apagado */
 /* D381: u8 (mkimagem.py): bit 0 --sem-avx: el kernel no enciende AVX (CR4.OSXSAVE, XCR0, XSAVE) aunque la CPU lo
  * tenga; todo como antes (FXSAVE, rutas SSE). Por si un equipo real falla con AVX. «kconfig avx=si|no». El modo
  * rescate (Ctrl al arrancar) tampoco lo enciende. */
@@ -177,6 +178,8 @@ extern modo_vbe_t modos_vbe[MODOS_MAX];
  * «kconfig msi=si|no». */
 #define CAB_IRQ_OPC 169
 #define CAB_IRQ_SIN_MSI 0x01
+#define CAB_GCN_GFX 171   /* u8 D618 (mkimagem.py --gfx-gcn): el anillo GFX de Carrizo: 0 automático (no), 1 no, 2 anillo */
+#define CAB_GCN_SMU 170   /* u8 D618 (mkimagem.py --smu-gcn): la SCLK de Carrizo/Stoney por el SMU: 0 automático (no tocar), 1 no, 2 alto, 3 dpm */
 #define CAB_TROCA_MB 160   /* u16 D352 (mkimagem.py --swap-mb N): tope del almacén de la swap en MB; 0 = automático */
 /* D353: 192-255 = lo que guarda kconfig (KCONF_* de kconf.h). Quien lee CAB_MEM_OPC, CAB_DISCO_OPC o CAB_FREQ
  * usa kconf_cab(), que pone lo guardado encima de la imagen. */

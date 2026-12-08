@@ -67,6 +67,7 @@ int blocos_reler(const char *disco);
 int blocos_ler(const char *nome, uint32_t lba, uint32_t n, void *buf);        /* n sin límite: va por trozos */
 int blocos_escrever(const char *nome, uint32_t lba, uint32_t n, const void *buf);
 int blocos_descartar(const char *nome, uint32_t lba, uint32_t n);
+int blocos_trim_fs(const char *ponto, unsigned min_kb, unsigned *tramos, unsigned *kb);   /* D621: TRIM del espacio libre de un montaje */
 int blocos_zerar(const char *nome, uint32_t lba, uint32_t n);                 /* escribe ceros */
 
 /* Tabla. */
@@ -97,6 +98,9 @@ typedef void (*fs_progresso_t)(int por_cento, void *ctx);
 int  fs_formatar_fat32(const char *volume, const char *rotulo, fs_progresso_t p, void *ctx, char *erro, int max);
 int  fs_formatar_exfat(const char *volume, const char *rotulo, fs_progresso_t p, void *ctx, char *erro, int max);   /* D325 */
 int  fs_formatar_ext2(const char *volume, const char *rotulo, fs_progresso_t p, void *ctx, char *erro, int max);
+/* D622: ext3 (ext2 + diario JBD2 interno) y ext4 (extents, flex_bg, metadata_csum, huge_file, dir_nlink, extra_isize, diario). */
+int  fs_formatar_ext3(const char *volume, const char *rotulo, fs_progresso_t p, void *ctx, char *erro, int max);
+int  fs_formatar_ext4(const char *volume, const char *rotulo, fs_progresso_t p, void *ctx, char *erro, int max);
 /* D338: poner a cero [lba, lba+n) de un volumen sin reescribir lo que ya es cero (lee antes, salvo
  * en un disco con TRIM o si lo que va leyendo casi nunca es cero). "z" a cero la primera vez. */
 typedef struct { bool decidido, so_escrever; uint32_t lidos, sujos, escritos; } fs_zerar_t;
@@ -157,7 +161,7 @@ int      reparo_desfazer(const char *arquivo, const char *volume, char *msg, int
 enum { PA_CRIAR, PA_APAGAR, PA_REDIMENSIONAR, PA_FORMATAR, PA_ATIVAR, PA_TRIM, PA_DESHACER, PA_TABELA_NOVA,
        PA_AMPLIAR,     /* D213: la extendida hasta el final del disco */
        PA_TABELA_GPT };   /* D266: una tabla GPT vacía (con su MBR protector) */
-enum { PA_FS_NENHUM, PA_FS_FAT32, PA_FS_EXT2, PA_FS_EXFAT };
+enum { PA_FS_NENHUM, PA_FS_FAT32, PA_FS_EXT2, PA_FS_EXFAT, PA_FS_EXT3, PA_FS_EXT4 };   /* EXT3/EXT4: D622 */
 typedef struct {
     int      op;
     char     disco[12];

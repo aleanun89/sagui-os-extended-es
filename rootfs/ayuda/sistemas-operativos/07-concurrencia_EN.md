@@ -267,6 +267,70 @@ with four processes, depending on the load (more with pure computation, less wit
 the lock, and the movement of its cache line from one CPU to another, set a ceiling. It is the argument for splitting the lock
 into per-subsystem locks some day.
 
+### 1.17 How to start breaking up a kernel-wide lock
+
+The kernel-wide lock protects the whole kernel at once, so **every** call waits for the others even when it shares nothing
+with them. Breaking it up does not mean splitting it all at once; it means **first taking out what does not need the lock**,
+and measuring each step. A call can leave the lock if it meets four conditions, and each one is necessary:
+
+- **It does not touch the program's memory.** Copying from or to a process's memory can fail, and another CPU may be changing
+  that same memory. The result goes in a register, not in a buffer of the program.
+- **It reads only what does not change halfway.** Data of its own process (which only changes while it runs) or a word that
+  another CPU writes in one go, such as the tick counter. If it read a structure another CPU is updating, it would see a
+  half-updated state.
+- **It does not block, wake anyone or schedule.** Those actions change the scheduler's queues and the wait lists, which is
+  exactly what the lock protects.
+- **It does not depend on shared tables.** If the call is allowed for any user, there is no need to consult the permissions
+  (`kernel/nucleo/permisos.c`), a table another CPU might be changing.
+
+Two more details: interrupts are switched off inside the call, so the tick cannot enter in the middle on that CPU; and if the
+previous call was being repeated or the process is not running normally, the usual path is taken.
+
+Example: the tick counter behind `SIS_TEMPO` meets all four conditions; `SIS_ESCREVER` meets neither the first nor the third
+(it touches a buffer of the program and can put the process to sleep), so it stays under the lock.
+
+The next step, according to decision D633, is to keep the same criterion: more fast calls (waking a futex when nobody waits,
+the time with a consistent read), a lock of its own for physical memory (the first subsystem to leave the kernel-wide lock, so
+that page faults do not wait for another CPU), and then the VFS, the block cache, the network and the GUI. The kernel-wide
+lock stays for whatever nobody has taken out yet.
+
+### 1.18 Real example: how an improvement is measured
+
+An improvement like this is not assumed: it is measured. The procedure of decision D633 was this:
+
+1. Build the same version twice: one with the fast path and one with `-DSIN_RAPIDAS`, which removes it. That way only one
+   thing changes.
+2. Run both on the same machine, one after the other, with a benchmark that makes many calls (`bench 4 s`: two million
+   `SIS_PID` calls with some computation per process; `bench 4 y`: yielding the CPU).
+3. Compute the **gain** as 4 × t(1 process) / t(4 processes). If four processes scaled perfectly, they would take the same time
+   as one and the gain would be 4. The time says how long it takes; the gain says how well it scales.
+4. Check that the test can tell the difference: with `-DSIN_RAPIDAS` it must fail (`tests/h629_smp_rapidas.py`).
+
+With KVM, 4 CPUs (decision D633):
+
+| Version | 1 process | 4 processes | Gain |
+| --- | --- | --- | --- |
+| with the lock (`-DSIN_RAPIDAS`) | 1110 ms | 2700 ms | 1.64x |
+| without the lock (D633) | 960 ms | 1010 ms | **3.80x** |
+
+Yielding the CPU (`bench 4 y`) went from 3770 to 1060 ms with one process, and from 2730 to 990 ms with four. Here the gain is
+not useful (with the lock, one process was already slow), so the time is compared.
+
+A real laptop, the HP EliteBook 745 G3 (AMD Carrizo, 4 cores), with D633 (2026-12-08):
+
+| Test | 1 process | 4 processes | Gain |
+| --- | --- | --- | --- |
+| `bench 4 s` (calls and computation) | 4150 ms | 5880 ms | **2.82x** |
+| `bench 4 y` (yielding the CPU) | 4880 ms | 5890 ms | **3.31x** |
+| `bench 4 c` (computation only) | - | - | **2.56x** |
+| `bench 4` (copying memory) | - | - | **1.05x** |
+
+What these show: yielding the CPU costs 1.18 times as much as asking for the PID (4880 against 4150 ms), and before D633 it
+cost 3.4 times. With pure computation it scales 2.56x, with no system calls to measure. Copying memory barely scales (1.05x):
+the cores share the memory and the bottleneck is there, not in the lock. That is why a measurement says what limits a
+program, not only how much it improves. The machine, the version and the command must be written down so the measurement
+can be repeated.
+
 ## 2. How SaguiOS does it
 
 ![Synchronization: two threads writing the same variable, a lock and waiting](img/sincronizacion.png)
@@ -277,6 +341,9 @@ into per-subsystem locks some day.
 - **Futex.** `kernel/nucleo/hilos.c` implements `futex_esperar(&word, value)`: it sleeps if the word still equals `value`,
   and `futex_acordar(&word, n)` wakes `n` of those sleeping on it (decision D167). A sleeping thread registers in a common
   channel and the word's own value decides who wakes.
+- **Fast path without the lock (D633).** `tratar_interrupcao()` (`kernel/arch/idt.c`) serves `SIS_TEMPO`, `SIS_PID`,
+  `SIS_HILO_ID` and `SIS_CEDER` (if nobody waits for a CPU) in `sistema_rapida()` (`kernel/nucleo/sistema.c`), without taking
+  the lock and under the conditions of section 1.17. The rest of the calls stay under the lock. The measurement is in section 1.18.
 - **Kernel-wide lock.** `kernel/nucleo/trava_geral.c` implements the kernel-wide lock (decision D165): each CPU serves its
   own system calls, but only the CPU holding the lock is inside the kernel. The kernel was written for a single processor,
   with interrupts disabled inside, and the global lock is what makes it safe with several CPUs.
@@ -310,6 +377,7 @@ into per-subsystem locks some day.
 - **Limit: the kernel-wide lock limits parallelism.** With several CPUs, the system calls of all of them pass through one lock
   (decision D165): while one CPU does an `exec` or draws a window, the others wait to enter. It is safe and simple; it is also
   the bottleneck that would have to be split (section 1.16).
+  Decision D633 has begun to split it for four calls (section 1.17); the rest stays behind it.
 
 ## 3. Experiment in SaguiOS
 
@@ -345,6 +413,9 @@ fails or blocks. Describe the order of calls that causes it.
 11. If 20 % of the time is spent inside a kernel-wide lock, what is the maximum speedup with 4 CPUs?
 12. A high-priority audio thread waits for a mutex held by an ordinary thread, which a medium thread does not let run. What is
     the phenomenon called and how is it fixed?
+13. On the 4-core HP, `bench 4 c` (computation only) gives 2.56x and `bench 4` (copying memory) gives 1.05x. With the formula
+    of section 1.16, what serialized fraction s does each one seem to have? Does that show the lock is the bottleneck in the copy?
+14. If `SIS_CEDER` were served without the lock also when another process is ready, what could fail?
 
 ## 5. Answers
 
@@ -377,3 +448,10 @@ fails or blocks. Describe the order of calls that causes it.
 12. It is a **priority inversion**: the medium thread indirectly delays the audio one. It is fixed with priority inheritance (the
     thread that holds the mutex inherits the priority of the one waiting for it) or by keeping the audio thread from waiting for
     locks that ordinary threads hold.
+13. With 4 CPUs, 1 / (s + (1 - s) / 4) = 2.56 gives s = 0.19 (about 19 %) for the computation. For the copy, 1 / (s + (1 - s) / 4)
+    = 1.05 gives s = 0.94: the formula would say almost all the time is serialized. It is not the lock: copying hardly enters
+    the kernel, and what limits it is the bandwidth of the memory the cores share. The formula measures how much it scales, not
+    where the limit comes from; for that you have to measure what each test does.
+14. Because the scheduler would choose a process without the lock, and two CPUs could pick the same one, or one would become
+    ready and nobody would pick it up until the next tick. That is why the fast path goes back to the usual one when somebody
+    waits for a CPU.

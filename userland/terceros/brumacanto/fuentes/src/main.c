@@ -280,6 +280,7 @@ static bool store_game(App *a)
 
 static void pause_action(App *a,int index)
 {
+    SDL_Log("BRUMA_PAUSA opcion %d",index);
     if (index==0) { screen(a,PLAY); return; }
     if (!store_game(a)) return;
     if (index==1) {

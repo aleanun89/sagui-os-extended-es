@@ -24,6 +24,7 @@ int  cache_disco_escrever(disco_t *raiz, uint32_t lba, uint32_t n, const void *b
 
 int  cache_disco_sincronizar(disco_t *raiz);   /* graba lo sucio de ese disco; NULL = todos */
 void cache_disco_descartar(disco_t *raiz);     /* sin grabar: el disco ya no está */
+void cache_disco_invalidar(disco_t *raiz, uint32_t lba, uint32_t n);   /* D621: olvida lo entero en el rango (tras un TRIM) */
 void cache_disco_tarefa_iniciar(void);         /* la tarea que vacía cada pocos segundos */
 
 typedef struct {

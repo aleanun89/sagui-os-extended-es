@@ -1049,3 +1049,12 @@ msgstr "Sem conexão com o servidor: reconecta sozinha quando voltar"
 #, c-format
 msgid "unidad de red %s"
 msgstr "unidade de rede %s"
+
+#: D590
+msgid "Aquí no se pueden soltar archivos"
+msgstr "Aqui não é possível soltar arquivos"
+
+#: D590
+#, c-format
+msgid "%d elementos copiados a %s"
+msgstr "%d elementos copiados para %s"

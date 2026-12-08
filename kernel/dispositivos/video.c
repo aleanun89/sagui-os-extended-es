@@ -239,6 +239,8 @@ void video_pixel(int x, int y, cor_t c)
     video_marcar(x, y, 1, 1);
 }
 
+static void cursor_depois_da_gpu(int x, int y, int l, int a, int dx, int dy);
+
 void video_retangulo(int x, int y, int l, int a, cor_t c)
 {
     int x1 = x + l, y1 = y + a;
@@ -247,11 +249,21 @@ void video_retangulo(int x, int y, int l, int a, cor_t c)
     if (x1 > (int)larg) x1 = (int)larg;
     if (y1 > (int)alt) y1 = (int)alt;
     if (x >= x1 || y >= y1) return;
-    acel2d_contar_sw(ACEL_SW_RELLENO, (uint32_t)((x1 - x) * (y1 - y)));   /* D346 */
     bool sse = (x1 - x) * (y1 - y) >= 4096 && rapido_inicio();
     for (int j = y; j < y1; j++)
         rapido_preencher32(tras + (uint32_t)j * larg + (uint32_t)x, c, (size_t)(x1 - x));
     rapido_fim(sse);
+    /* D608, modo mixto (rellenos por la GPU, copias por la CPU): la pantalla la rellena la GPU en vez de copiar el
+     * rectángulo desde el búfer de atrás (que ya tiene lo mismo: si una zona marcada antes lo cubre, la CPU escribe
+     * después los mismos píxeles, tras acel_sincronizar). Solo en ese modo: con la GPU entera, nada cambia. */
+    if (acel2d_modo_mixto() && (x1 - x) * (y1 - y) >= 64 * 64) {
+        bool sim = int_salva_desliga();
+        bool gpu = acel_rellenar(x, y, x1 - x, y1 - y, c);
+        if (gpu) cursor_depois_da_gpu(x, y, x1 - x, y1 - y, 0, 0);   /* el cursor que la GPU haya tapado */
+        int_restaura(sim);
+        if (gpu) return;
+    }
+    acel2d_contar_sw(ACEL_SW_RELLENO, (uint32_t)((x1 - x) * (y1 - y)));   /* D346 */
     video_marcar(x, y, x1 - x, y1 - y);
 }
 
@@ -390,6 +402,13 @@ void video_rolar(int y, int altura, int linhas, cor_t fundo)
         if (gpu) cursor_depois_da_gpu(0, y, (int)larg, altura, 0, -linhas);
         else { acel2d_contar_sw(ACEL_SW_ROLAR, larg * (uint32_t)altura); video_marcar(0, y, (int)larg, altura); }
         int_restaura(sim);
+        return;
+    }
+    if (acel2d_modo_mixto()) {   /* D608: la franja la sube la CPU y la línea nueva la borra la GPU (video_retangulo) */
+        acel2d_contar_sw(ACEL_SW_ROLAR, larg * (uint32_t)(altura - linhas));
+        memmove(tras + (uint32_t)y * larg, tras + (uint32_t)(y + linhas) * larg, (uint32_t)(altura - linhas) * larg * 4);
+        video_marcar(0, y, (int)larg, altura - linhas);
+        video_retangulo(0, y + altura - linhas, (int)larg, linhas, fundo);
         return;
     }
     acel2d_contar_sw(ACEL_SW_ROLAR, larg * (uint32_t)altura);   /* D346 */

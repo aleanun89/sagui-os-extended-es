@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "../kernel/dispositivos/painel_logica.h"
+#include "../kernel/dispositivos/painel_reconhecer.h"
 
 static int falhas, checagens;
 #define CHECA(c, ...) do { checagens++; if (!(c)) { falhas++; printf("FALLO (%s:%d): ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -36,7 +37,7 @@ static void syn_agm(uint8_t p[6], int x, int y)
     p[1] = (uint8_t)hx;
     p[2] = (uint8_t)hy;
     p[4] = (uint8_t)(((hy >> 8) & 0x0F) << 4 | ((hx >> 8) & 0x0F));
-    p[5] = 0;
+    p[5] = 0x10;   /* D624: tipo 1 = posición */
 }
 
 static void alps_pac(uint8_t p[6], const painel_modelo_t *m, int x, int y, int z, int bot, int ges, int fin)
@@ -199,7 +200,7 @@ static void syn_modelo_t(painel_modelo_t *m, bool agm)
     cap = (1u << 23) | (4u << 20) | (1u << 18) | 0x4700 | (1u << 7) | 2 | 1;
     uint32_t e0c = agm ? (1u << 19) | (1u << 17) : (1u << 17);
     uint8_t max[3] = { 5888 >> 5, ((4950 >> 1) & 0x0F) << 4 | ((5888 >> 1) & 0x0F), 4950 >> 5 };
-    syn_modelo(m, ma, me, cap, e0c, max);
+    syn_modelo(m, ma, me, cap, e0c, max, NULL);
     CHECA(m->tipo == PAINEL_SYNAPTICS && m->versao == 8, "modelo Synaptics");
     CHECA(m->xmax == 5888 && m->yinv == 4950, "máximos 0x0D: %d x %d", m->xmax, m->yinv);
     CHECA(m->multidedo && m->boton_medio && m->passthrough, "capacidades: multidedo, central, palanca");
@@ -547,12 +548,441 @@ static void t_elantech(void)
     CHECA(s.rh < -2 && s.dx == 0, "v4: dos dedos a la izquierda = horizontal %d", s.rh);
 }
 
+
+/* ------------------------------------------------------------ D624: reconocer con paneles simulados byte a byte */
+
+enum { DEV_RATO, DEV_SYN, DEV_ALPS, DEV_ELAN, DEV_HP };
+#define FILA_MAX 64
+typedef struct {
+    int      tipo;
+    uint32_t agora;                 /* ms */
+    uint8_t  fila[FILA_MAX]; uint32_t pronto[FILA_MAX]; int ini, fim;
+    int      espera;                /* la orden anterior pide un argumento (E8, F3, F8...) */
+    uint8_t  ultima;
+    int      n_e8; uint8_t arg;     /* orden especial de Synaptics */
+    uint8_t  res, modo;
+    int      n_e6, n_e7;
+    int      reset_ms;              /* lo que tarda AA tras FF */
+    bool     mudo_ate_reset;        /* no contesta a E8 hasta un reinicio (como pudo pasar en el HP) */
+    bool     tardio;                /* el tercer byte de cada E9 llega 600 ms tarde (deja basura en la cola) */
+    int      resets, ordens;
+    uint8_t  pt_cmd;                /* la última orden por el puerto de paso */
+    char     log[16][240]; int nlog;
+} dev_t;
+
+static void dev_poe(dev_t *d, uint8_t b, uint32_t atraso)
+{
+    d->fila[d->fim % FILA_MAX] = b;
+    d->pronto[d->fim % FILA_MAX] = d->agora + atraso;
+    d->fim++;
+}
+
+static void dev_estado(dev_t *d, uint8_t a, uint8_t b, uint8_t c)
+{
+    dev_poe(d, a, 1); dev_poe(d, b, 1); dev_poe(d, c, d->tardio ? 600 : 1);
+}
+
+/* D624: lo que contestó el panel del HP EliteBook 745 G3 a «panel sondear» (2026-12-04), byte a byte */
+static void dev_consulta_hp(dev_t *d, uint8_t q)
+{
+    switch (q) {
+    case 0x01: dev_estado(d, 0x3B, 0x46, d->modo); break;
+    case 0x02: dev_estado(d, 0xA4, 0x46, 0x10); break;
+    case 0x03: dev_estado(d, 0xC2, 0xA0, 0xA1); break;
+    case 0x08: dev_estado(d, 0x00, 0x80, 0x00); break;
+    case 0x09: dev_estado(d, 0x76, 0x00, 0x7B); break;
+    case 0x0C: dev_estado(d, 0x1E, 0x22, 0x99); break;
+    case 0x0D: dev_estado(d, 0x9F, 0x20, 0x17); break;
+    case 0x0F: dev_estado(d, 0x16, 0x10, 0x00); break;
+    default:   dev_estado(d, 0x00, 0x46, 0x12); break;   /* 0x00, 0x10 y las demás: la identificación */
+    }
+}
+
+static void dev_consulta_syn(dev_t *d, uint8_t q)
+{
+    if (d->tipo == DEV_HP) { dev_consulta_hp(d, q); return; }
+    switch (q) {
+    case 0x00: dev_estado(d, 0x02, 0x47, 0x18); break;           /* 8.2, como el del HP */
+    case 0x01: dev_estado(d, 0x3B, 0x47, d->modo); break;
+    case 0x02: dev_estado(d, 0xD0, 0x01, 0x23); break;           /* extendida, 5 consultas, multidedo, palma */
+    case 0x03: dev_estado(d, 0x01, 0xE2, 0xB1); break;
+    case 0x09: dev_estado(d, 0x84, 0x03, 0x00); break;
+    case 0x0C: dev_estado(d, 0x12, 0xE8, 0x00); break;           /* clickpad (20), máximos (17), imagen (11), mínimos (13), intertouch (14)... */
+    case 0x0D: dev_estado(d, 5888 >> 5, ((4950 >> 1) & 0x0F) << 4 | ((5888 >> 1) & 0x0F), 4950 >> 5); break;
+    default:   dev_estado(d, 0, 0, 0); break;
+    }
+}
+
+static int dev_cmd(void *ctx, uint8_t c)
+{
+    dev_t *d = ctx;
+    d->ordens++;
+    d->agora += 1;
+    if (d->espera) {   /* el argumento de la orden anterior */
+        uint8_t o = d->ultima;
+        d->espera = 0;
+        if (o == 0xE8) {
+            if (d->mudo_ate_reset) return -1;
+            d->res = c & 3;
+            d->n_e8++; d->arg = (uint8_t)(d->arg << 2 | (c & 3));
+        } else if (o == 0xF3 && (d->tipo == DEV_SYN || d->tipo == DEV_HP) && d->n_e8 == 4) {
+            if (c == 0x14) d->modo = d->arg;
+            if (c == 0x28) d->pt_cmd = d->arg;
+            d->n_e8 = 0;
+        } else {
+            d->n_e8 = 0;
+        }
+        return 0xFA;
+    }
+    if (c != 0xE8 && c != 0xE9 && c != 0xF3) { d->n_e8 = 0; d->arg = 0; }
+    if (c != 0xE6 && c != 0xE9) d->n_e6 = 0;
+    if (c != 0xE7 && c != 0xE9) d->n_e7 = 0;
+    d->ultima = c;
+    switch (c) {
+    case 0xE8:
+        if (d->mudo_ate_reset) return -1;
+        d->espera = 1; return 0xFA;
+    case 0xF3: case 0xF8: d->espera = 1; return 0xFA;
+    case 0xE6: d->n_e6++; return 0xFA;
+    case 0xE7: d->n_e7++; return 0xFA;
+    case 0xF6: d->res = 2; return 0xFA;
+    case 0xF4: case 0xF5: case 0xF0: case 0xEA: return 0xFA;
+    case 0xF2: dev_poe(d, 0, 1); return 0xFA;
+    case 0xFF:
+        d->resets++;
+        d->mudo_ate_reset = false;
+        d->res = 2; d->modo = 0;
+        d->ini = d->fim;   /* la cola del dispositivo se vacía */
+        dev_poe(d, 0xAA, (uint32_t)d->reset_ms); dev_poe(d, 0x00, (uint32_t)d->reset_ms + 2);
+        return 0xFA;
+    case 0xE9:
+        if ((d->tipo == DEV_SYN || d->tipo == DEV_HP) && d->n_e8 == 4) { dev_consulta_syn(d, d->arg); d->n_e8 = 0; return 0xFA; }
+        if (d->n_e6 == 3 && d->tipo == DEV_ALPS) { dev_estado(d, 0x00, 0x00, 0x64); return 0xFA; }
+        if (d->n_e6 == 3 && d->tipo == DEV_ELAN) { dev_estado(d, 0x3C, 0x03, 0xC8); return 0xFA; }
+        if (d->n_e7 == 3 && d->tipo == DEV_ALPS) { dev_estado(d, 0x73, 0x02, 0x50); return 0xFA; }
+        dev_estado(d, 0x00, d->res, 0x64);   /* el estado de un ratón PS/2 */
+        d->n_e6 = d->n_e7 = 0;
+        return 0xFA;
+    default:
+        return 0xFE;
+    }
+}
+
+static int dev_ler(void *ctx, uint32_t ms)
+{
+    dev_t *d = ctx;
+    if (d->ini == d->fim) { d->agora += ms; return -1; }
+    uint32_t t = d->pronto[d->ini % FILA_MAX];
+    if (t > d->agora + ms) { d->agora += ms; return -1; }
+    if (t > d->agora) d->agora = t;
+    return d->fila[d->ini++ % FILA_MAX];
+}
+
+static int dev_purgar(void *ctx)
+{
+    int n = 0;
+    while (n < 64 && dev_ler(ctx, 20) >= 0) n++;
+    return n;
+}
+
+static uint32_t dev_ms(void *ctx) { return ((dev_t *)ctx)->agora; }
+
+static void dev_log(void *ctx, const char *l)
+{
+    dev_t *d = ctx;
+    if (d->nlog < 16) { snprintf(d->log[d->nlog], sizeof d->log[0], "%s", l); d->nlog++; }
+}
+
+static bool dev_log_tem(const dev_t *d, const char *t)
+{
+    for (int i = 0; i < d->nlog; i++) if (strstr(d->log[i], t)) return true;
+    return false;
+}
+
+static int dev_reconhecer(dev_t *d, painel_modelo_t *m, pnl_rec_t *r)
+{
+    pnl_ps2_t io = { d, dev_cmd, dev_ler, dev_purgar, dev_ms, dev_log };
+    return pnl_reconhecer(&io, m, r);
+}
+
+static void dev_iniciar(dev_t *d, int tipo)
+{
+    memset(d, 0, sizeof *d);
+    d->tipo = tipo; d->res = 2; d->reset_ms = 400; d->agora = 1000;
+}
+
+static void t_reconhecer(void)
+{
+    dev_t d;
+    painel_modelo_t m;
+    pnl_rec_t r;
+
+    /* el ratón PS/2 de QEMU: ningún panel, sin reinicio, una línea que lo dice */
+    dev_iniciar(&d, DEV_RATO);
+    CHECA(dev_reconhecer(&d, &m, &r) == PAINEL_NENHUM && r.tentativas == 1 && d.resets == 0 && r.sem_resposta == 0,
+          "ratón PS/2: nada, sin reinicio (%d intentos, %d reinicios)", r.tentativas, d.resets);
+    CHECA(dev_log_tem(&d, "raton PS/2 comun"), "ratón PS/2: lo dice el registro");
+    CHECA(d.agora - 1000 < 200, "ratón PS/2: tarda poco (%u ms)", d.agora - 1000);
+
+    /* Synaptics 8.2 como el del HP (clickpad, máximos, intertouch) */
+    dev_iniciar(&d, DEV_SYN);
+    CHECA(dev_reconhecer(&d, &m, &r) == PAINEL_SYNAPTICS && r.tentativas == 1, "Synaptics: reconocido al primer intento");
+    CHECA(m.versao == 8 && m.menor == 2 && m.clickpad && m.intertouch && m.agm && m.xmax == 5888 && m.yinv == 4950,
+          "Synaptics: 8.%d, clickpad %d, intertouch %d, AGM %d, máximos %d x %d", m.menor, m.clickpad, m.intertouch, m.agm, m.xmax, m.yinv);
+    CHECA(dev_log_tem(&d, "[PAINEL] Synaptics 8.2: id 02 47 18") && dev_log_tem(&d, "clickpad"), "Synaptics: línea con el id y las capacidades\n  %s",
+          d.nlog ? d.log[d.nlog - 1] : "");
+    CHECA(strstr(r.nome, "clickpad") != NULL, "Synaptics: nombre %s", r.nome);
+
+    /* Synaptics que no contesta a E8 hasta un reinicio y tarda 900 ms en dar AA 00 */
+    dev_iniciar(&d, DEV_SYN);
+    d.mudo_ate_reset = true; d.reset_ms = 900;
+    CHECA(dev_reconhecer(&d, &m, &r) == PAINEL_SYNAPTICS && r.tentativas == 2 && d.resets == 1,
+          "Synaptics mudo hasta reiniciar: reconocido al segundo intento (%d, %d reinicios)", r.tentativas, d.resets);
+    CHECA(r.reset_ms >= 900 && r.reset_ms < 1000, "reinicio de 900 ms medido: %d", r.reset_ms);
+    CHECA(dev_log_tem(&d, "intento 1: identificar Synaptics NO contesta") && dev_log_tem(&d, "reinicio del raton (FF): fa aa 0"),
+          "el registro dice qué no contestó y el reinicio");
+    /* ... y uno que tarda 2,5 s: no se espera tanto; se queda como ratón (sin colgar) */
+    dev_iniciar(&d, DEV_SYN);
+    d.mudo_ate_reset = true; d.reset_ms = 2500;
+    uint32_t t0 = d.agora;
+    int tipo = dev_reconhecer(&d, &m, &r);
+    CHECA(d.agora - t0 < 6000, "reinicio de 2,5 s: la espera está acotada (%u ms)", d.agora - t0);
+    CHECA(dev_log_tem(&d, "no contesta AA 00"), "reinicio lento: lo dice el registro (tipo %d)", tipo);
+
+    /* bytes tardíos: el tercero de cada E9 llega 600 ms tarde; el reconocimiento no se lía */
+    dev_iniciar(&d, DEV_RATO);
+    d.tardio = true;
+    tipo = dev_reconhecer(&d, &m, &r);
+    CHECA(tipo == PAINEL_NENHUM && r.tentativas == 2, "ratón con bytes tardíos: nada, con reintento (%d)", r.tentativas);
+    CHECA(dev_log_tem(&d, "NO contesta"), "bytes tardíos: el registro lo dice");
+
+    /* D624: el panel del HP EliteBook 745 G3 (firma 0x46, versión 2.0, 2 consultas extendidas) */
+    dev_iniciar(&d, DEV_HP);
+    CHECA(dev_reconhecer(&d, &m, &r) == PAINEL_SYNAPTICS && m.firma == 0x46 && m.versao == 2 && r.tentativas == 1,
+          "HP 745 G3: compatible Synaptics (firma %02x, %d.%d)", m.firma, m.versao, m.menor);
+    CHECA(m.capacidades == 0xA44610 && m.ext0c == 0 && !m.multidedo && m.boton_medio && !m.clickpad && !m.passthrough,
+          "HP 745 G3: capacidades %06x, sin 0x0C (solo 2 consultas), sin varios dedos", m.capacidades);
+    CHECA(m.xmin == SYN_XMIN && m.xmax == SYN_XMAX && m.ymax == SYN_YMAX - SYN_YMIN, "HP 745 G3: rango nominal (no se fía de 0x0D)");
+    CHECA(strstr(r.nome, "compatible Synaptics 2.0 (46)") != NULL && dev_log_tem(&d, "[PAINEL] compatible Synaptics 2.0: id 00 46 12"),
+          "HP 745 G3: nombre %s", r.nome);
+    {   /* el modo absoluto se pone y se lee con la firma 0x46 */
+        pnl_ps2_t io2 = { &d, dev_cmd, dev_ler, dev_purgar, dev_ms, dev_log };
+        pnl_rec_t r2; memset(&r2, 0, sizeof r2);
+        uint8_t mr[3];
+        CHECA(pnl_respecial(&io2, &r2, SYN_MODO_SAGUI) && dev_cmd(&d, 0xF3) == 0xFA && dev_cmd(&d, 0x14) == 0xFA &&
+              pnl_rconsulta_syn(&io2, &r2, 0x01, mr) && mr[1] == m.firma && mr[2] == SYN_MODO_SAGUI, "HP 745 G3: modo leído %02x", mr[2]);
+    }
+    /* un compatible que no repite la firma en las capacidades: no */
+    uint8_t id46[3] = { 0x00, 0x46, 0x12 };
+    CHECA(syn_firma_ok(0x46) && syn_firma_ok(0x47) && !syn_firma_ok(0x02), "firmas 46 y 47 (no un estado de ratón)");
+    (void)id46;
+
+    /* ALPS v2 y Elantech por el informe E6 */
+    dev_iniciar(&d, DEV_ALPS);
+    CHECA(dev_reconhecer(&d, &m, &r) == PAINEL_ALPS && r.alps_firma == 0x730250, "ALPS v2 (73 02 50): %06x", r.alps_firma);
+    dev_iniciar(&d, DEV_ELAN);
+    CHECA(dev_reconhecer(&d, &m, &r) == PAINEL_NENHUM && dev_log_tem(&d, "Elantech"), "Elantech sin firmware en el simulado: línea propia");
+
+    /* orden especial: E6 delante, como la guía y Linux */
+    dev_iniciar(&d, DEV_SYN);
+    pnl_ps2_t io = { &d, dev_cmd, dev_ler, dev_purgar, dev_ms, dev_log };
+    pnl_rec_t rr; memset(&rr, 0, sizeof rr);
+    CHECA(pnl_respecial(&io, &rr, SYN_MODO_SAGUI) && dev_cmd(&d, 0xF3) == 0xFA && dev_cmd(&d, 0x14) == 0xFA && d.modo == SYN_MODO_SAGUI,
+          "byte de modo %02x", d.modo);
+    CHECA(pnl_respecial(&io, &rr, 0xF4) && dev_cmd(&d, 0xF3) == 0xFA && dev_cmd(&d, 0x28) == 0xFA && d.pt_cmd == 0xF4,
+          "orden F4 a la palanca por el puerto de paso");
+}
+
+/* ------------------------------------------------------------ D624: clickpad, pulgar, inercia, aceleración por tiempo */
+
+static void syn_clickpad_modelo(painel_modelo_t *m)
+{
+    memset(m, 0, sizeof *m);
+    uint8_t max[3] = { 5888 >> 5, ((4950 >> 1) & 0x0F) << 4 | ((5888 >> 1) & 0x0F), 4950 >> 5 };
+    syn_modelo(m, 8, 2, 0xD00123, (1u << 20) | (1u << 17) | (1u << 11), max, NULL);
+}
+
+static void t_clickpad(void)
+{
+    painel_modelo_t m;
+    syn_clickpad_modelo(&m);
+    CHECA(m.clickpad && !m.boton_medio, "clickpad de un botón");
+    painel_decod_t d;
+    painel_decod_iniciar(&d, &m);
+    uint8_t p[6];
+    painel_quadro_t q;
+    syn_pac(p, 3000, 3000, 60, 5, 0);
+    p[3] |= 1;   /* el bit del «central» distinto: clickpad hundido */
+    CHECA(painel_decodificar(&d, p, &q) == 1 && q.clique_pad && q.botoes == 0, "clickpad hundido: clique_pad, sin botón aún");
+
+    sim_t s;
+    /* hundir arriba a la izquierda: izquierdo */
+    sim_iniciar(&s, &m);
+    syn_pac(p, 2000, 4000, 60, 5, 0); sim_pacote(&s, p);
+    syn_pac(p, 2000, 4000, 70, 5, 0); p[3] |= 1; sim_pacote(&s, p); sim_pacote(&s, p);
+    syn_pac(p, 2000, 4000, 60, 5, 0); sim_pacote(&s, p);
+    syn_soltar(&s); sim_esperar(&s, 300);
+    CHECA(s.pulsados[0] == 1 && s.soltados[0] == 1 && s.pulsados[1] == 0, "clickpad arriba: izquierdo (%d/%d)", s.pulsados[0], s.pulsados[1]);
+    /* hundir en la esquina inferior derecha: derecho (y cruda baja = abajo) */
+    sim_zerar(&s);
+    syn_pac(p, 5000, 1500, 60, 5, 0); sim_pacote(&s, p);
+    syn_pac(p, 5000, 1500, 70, 5, 0); p[3] |= 1; sim_pacote(&s, p);
+    syn_pac(p, 3000, 3000, 70, 5, 0); p[3] |= 1; sim_pacote(&s, p);   /* se mueve con él hundido: sigue derecho */
+    syn_pac(p, 3000, 3000, 60, 5, 0); sim_pacote(&s, p);
+    syn_soltar(&s); sim_esperar(&s, 300);
+    CHECA(s.pulsados[1] == 1 && s.soltados[1] == 1 && s.pulsados[0] == 0, "clickpad esquina inferior derecha: derecho (%d/%d)",
+          s.pulsados[0], s.pulsados[1]);
+    /* hundir con dos dedos: derecho */
+    sim_zerar(&s);
+    syn_pac(p, 3000, 3000, 60, 0, 0); sim_pacote(&s, p);
+    syn_pac(p, 3000, 3000, 70, 0, 0); p[3] |= 1; sim_pacote(&s, p);
+    syn_pac(p, 3000, 3000, 60, 0, 0); sim_pacote(&s, p);
+    syn_soltar(&s); sim_esperar(&s, 300);
+    CHECA(s.pulsados[1] == 1 && s.pulsados[0] == 0, "clickpad con dos dedos: derecho");
+
+    /* el pulgar en la franja de abajo no mueve; si sube, ya mueve */
+    sim_zerar(&s);
+    syn_arrastar(&s, 2000, 1500, 20, 0, 20, 60, 5);
+    CHECA(s.dx == 0 && s.dy == 0, "pulgar en la franja: no mueve (%d)", s.dx);
+    syn_arrastar(&s, 2400, 1500, 0, 60, 30, 60, 5);
+    CHECA(s.dy < -20, "el pulgar sale de la franja hacia arriba: mueve (%d)", s.dy);
+    syn_soltar(&s); sim_esperar(&s, 300); sim_zerar(&s);
+    /* pulgar apoyado abajo y el índice moviéndose arriba (dos dedos con posición): mueve, no desplaza */
+    painel_quadro_t qq;
+    memset(&qq, 0, sizeof qq);
+    painel_saida_t o;
+    for (int i = 0; i < 20; i++) {
+        qq.dedos = 2; qq.tem2 = true; qq.z = 60; qq.largura = -1;
+        qq.x = 2000; qq.y = 3400;                 /* pulgar (y hacia abajo: abajo del panel) */
+        qq.x2 = 2500 + i * 20; qq.y2 = 1500;      /* índice */
+        s.agora += 12;
+        painel_gestos_quadro(&s.g, &m, &s.c, &qq, s.agora, s.tecla, &o);
+        sim_saida(&s, &o);
+    }
+    CHECA(s.dx > 30 && s.rv == 0 && s.rh == 0, "pulgar apoyado e índice moviéndose: mueve %d, sin rueda (%d,%d)", s.dx, s.rv, s.rh);
+}
+
+static void t_inercia(void)
+{
+    painel_modelo_t m;
+    syn_modelo_t(&m, true);
+    sim_t s;
+    sim_iniciar(&s, &m);
+    /* dos dedos deprisa hacia abajo y levantar: siguen llegando muescas que se van espaciando, y paran */
+    syn_arrastar(&s, 3000, 4000, 0, -60, 12, 60, 0);
+    syn_soltar(&s);
+    int al_levantar = s.rv;
+    sim_esperar(&s, 100);
+    int a_100 = s.rv - al_levantar;
+    sim_esperar(&s, 2500);
+    int total = s.rv - al_levantar;
+    CHECA(al_levantar >= 3 && a_100 >= 1 && total > a_100 && s.g.inercias == 1, "inercia: %d al levantar, +%d en 100 ms, +%d en total",
+          al_levantar, a_100, total);
+    CHECA(s.g.in_v == 0 && s.g.in_h == 0, "inercia: se para sola");
+    int fin = s.rv;
+    sim_esperar(&s, 500);
+    CHECA(s.rv == fin, "inercia: nada más tras pararse");
+    CHECA(s.pulsados[1] == 0 && s.dx == 0 && s.dy == 0, "inercia: sin clic ni movimiento");
+    /* sentido natural: la inercia va al revés también */
+    sim_zerar(&s);
+    s.c.natural = true;
+    syn_arrastar(&s, 3000, 4000, 0, -60, 12, 60, 0);
+    syn_soltar(&s);
+    sim_esperar(&s, 1000);
+    CHECA(s.rv < -5, "inercia en sentido natural: %d", s.rv);
+    s.c.natural = false;
+    /* apoyar un dedo la para */
+    sim_zerar(&s);
+    syn_arrastar(&s, 3000, 4000, 0, -60, 12, 60, 0);
+    syn_soltar(&s);
+    sim_esperar(&s, 30);
+    int antes = s.rv;
+    syn_arrastar(&s, 3000, 3000, 0, 0, 3, 60, 5);
+    sim_esperar(&s, 500);
+    CHECA(s.g.in_v == 0 && s.rv == antes, "un dedo apoyado para la inercia (%d -> %d)", antes, s.rv);
+    syn_soltar(&s); sim_esperar(&s, 300);
+    /* despacio: sin inercia */
+    sim_zerar(&s);
+    syn_arrastar(&s, 3000, 4000, 0, -12, 40, 60, 0);
+    syn_soltar(&s);
+    int lento = s.rv;
+    sim_esperar(&s, 1000);
+    CHECA(lento > 0 && s.rv == lento, "despacio: sin inercia (%d -> %d)", lento, s.rv);
+    /* opción apagada */
+    sim_zerar(&s);
+    s.c.inercia = false;
+    syn_arrastar(&s, 3000, 4000, 0, -60, 12, 60, 0);
+    syn_soltar(&s);
+    antes = s.rv;
+    sim_esperar(&s, 1000);
+    CHECA(s.rv == antes, "inercia apagada: nada tras levantar");
+    s.c.inercia = true;
+    /* horizontal */
+    sim_zerar(&s);
+    syn_arrastar(&s, 2000, 3000, 70, 0, 12, 60, 0);
+    syn_soltar(&s);
+    antes = s.rh;
+    sim_esperar(&s, 1000);
+    CHECA(s.rh > antes && s.rv == 0, "inercia horizontal: %d -> %d", antes, s.rh);
+}
+
+static void t_aceleracao_tempo(void)
+{
+    /* el mismo gesto (misma distancia en el mismo tiempo) da casi lo mismo a 80 cuadros/s que a 160 */
+    painel_modelo_t m;
+    syn_modelo_t(&m, false);
+    painel_conf_t c;
+    painel_conf_padrao(&c);
+    int res[2];
+    for (int k = 0; k < 2; k++) {
+        int passo = k ? 6 : 12, n = k ? 40 : 20, dxp = k ? 20 : 40;
+        painel_gestos_t g;
+        painel_gestos_iniciar(&g);
+        painel_quadro_t q;
+        memset(&q, 0, sizeof q);
+        q.dedos = 1; q.z = 60; q.largura = 5; q.y = 2000;
+        uint32_t t = 10000;
+        int dx = 0;
+        for (int i = 0; i <= n; i++) {
+            q.x = 2000 + i * dxp;
+            painel_saida_t o;
+            painel_gestos_quadro(&g, &m, &c, &q, t, 0, &o);
+            for (int e = 0; e < o.n; e++) dx += o.e[e].dx;
+            t += (uint32_t)passo;
+        }
+        res[k] = dx;
+    }
+    CHECA(res[1] * 10 >= res[0] * 8 && res[1] * 10 <= res[0] * 12, "aceleración por tiempo: %d (80/s) frente a %d (160/s)", res[0], res[1]);
+}
+
+/* AGM de tipo 2 (cuántos dedos) no es una posición */
+static void t_agm_tipos(void)
+{
+    painel_modelo_t m;
+    syn_modelo_t(&m, true);
+    painel_decod_t d;
+    painel_decod_iniciar(&d, &m);
+    uint8_t p[6];
+    painel_quadro_t q;
+    syn_pac(p, 0, 0, 0, 2, 0);
+    p[1] = 4; p[5] = 0x20;   /* tipo 2: 4 dedos */
+    CHECA(painel_decodificar(&d, p, &q) == 0 && !d.agm_valido && d.agm_contagem == 4, "AGM tipo 2: 4 dedos, sin posición");
+    syn_pac(p, 2000, 2000, 70, 1, 0);
+    painel_decodificar(&d, p, &q);
+    CHECA(q.dedos == 4 && !q.tem2, "W = 1 con la cuenta del AGM: %d dedos", q.dedos);
+}
+
 int main(void)
 {
     t_synaptics_decod();
     t_synaptics_gestos();
     t_alps();
     t_elantech();
+    t_reconhecer();
+    t_clickpad();
+    t_inercia();
+    t_aceleracao_tempo();
+    t_agm_tipos();
     if (falhas) { printf("%d de %d comprobaciones fallan\n", falhas, checagens); return 1; }
     printf("%d comprobaciones: todo bien\n", checagens);
     return 0;

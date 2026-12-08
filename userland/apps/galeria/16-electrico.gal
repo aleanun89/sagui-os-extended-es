@@ -1,0 +1,40 @@
+GAL1|electrico|Eléctrico y electrónico|GPL-3.0-or-later|SaguiOS-Extended (formas propias, GPL v3)|39
+I|resistencia|Eléctrico|Resistencia|resistor resistencia|1000|300|200,66,800,933|0|102
+I|resistencia-iec|Eléctrico|Resistencia (rectángulo)|resistor iec rectangular|1000|300|250,66,750,933|102|112
+I|potenciometro|Eléctrico|Resistencia variable|potentiometer variable potenciometro|1000|500|60,60,940,940|214|180
+I|condensador|Eléctrico|Condensador|capacitor condensador|600|700|60,60,940,940|394|114
+I|condensador-pol|Eléctrico|Condensador polarizado|electrolytic capacitor electrolitico|600|700|60,60,940,940|508|187
+I|bobina|Eléctrico|Bobina (inductor)|inductor coil bobina|1000|300|150,66,850,600|695|246
+I|transformador|Eléctrico|Transformador|transformer transformador|1000|800|60,60,940,940|941|624
+I|diodo|Eléctrico|Diodo|diode diodo|800|500|60,60,940,940|1565|131
+I|led|Eléctrico|LED|led light emitting diode diodo luminoso|800|650|60,60,940,940|1696|266
+I|zener|Eléctrico|Diodo Zener|zener diode|800|500|60,60,940,940|1962|150
+I|transistor-npn|Eléctrico|Transistor NPN|npn transistor bjt|800|900|60,60,940,940|2112|334
+I|transistor-pnp|Eléctrico|Transistor PNP|pnp transistor bjt|800|900|60,60,940,940|2446|334
+I|mosfet-n|Eléctrico|MOSFET canal N|mosfet nmos transistor|800|900|60,60,940,940|2780|360
+I|bateria|Eléctrico|Batería|battery bateria pila|700|700|60,60,940,940|3140|176
+I|fuente-tension|Eléctrico|Fuente de tensión|voltage source fuente|700|900|60,60,940,940|3316|271
+I|fuente-corriente|Eléctrico|Fuente de corriente|current source|700|900|60,60,940,940|3587|254
+I|tierra|Eléctrico|Tierra|ground tierra masa|500|500|60,60,940,940|3841|116
+I|chasis|Eléctrico|Chasis|chassis ground|500|500|60,60,940,940|3957|169
+I|interruptor|Eléctrico|Interruptor|switch interruptor|1000|500|60,60,940,940|4126|348
+I|pulsador|Eléctrico|Pulsador|push button pulsador|1000|500|60,60,940,940|4474|406
+I|lampara|Eléctrico|Lámpara|lamp bulb lampara bombilla|800|800|60,60,940,940|4880|245
+I|motor|Eléctrico|Motor|motor|800|900|60,60,940,940|5125|244
+I|generador|Eléctrico|Generador|generator generador|800|900|60,60,940,940|5369|256
+I|fusible|Eléctrico|Fusible|fuse fusible|1000|300|60,60,940,940|5625|141
+I|altavoz|Eléctrico|Altavoz|speaker altavoz|700|800|60,60,940,940|5766|108
+I|microfono|Eléctrico|Micrófono|microphone microfono|500|900|60,60,940,940|5874|260
+I|amp-op|Eléctrico|Amplificador operacional|op amp operational amplifier amplificador|1000|800|60,60,940,940|6134|216
+I|voltimetro|Eléctrico|Voltímetro|voltmeter voltimetro|700|700|60,60,940,940|6350|165
+I|amperimetro|Eléctrico|Amperímetro|ammeter amperimetro|700|700|60,60,940,940|6515|194
+I|conexion|Eléctrico|Nudo de conexión|junction dot nudo|200|200|60,60,940,940|6709|109
+I|cruce|Eléctrico|Cruce sin conexión|crossing wire cruce|600|600|60,60,940,940|6818|54
+I|antena-el|Eléctrico|Antena|antenna antena|600|800|60,60,940,940|6872|63
+I|puerta-and|Puertas lógicas|Puerta AND|and gate puerta logica y|1100|700|181,114,690,885|6935|177
+I|puerta-or|Puertas lógicas|Puerta OR|or gate puerta logica o|1100|700|227,114,690,885|7112|201
+I|puerta-xor|Puertas lógicas|Puerta XOR|xor gate puerta logica|1150|700|260,114,678,885|7313|242
+I|puerta-not|Puertas lógicas|Puerta NOT|not gate inversor puerta logica|1000|600|180,200,520,800|7555|233
+I|puerta-nand|Puertas lógicas|Puerta NAND|nand gate puerta logica|1200|700|166,114,633,885|7788|313
+I|puerta-nor|Puertas lógicas|Puerta NOR|nor gate puerta logica|1200|700|208,114,633,885|8101|341
+I|puerta-buffer|Puertas lógicas|Búfer|buffer gate|1000|600|180,200,520,800|8442|102

@@ -131,7 +131,9 @@ def main():
         # ---- debajo del Terminal y encima del fondo (conky está en (20,40) 300x288; el Terminal lo cubre a partir de x=184)
         cx, cy, cl, ca = g["conky"]
         verificar(cx < tx < cx + cl and cy < ty + ta, f"conky se solapa con el Terminal (conky {g['conky']}, terminal {(tx, ty, tl, ta)})")
-        px, py = tx + 70, ty + 120   # dentro del Terminal y dentro de conky
+        # dentro del Terminal y dentro de conky, en una fila vacía del Terminal (más abajo de las siete órdenes que
+        # ya escribió: en ty + 120 hay texto en la captura con widgets y no en la base)
+        px, py = tx + 70, min(ty + 220, cy + ca - 10)
         verificar(cor_do_pixel(png, px, py) == cor_do_pixel(base, px, py),
                   "dentro del Terminal, conky no se ve: la ventana normal está por encima")
         qx, qy = cx + 5, cy + 160   # el borde del panel de conky, fuera del Terminal

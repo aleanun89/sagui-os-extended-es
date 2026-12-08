@@ -133,6 +133,7 @@ es permisivo (MIT, BSD, dominio público) y para comprobar que lo propio no depe
 | DOSBox 0.74-3 (D294) | GPL-2.0-or-later (cabecera de cada fichero: «either version 2 of the License, or (at your option) any later version»; `COPYING`) | Sí | `src/hardware/mame/` (SAA1099, SN76496): BSD-3-Clause (MAME) y `src/hardware/dbopl.cpp`: GPL-2.0-or-later |
 | GNU Prolog 1.5.0 | LGPL-3.0-or-later o GPL-2.0-or-later, a elegir | Sí (se elige la v3) | |
 | Vanilla Conquer | GPL-3.0-or-later con términos adicionales de EA (sección 7) | Sí | |
+| Cube (D543) | zlib (el código); ENet: MIT | Sí | Los **datos** del juego no son libres (docs/cube.md): solo va el paquete libre; el resto, por `input_share` |
 | NetSurf 3.11 | GPL-2.0 solo la v2 (unos 390 ficheros; solo uno dice «or later») | **No** | fuera de lo publicado |
 
 ## Qué va en lo publicable y qué solo en lo privado (D259)

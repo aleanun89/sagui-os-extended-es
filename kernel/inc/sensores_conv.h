@@ -31,6 +31,12 @@ uint32_t sconv_intel_vid_mv(uint32_t modelo, uint64_t perf_status);
 /* AMD */
 int      sconv_amd_k8(uint32_t f3xe4);
 int      sconv_amd_k10(uint32_t f3xa4);
+/* D613: 15h modelos 60h-7Fh (Carrizo, Stoney), D0F0xBC_xD820_0CA4: el mismo campo que F3xA4 y, con
+ * CurTmpTjSel (bits 17:16) = 11b, la escala empieza en -49 °C (como get_raw_temp de k10temp). */
+int      sconv_amd_f15m60(uint32_t reg);
+/* D613: estados de boost (CPB) que van delante en la tabla de P-states (0xC0010064+) de 10h, 15h y 16h:
+ * los habilitados menos PstateMaxVal + 1, si la CPU anuncia CPB (80000007H:EDX[9]); 0 = ninguno. */
+uint32_t sconv_amd_estados_boost(uint32_t familia, uint32_t x7d, uint32_t habilitados, uint32_t pstate_max);
 int      sconv_amd_zen(uint32_t tctl);
 int      sconv_amd_zen_desvio(const char *marca);   /* Tctl - Tdie de los modelos que lo tienen */
 int      sconv_amd_htc_limite(uint32_t f3x64);      /* 0 = HTC desactivado */

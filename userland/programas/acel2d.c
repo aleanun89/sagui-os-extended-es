@@ -200,6 +200,56 @@ int principal(int argc, char **argv)
                  r == 0 ? "BIEN" : "no disponible (solo Radeon Evergreen/NI con el 2D en marcha)");
         return r == 0 ? 0 : 1;
     }
+    if (argc > 1 && compara_texto(argv[1], "gcn") == 0) {   /* D637: la energía de las APU GCN (Carrizo) */
+        static const char *const ops[] = { "estado", "medir", "relojes-si", "relojes-no", "video-apagar", "video-encender",
+                                           "ahorro-si", "ahorro-no" };
+        int op = argc > 2 ? -1 : 0;
+        for (int i = 0; argc > 2 && i < 8; i++)
+            if (compara_texto(argv[2], ops[i]) == 0) op = i;
+        if (argc > 2 && (compara_texto(argv[2], "escena") == 0 || compara_texto(argv[2], "escena-pasos") == 0)) {
+            /* D638: la escena de la autoprueba del 3D (kconfig gfx_gcn=3d); «escena-pasos»: un dibujo por entrega, con contadores. */
+            int r = info_sistema(INFO_ACEL2D_CTL, (void *)(long)(argv[2][6] ? 71 : 70), 0);
+            imprimir("acel2d gcn %s: %s (detalle: dmesg | grep \"GPU3D. gcn\")\n", argv[2],
+                     r == 0 ? "BIEN" : "FALLO o no disponible (solo Carrizo con kconfig gfx_gcn=3d y el motor 3D libre)");
+            return r == 0 ? 0 : 1;
+        }
+        if (argc > 2 && (compara_texto(argv[2], "presentar-si") == 0 || compara_texto(argv[2], "presentar-no") == 0)) {
+            /* D638: la copia directa a la pantalla (D432) del 3D de Carrizo, apagada de serie: solo para probarla. */
+            int r = info_sistema(INFO_ACEL2D_CTL, (void *)(long)(argv[2][10] == 's' ? 74 : 75), 0);
+            imprimir("acel2d gcn %s: %s (vale tras «gpu3d apagar; gpu3d encender»)\n", argv[2], r == 0 ? "BIEN" : "no disponible");
+            return r == 0 ? 0 : 1;
+        }
+        if (argc > 2 && (compara_texto(argv[2], "traza") == 0 || compara_texto(argv[2], "cuentas") == 0)) {
+            /* D638: «traza»: las 300 llamadas siguientes al driver 3D, al registro; «cuentas»: tiempos y cuentas desde la última vez. */
+            int r = info_sistema(INFO_ACEL2D_CTL, (void *)(long)(argv[2][0] == 't' ? 72 : 73), 0);
+            imprimir("acel2d gcn %s: %s (dmesg | grep \"gcn: 3d\")\n", argv[2], r == 0 ? "BIEN" : "no disponible");
+            return r == 0 ? 0 : 1;
+        }
+        if (op < 0) {
+            imprimir_em(ERROS, "uso: acel2d gcn [estado | medir | relojes-si | relojes-no | video-apagar | video-encender | ahorro-si | ahorro-no | escena | escena-pasos | traza | cuentas | presentar-si | presentar-no]\n");
+            return 1;
+        }
+        if (op == 1) {
+            /* La medida: el kernel hace piezas cortas (una muestra, o 25 ms de carga) y aquí se duerme entre las de
+             * reposo: 1 s en reposo, 1,5 s de carga dejando decidir al SMU (60 piezas seguidas), 1,5 s con el suelo de
+             * la SCLK al máximo y 2 s de reposo. En el registro, una línea «[GCN-SMU] medida, …» por muestra de reposo
+             * y una cada cuatro piezas de carga (100 ms). */
+            static const struct { int op, veces, ms; } fases[] = { { 61, 5, 200 }, { 68, 60, 0 }, { 69, 60, 0 }, { 61, 10, 200 } };
+            int mal = 0;
+            for (unsigned f = 0; f < 4 && !mal; f++)
+                for (int k = 0; k < fases[f].veces && !mal; k++) {
+                    if (fases[f].ms) dormir((unsigned)fases[f].ms);
+                    if (info_sistema(INFO_ACEL2D_CTL, (void *)(long)fases[f].op, 0) != 0) mal = 1;
+                }
+            imprimir("acel2d gcn medir: %s (las muestras: dmesg | grep \"GCN-SMU. medida\")\n",
+                     mal ? "FALLO o no disponible (solo Carrizo/Stoney con el 2D gcnsdma y kconfig smu_gcn)" : "BIEN");
+            return mal;
+        }
+        int r = info_sistema(INFO_ACEL2D_CTL, (void *)(long)(60 + op), 0);
+        imprimir("acel2d gcn %s: %s (detalle: dmesg | grep -E \"GCN-SMU|GPU3D\")\n", ops[op],
+                 r == 0 ? "BIEN" : "FALLO o no disponible (solo Carrizo/Stoney con el 2D gcnsdma y kconfig smu_gcn)");
+        return r == 0 ? 0 : 1;
+    }
     if (argc > 1 && compara_texto(argv[1], "volcado") == 0) {
         int op = 0;
         if (argc > 2) {
@@ -254,7 +304,8 @@ int principal(int argc, char **argv)
     }
     if (argc > 1) {
         imprimir_em(ERROS, "uso: acel2d [probar [--detalle] | apagar | encender | volcado [apagar | encender | medir | paso 0-6] |"
-                           " vuelta [apagar | encender | medir] | prioridad [leer | alta | bios | estres] | energia [leer | bios | bajo | alto | auto | estado N | simular N | detalle]]\n");
+                           " vuelta [apagar | encender | medir] | prioridad [leer | alta | bios | estres] | energia [leer | bios | bajo | alto | auto | estado N | simular N | detalle] |"
+                           " gcn [estado | medir | relojes-si | relojes-no | video-apagar | video-encender | ahorro-si | ahorro-no]]\n");
         return 1;
     }
     info_acel2d_t v;

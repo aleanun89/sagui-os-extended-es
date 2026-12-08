@@ -236,3 +236,52 @@ int maquina_migrar(void)
     registrar("conf_maquina: migracion de la configuracion de la maquina a /etc: %d", r);
     return r < 0 ? r : 1;
 }
+
+/* D604: rede.conf. Se reescribe entero: lo que había menos las líneas de esta interfaz (por MAC o por nombre),
+ * y la nueva al final. */
+int maquina_rede_metrica(const char *nome, const unsigned char mac[6], unsigned metrica)
+{
+    static char velho[2048], novo[2304];
+    bool sep = maquina_separada();
+    const char *arq = sep ? "/etc/rede.conf" : "/home/.config/rede.conf";
+    bool tem_mac = mac && (mac[0] | mac[1] | mac[2] | mac[3] | mac[4] | mac[5]);
+    char chave[24];
+    if (tem_mac) formatar_texto(chave, sizeof chave, "%02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    else copia_texto(chave, nome, sizeof chave);
+    if (ler_pequeno(arq, velho, sizeof velho) < 0) velho[0] = 0;
+    int n = 0;
+    if (!velho[0])
+        n += formatar_texto(novo, sizeof novo, "# Prioridad de cada interfaz de red (D604): metrica <MAC o nombre> <0-9999>; menor = preferida.\n");
+    for (char *p = velho; *p;) {
+        char *fim = acha_char(p, '\n');
+        int tl = fim ? (int)(fim - p) : (int)tam_texto(p);
+        int tc = tl && p[tl - 1] == '\r' ? tl - 1 : tl;
+        char l[96];
+        int k = tc < (int)sizeof l - 1 ? tc : (int)sizeof l - 1;
+        memcpy(l, p, (size_t)k);
+        l[k] = 0;
+        char prefixo1[40], prefixo2[40];
+        formatar_texto(prefixo1, sizeof prefixo1, "metrica %s ", chave);
+        formatar_texto(prefixo2, sizeof prefixo2, "metrica %s ", nome ? nome : "-");
+        bool desta = comeca_com(l, prefixo1) || comeca_com(l, prefixo2);
+        if (tc && !desta && n + tc + 2 < (int)sizeof novo) {
+            memcpy(novo + n, p, (size_t)tc);
+            n += tc;
+            novo[n++] = '\n';
+        }
+        if (!fim) break;
+        p = fim + 1;
+    }
+    n += formatar_texto(novo + n, sizeof novo - (size_t)n, "metrica %s %u\n", chave, metrica);
+    int r;
+    if (sep) r = maquina_gravar_arquivo("rede.conf", novo, n, "guardar la prioridad de la interfaz de red");
+    else {
+        criar_pasta("/home/.config");
+        int fd = abrir(arq, ABRIR_ESCREVER | ABRIR_CRIAR | ABRIR_TRUNCAR);
+        if (fd < 0) return fd;
+        r = escrever(fd, novo, (unsigned)n) == n ? 0 : ERRO_LIMITE;
+        fechar(fd);
+    }
+    registrar("conf_maquina: %s: metrica %s %u -> %d", arq, chave, metrica, r);
+    return r;
+}

@@ -10,13 +10,15 @@
 #   make imagem-particoes [HOME_MB=2048 TMP_MB=256 LOGS_MB=128 PART_FS=fat32]
 #                   -> build/saguios-particiones.img: disco para Rufus/dd con /home, /tmp e /logs (D120)
 #   Tamaños por variable de entorno o de make (D181): HOME_MB TMP_MB LOGS_MB PART_FS
-#   PART_EXT DATOS_MB DATOS_FAT32_MB JOGOS_MB (800; 0 = el justo) JOGOS_IMG_MB (saguios.img: 0)
+#   PART_EXT DATOS_MB DATOS_FAT32_MB JOGOS_MB (2253; 0 = el justo) JOGOS_IMG_MB (saguios.img: 0)
 #   JOGOS=0 (sin juegos) INPUT_SHARE (input_share; vacío = sin él, D228) OPENJAZZ_DATOS=0 OPENJAZZ=0
 #   DOSBOX=0 (sin DOSBox ni el lanzador Recreativa, D294)
 #   MGBA=0 (sin mGBA, el emulador de GBA, GB y GBC, D322; MPL-2.0, entra con PUBLICABLE=1)
 #   GNUBOY=0 (sin el emulador de Game Boy, D235) CONQUER=0 (sin Command & Conquer, D230) CNC_VIDEOS=1 (con las películas de C&C: ~880 MB más en
 #   /jogos; súbase JOGOS_MB, p. ej. JOGOS_MB=2000)
 #   QUAKE_DATOS=0 QUAKE=0 (D229)
+#   CUBE=0 (D543: Cube)
+#   RAYLIB=0 (D639: raylib 5.5 y sus ejemplos)
 #   RAMDISK=base|completo (D324; completo = apps dentro del ramdisk, como APPS=0, y el formato de siempre)
 #   RAIZ_DISCO=1 (por defecto, D379 M1): initramfs mínimo + raíz ext2 SAGUI-RAIZ (live desde el medio; el CD,
 #                toram); RAIZ_DISCO=0: el ramdisk de siempre con todo el sistema (como hasta la v8.5.3)
@@ -109,6 +111,7 @@ endif
 ifeq ($(SEM_FIRMWARE),1)
 FIRMWARE_RAMDISK :=
 FIRMWARE_RADEON :=
+FIRMWARE_AMDGPU :=
 FIRMWARE_BT_RTL :=
 FIRMWARE_BT_ATH :=
 FIRMWARE_AIC8800 :=
@@ -128,6 +131,9 @@ FIRMWARE_BT_ATH := $(wildcard firmware/atheros/ar3k/*.dfu)
 # D284/D287: microcódigo del procesador de órdenes (CP) de las Radeon (R7xx y R520_cp.bin de las R5xx),
 # de linux-firmware (tools/firmware_radeon.sh y tools/firmware_r5xx.sh), en /lib/firmware/radeon.
 FIRMWARE_RADEON := $(wildcard firmware/radeon/*.bin) firmware/radeon/LICENSE.radeon.txt
+# D608: microcódigo del SDMA de las Radeon GCN 1.1-1.2 (linux-firmware, carpeta amdgpu; tools/firmware_amdgpu.sh),
+# en /lib/firmware/amdgpu. El 2D lo lee del ramdisk al arrancar (acel_gcn_sdma.c).
+FIRMWARE_AMDGPU := $(wildcard firmware/amdgpu/*.bin) firmware/amdgpu/LICENSE.amdgpu.txt
 # D499: el del Aicsemi AIC8800 (licencia sin aclarar): nunca en git ni en las públicas. Solo si hay
 # INPUT_SHARE (las privadas) y tools/aic8800_firmware.sh lo dejó en $(INPUT_SHARE)/firmware/aic8800D80.
 FIRMWARE_AIC8800 = $(if $(INPUT_SHARE),$(wildcard $(INPUT_SHARE)/firmware/aic8800D80/*.bin))
@@ -137,6 +143,9 @@ FIRMWARE_AIC8800 = $(if $(INPUT_SHARE),$(wildcard $(INPUT_SHARE)/firmware/aic880
 FIRMWARE_IWLWIFI = $(if $(INPUT_SHARE),$(wildcard $(INPUT_SHARE)/firmware/iwlwifi/*.ucode $(INPUT_SHARE)/firmware/iwlwifi/*.pnvm $(INPUT_SHARE)/firmware/iwlwifi/LICENCE.iwlwifi_firmware))
 # D516: el del Bluetooth de esas tarjetas (ibt-*.sfi/.ddc, LICENCE.ibt_firmware) en /lib/firmware/intel, igual.
 FIRMWARE_IBT = $(if $(INPUT_SHARE),$(wildcard $(INPUT_SHARE)/firmware/intel/ibt-* $(INPUT_SHARE)/firmware/intel/LICENCE.ibt_firmware))
+# D605: firmware de chips que aún no tienen driver (tools/firmware_futuro.sh, linux-firmware redistribuible): el árbol
+# $(INPUT_SHARE)/firmware/futuro se vuelca tal cual en /lib/firmware, solo en las privadas. Lo de Intel va por FIRMWARE_IWLWIFI.
+FIRMWARE_FUTURO = $(if $(INPUT_SHARE),$(wildcard $(INPUT_SHARE)/firmware/futuro))
 endif
 # D259: PUBLICABLE=1 es lo que pasa gerar_versao.sh sin --con-input-share (lo que se
 # publica). Deja fuera lo que no puede ir en un binario GPL v3: NetSurf y GNUBoy (GPL-2.0
@@ -254,7 +263,7 @@ COMPILACAO_H := $(B)/gerado/compilacao.h
 # libtls (D060-D063): criptografia, X.509 e TLS, só nos programas que usam rede cifrada.
 TLS_OBJ   := $(patsubst userland/libtls/%.c,$(B)/userland/libtls/%.o,$(wildcard userland/libtls/*.c)) \
              $(B)/userland/libtls/sha256.o
-TLS_PROGS := dav sshd ssh ssh-keygen wg curl wget speedtest certificados cipo sha256sum ia chatia configuracion correo jclicbajar sintonia pluma macaco tucan traductor debug-app
+TLS_PROGS := dav sshd ssh ssh-keygen wg curl wget speedtest certificados cipo sha256sum ia chatia configuracion correo jclicbajar sintonia pluma macaco tucan traductor debug-app abubilla lince benteveo
 # O cliente de IA (D134): a biblioteca da API compativel com a da OpenAI, que
 # o `ia` do terminal e o assistente do Mico partilham. Fica numa pasta propria
 # (como a libtls) porque so os programas que falam com a IA a ligam.
@@ -422,11 +431,11 @@ OT_FLAGS := -m32 -march=i686 -std=gnu11 -Os \
   -Wno-old-style-definition -Wno-int-conversion
 # D181, D228: la partición de juegos SAGUI-JOGOS (ext2, lectura y escritura, montada en
 # /jogos con un juego por carpeta). JOGOS_MB es su tamaño en las imágenes persistentes,
-# la de particiones y lo que crea el instalador (800 MB: sitio para meter desde el
+# la de particiones y lo que crea el instalador (2253 MB: sitio para meter desde el
 # SaguiOS la versión completa de un juego); JOGOS_IMG_MB, el de saguios.img y sus
 # hermanas (-smp, -uacpi), que van a git en entrega/vX y las usan las pruebas (h151
 # mide la meta de 38 MB): 0 = el justo para lo que lleva. JOGOS=0, sin ella.
-JOGOS_MB ?= 800
+JOGOS_MB ?= 2253
 JOGOS_IMG_MB ?= 0
 JOGOS ?= 1
 # D228: lo que pone en la imagen quien compila (docs/input_share.md): input_share/games/<carpeta>
@@ -498,7 +507,7 @@ APPS_MB ?= 0
 # (opentyrian, python). La lista y los MB de cada cosa estan en docs/decisoes.md (D324).
 APPS_MOVER_FIJO := cipo pluma macaco tucan mico correo planomini gebramini arara quati visorpdf chatia ia \
   reproductor musica camara grabadora paint pascal cc spider sagui3d buscaminas snake banana sgldemo es11demo es20demo \
-  chip8 chip8asm jclic jclicbajar traductor convertir-audio jabuti llm
+  chip8 chip8asm jclic jclicbajar traductor convertir-audio jabuti llm abubilla lince benteveo coruja
 APPS_PROGRAMAS := sqlite3 qjs sintonia $(GP_APPS) $(APPS_MOVER_FIJO) $(APPS_MOVER)
 APPS_BINS := $(addprefix $(B)/userland/bin/,$(APPS_PROGRAMAS))
 APPS_RECURSOS := videos:userland/apps/videos
@@ -521,6 +530,12 @@ ifneq ($(FUENTES_ZIP),)
 FUENTES_RES := $(B)/fuentes-res/.feito
 APPS_RECURSOS += fuentes:$(B)/fuentes-res
 endif
+
+# La galería de formas, iconos e ilustraciones (D538): /apps/galeria. Las formas propias (userland/apps/galeria/, en git) y,
+# si se bajaron con tools/galeria_datos.sh, los iconos (Tabler, Lucide, Material Symbols) y las ilustraciones (Openclipart)
+# de userland/terceros/galeria/datos/ con sus licencias; sin los datos descargados, el sistema se construye igual con las formas.
+GAL_RES := $(B)/galeria-res/.feito
+APPS_RECURSOS += galeria:$(B)/galeria-res
 
 # Java con miniJVM (D376): /apps/bin/java, /apps/bin/javac y /apps/java/. JAVA=0 lo deja fuera.
 # Va aquí (tras FONTES_OBJ) porque el programa java enlaza libfontes para sagui.gui.
@@ -704,6 +719,12 @@ BRUMACANTO ?= 1
 ifeq ($(BRUMACANTO),1)
 include userland/terceros/brumacanto/brumacanto.mk
 endif
+# Cube (D543): motor y juego de Wouter van Oortmerssen (zlib), C++ con OpenGL 1.x sobre SaguiGL (ES 1.1) por userland/libglcompat y SDL 1.2 por
+# userland/libsdl12sobre2. Entra también sin GPL (zlib/MIT). Los datos NO son libres (docs/cube.md). CUBE=0 lo deja fuera.
+CUBE ?= 1
+ifeq ($(CUBE)$(CXX_OK),11)
+include userland/terceros/cube/cube.mk
+endif
 # Tzar (D417): visor de mapas de Tzar con lectores traducidos de ReTzar (GPL-3.0-or-later); los datos no se distribuyen.
 # Fuera de la variante sin GPL, como los demás ports de código GPL de terceros.
 ifneq ($(SEM_GPL),1)
@@ -725,6 +746,7 @@ ifneq ($(SEM_GPL),1)
 include userland/terceros/tcc/tcc.mk
 # GNU make (D413): /apps/bin/make; sus fuentes las baja tools/make_fuentes.sh.
 include userland/terceros/make/make.mk
+include userland/terceros/vim/vim.mk
 endif
 
 # git (D400): la orden git sobre libgit2 (/apps/bin/git). Solo si se bajaron sus fuentes (tools/git_fuentes.sh); GIT=0 la deja fuera.
@@ -790,7 +812,7 @@ CD_DEP := $(CD_RAMDISK)
 CD_OPC := --ramdisk $(CD_RAMDISK)
 endif
 
-.PHONY: help uefi variantes priv_variantes debug_variantes priv_descargas imagem-smp imagem-persistente-smp imagem-persistente-smp-uacpi imagem-uacpi all vazio vdi iso test rodar entrega limpar dashboard imagem-persistente imagem-persistente-fat32 imagem-particoes imagem-particoes-xz
+.PHONY: firmware-comprobar help uefi variantes priv_variantes debug_variantes priv_descargas imagem-smp imagem-persistente-smp imagem-persistente-smp-uacpi imagem-uacpi all vazio vdi iso test rodar entrega limpar dashboard imagem-persistente imagem-persistente-fat32 imagem-particoes imagem-particoes-xz
 
 all: $(B)/saguios.img $(B)/host/chip8
 
@@ -1121,6 +1143,13 @@ endif
 endif
 endif
 
+# raylib (D639): biblioteca de juegos en C99 (zlib) con plataforma propia sobre la libsagui y OpenGL ES 2.0 de la SaguiGL 2.0.
+# Aislada en userland/terceros/raylib/; zlib es compatible con la GPL v3, así que entra también en la variante sin GPL. RAYLIB=0 la deja fuera.
+RAYLIB ?= 1
+ifeq ($(RAYLIB),1)
+include userland/terceros/raylib/raylib.mk
+endif
+
 # O armazón do driver 3D das GPU da AMD (melhora 054, parte B2, D158): a tabela
 # de familias, a identificação (com o mapeo do BAR que faz o kernel) e o
 # vigilante da GPU. Fica numa pasta própria, como a libtls, porque só o
@@ -1223,7 +1252,7 @@ $(B)/userland/programas/gebramini.o: $(GBM_HDR)
 $(B)/userland/programas/macaco.o: userland/programas/macaco_funciones.h userland/programas/macaco_formatos.h
 $(B)/userland/programas/pluma.o: userland/programas/pluma_cinta.h
 # Arara (D465): el modelo, el formato .arara y el dibujo viven en cabeceras
-$(B)/userland/programas/arara.o: userland/programas/arara_modelo.h userland/programas/arara_dibujo.h
+$(B)/userland/programas/arara.o: userland/programas/arara_modelo.h userland/programas/arara_dibujo.h userland/programas/arara_organizar.h userland/programas/arara_drawio.h userland/programas/arara_mosaico.h
 # Quati (D496): el modelo, el texto, el dibujo, las plantillas y el PDF viven en cabeceras
 $(B)/userland/programas/quati.o: $(wildcard userland/programas/quati_*.h)
 $(B)/userland/programas/tucan.o: userland/programas/tucan_cinta.h userland/programas/tucan_modos.h userland/programas/tucan_pres.h userland/programas/tucan_agente.h
@@ -1246,7 +1275,7 @@ $(B)/userland/bin/jabuti: $(JB_OBJ)
 # (gbm_mat.h, sin libm). Solo el programa planomini lo liga.
 PM_DIR  := userland/planomini
 PM_OBJ  := $(patsubst $(PM_DIR)/%.c,$(B)/$(PM_DIR)/%.o,$(wildcard $(PM_DIR)/*.c))
-PM_HDR  := $(wildcard $(PM_DIR)/*.h)
+PM_HDR  := $(wildcard $(PM_DIR)/*.h $(PM_DIR)/*.inc)
 PM_FLAGS := $(filter-out -mgeneral-regs-only,$(UCFLAGS)) -mfpmath=387 -fexcess-precision=standard -I$(PM_DIR) -I$(GBM_DIR)
 $(B)/$(PM_DIR)/%.o: $(PM_DIR)/%.c $(PM_HDR) $(GBM_HDR) $(USER_HDR)
 	@mkdir -p $(dir $@)
@@ -1302,15 +1331,16 @@ $(B)/userland/testes/cipo-motor: $(B)/userland/testes/cipo-motor.o $(WEB_OBJ) $(
 	$(LD) $(ULDFLAGS) -o $@.elf $(filter %.o,$^)
 	objcopy --strip-all $@.elf $@
 
+# (el nombre del .h es qjs_cli_prelude.h: userland/web/quickjs/qjs_prelude.h es el del puente del Cipó y, al estar antes en -I, tapaba a este: qjs arrancaba sin console ni print)
 # O qjs (D188): o QuickJS na terminal. Liga os mesmos objetos do motor que o
 # cipo (QJS_OBJ, menos o qjs_bridge.o, que e o DOM do navegador). O prelude em
 # JavaScript (console, inspect) vai embutido como string C (tools/js2h.py).
 QJS_CLI_OBJ := $(filter-out %/qjs_bridge.o,$(QJS_OBJ))
-$(B)/userland/qjs/qjs_prelude.h: userland/programas/qjs_prelude.js tools/js2h.py
+$(B)/userland/qjs/qjs_cli_prelude.h: userland/programas/qjs_prelude.js tools/js2h.py
 	@mkdir -p $(dir $@)
 	$(PY) tools/js2h.py $< $@ qjs_prelude
 
-$(B)/userland/programas/qjs.o: userland/programas/qjs.c $(B)/userland/qjs/qjs_prelude.h $(QJS_HDR)
+$(B)/userland/programas/qjs.o: userland/programas/qjs.c $(B)/userland/qjs/qjs_cli_prelude.h $(QJS_HDR)
 	@mkdir -p $(dir $@)
 	CPATH= $(CC) $(QJSFLAGS) -I$(B)/userland/qjs -c -o $@ $<
 
@@ -1337,6 +1367,17 @@ $(B)/userland/testes/posix.o: userland/testes/posix.c $(LIBC_HDR) $(USER_HDR)
 	  -Iuserland/inc -idirafter kernel/inc -c -o $@ $<
 
 $(B)/userland/testes/posix: $(B)/userland/testes/posix.o $(LIBC_OBJ) $(QJS_LIBM) $(LIBSAGUI_OBJ) userland/programa.ld
+	@mkdir -p $(dir $@)
+	$(LD) $(ULDFLAGS) -o $@.elf $(filter %.o,$^)
+	objcopy --strip-all $@.elf $@
+
+# D627: la prueba de termios, TIOCGWINSZ y SIGWINCH (h625), también con la libc común.
+$(B)/userland/testes/tvtam.o: userland/testes/tvtam.c $(LIBC_HDR) $(USER_HDR)
+	@mkdir -p $(dir $@)
+	$(CC) $(LIBC_CFLAGS) -O2 -Wall -Wno-unused-parameter -finput-charset=UTF-8 -fexec-charset=ISO-8859-1 \
+	  -Iuserland/inc -idirafter kernel/inc -c -o $@ $<
+
+$(B)/userland/testes/tvtam: $(B)/userland/testes/tvtam.o $(LIBC_OBJ) $(QJS_LIBM) $(LIBSAGUI_OBJ) userland/programa.ld
 	@mkdir -p $(dir $@)
 	$(LD) $(ULDFLAGS) -o $@.elf $(filter %.o,$^)
 	objcopy --strip-all $@.elf $@
@@ -1462,6 +1503,22 @@ $(B)/userland/libsagui/sqlite_vfs_sagui.o: $(B)/userland/libsagui/%.o: userland/
 	$(CC) $(SQFLAGS) -Wall -I$(SQ_DIR) -c -o $@ $<
 $(B)/userland/bin/sqlite3: $(SQLITE_OBJ) $(LIBC_OBJ) $(QJS_LIBM)
 $(B)/userland/programas/sqlite3.o: UCFLAGS := $(SQFLAGS) -Wall -I$(SQ_DIR)
+# Lince (D575): la caché SQLite y la API de GitHub por HTTPS (libtls) en un programa de /apps.
+$(B)/userland/bin/lince: $(SQLITE_OBJ) $(LIBC_OBJ) $(QJS_LIBM)
+$(B)/userland/programas/lince.o: UCFLAGS := $(SQFLAGS) -Wall -I$(SQ_DIR)
+
+# Coruja (D626): calculadora avanzada. El motor (userland/coruja) solo usa la libc común y la x87; el programa y su
+# ventana (userland/programas/coruja*.h) usan la libsagui. Va a /apps (APPS_MOVER_FIJO).
+CORUJA_DIR := userland/coruja
+CORUJA_OBJ := $(B)/$(CORUJA_DIR)/motor.o $(B)/$(CORUJA_DIR)/numerico.o
+CORUJA_CFLAGS := $(LIBC_CFLAGS) -O2 -Wall -Wno-unused-parameter -finput-charset=UTF-8 -fexec-charset=ISO-8859-1 \
+  -Iuserland/inc -idirafter kernel/inc -I$(CORUJA_DIR)
+$(B)/$(CORUJA_DIR)/%.o: $(CORUJA_DIR)/%.c $(wildcard $(CORUJA_DIR)/*.h) $(LIBC_HDR) $(USER_HDR)
+	@mkdir -p $(dir $@)
+	$(CC) $(CORUJA_CFLAGS) -c -o $@ $<
+$(B)/userland/bin/coruja: $(CORUJA_OBJ) $(LIBC_OBJ) $(QJS_LIBM)
+$(B)/userland/programas/coruja.o: UCFLAGS := $(CORUJA_CFLAGS)
+$(B)/userland/programas/coruja.o: $(wildcard userland/programas/coruja_*.h) $(wildcard $(CORUJA_DIR)/*.h)
 
 # Regras do MicroPython (as gerais de userland/ valem para libc_sagui.c,
 # que usa a libsagui; o resto usa os cabeçalhos de libc/ e não o sagui.h).
@@ -1668,7 +1725,7 @@ $(B)/apps-testes/.feito: $(DL_PROG_TESTE) $(DL_TESTE_SO) $(CXX_TESTES_BIN)
 # las pruebas (h08, h16, h24, h59...) leen de ahí el contenido exacto de la imagen.
 # D313: los catálogos de traducción (.cat) salen de los .po de idiomas/ y de las marcas _()/N_()
 # del código (el pseudo-idioma «xx» se genera de las fuentes). Van a /sistema/idiomas del ramdisk.
-IDIOMAS_FUENTES := $(wildcard idiomas/*/*.po) $(wildcard kernel/gui/*.c kernel/dispositivos/acpi.c kernel/nucleo/supervisor.c kernel/nucleo/energia.c userland/programas/*.c userland/programas/arara_*.h userland/programas/quati_*.h userland/libsagui/*.c userland/inc/*.h)
+IDIOMAS_FUENTES := $(wildcard idiomas/*/*.po) $(wildcard kernel/gui/*.c kernel/dispositivos/acpi.c kernel/nucleo/supervisor.c kernel/nucleo/energia.c userland/programas/*.c userland/programas/arara_*.h userland/programas/quati_*.h userland/libsagui/*.c userland/inc/*.h $(wildcard userland/terceros/cube/plataforma/*.c))
 $(B)/idiomas/.feito: tools/extraer_textos.py $(IDIOMAS_FUENTES)
 	@rm -rf $(B)/idiomas && mkdir -p $(B)/idiomas
 	$(PY) tools/extraer_textos.py compilar $(B)/idiomas
@@ -1680,16 +1737,27 @@ $(B)/idiomas/.feito: tools/extraer_textos.py $(IDIOMAS_FUENTES)
 SGFS_MAX_RUTA := 55
 # D421: el esquema de sonidos propio «SaguiOS» (generado por código, deterministico) y el «Kenney» (CC0, en git).
 SONIDOS_KENNEY := $(wildcard userland/terceros/kenney-sonidos/*)
+SONIDOS_ABUBILLA := $(wildcard userland/terceros/abubilla-sonido/*)   # D542: el canto de la abubilla (CC BY-SA 4.0)
 $(B)/sonidos/saguios/.feito: tools/gerar_sonidos.py
 	@rm -rf $(B)/sonidos/saguios && mkdir -p $(B)/sonidos
 	$(PY) tools/gerar_sonidos.py $(B)/sonidos/saguios
 	@touch $@
 
+# D605: sello del firmware (tools/firmware_lista.py): lista ordenada con ruta, tamaño y SHA-256 de lo que hay en
+# firmware/ y en $(INPUT_SHARE)/firmware, más el valor de INPUT_SHARE y SEM_FIRMWARE. Se reescribe solo si cambia y
+# el ramdisk depende de él: así «make INPUT_SHARE=» seguido de «make» rehace el ramdisk con el firmware (con las
+# fechas no bastaba: el ramdisk sin firmware era más nuevo que los ficheros y se daba por al día).
+FIRMWARE_SELLO := $(B)/firmware.lista
+FIRMWARE_SELLO_CMD = $(PY) tools/firmware_lista.py $(FIRMWARE_SELLO) "INPUT_SHARE=$(INPUT_SHARE) SEM_FIRMWARE=$(SEM_FIRMWARE)" firmware $(if $(INPUT_SHARE),$(INPUT_SHARE)/firmware)
+$(shell mkdir -p $(B) && $(FIRMWARE_SELLO_CMD))
+$(FIRMWARE_SELLO):
+	@$(FIRMWARE_SELLO_CMD)
+
 # D455: las guías educativas de docs/ (kernel y aplicaciones, en tres idiomas) se copian a /ayuda/guias para la
 # aplicación Ayuda; no se duplican en git.
 GUIAS_AYUDA := $(wildcard docs/guia-*.md)
-$(B)/ramdisk.sgfs: $(B)/sonidos/saguios/.feito $(SONIDOS_KENNEY) $(B)/idiomas/.feito $(ROOTFS) $(GUIAS_AYUDA) $(PROGRAMAS) $(PROG_TESTE) $(SO_SISTEMA) $(C8_ROMS) $(LMK_PY) tools/mksgfs.py \
-                  userland/libsgl/sgl.c userland/libsgl/sgl.h $(RAMDISK_APPS_DEP) $(APPS_MARCA) $(FIRMWARE_RAMDISK) $(FIRMWARE_RADEON) $(FIRMWARE_BT_RTL) $(FIRMWARE_BT_ATH) $(FIRMWARE_AIC8800) $(FIRMWARE_IWLWIFI) $(FIRMWARE_IBT) \
+$(B)/ramdisk.sgfs: $(B)/sonidos/saguios/.feito $(SONIDOS_KENNEY) $(SONIDOS_ABUBILLA) $(B)/idiomas/.feito $(ROOTFS) $(GUIAS_AYUDA) $(PROGRAMAS) $(PROG_TESTE) $(SO_SISTEMA) $(C8_ROMS) $(LMK_PY) tools/mksgfs.py \
+                  userland/libsgl/sgl.c userland/libsgl/sgl.h $(RAMDISK_APPS_DEP) $(APPS_MARCA) $(FIRMWARE_SELLO) $(FIRMWARE_RAMDISK) $(FIRMWARE_RADEON) $(FIRMWARE_AMDGPU) $(FIRMWARE_BT_RTL) $(FIRMWARE_BT_ATH) $(FIRMWARE_AIC8800) $(FIRMWARE_IWLWIFI) $(FIRMWARE_IBT) \
                   $(UEFI_EFI) $(B)/boot/mbr.bin
 	@set -e; \
 	d="$$(mktemp -d $(B)/rootfs.XXXXXX)"; \
@@ -1710,6 +1778,8 @@ $(B)/ramdisk.sgfs: $(B)/sonidos/saguios/.feito $(SONIDOS_KENNEY) $(B)/idiomas/.f
 	      echo "Makefile: $$x fuera del ramdisk completo (rutas de más de $(SGFS_MAX_RUTA) caracteres para el SGFS; D379)"; \
 	      rm -rf "$$d/apps/$$x" "$$d/apps/bin/$$x" "$$d/apps/bin/$$x"-*; fi; \
 	  done; \
+	  for f in $$(cd "$$d" && find apps/raylib -type f 2>/dev/null | awk 'length($$0)>$(SGFS_MAX_RUTA)'); do \
+	    rm -f "$$d/$$f"; echo "Makefile: $$f fuera del ramdisk completo (ruta de más de $(SGFS_MAX_RUTA) caracteres; D639)"; done; \
 	  if ls -d "$$d"/apps/tcc/include/libav* >/dev/null 2>&1; then \
 	    echo "Makefile: cabeceras y bibliotecas de FFmpeg para TCC fuera del ramdisk completo (rutas de más de $(SGFS_MAX_RUTA) caracteres; D458; ffmpeg y ffprobe sí van)"; \
 	    rm -rf "$$d"/apps/tcc/include/libav* "$$d"/apps/tcc/include/libsw* "$$d"/apps/tcc/lib/libav* "$$d"/apps/tcc/lib/libsw*; fi; \
@@ -1724,10 +1794,13 @@ $(B)/ramdisk.sgfs: $(B)/sonidos/saguios/.feito $(SONIDOS_KENNEY) $(B)/idiomas/.f
 	if [ "$(MICROPYTHON)" = "0" ]; then rm -rf "$$d/lib/python" "$$d/bin/lmk"; fi; \
 	if [ -n "$(FIRMWARE_RAMDISK)" ]; then mkdir -p "$$d/lib/firmware"; cp $(FIRMWARE_RAMDISK) "$$d/lib/firmware/"; fi; \
 	if [ -n "$(FIRMWARE_RADEON)" ]; then mkdir -p "$$d/lib/firmware/radeon"; cp $(FIRMWARE_RADEON) "$$d/lib/firmware/radeon/"; fi; \
+	if [ -n "$(FIRMWARE_AMDGPU)" ]; then mkdir -p "$$d/lib/firmware/amdgpu"; cp $(FIRMWARE_AMDGPU) "$$d/lib/firmware/amdgpu/"; fi; \
 	if [ -n "$(FIRMWARE_AIC8800)" ]; then echo "Makefile: firmware del AIC8800 (PRIVADO, D499) -> /lib/firmware/aic8800D80"; \
 	  mkdir -p "$$d/lib/firmware/aic8800D80"; cp $(FIRMWARE_AIC8800) "$$d/lib/firmware/aic8800D80/"; fi; \
 	if [ -n "$(FIRMWARE_IWLWIFI)" ]; then echo "Makefile: firmware de Intel iwlwifi (D516) -> /lib/firmware/iwlwifi"; \
 	  mkdir -p "$$d/lib/firmware/iwlwifi"; cp $(FIRMWARE_IWLWIFI) "$$d/lib/firmware/iwlwifi/"; fi; \
+	if [ -n "$(FIRMWARE_FUTURO)" ]; then echo "Makefile: firmware de futuro (D605) -> /lib/firmware"; \
+	  mkdir -p "$$d/lib/firmware"; cp -r $(FIRMWARE_FUTURO)/. "$$d/lib/firmware/"; fi; \
 	if [ -n "$(FIRMWARE_IBT)" ]; then echo "Makefile: firmware del Bluetooth Intel (D516) -> /lib/firmware/intel"; \
 	  mkdir -p "$$d/lib/firmware/intel"; cp $(FIRMWARE_IBT) "$$d/lib/firmware/intel/"; fi; \
 	if [ -n "$(FIRMWARE_BT_RTL)" ]; then mkdir -p "$$d/lib/firmware/rtl_bt"; cp $(FIRMWARE_BT_RTL) "$$d/lib/firmware/rtl_bt/"; fi; \
@@ -1737,6 +1810,7 @@ $(B)/ramdisk.sgfs: $(B)/sonidos/saguios/.feito $(SONIDOS_KENNEY) $(B)/idiomas/.f
 	mkdir -p "$$d/sistema/sonidos/kenney"; \
 	cp -r $(B)/sonidos/saguios "$$d/sistema/sonidos/saguios"; rm -f "$$d/sistema/sonidos/saguios/.feito"; \
 	cp userland/terceros/kenney-sonidos/* "$$d/sistema/sonidos/kenney/"; \
+	mkdir -p "$$d/sistema/sonidos/abubilla"; cp userland/terceros/abubilla-sonido/mensaje.wav userland/terceros/abubilla-sonido/LICENCIA.txt "$$d/sistema/sonidos/abubilla/"; \
 	cp $(UEFI_EFI) "$$d/sistema/efi/EFI/BOOT/"; \
 	cp $(B)/boot/mbr.bin "$$d/sistema/arranque/mbr.bin"; \
 	$(PY) tools/mksgfs.py "$$d" "$@.novo"; \
@@ -1757,6 +1831,14 @@ $(B)/fuentes-res/.feito: tools/fuentes_typodermic.py $(FUENTES_ZIP)
 	$(PY) tools/fuentes_typodermic.py seleccion $(B)/fuentes-res $(if $(FUENTES_RED),,--sin-red)
 	@touch $@
 
+# ---------- la galería de formas e iconos (D538) ----------
+$(B)/galeria-res/.feito: $(wildcard userland/apps/galeria/*) $(wildcard userland/terceros/galeria/datos/*) $(wildcard userland/terceros/galeria/*.txt)
+	@rm -rf $(B)/galeria-res && mkdir -p $(B)/galeria-res
+	cp userland/apps/galeria/*.ga[ld] $(B)/galeria-res/
+	if [ -f userland/terceros/galeria/datos/.preparado ]; then cp userland/terceros/galeria/datos/*.ga[ld] $(B)/galeria-res/; fi
+	cp userland/terceros/galeria/*.txt $(B)/galeria-res/
+	@touch $@
+
 $(B)/$(FONTES_DIR)/%.o: $(FONTES_DIR)/%.c userland/inc/fontes.h $(USER_HDR)
 	@mkdir -p $(dir $@)
 	$(CC) $(FONTES_FLAGS) -c -o $@ $<
@@ -1774,7 +1856,7 @@ $(shell mkdir -p $(B)/apps && $(PY) tools/marca_carpeta.py $(APPS_MARCA_ENTRADA)
 # temporal que solo al final se renombra (como el ramdisk, D147).
 # D324: guiones de Python que van a /apps/bin junto a python (chip8-roms).
 APPS_GUIONES := $(if $(filter 1,$(MICROPYTHON)),$(wildcard userland/apps/bin/*))
-$(APPS_DEP): $(APPS_BINS) $(APPS_GUIONES) $(wildcard userland/apps/videos/*) $(NS_RECURSOS) $(FUENTES_RES) $(OJ_RECURSOS) $(CNC_RECURSOS) $(QK_RECURSOS) $(GB_RECURSOS) $(DB_RECURSOS) $(LN_RECURSOS) $(GS_RECURSOS) $(MG_RECURSOS) $(SHINE_RECURSOS) $(GO_RECURSOS) $(FC_RECURSOS) $(AOEN_RES) $(GM_RECURSOS) $(BR_RECURSOS) $(CD_RECURSOS) $(JV_RECURSOS) $(APPS_MARCA_ENTRADA) userland/apps/leeme.txt tools/sonidos_privados.py
+$(APPS_DEP): $(APPS_BINS) $(APPS_GUIONES) $(wildcard userland/apps/videos/*) $(NS_RECURSOS) $(FUENTES_RES) $(GAL_RES) $(OJ_RECURSOS) $(CNC_RECURSOS) $(QK_RECURSOS) $(CB_RECURSOS) $(GB_RECURSOS) $(DB_RECURSOS) $(LN_RECURSOS) $(GS_RECURSOS) $(MG_RECURSOS) $(SHINE_RECURSOS) $(GO_RECURSOS) $(FC_RECURSOS) $(AOEN_RES) $(GM_RECURSOS) $(BR_RECURSOS) $(CD_RECURSOS) $(JV_RECURSOS) $(RL_RECURSOS) $(APPS_MARCA_ENTRADA) userland/apps/leeme.txt tools/sonidos_privados.py
 	@set -e; \
 	mkdir -p $(B)/apps; \
 	t="$$(mktemp -d $(B)/apps/tmp.XXXXXX)"; \
@@ -1808,6 +1890,8 @@ $(B)/ramdisk-cd.sgfs: $(B)/ramdisk.sgfs $(APPS_DEP) tools/mksgfs.py
 	    echo "Makefile: $$x fuera del CD con RAIZ_DISCO=0 (rutas de más de $(SGFS_MAX_RUTA) caracteres para el SGFS; con la raíz en ext2 sí va, D379)"; \
 	    rm -rf "$$d/apps/$$x" "$$d/apps/bin/$$x" "$$d/apps/bin/$$x"-*; fi; \
 	done; \
+	for f in $$(cd "$$d" && find apps/raylib -type f 2>/dev/null | awk 'length($$0)>$(SGFS_MAX_RUTA)'); do \
+	  rm -f "$$d/$$f"; echo "Makefile: $$f fuera del CD con RAIZ_DISCO=0 (ruta de más de $(SGFS_MAX_RUTA) caracteres; D639)"; done; \
 	if [ -e "$$d/apps/doom" ]; then \
 	  echo "Makefile: DOOM (Freedoom) fuera del CD con RAIZ_DISCO=0 (D383; con la raíz en ext2 sí va)"; \
 	  rm -rf "$$d/apps/doom" "$$d/apps/bin"/chocolate-*; fi; \
@@ -1862,7 +1946,7 @@ DESTINO ?= entrega/latest
 GERAR_OPC ?=
 variantes:
 	@# D418: las imagenes de depuracion (clave de root por SSH) nunca salen de «variantes»
-	@if [ -n "$(DEBUG_DESTINO)$(DEBUG_CLAVE)$(DEBUG_SIN_ROOT)$(SAGUI_CONF_EXTRA)$(SAGUI_DEBUG_SIN_ROOT)" ]; then \
+	@if [ -n "$(DEBUG_DESTINO)$(DEBUG_CLAVE)$(DEBUG_SIN_ROOT)$(DEBUG_TUNEL_CLAVE)$(SAGUI_CONF_EXTRA)$(SAGUI_DEBUG_SIN_ROOT)" ]; then \
 	    echo "variantes: DEBUG_* no vale aqui (D418): las imagenes de depuracion se hacen con make debug_variantes y no se publican"; exit 1; fi
 	./gerar_versao.sh --todas --destino $(DESTINO) $(GERAR_OPC)
 
@@ -1872,10 +1956,15 @@ variantes:
 # emulador GNUBoy (D235, D261), los
 # datos shareware de Quake (D229) y OpenJazz (D228) y las fuentes de Typodermic
 # (D196). Los guiones no repiten la descarga si ya está hecha.
-#   make priv_variantes [PRIV_DESTINO=entrega/latest] [PRIV_JOGOS_MB=2048] [GERAR_OPC="--probar"]
+#   make priv_variantes [PRIV_DESTINO=entrega/latest] [PRIV_JOGOS_MB=4096] [GERAR_OPC="--probar"]
 PRIV_DESTINO ?= entrega/latest
 TYPODERMIC_ZIP := typodermic-public-domain-2024-12.zip
 priv_descargas:
+	@# Una privada sin input_share/ sale sin los juegos y datos propios (pasó el 2026-12-06: copia sin el enlace a
+	@# input_share, solo con el firmware que bajan los guiones). En una copia: ln -s RAIZ_PRINCIPAL/input_share input_share.
+	@[ -d $(INPUT_SHARE)/games ] || [ "$(PRIV_SIN_INPUT_SHARE)" = 1 ] || { \
+	    echo "priv_descargas: no hay $(INPUT_SHARE)/games: la imagen privada saldría sin los juegos ni los datos propios."; \
+	    echo "  En una copia, enlazar el input_share del árbol principal; PRIV_SIN_INPUT_SHARE=1 para seguir sin ellos."; exit 1; }
 	@[ -f userland/terceros/netsurf/fuentes/.preparado ] || bash tools/netsurf_fuentes.sh
 	@[ -f userland/terceros/gnuboy/jogo/VERSAO ] || bash tools/gnuboy_fuentes.sh
 	@# D374: Freeciv (GPL-2.0 o posterior) también va en las públicas si sus fuentes están preparadas
@@ -1901,13 +1990,15 @@ priv_descargas:
 	@[ -d userland/terceros/minijvm/fuentes ] || bash tools/minijvm_fuentes.sh
 	@$(PY) -c "import sys; sys.path.insert(0, 'tools'); import fuentes_typodermic as f; sys.exit(0 if f.buscar_zip() else 3)" || \
 	    echo "priv_descargas: sin las fuentes de Typodermic (opcionales; se sigue sin ellas): baja a mano $(TYPODERMIC_ZIP) de typodermicfonts.com/public-domain/ y ponlo en NEW_FONTS/"
-	@[ -d input_share ] || echo "priv_descargas: AVISO: no hay input_share/ (los juegos propios no entrarán; ver docs/input_share.md)"
 	@# D499: firmware del pincho Aicsemi AIC8800 (licencia sin aclarar): a input_share/firmware, solo privadas.
 	@bash tools/aic8800_firmware.sh --comprobar >/dev/null 2>&1 || bash tools/aic8800_firmware.sh || \
 	    echo "priv_descargas: sin el firmware del AIC8800 (tools/aic8800_firmware.sh): el pincho 88M80 no funcionará en la privada"
 	@# D516: firmware de las Intel AX201/AX210 (redistribuible) a input_share/firmware/iwlwifi, solo privadas por ahora.
 	@bash tools/iwlwifi_firmware.sh --comprobar >/dev/null 2>&1 || bash tools/iwlwifi_firmware.sh || \
 	    echo "priv_descargas: sin el firmware de Intel iwlwifi (tools/iwlwifi_firmware.sh): la AX201/AX210 no arrancará en la privada"
+	@# D605: firmware de chips sin driver todavía (MT7601U, AR9271, RTL8192EU...) a input_share/firmware, solo privadas.
+	@bash tools/firmware_futuro.sh --comprobar >/dev/null 2>&1 || bash tools/firmware_futuro.sh || \
+	    echo "priv_descargas: sin el firmware de futuro (tools/firmware_futuro.sh): opcional, los drivers futuros lo echarán en falta"
 	@# D375: OpenTTD (GPL-2.0 solo) va SOLO en las imágenes privadas: se compila como paquete desde su repositorio
 	@# aparte y se instala en input_share/apps, que el make vuelca en /apps. Las públicas (INPUT_SHARE=) no lo llevan.
 	@if [ -d "$(OPENTTD_REPO_DIR)/.git" ] || [ -n "$(OPENTTD_URL)" ]; then \
@@ -1918,8 +2009,12 @@ OPENTTD_REPO_DIR ?= $(if $(OPENTTD_REPO),$(OPENTTD_REPO),../openttd-saguios)
 OPENTTD_URL ?=
 
 # La partición de juegos de las privadas es mayor que la de las públicas (800): con Tzar, AoE y C&C de
-# input_share no caben en 800 MB. PRIV_JOGOS_MB la cambia.
-PRIV_JOGOS_MB ?= 2048
+# input_share (~3,2 GB) piden más que los 2253 MB por defecto. PRIV_JOGOS_MB la cambia.
+PRIV_JOGOS_MB ?= 4096
+# D605: comprueba (h605) que el ramdisk ya hecho lleva todo el firmware; con INPUT_SHARE= solo lo de git.
+firmware-comprobar:
+	$(PY) tests/h605_firmware.py imagen $(B)/ramdisk.sgfs $(if $(INPUT_SHARE),,--publica)
+
 priv_variantes: priv_descargas
 	JOGOS_MB=$(PRIV_JOGOS_MB) ./gerar_versao.sh --todas --con-input-share --destino $(PRIV_DESTINO) $(GERAR_OPC)
 	@echo "priv_variantes: en $(PRIV_DESTINO): son para uso propio, NO publicar (D228)"
@@ -1927,9 +2022,10 @@ priv_variantes: priv_descargas
 # D418: imagenes de DEPURACION para probar en portatiles por SSH: como priv_variantes, pero con la clave publica
 # del PC en root, sshd y ntp activados, huella del servidor fija y un aviso rojo en el escritorio. NO publicar.
 #   make debug_variantes DEBUG_DESTINO=DIR [DEBUG_CLAVE=~/.ssh/saguios_amilo.pub] [JOGOS_MB=1600] [DEBUG_SIN_ROOT=1]
-#                        [DEBUG_GERAR="--smp --uacpi --ext2"]   (solo esas variantes; por omisión --todas)
+#                        [DEBUG_GERAR="--solo-portatil"]   (solo la de los portátiles; o "--smp --uacpi --ext2"; por omisión --todas)
+#                        [DEBUG_TUNEL_CLAVE=~/.ssh/saguios_tunel [DEBUG_TUNEL_HOSTKEY=PUB]]   (D603: llama a casa sola)
 debug_variantes:
-	DEBUG_DESTINO="$(DEBUG_DESTINO)" DEBUG_CLAVE="$(DEBUG_CLAVE)" DEBUG_SIN_ROOT="$(DEBUG_SIN_ROOT)" DEBUG_GERAR="$(DEBUG_GERAR)" GERAR_OPC="$(GERAR_OPC)" bash tools/debug_variantes.sh
+	DEBUG_DESTINO="$(DEBUG_DESTINO)" DEBUG_CLAVE="$(DEBUG_CLAVE)" DEBUG_SIN_ROOT="$(DEBUG_SIN_ROOT)" DEBUG_GERAR="$(DEBUG_GERAR)" GERAR_OPC="$(GERAR_OPC)" DEBUG_TUNEL_CLAVE="$(DEBUG_TUNEL_CLAVE)" DEBUG_TUNEL_HOSTKEY="$(DEBUG_TUNEL_HOSTKEY)" bash tools/debug_variantes.sh
 
 # Ayuda: objetivos y variables principales (el detalle, en compilar_versiones.md).
 help:

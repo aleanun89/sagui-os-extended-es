@@ -130,6 +130,11 @@ Después, arrancando por UEFI y como root:
 Si la placa no deja escribir el disco desde UEFI, el cargador dice «no se pudo borrar la marca en el disco: no se
 arranca» y arranca el normal: foto de esa pantalla.
 
+**Discos instalados con GPT (D620):** en un disco instalado por UEFI en el disco entero (GPT: ESP, SaguiOS y la raíz) la
+cabecera está en el primer sector de la partición de SaguiOS y las órdenes son las mismas (`arranque estado` dice
+«Cabecera: sector N»; la etapa 2 no se usa). También `actualizar-arranque`. El kernel que corre tiene que ser de D620 o
+posterior para escribir con la raíz montada; con uno de antes, la primera vez desde el modo rescate (M y «4»).
+
 ### Qué foto mandar si falla
 
 - **Se para en el texto del cargador** («SaguiOS - cargador UEFI x64», líneas `[1/6]`..`[6/6]`):

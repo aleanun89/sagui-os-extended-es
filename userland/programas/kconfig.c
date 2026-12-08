@@ -128,6 +128,11 @@ int principal(int argc, char **argv)
         if (q < 0) {
             if (o->tipo == KCONF_SINO) imprimir_em(ERROS, _("kconfig: %s: «%s» no vale (si o no)\n"), nome, ig + 1);
             else imprimir_em(ERROS, _("kconfig: %s: «%s» fuera de rango (auto o de %u a %u)\n"), nome, ig + 1, o->min, o->max);
+            /* Revisión (D618, 745 G3): con un kernel de prueba más nuevo que el sistema («arranque probar»), este kconfig
+             * puede no conocer los nombres de una lista nueva; el número sí vale siempre. */
+            if (o->tipo == KCONF_LISTA && (ig[1] < '0' || ig[1] > '9'))
+                imprimir_em(ERROS, _("kconfig: si el kernel es más nuevo que el sistema, este kconfig puede no conocer ese nombre: "
+                                     "usar el número (kconfig -h)\n"));
             return 2;
         }
         huecos[n] = o->hueco;

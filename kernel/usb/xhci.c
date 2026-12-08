@@ -48,6 +48,7 @@
 #include "console.h"
 #include "cpu.h"
 #include "irq_rotas.h"
+#include "bootinfo.h"
 #include "memoria.h"
 #include "msi.h"
 #include "paginacao.h"
@@ -58,6 +59,7 @@
 #include "relogio.h"
 #include "texto.h"
 #include "trava.h"
+#include "giro.h"
 
 /* Registros de capacidad. */
 #define CAP_CAPLENGTH  0x00
@@ -268,6 +270,7 @@ struct xhci {
     uint32_t ev_n;                 /* D519: TRB del anillo de eventos (256 o 1024) */
     uint32_t ev_pico, ev_cheio, ev_total;   /* D519: más eventos en una pasada, «Event Ring Full», total */
     int      esperas_sem_irq;
+    giro_t   giro;                 /* D614: sin interrupción, se gira mientras el tic no se atrase */
     volatile uint32_t irqs;
     volatile bool prova;
     volatile uint32_t provas;
@@ -544,6 +547,10 @@ static bool pode_dormir(void)
     return assincrono && processo_atual() && !contexto_irq();
 }
 
+/* D614: sin interrupción (la del HP 745 G3 deja de llegar tras la autoprueba), ceder la CPU no
+ * basta: si nadie más está listo vuelve enseguida, con las interrupciones apagadas y el cerrojo
+ * general tomado, y una copia de un pendrive giraba así durante minutos (sin tics, sin red, sin
+ * interfaz). Ahora se gira solo mientras el tic no se atrase (giro.h). */
 /* Espera a que *feito se encienda (lo enciende processar), como mucho ms. */
 static bool esperar(xhci_t *c, volatile bool *feito, uint32_t ms)
 {
@@ -560,12 +567,16 @@ static bool esperar(xhci_t *c, volatile bool *feito, uint32_t ms)
         }
         if (prazo_vencido(&p)) { processar(c); break; }
         if (dormir) {
-            if (por_irq) {
-                bloquear(c);
-                processo_atual()->acordar_em = relogio_tiques() + 1;
+            if (!por_irq && giro_pode_dormir() && giro_tic_atrasado(&c->giro)) {
+                giro_dormir(&c->giro, c);   /* D614: hasta el tic, que ya está pendiente */
+            } else {
+                if (por_irq) {
+                    bloquear(c);
+                    processo_atual()->acordar_em = relogio_tiques() + 1;
+                }
+                ceder();
+                processo_atual()->acordar_em = 0;
             }
-            ceder();
-            processo_atual()->acordar_em = 0;
             dormiu = true;
         }
     }
@@ -1868,7 +1879,10 @@ static void sonda_terminar(void *ctx, bool chegou)
     bool i0 = int_salva_desliga();
     esperar(c, &c->cmd_feito, 100);
     c->prova = false;
-    if (chegou && (c->irq || c->msi >= 0)) { c->irq_usavel = true; c->esperas_sem_irq = 0; }
+    if (chegou && (c->irq || c->msi >= 0) && !(cabecalho_boot[CAB_IRQ_PRUEBA] & IRQ_PRUEBA_XHCI_SONDEO)) {
+        c->irq_usavel = true;
+        c->esperas_sem_irq = 0;
+    }
     int_restaura(i0);
     trava_soltar(&trava_xhci);
 }
@@ -1974,6 +1988,14 @@ void xhci_modo_assincrono(bool ligado)
             if (c->irq) klog("[XHCI] %d: espera por interrupcion (IRQ %u, INTx)\n", i, c->irq);
             else klog("[XHCI] %d: espera cediendo la CPU (sin IRQ)\n", i);
         }
+        /* D614 (solo pruebas, --irq-prueba xhci-sondeo): como el HP 745 G3, donde el MSI-X pasa su
+         * autoprueba y luego deja de llegar: las esperas ceden la CPU sin dormir. */
+        if (cabecalho_boot[CAB_IRQ_PRUEBA] & IRQ_PRUEBA_XHCI_SONDEO)
+            for (int i = 0; i < qtd_ctls; i++)
+                if (ctls[i].ok && ctls[i].irq_usavel) {
+                    ctls[i].irq_usavel = false;
+                    klog("[XHCI] %d: prueba: se espera cediendo la CPU, como si la interrupcion no llegara\n", i);
+                }
     }
     assincrono = ligado;
 }
@@ -2261,6 +2283,9 @@ int xhci_relatorio(char *s, int max)
             k += snformatar(s + k, (size_t)(max - k), "  espera de transferencias: %s (IRQ %u, %u interrupciones); %u transferencias, %u errores\n",
                             c->irq_usavel ? "durmiendo hasta la IRQ" : c->irq ? "cediendo la CPU (la IRQ no llega)" : "cediendo la CPU (sin IRQ)",
                             c->irq, c->irqs, c->transferencias, c->erros);
+        if (!c->irq_usavel)
+            k += snformatar(s + k, (size_t)(max - k), "  sin interrupcion: gira mientras el tic no se atrase (D614): %u veces dormido hasta el tic\n",
+                            c->giro.sonos);
         k += snformatar(s + k, (size_t)(max - k), "  anillo de eventos: %u TRB, %u eventos, como mucho %u en una pasada, lleno %u veces\n",
                         c->ev_n, c->ev_total, c->ev_pico, c->ev_cheio);
         for (int p = 0; p < c->portas && k < max; p++) {

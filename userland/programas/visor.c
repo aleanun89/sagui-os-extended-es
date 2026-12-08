@@ -386,8 +386,22 @@ static void botao(int i)
 }
 
 /* Devuelve false para cerrar. */
+/* D590: soltar un archivo (o una carpeta) de imágenes lo abre. */
+static char arr_dados[ARR_MAX_DATOS + 1];
+static void arrastre_soltar(const evento_t *e)
+{
+    if (e->tecla != ARRF_SOLTAR || e->cliques != ARR_TIPO_URIS) return;
+    if (arrastre_datos(j->id, arr_dados, sizeof arr_dados) <= 0) return;
+    int pos = 0;
+    char c[200];
+    if (!arrastre_ruta(arr_dados, &pos, c, sizeof c)) return;
+    registrar("visor: arrastre: %s\n", c);
+    if (abrir_caminho(c)) { atualizar_titulo(); desenhar_tudo(); }
+}
+
 static bool tratar(evento_t *e)
 {
+    if (e->tipo == EV_ARRASTRE) { arrastre_soltar(e); return true; }
     if (e->tipo == EV_FECHAR) return false;
     if (e->tipo == EV_REDIMENSIONAR) {
         bool cheia = e->tecla == JAN_ESTADO_TELA_CHEIA;
@@ -495,6 +509,7 @@ int principal(int argc, char **argv)
     atualizar_titulo();
     desenhar_tudo();
     registrar("visor: pronto (%s)\n", tem_imagem ? caminho : "sin imagen");
+    arrastre_destino(1u << ARR_TIPO_URIS);   /* D590 */
 
     evento_t e;
     bool continuar = true;

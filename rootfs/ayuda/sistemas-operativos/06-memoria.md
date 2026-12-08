@@ -91,7 +91,7 @@ está en memoria.
 | Referencia | 7 | 0 | 1 | 2 | 0 | 3 | 0 | 4 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | FIFO (sale la más antigua) | 7 | 7,0 | 7,0,1 | 0,1,2 | (acierto) | 1,2,3 | 2,3,0 | 3,0,4 |
-| LRU (sale la menos usada recientemente) | 7 | 7,0 | 7,0,1 | 0,1,2 | 1,2,0 | 2,0,3 | 2,3,0 | 3,0,4 |
+| LRU (sale la menos usada recientemente) | 7 | 7,0 | 7,0,1 | 0,1,2 | 1,2,0 (acierto) | 2,0,3 | 2,3,0 (acierto) | 3,0,4 |
 
 Fallos: **FIFO = 7** y **LRU = 6**. LRU acierta más porque la referencia 0 se usa a menudo, pero exige saber el orden de uso
 en cada acceso, algo caro. El **reloj** (*clock*, o segunda oportunidad) es la aproximación barata: una página con bit de
@@ -189,13 +189,15 @@ comprimida), el medio es 100 + 10^-4 × 20 000 = **102 ns**.
 
 ### 2.1 Decisiones, alternativas y límites actuales
 
-- **Decisión: tres zonas de memoria física.** La decisión **D008** y la **D348** separan la zona baja, la alta (memoria alta
-  para ventanas temporales) y la superior (con PAE, la RAM por encima de 4 GB). Cada zona tiene su mapa de bits
-  (`kernel/mem/fisica.c`).
+- **Decisión: tres zonas de memoria física.** La decisión **D008** y la **D348** separan la zona baja (hasta unos 1,9 GB,
+  con dirección propia dentro del núcleo), la alta (el resto de la RAM por debajo de 4 GB) y la superior (con PAE, la RAM por
+  encima de 4 GB). Las dos últimas solo sirven a los programas; el núcleo las toca por ventanas temporales
+  (`kernel/mem/memalta.c`). Cada zona tiene su mapa de bits (`kernel/mem/fisica.c`).
 - **Decisión: PAE con doble modo.** La decisión **D349** soporta hasta 64 GB de RAM física y el bit NX. Un ordenador de 32
   bits antiguo sigue usando el modo clásico.
-- **Decisión: la frontera en 2 GB.** La decisión **D049** reparte el espacio de cada proceso con el núcleo; un proceso no ve
-  más de unos 2 GB de RAM gestionada. Es el límite práctico de la versión.
+- **Decisión: la frontera en 2 GB.** La decisión **D049** parte los 4 GB virtuales en dos mitades: el núcleo
+  ocupa los 2 GB bajos (ve la RAM baja tal cual, con dirección física igual a virtual) y cada programa tiene los 2 GB altos
+  (de `0x80000000` a `0xFFC00000`, con la pila arriba). Es el mapa de `kernel/inc/paginacao.h`.
 - **Decisión: swap comprimida en RAM.** La decisión **D352** comprime las páginas en la propia RAM (al estilo de zram) en
   vez de escribirlas a un disco; elige la víctima con un reloj de segunda oportunidad sobre las tablas de páginas
   (`kernel/mem/troca.c`).
@@ -204,8 +206,8 @@ comprimida), el medio es 100 + 10^-4 × 20 000 = **102 ns**.
 - **Límite: no hay ASLR.** La disposición de direcciones de los programas es fija. El plan de enlace dinámico lo deja como
   fase opcional (`docs/enlace-dinamico.md`, apartado 9). Linux y Windows lo aleatorizan para dificultar los ataques de
   desbordamiento.
-- **Límite: el proceso sigue viendo 4 GB.** Con PAE el sistema tiene más RAM, pero cada proceso sigue con un espacio de 32
-  bits. Para más de 4 GB por programa haría falta 64 bits, que SaguiOS no usa.
+- **Límite: cada proceso tiene un espacio de 32 bits, de unos 2 GB útiles.** Con PAE el sistema tiene más RAM, pero cada
+  proceso sigue limitado por sus direcciones. Para más memoria por programa haría falta 64 bits, que SaguiOS no usa todavía.
 
 ## 3. Experimento en SaguiOS
 
@@ -236,7 +238,7 @@ núcleo, las bibliotecas y la pila no son el código del programa).
 
 5. Con una tasa de aciertos de 95 %, 1 ns de TLB, 100 ns de RAM y un fallo de dos niveles, ¿cuál es el tiempo medio? Compara
    con 99 %.
-6. Con la cadena de referencias 1, 2, 3, 1, 4, 2 y 3 marcos, cuenta los fallos de FIFO y de LRU.
+6. Con la cadena de referencias 1, 2, 3, 1, 4, 2, 3 y 3 marcos, cuenta los fallos de FIFO y de LRU.
 7. Huecos de 150, 350, 500 y 250 KB; llega una petición de 240 KB. ¿Qué hueco elige *first fit* y cuál *best fit*? ¿Qué
     espacio sobra en cada caso?
 8. Con la cadena 1, 2, 3, 4, 1, 2, 5, 1, 2, 3, 4, 5 y FIFO, ¿cuántos fallos hay con 3 marcos y con 4? ¿Qué anomalía ocurre?

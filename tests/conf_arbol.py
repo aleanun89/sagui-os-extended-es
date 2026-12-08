@@ -10,8 +10,8 @@ import re
 BORDA, TITULO = 2, 24
 # El orden del enum de secciones (y de seccoes[]); el árbol las enseña todas desplegadas.
 SECCIONES = ("sistema", "tela", "aceleracion", "energia", "kernel", "zona", "idioma", "usuarios",
-             "escritorio-cat", "escritorio", "estilos", "barra", "widgets", "fuentes", "capturas", "sonidos", "cursores",
-             "dispositivos", "teclado", "mandos", "sonido",
+             "escritorio-cat", "escritorio", "estilos", "barra", "widgets", "lince", "fuentes", "capturas", "sonidos", "cursores",
+             "dispositivos", "teclado", "mandos", "sonido", "impresoras",
              "redes", "interfaces", "red", "vpn", "unidades-red", "vnc", "ia", "ialocal")
 
 
@@ -100,7 +100,7 @@ def clic_panel(m, ox, oy, xl, yl, l=788, a=500, rolagem=0):
 
 # Las secciones por su nombre de siempre («configuracion: pagina X»): clave -> nombre del registro
 LOG = {"tela": "Pantalla", "aceleracion": "Aceleración gráfica", "kernel": "Kernel", "zona": "Fecha y hora",
-       "idioma": "Idioma", "usuarios": "Usuarios", "escritorio": "Escritorio", "estilos": "Estilos", "barra": "Barra y menú Inicio", "widgets": "Widgets", "fuentes": "Fuentes", "capturas": "Capturas", "sonidos": "Sonidos del sistema",
+       "idioma": "Idioma", "usuarios": "Usuarios", "escritorio": "Escritorio", "estilos": "Estilos", "barra": "Barra y menú Inicio", "widgets": "Widgets", "lince": "Lince", "fuentes": "Fuentes", "capturas": "Capturas", "sonidos": "Sonidos del sistema",
        "teclado": "Teclado", "mandos": "Mandos", "sonido": "Sonido", "red": "Red", "vpn": "VPN", "vnc": "Escritorio remoto", "ia": "IA"}
 HOJAS = tuple(LOG)
 # Sección de Colores (D483): arriba el tipo de fondo (Color, con el degradado de siempre) y, debajo, el grupo del acento con su

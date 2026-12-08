@@ -62,9 +62,9 @@ def parte_bt():
     verificar("firmware_esperar_raiz(ruta)" in usb and "montagem_da_raiz()" in usb,
               "usbbt.c: si falta el firmware del Bluetooth se espera (una vez, hasta 60 s) a que se monte la raíz")
     wifi = ler("kernel/rede/wifi.c")
-    verificar("ajuste_iwlwifi < 3" in wifi and "iwl_preparar(alvo.bssid" in wifi and "iwl_associado(aid" in wifi,
+    verificar("ajuste_iwlwifi < 3" in wifi and "iwl_preparar(W->alvo.bssid" in wifi and "iwl_associado(W->aid" in wifi,   # D604: W->
               "fase C: conectar con la Intel solo con «iwlwifi 3»; preparar antes de autenticar y asociado después")
-    verificar("IWL_TX_ENCRYPT_DIS" in ler("kernel/rede/wifi_iwlwifi_logica.h") and "ccmp_por_hw(void) { return via_rt() || via_iwl() ? false" in wifi,
+    verificar("IWL_TX_ENCRYPT_DIS" in ler("kernel/rede/wifi_iwlwifi_logica.h") and "#define ccmp_por_hw() (via_rt() || via_iwl() ? false" in wifi,   # D604: macro
               "fase C: la tarjeta no cifra (CCMP por software de wifi.c)")
     verificar("IWL_MCC_TAM         28u" in ler("kernel/rede/wifi_iwlwifi_logica.h"), "MCC_UPDATE de 28 bytes (LAR_UPDATE_MCC_CMD_API_S_VER_2)")
     verificar("bt_ad_juntar" in usb and "ya hay un controlador: este no se usa" not in usb,
@@ -92,18 +92,62 @@ def parte_fuentes():
               "la sonda solo escribe CSR_HW_IF_CONFIG y CSR_GP_CNTRL")
     # fase A: nunca se piden interrupciones (CSR_INT_MASK solo a 0) y todas las esperas tienen plazo
     mascaras = re.findall(r"wr\(IWL_CSR_INT_MASK,\s*([^)]*)\)", drv)
-    verificar(mascaras and set(mascaras) == {"0"}, "fase A: CSR_INT_MASK siempre a 0 (sin interrupciones, por sondeo)")
+    verificar(mascaras and set(mascaras) == {"0", "IWL_INT_USO"}, "CSR_INT_MASK: 0 o IWL_INT_USO (MSI) y nada más")
+    usos = [m.start() for m in re.finditer(r"wr\(IWL_CSR_INT_MASK,\s*IWL_INT_USO\)", drv)]
+    verificar(all("msi_h >= 0" in drv[max(0, u - 200):u] or "msi_h = h;" in drv[max(0, u - 200):u] for u in usos),
+              "MSI: las interrupciones solo se piden con el MSI encendido (2026-12-04); sin él, sondeo como en la fase A")
+    verificar("wr(IWL_CSR_INT_MASK, 0);" in drv[drv.index("static bool iwl_isr"):drv.index("static void msi_soltar")] and
+              "MSI_SO_MSI" in drv and "msi_soltar();" in drv[drv.index("void iwl_parar(void)"):],
+              "MSI: la interrupción apaga la máscara y despierta a la tarea; MSI sin X; al parar se suelta")
+    # Revisión de v8.5.9.1: MSI y HT de serie solo en las Intel confirmadas (la 7265); la AX201, con «iwlwifi_msi 1» e
+    # «iwlwifi_ht 1». El RTL8188EU y el AR9485 siguen saliendo como USB en ip (bus y dispositivo a 0 por el memset).
+    wf = ler("kernel/rede/wifi.c")
+    verificar("if (!iwl_sondeo && (confirmada || iwl_msi_pedido)) iwl_irq_ligar(iwl_acordar_tarefa);" in wf and
+              "W->iwl_ht = confirmada || iwl_ht_pedido;" in wf and
+              "if (W->via_pci && !(via_iwl() && W->iwl_ht)) return false;" in wf,
+              "MSI y HT de la Intel: de serie solo en las confirmadas; la AX201, con iwlwifi_msi 1 / iwlwifi_ht 1")
+    rp = wf[wf.index("static void registrar_placa("):]
+    rp = rp[:rp.index("\n}\n")]
+    verificar(rp.index("memset(&W->placa_wifi, 0,") < rp.index("if (via_iwl()) W->placa_wifi.pci = iwl_info()->pci;") and
+              "v->usb = f->tipo == IF_USB || (f->tipo == IF_WIFI && !p->pci.barramento && !p->pci.dispositivo);" in ler("kernel/rede/rede.c"),
+              "ip: solo la Intel da bus y dispositivo; el RTL8188EU (CF-WU810N) sigue como USB")
     verificar("while (1)" not in drv and "for (;;)" in drv and drv.count("for (;;)") == 2,
               "fase A: los dos bucles sin fin (sondar, esperar) salen por plazo")
-    verificar("iwl_escolher_variante" in drv and drv.index("inf.hw_rev = rd(IWL_CSR_HW_REV)") < drv.index("pci_escreve32(d, 0x04"),
-              "fase A: identifica la variante ANTES de escribir nada (ni el PCI)")
+    # D612 (745 G3): antes de identificar solo se permite encender la decodificación de memoria si la BIOS dejó la BAR0
+    # asignada y la memoria apagada (como pci_enable_device); el bus master y lo demás, después.
+    hw = drv.index("inf.hw_rev = rd(IWL_CSR_HW_REV)")
+    antes = drv[:hw]
+    verificar("iwl_escolher_variante" in drv and antes.count("pci_escreve32(") == 1 and
+              "pci_escreve32(d, 0x04, (cmd | 0x2u) & 0xffffu);" in antes and hw < drv.index("pci_escreve32(d, 0x04, (cmd | 0x4u"),
+              "fase A: identifica la variante ANTES de escribir nada (en el PCI, solo encender la memoria de la BAR0 si hace falta)")
     verificar("if (hw_tocado) parar();" in drv and "& ~0x4u" in drv, "fase A: al salir para la tarjeta y quita el bus master")
     wifi = ler("kernel/rede/wifi.c")
-    verificar('"iwlwifi "' in wifi and "if (!ajuste_iwlwifi)" in wifi, "wifi.c: la Intel solo se toca con «iwlwifi 1» o «iwlwifi 2» en los ajustes")
-    verificar("static bool via_iwl(void)" in wifi and wifi.count("via_iwl()") >= 10,
+    verificar('"iwlwifi "' in wifi and "if (!W->ajuste_iwlwifi)" in wifi, "wifi.c: la Intel solo se toca con «iwlwifi 1» o «iwlwifi 2» en los ajustes")
+    verificar("#define via_iwl() (W->via_pci && W->pci_iwl)" in wifi and wifi.count("via_iwl()") >= 10,
               "wifi.c: con la Intel no se llama a nada del AR9485 (PCI(...)) ni se transmite")
     verificar("IWL_SCAN_PASSIVA" in ler("kernel/rede/wifi_iwlwifi_logica.h") and "FORCE_PASSIVE" in ler("kernel/rede/wifi_iwlwifi_logica.h"),
               "fase B: la búsqueda es pasiva (no se manda nada al aire)")
+    # fase C (2026-11-30): las versiones de cada orden salen de CMD_VERSIONS en tiempo de ejecución
+    logica = ler("kernel/rede/wifi_iwlwifi_logica.h")
+    verificar("f->cmdv[f->n_cmdv++]" in logica and "iwl_fw_cmd_ver(" in logica and "iwl_ordens[IWL_O_N]" in logica,
+              "fase C: la tabla CMD_VERSIONS se guarda entera y cada orden busca su versión (como Linux e iwx)")
+    prep = drv[drv.index("int iwl_preparar("):drv.index("int iwl_associado(")]
+    verificar(prep.index("ordem_sabe(precisa[i]") < prep.index("phy_adicionar(canal)") and "cmd_enviar(" not in prep,
+              "fase C: antes de mandar nada se comprueba que el driver sabe todas las versiones; cada orden pasa por «ordem»")
+    verificar("REPLY_ERROR: tipo" in drv and "el firmware anuncia" in drv and "enviada v%u" in drv,
+              "fase C: si una orden falla, el registro dice la versión enviada, la que anuncia el firmware y el REPLY_ERROR")
+    verificar('"iwlwifi detalle"' in wifi and "iwl_registro_detalhado(sim)" in wifi and "ler_detalhe_iwl(arq);" in wifi, "wifi.c: «iwlwifi detalle» enciende el registro de cada orden")
+    # 2026-12-04 (U7411, «ejecución NX» en wifi1): la recepción no reentra y la Intel tiene interfaz en la pila IP
+    at = drv[drv.index("static void atender(void)"):drv.index("static void atender_dentro(void)\n{")]
+    verificar("iwl_rep_entrar(&rep)" in at and "iwl_rep_sair(&rep, cb_atual)" in at and "iwl_rep_quadro(&rep, cb_atual()" in drv
+              and "cb_busca(q" not in drv and "cb_rx(q" not in drv,
+              "fase C: las tramas se entregan solo desde el atender() de fuera (los anidados las aplazan: iwl_repartidor_t)")
+    rx = drv[drv.index("static void rx_atender(void)"):drv.index("static volatile bool v_sw_err")]
+    verificar("iwl_rb_pacote(" in rx and "iwl_pacote_ler(" not in rx and "rx_cur = (i + 1) % IWL_RX_N;" in rx
+              and rx.index("rx_cur = (i + 1)") < rx.index("tratar(&p)") and "rx_cur != (hw = rx_indice_hw())" in rx,
+              "RX multicola: un paquete por búfer, el índice se reclama antes de tratar y el del hardware se relee (U7411)")
+    verificar("cb_rx = antigo;" in drv, "fase C: iwl_receber deja cb_rx como estaba (por si se llama desde una entrega)")
+    verificar('registrar_placa("iwlwifi"' in wifi, "wifi.c: con «iwlwifi 3» la Intel se da de alta en la pila IP (wlanN, DHCP)")
     mk = ler("Makefile")
     verificar("FIRMWARE_IWLWIFI = $(if $(INPUT_SHARE)" in mk and "FIRMWARE_IWLWIFI :=" in mk,
               "Makefile: el firmware de Intel solo con INPUT_SHARE (calculado con «=») y nada con SEM_FIRMWARE")

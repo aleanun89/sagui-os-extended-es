@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-/* formatacao.c - formatear FAT32 y ext2, y hacer crecer un FAT32 (D179).
+/* formatacao.c - formatear FAT32, ext2, ext3 y ext4, y hacer crecer un FAT32 (D179, D622).
  *
  * FAT32 según la especificación de Microsoft (fatgen103): 32 sectores reservados,
  * dos FAT, raíz en el clúster 2, FSInfo en el sector 1 y copia del arranque en el 6;
@@ -396,13 +396,40 @@ uint32_t fs_tamanho(const char *vol, char *tipo, int max_tipo)
     return 0;
 }
 
-/* ------------------------------------------------------------ ext2 */
+/* ------------------------------------------------------------ ext2, ext3 y ext4 (D622) */
 
 static bool potencia(uint32_t g, uint32_t b) { while (g > 1 && g % b == 0) g /= b; return g == 1; }
 static bool tem_super(uint32_t g) { return g == 0 || g == 1 || potencia(g, 3) || potencia(g, 5) || potencia(g, 7); }
 
+/* CRC32c (Castagnoli, reflejado) para las sumas de metadata_csum de ext4: tabla la primera vez. */
+static uint32_t tab_crc32c[256];
+static uint32_t crc32c_f(uint32_t crc, const void *p, uint32_t n)
+{
+    if (!tab_crc32c[1]) {
+        for (uint32_t i = 0; i < 256; i++) {
+            uint32_t c = i;
+            for (int k = 0; k < 8; k++) c = (c & 1) ? (c >> 1) ^ 0x82F63B78u : c >> 1;
+            tab_crc32c[i] = c;
+        }
+    }
+    const uint8_t *b = p;
+    while (n--) crc = tab_crc32c[(crc ^ *b++) & 0xFF] ^ (crc >> 8);
+    return crc;
+}
+static uint32_t crc32c_u32(uint32_t crc, uint32_t x) { uint8_t b[4]; po32(b, x); return crc32c_f(crc, b, 4); }
+
+typedef struct { uint32_t ini, n; } corrida_t;   /* un tramo contiguo de bloques */
+#define CORRIDAS_MAX 32
+
 typedef struct {
     uint32_t bs, spb, blocos, fdb, bpg, grupos, ipg, itb, gdt, rgdt, inodos;
+    uint32_t tinode;         /* 128 (ext2, ext3) o 256 (ext4) */
+    int      vers;           /* 2, 3 o 4 */
+    bool     csum;           /* metadata_csum (ext4) */
+    uint32_t semente;        /* crc32c(~0, uuid) */
+    uint32_t jn, jdados, jmeta;   /* diario: bloques en total, de datos y de indirectos (ext3) */
+    corrida_t cor[CORRIDAS_MAX];
+    uint32_t ncor;
 } ext_geo_t;
 
 static uint32_t sobrecarga(const ext_geo_t *g, uint32_t grupo)
@@ -410,8 +437,22 @@ static uint32_t sobrecarga(const ext_geo_t *g, uint32_t grupo)
     return (tem_super(grupo) ? 1 + g->gdt + g->rgdt : 0) + 2 + g->itb;
 }
 
-static bool calcular_ext(uint32_t setores, ext_geo_t *g)
+/* Tamaño del diario como ext2fs_default_journal_size de e2fsprogs (en bloques del sistema de archivos), con tope
+ * de 131072 bloques (4 extents de 32768 caben en el inodo, sin árbol de profundidad 1). */
+static uint32_t tamanho_diario(uint32_t blocos)
 {
+    if (blocos < 2048) return 0;
+    uint32_t j = blocos < 32768 ? 1024 : blocos < 256 * 1024 ? 4096 : blocos < 512 * 1024 ? 8192 :
+                 blocos < 4096 * 1024 ? 16384 : blocos < 8192 * 1024 ? 32768 : blocos < 16384 * 1024 ? 65536 : 131072;
+    return j;
+}
+
+static bool calcular_ext(uint32_t setores, int vers, ext_geo_t *g)
+{
+    memset(g, 0, sizeof *g);
+    g->vers = vers;
+    g->csum = vers == 4;
+    g->tinode = vers == 4 ? 256 : 128;
     g->bs = setores >= 1048576 ? 4096 : 1024;   /* 512 MB o más: bloques de 4 KB */
     g->spb = g->bs / 512;
     g->blocos = setores / g->spb;
@@ -419,14 +460,16 @@ static bool calcular_ext(uint32_t setores, ext_geo_t *g)
     g->bpg = 8 * g->bs;
     for (int volta = 0; volta < 3; volta++) {
         g->grupos = (g->blocos - g->fdb + g->bpg - 1) / g->bpg;
-        uint32_t por_bloco = g->bs / 128;
-        uint32_t total = g->blocos / 4;                 /* un inodo cada 4 bloques de datos, como mke2fs con disco pequeño */
+        uint32_t por_bloco = g->bs / g->tinode;
+        /* un inodo cada 4 bloques de datos (ext2/ext3 como mke2fs con disco pequeño); ext4 (inodos de 256 bytes)
+         * cada 8 con bloques de 1 KB para que las tablas no coman el 6 % del volumen */
+        uint32_t total = g->blocos / (vers == 4 && g->bs == 1024 ? 8 : 4);
         g->ipg = (total + g->grupos - 1) / g->grupos;
         if (g->ipg < 16) g->ipg = 16;
         g->ipg = (g->ipg + por_bloco - 1) / por_bloco * por_bloco;
         g->ipg = (g->ipg + 7) / 8 * 8;
         if (g->ipg > g->bpg) g->ipg = g->bpg;
-        g->itb = g->ipg * 128 / g->bs;
+        g->itb = g->ipg * g->tinode / g->bs;
         g->gdt = (g->grupos * 32 + g->bs - 1) / g->bs;
         /* D397: resize_inode como mke2fs: bloques reservados en la tabla de grupos para poder crecer hasta
          * 1024 veces (con tope de 2^32 bloques); sin ellos, /home no se puede ampliar sin rehacerlo. */
@@ -444,6 +487,50 @@ static bool calcular_ext(uint32_t setores, ext_geo_t *g)
     return g->grupos >= 1 && g->blocos - g->fdb >= sobrecarga(g, 0) + 16;
 }
 
+/* Bloques de indirectos que necesita un archivo de "n" bloques de datos con el mapa clásico (sin triple). */
+static uint32_t indiretos_de(uint32_t n, uint32_t apb)
+{
+    if (n <= 12) return 0;
+    uint32_t r = 1, resto = n - 12;
+    if (resto <= apb) return r;
+    resto -= apb;
+    return r + 1 + (resto + apb - 1) / apb;
+}
+
+/* Coloca el diario (jn bloques en tramos contiguos) en el grupo del medio, tras la sobrecarga; "fim0" es el primer
+ * bloque libre del grupo 0 (tras la raíz y lost+found). Si no cabe ahí, desde el grupo 0. false = no cabe. */
+static bool colocar_diario(ext_geo_t *g, uint32_t fim0)
+{
+    uint32_t cand[2] = { g->grupos > 2 ? g->grupos / 2 : 0, 0 };
+    for (int c = 0; c < 2; c++) {
+        uint32_t gr = cand[c], resto = g->jn;
+        g->ncor = 0;
+        for (; gr < g->grupos && resto; gr++) {
+            uint32_t ini = g->fdb + gr * g->bpg, fim = g->blocos - ini > g->bpg ? ini + g->bpg : g->blocos;
+            uint32_t pri = ini + sobrecarga(g, gr);
+            if (gr == 0) pri = fim0;
+            if (pri >= fim) continue;
+            uint32_t q = fim - pri > resto ? resto : fim - pri;
+            if (g->ncor >= CORRIDAS_MAX) break;
+            g->cor[g->ncor].ini = pri; g->cor[g->ncor].n = q; g->ncor++;
+            resto -= q;
+        }
+        if (!resto) return true;
+        if (cand[0] == 0) break;
+    }
+    return false;
+}
+
+/* El bloque físico del bloque "i" (lógico) del diario. */
+static uint32_t fis_diario(const ext_geo_t *g, uint32_t i)
+{
+    for (uint32_t k = 0; k < g->ncor; k++) {
+        if (i < g->cor[k].n) return g->cor[k].ini + i;
+        i -= g->cor[k].n;
+    }
+    return 0;
+}
+
 static int escrever_bloco(const char *vol, const ext_geo_t *g, uint32_t b, const void *buf)
 {
     return blocos_escrever(vol, b * g->spb, g->spb, buf);
@@ -451,15 +538,23 @@ static int escrever_bloco(const char *vol, const ext_geo_t *g, uint32_t b, const
 
 static void bit(uint8_t *m, uint32_t i) { m[i / 8] |= (uint8_t)(1u << (i % 8)); }
 
-static void inodo_pasta(uint8_t *in, uint32_t modo, uint32_t links, uint32_t bloco, uint32_t bs, uint32_t agora)
+#define FL_EXTENTS 0x80000u
+
+/* Un inodo de carpeta con un solo bloque. Con extents (ext4) el bloque va en un extent dentro del inodo. */
+static void inodo_pasta(const ext_geo_t *g, uint8_t *in, uint32_t modo, uint32_t links, uint32_t bloco, uint32_t agora)
 {
-    memset(in, 0, 128);
+    memset(in, 0, g->tinode);
     po16(in, modo);
-    po32(in + 4, bs);
+    po32(in + 4, g->bs);
     po32(in + 8, agora); po32(in + 12, agora); po32(in + 16, agora);
     po16(in + 26, links);
-    po32(in + 28, bs / 512);
-    po32(in + 40, bloco);
+    po32(in + 28, g->bs / 512);
+    if (g->vers == 4) {
+        po32(in + 32, FL_EXTENTS);
+        po16(in + 40, 0xF30A); po16(in + 42, 1); po16(in + 44, 4); po16(in + 46, 0);
+        po32(in + 52, 0); po16(in + 56, 1); po16(in + 58, 0); po32(in + 60, bloco);
+    } else
+        po32(in + 40, bloco);
 }
 
 /* D282: la carpeta raíz de lo que formatea SaguiOS es de sagui (un pendrive, /home,
@@ -481,24 +576,49 @@ static void entrada_dir(uint8_t *e, uint32_t inodo, uint32_t rec, const char *no
     memcpy(e + 8, nome, n);
 }
 
+/* La entrada de 12 bytes con la suma al final de un bloque de carpeta (metadata_csum). */
+static void cauda_pasta(const ext_geo_t *g, uint8_t *b, uint32_t inodo)
+{
+    uint8_t *t = b + g->bs - 12;
+    memset(t, 0, 12);
+    po16(t + 4, 12);
+    t[7] = 0xDE;
+    uint32_t s = crc32c_u32(crc32c_u32(g->semente, inodo), 0);
+    po32(t + 8, crc32c_f(s, b, g->bs - 12));
+}
+
+/* Remata un inodo ya montado: campos extra de los de 256 bytes y suma (metadata_csum). */
+static void fechar_inodo(const ext_geo_t *g, uint8_t *in, uint32_t num, uint32_t agora)
+{
+    if (g->tinode > 128) {
+        po16(in + 128, 32);       /* i_extra_isize */
+        po32(in + 144, agora);    /* i_crtime */
+    }
+    if (g->csum) {
+        po16(in + 0x7C, 0); po16(in + 0x82, 0);
+        uint32_t s = crc32c_f(crc32c_u32(crc32c_u32(g->semente, num), le32(in + 100)), in, g->tinode);
+        po16(in + 0x7C, s & 0xFFFF); po16(in + 0x82, s >> 16);
+    }
+}
+
 /* D388: lo que escribirá fs_formatar_ext2 en una partición de "setores" (tablas de inodos y mapas). */
 int fs_ext2_estimar_novo(uint32_t setores, fs_ext2_est_t *est)
 {
     ext_geo_t g;
     memset(est, 0, sizeof *est);
-    if (setores < 4096 || !calcular_ext(setores, &g)) return ERRO_INVALIDO;
+    if (setores < 4096 || !calcular_ext(setores, 2, &g)) return ERRO_INVALIDO;
     est->grupos = g.grupos;
     est->mb = (uint32_t)((uint64_t)g.grupos * (g.itb + 2) * g.bs / 1048576);
     return 0;
 }
 
 /* El inodo 7 (resize_inode): archivo de 0100600 con un doble indirecto que apunta a los bloques reservados. */
-static void inodo_resize(uint8_t *in, const ext_geo_t *g, uint32_t dind, uint32_t agora)
+static void inodo_resize(const ext_geo_t *g, uint8_t *in, uint32_t dind, uint32_t agora)
 {
     uint32_t apb = g->bs / 4, nb = 0;
     for (uint32_t gr = 1; gr < g->grupos; gr++) if (tem_super(gr)) nb++;
     uint64_t tam = ((uint64_t)apb * apb + apb + 12) * g->bs;
-    memset(in, 0, 128);
+    memset(in, 0, g->tinode);
     po16(in, 0x8180);
     po32(in + 4, (uint32_t)tam);
     po32(in + 8, agora); po32(in + 12, agora); po32(in + 16, agora);
@@ -506,6 +626,76 @@ static void inodo_resize(uint8_t *in, const ext_geo_t *g, uint32_t dind, uint32_
     po32(in + 28, (1 + g->rgdt * (1 + nb)) * g->spb);
     po32(in + 40 + 13 * 4, dind);
     po32(in + 108, (uint32_t)(tam >> 32));
+}
+
+/* El inodo 8 (diario): archivo de 0100600 con "jdados" bloques de datos; con extents un extent por tramo, y si no
+ * mapa clásico (directos, indirecto simple y doble) cuyos bloques de mapa van tras los de datos. */
+static void inodo_diario(const ext_geo_t *g, uint8_t *in, uint32_t agora)
+{
+    uint32_t apb = g->bs / 4;
+    memset(in, 0, g->tinode);
+    po16(in, 0x8180);
+    po32(in + 4, g->jdados * g->bs);
+    po32(in + 8, agora); po32(in + 12, agora); po32(in + 16, agora);
+    po16(in + 26, 1);
+    po32(in + 28, (g->jdados + g->jmeta) * g->spb);
+    if (g->vers == 4) {
+        uint32_t ne = 0, lg = 0;
+        po32(in + 32, FL_EXTENTS);
+        po16(in + 40, 0xF30A); po16(in + 44, 4);
+        for (uint32_t k = 0; k < g->ncor; k++)
+            for (uint32_t f = 0; f < g->cor[k].n; ) {
+                uint32_t q = g->cor[k].n - f > 32768 ? 32768 : g->cor[k].n - f;
+                uint8_t *e = in + 40 + 12 + 12 * ne++;
+                po32(e, lg); po16(e + 4, q); po16(e + 6, 0); po32(e + 8, g->cor[k].ini + f);
+                lg += q; f += q;
+            }
+        po16(in + 42, ne);
+        return;
+    }
+    for (uint32_t i = 0; i < g->jdados && i < 12; i++) po32(in + 40 + 4 * i, fis_diario(g, i));
+    uint32_t mapa = g->jdados;   /* siguiente bloque lógico de mapa */
+    if (g->jdados > 12) po32(in + 40 + 12 * 4, fis_diario(g, mapa++));
+    if (g->jdados > 12 + apb) po32(in + 40 + 13 * 4, fis_diario(g, mapa++));
+}
+
+/* Los bloques de mapa del diario de ext3 (indirecto simple, doble y los indirectos del doble). */
+static int escrever_mapa_diario(const char *vol, const ext_geo_t *g)
+{
+    uint32_t apb = g->bs / 4, n = g->jdados, mapa = g->jdados;
+    uint8_t *x = aloca_zerado(g->bs), *d = aloca_zerado(g->bs);
+    int r = 0;
+    if (!x || !d) { r = ERRO_SEM_MEMORIA; goto fim; }
+    if (n > 12) {   /* indirecto simple: bloques 12 .. 12+apb-1 */
+        for (uint32_t i = 0; i < apb && 12 + i < n; i++) po32(x + 4 * i, fis_diario(g, 12 + i));
+        if ((r = escrever_bloco(vol, g, fis_diario(g, mapa++), x)) < 0) goto fim;
+    }
+    if (n > 12 + apb) {   /* doble indirecto: cada entrada es un indirecto con apb bloques */
+        uint32_t base = 12 + apb, db = fis_diario(g, mapa++), k = 0;
+        for (uint32_t ini = base; ini < n; ini += apb, k++) {
+            memset(x, 0, g->bs);
+            for (uint32_t i = 0; i < apb && ini + i < n; i++) po32(x + 4 * i, fis_diario(g, ini + i));
+            uint32_t ib = fis_diario(g, mapa++);
+            po32(d + 4 * k, ib);
+            if ((r = escrever_bloco(vol, g, ib, x)) < 0) goto fim;
+        }
+        r = escrever_bloco(vol, g, db, d);
+    }
+fim:
+    if (x) libera(x);
+    if (d) libera(d);
+    return r;
+}
+
+/* El superbloque del diario (JBD2 v2, todo en big endian), vacío: s_start = 0. */
+static void super_diario(const ext_geo_t *g, uint8_t *b, const uint8_t *uuid)
+{
+    static const uint32_t cab[] = { 0xC03B3998u, 4, 0 };
+    memset(b, 0, g->bs);
+    for (int i = 0; i < 3; i++) { b[4 * i] = (uint8_t)(cab[i] >> 24); b[4 * i + 1] = (uint8_t)(cab[i] >> 16); b[4 * i + 2] = (uint8_t)(cab[i] >> 8); b[4 * i + 3] = (uint8_t)cab[i]; }
+    uint32_t v[][2] = { { 12, g->bs }, { 16, g->jdados }, { 20, 1 }, { 24, 1 }, { 0x40, 1 } };
+    for (int i = 0; i < 5; i++) { uint8_t *p = b + v[i][0]; p[0] = (uint8_t)(v[i][1] >> 24); p[1] = (uint8_t)(v[i][1] >> 16); p[2] = (uint8_t)(v[i][1] >> 8); p[3] = (uint8_t)v[i][1]; }
+    memcpy(b + 48, uuid, 16);
 }
 
 /* El doble indirecto y los indirectos de los reservados del grupo 0: cada reservado lista sus copias en los
@@ -531,14 +721,47 @@ fim:
     return r;
 }
 
-int fs_formatar_ext2(const char *vol, const char *rotulo, fs_progresso_t prog, void *ctx, char *erro, int max)
+static int formatar_ext(const char *vol, const char *rotulo, int vers, fs_progresso_t prog, void *ctx, char *erro, int max)
 {
     info_bloco_t inf;
     int r = blocos_info(vol, &inf);
     if (r < 0) { erro_txt(erro, max, "%s: %s", vol, nome_erro(r)); return r; }
     ext_geo_t g;
-    if (inf.setores < 4096 || !calcular_ext(inf.setores, &g)) { erro_txt(erro, max, "%s es demasiado pequeña para ext2 (mínimo 2 MB)", vol); return ERRO_INVALIDO; }
+    const char *nome_fs = vers == 4 ? "ext4" : vers == 3 ? "ext3" : "ext2";
+    uint32_t minimo = vers == 2 ? 4096 : 16384;   /* ext3/ext4: 8 MB, para que quepa el diario */
+    if (inf.setores < minimo || !calcular_ext(inf.setores, vers, &g)) {
+        erro_txt(erro, max, "%s es demasiado pequeña para %s (mínimo %u MB)", vol, nome_fs, minimo / 2048);
+        return ERRO_INVALIDO;
+    }
     uint32_t agora = hora_utc(NULL);
+    uint8_t uuid[16];
+    for (int i = 0; i < 4; i++) po32(uuid + 4 * i, aleatorio32());
+    uuid[6] = (uint8_t)((uuid[6] & 0x0F) | 0x40);   /* UUID versión 4 */
+    uuid[8] = (uint8_t)((uuid[8] & 0x3F) | 0x80);
+    g.semente = crc32c_f(~0u, uuid, 16);
+
+    /* Primeros bloques de grupo 0 y sitio del diario (ext3/ext4): se decide antes de escribir nada. */
+    uint32_t it0 = g.fdb + 1 + g.gdt + g.rgdt + 2;
+    uint32_t raiz_blk = it0 + g.itb, lf_blk = raiz_blk + 1, dind_blk = lf_blk + 1;
+    uint32_t fim0 = (g.rgdt ? dind_blk : lf_blk) + 1;
+    if (vers >= 3) {
+        uint32_t apb = g.bs / 4, jn = tamanho_diario(g.blocos);
+        if (jn > g.blocos / 8) jn = g.blocos / 8;
+        for (;;) {
+            g.jdados = jn;
+            g.jmeta = vers == 3 ? indiretos_de(jn, apb) : 0;
+            g.jn = g.jdados + g.jmeta;
+            bool ok = jn >= 64 && colocar_diario(&g, fim0);
+            if (ok && vers == 4) {   /* extents: como mucho 4 en el inodo */
+                uint32_t ne = 0;
+                for (uint32_t k = 0; k < g.ncor; k++) ne += (g.cor[k].n + 32767) / 32768;
+                ok = ne <= 4;
+            }
+            if (ok) break;
+            if (jn < 128) { erro_txt(erro, max, "%s: no hay sitio para el diario de %s", vol, nome_fs); return ERRO_INVALIDO; }
+            jn /= 2;
+        }
+    }
     uint8_t *b = aloca(g.bs), *gdt = aloca_zerado(g.gdt * g.bs);
     if (!b || !gdt) { if (b) libera(b); if (gdt) libera(gdt); return ERRO_SEM_MEMORIA; }
     avisar(prog, ctx, 0);
@@ -553,67 +776,102 @@ int fs_formatar_ext2(const char *vol, const char *rotulo, fs_progresso_t prog, v
     /* Lo que delataba al volumen anterior: los primeros 4 KB. */
     if ((r = blocos_zerar(vol, 0, 8)) < 0) goto falha;
 
-    uint32_t raiz_blk = 0, lf_blk = 0, dind_blk = 0, livres_tot = 0, inodos_livres_tot = 0;
+    uint32_t livres_tot = 0, inodos_livres_tot = 0;
     fs_zerar_t z;   /* D338: una cuenta para todas las tablas de inodos */
     memset(&z, 0, sizeof z);
+    int pc_grupos = g.jn ? 60 : 80;
     for (uint32_t gr = 0; gr < g.grupos; gr++) {
         uint32_t ini = g.fdb + gr * g.bpg, tam = g.blocos - ini > g.bpg ? g.bpg : g.blocos - ini;
         uint32_t meta = tem_super(gr) ? 1 + g.gdt + g.rgdt : 0;
         uint32_t bb = ini + meta, ib = bb + 1, it = ib + 1, usados = sobrecarga(&g, gr);
-        if (gr == 0) { raiz_blk = it + g.itb; lf_blk = raiz_blk + 1; dind_blk = lf_blk + 1; usados += g.rgdt ? 3 : 2; }
+        if (gr == 0) usados += g.rgdt ? 3 : 2;
         /* Los reservados de la tabla de grupos (resize_inode): a cero (el grupo 0 los rellena después) */
         if (g.rgdt && tem_super(gr) && (r = blocos_zerar(vol, (ini + 1 + g.gdt) * g.spb, g.rgdt * g.spb)) < 0) goto falha;
         /* Tabla de inodos a cero. */
         if ((r = zerar_com_progresso(vol, it * g.spb, g.itb * g.spb, NULL, NULL, 0, 0, &z)) < 0) goto falha;
-        /* Mapa de bloques: la sobrecarga (y raíz y lost+found), y el relleno tras el final del grupo. */
+        /* Mapa de bloques: la sobrecarga (y raíz y lost+found), el diario y el relleno tras el final del grupo. */
         memset(b, 0, g.bs);
         for (uint32_t i = 0; i < usados; i++) bit(b, i);
+        for (uint32_t k = 0; k < g.ncor; k++)
+            for (uint32_t i = 0; i < g.cor[k].n; i++) {
+                uint32_t a = g.cor[k].ini + i;
+                if (a >= ini && a < ini + tam) bit(b, a - ini);
+            }
+        uint32_t livres = 0;
+        for (uint32_t i = 0; i < tam; i++) if (!(b[i / 8] & (1u << (i % 8)))) livres++;
         for (uint32_t i = tam; i < g.bs * 8; i++) bit(b, i);
         if ((r = escrever_bloco(vol, &g, bb, b)) < 0) goto falha;
+        uint32_t soma_b = g.csum ? crc32c_f(g.semente, b, g.bs) : 0;
         /* Mapa de inodos: 1..11 en el grupo 0; relleno tras ipg. */
         memset(b, 0, g.bs);
         if (gr == 0) for (uint32_t i = 0; i < 11; i++) bit(b, i);
         for (uint32_t i = g.ipg; i < g.bs * 8; i++) bit(b, i);
         if ((r = escrever_bloco(vol, &g, ib, b)) < 0) goto falha;
-        uint32_t livres = tam - usados, ilivres = g.ipg - (gr == 0 ? 11 : 0);
+        uint32_t soma_i = g.csum ? crc32c_f(g.semente, b, g.ipg / 8) : 0;
+        uint32_t ilivres = g.ipg - (gr == 0 ? 11 : 0);
         uint8_t *d = gdt + gr * 32;
         po32(d, bb); po32(d + 4, ib); po32(d + 8, it);
         po16(d + 12, livres); po16(d + 14, ilivres); po16(d + 16, gr == 0 ? 2 : 0);
+        if (g.csum) {
+            po16(d + 0x18, soma_b); po16(d + 0x1A, soma_i);
+            po16(d + 0x1C, ilivres);   /* itable_unused: los inodos sin usar al final de la tabla */
+            uint8_t cero[2] = { 0, 0 };
+            uint32_t c = crc32c_u32(g.semente, gr);
+            c = crc32c_f(c, d, 0x1E);
+            c = crc32c_f(c, cero, 2);
+            po16(d + 0x1E, c & 0xFFFF);
+        }
         livres_tot += livres;
         inodos_livres_tot += ilivres;
-        avisar(prog, ctx, 5 + (int)(80u * (gr + 1) / g.grupos));
+        avisar(prog, ctx, 5 + (int)((uint32_t)pc_grupos * (gr + 1) / g.grupos));
     }
-    /* Raíz (inodo 2) y lost+found (inodo 11): los dos en el primer bloque de la tabla del grupo 0. */
-    uint32_t it0 = g.fdb + 1 + g.gdt + g.rgdt + 2;
-    memset(b, 0, g.bs);
-    inodo_pasta(b + 1 * 128, 040755, 3, raiz_blk, g.bs, agora);
-    dono_raiz(b + 1 * 128, rotulo);
-    if (g.rgdt) inodo_resize(b + 6 * 128, &g, dind_blk, agora);
-    if ((r = escrever_bloco(vol, &g, it0, b)) < 0) goto falha;
-    memset(b, 0, g.bs);
-    uint32_t bloco_lf = (11 - 1) * 128 / g.bs, desl_lf = (11 - 1) * 128 % g.bs;
-    if (bloco_lf == 0) {
-        inodo_pasta(b + 1 * 128, 040755, 3, raiz_blk, g.bs, agora);
-        dono_raiz(b + 1 * 128, rotulo);
-        if (g.rgdt) inodo_resize(b + 6 * 128, &g, dind_blk, agora);
-    }
-    inodo_pasta(b + desl_lf, 040700, 2, lf_blk, g.bs, agora);
-    if ((r = escrever_bloco(vol, &g, it0 + bloco_lf, b)) < 0) goto falha;
+    /* Raíz (inodo 2), resize_inode (7), diario (8) y lost+found (11): al comienzo de la tabla de inodos del grupo 0. */
+    uint32_t nbi = (11 * g.tinode + g.bs - 1) / g.bs;
+    uint8_t *tb = aloca_zerado(nbi * g.bs);
+    if (!tb) { r = ERRO_SEM_MEMORIA; goto falha; }
+    inodo_pasta(&g, tb + 1 * g.tinode, 040755, 3, raiz_blk, agora);
+    dono_raiz(tb + 1 * g.tinode, rotulo);
+    fechar_inodo(&g, tb + 1 * g.tinode, 2, agora);
+    if (g.rgdt) { inodo_resize(&g, tb + 6 * g.tinode, dind_blk, agora); fechar_inodo(&g, tb + 6 * g.tinode, 7, agora); }
+    if (g.jn) { inodo_diario(&g, tb + 7 * g.tinode, agora); fechar_inodo(&g, tb + 7 * g.tinode, 8, agora); }
+    inodo_pasta(&g, tb + 10 * g.tinode, 040700, 2, lf_blk, agora);
+    fechar_inodo(&g, tb + 10 * g.tinode, 11, agora);
+    r = blocos_escrever(vol, it0 * g.spb, nbi * g.spb, tb);
+    libera(tb);
+    if (r < 0) goto falha;
+    uint32_t cola = g.csum ? 12 : 0;
     memset(b, 0, g.bs);
     entrada_dir(b, 2, 12, ".");
     entrada_dir(b + 12, 2, 12, "..");
-    entrada_dir(b + 24, 11, g.bs - 24, "lost+found");
+    entrada_dir(b + 24, 11, g.bs - 24 - cola, "lost+found");
+    if (g.csum) cauda_pasta(&g, b, 2);
     if ((r = escrever_bloco(vol, &g, raiz_blk, b)) < 0) goto falha;
     memset(b, 0, g.bs);
     entrada_dir(b, 11, 12, ".");
-    entrada_dir(b + 12, 2, g.bs - 12, "..");
+    entrada_dir(b + 12, 2, g.bs - 12 - cola, "..");
+    if (g.csum) cauda_pasta(&g, b, 11);
     if ((r = escrever_bloco(vol, &g, lf_blk, b)) < 0) goto falha;
 
     if (g.rgdt && (r = escrever_resize(vol, &g, dind_blk)) < 0) goto falha;
 
+    /* El diario: se pone a cero entero (un resto de otro diario con la misma secuencia se reproduciría), con su
+     * superbloque en el primer bloque y, en ext3, el mapa de indirectos tras los datos. */
+    if (g.jn) {
+        for (uint32_t k = 0; k < g.ncor && r == 0; k++)
+            r = zerar_com_progresso(vol, g.cor[k].ini * g.spb, g.cor[k].n * g.spb, prog, ctx, 65 + (int)(25 * k / g.ncor),
+                                    65 + (int)(25 * (k + 1) / g.ncor), &z);
+        if (r < 0) goto falha;
+        super_diario(&g, b, uuid);
+        if ((r = escrever_bloco(vol, &g, fis_diario(&g, 0), b)) < 0) goto falha;
+        if (vers == 3 && (r = escrever_mapa_diario(vol, &g)) < 0) goto falha;
+    }
+
     /* Superbloque (y sus copias con la tabla de grupos en los grupos con copia). */
     uint8_t sb[1024];
     memset(sb, 0, sizeof sb);
+    uint32_t compat = (g.rgdt ? 0x0010 : 0) | (vers >= 3 ? 0x0004 | 0x0008 | 0x0020 : 0);   /* diario, ext_attr, dir_index */
+    uint32_t incompat = 0x0002 | (vers == 4 ? 0x0040 | 0x0200 : 0);                          /* filetype, extents, flex_bg */
+    uint32_t rocompat = 0x0001 | 0x0002 | (vers == 4 ? 0x0008 | 0x0020 | 0x0040 | 0x0400 : 0);
     po32(sb + 0, g.inodos); po32(sb + 4, g.blocos); po32(sb + 8, 0);
     po32(sb + 12, livres_tot); po32(sb + 16, inodos_livres_tot);
     po32(sb + 20, g.fdb); po32(sb + 24, g.bs == 1024 ? 0 : 2); po32(sb + 28, g.bs == 1024 ? 0 : 2);
@@ -622,18 +880,35 @@ int fs_formatar_ext2(const char *vol, const char *rotulo, fs_progresso_t prog, v
     po16(sb + 52, 0); po16(sb + 54, 0xFFFF);
     po16(sb + 56, 0xEF53); po16(sb + 58, 1); po16(sb + 60, 1); po16(sb + 62, 0);
     po32(sb + 64, agora); po32(sb + 68, 0); po32(sb + 72, 0); po32(sb + 76, 1);
-    po32(sb + 84, 11); po16(sb + 88, 128);
-    po32(sb + 92, g.rgdt ? 0x0010 : 0); po32(sb + 96, 0x0002); po32(sb + 100, 0x0001 | 0x0002);
-    for (int i = 0; i < 4; i++) po32(sb + 104 + i * 4, aleatorio32());
-    sb[104 + 6] = (uint8_t)((sb[104 + 6] & 0x0F) | 0x40);   /* UUID versión 4 */
-    sb[104 + 8] = (uint8_t)((sb[104 + 8] & 0x3F) | 0x80);
+    po32(sb + 84, 11); po16(sb + 88, (uint16_t)g.tinode);
+    po32(sb + 92, compat); po32(sb + 96, incompat); po32(sb + 100, rocompat);
+    memcpy(sb + 104, uuid, 16);
     for (int i = 0; rotulo && rotulo[i] && i < 16; i++) sb[120 + i] = (uint8_t)rotulo[i];
     po32(sb + 264, agora);   /* s_mkfs_time */
     po16(sb + 206, g.rgdt);  /* s_reserved_gdt_blocks */
+    if (vers >= 3) {
+        po32(sb + 0xE0, 8);                                       /* s_journal_inum */
+        for (int i = 0; i < 4; i++) po32(sb + 0xEC + 4 * i, aleatorio32());   /* s_hash_seed */
+        sb[0xFC] = 1;                                              /* s_def_hash_version: half_md4 */
+        sb[0xFD] = 1;                                              /* s_jnl_backup_type: copia de i_block */
+        po32(sb + 0x160, 1);                                       /* s_flags: hash de carpetas con signo (x86) */
+        /* s_jnl_blocks: i_block del inodo 8, su i_size_high y su i_size */
+        uint8_t ij[256];
+        inodo_diario(&g, ij, agora);
+        memcpy(sb + 0x10C, ij + 40, 60);
+        po32(sb + 0x10C + 60, le32(ij + 108));
+        po32(sb + 0x10C + 64, le32(ij + 4));
+    }
+    if (vers == 4) {
+        po16(sb + 0x15C, 32); po16(sb + 0x15E, 32);                /* min/want_extra_isize */
+        sb[0x174] = 4;                                             /* s_log_groups_per_flex */
+        sb[0x175] = 1;                                             /* s_checksum_type: crc32c */
+    }
     for (uint32_t gr = g.grupos; gr-- > 0; ) {   /* la del grupo 0 la última */
         if (!tem_super(gr)) continue;
         uint32_t ini = g.fdb + gr * g.bpg;
         po16(sb + 90, gr);
+        if (vers == 4) po32(sb + 0x3FC, crc32c_f(~0u, sb, 0x3FC));   /* cambia s_block_group_nr */
         if ((r = blocos_escrever(vol, (ini + 1) * g.spb, g.gdt * g.spb, gdt)) < 0) goto falha;
         if (gr == 0 && g.bs == 1024) r = blocos_escrever(vol, 2, 2, sb);
         else if (gr == 0) { memset(b, 0, g.bs); memcpy(b + 1024, sb, 1024); r = escrever_bloco(vol, &g, 0, b); }
@@ -643,13 +918,26 @@ int fs_formatar_ext2(const char *vol, const char *rotulo, fs_progresso_t prog, v
     libera(b);
     libera(gdt);
     avisar(prog, ctx, 100);
-    registrar("formatar: %s ext2 \"%s\", bloques de %u, %u bloques, %u grupos, %u inodos; tablas de inodos: %u MB escritos, "
-              "siempre, sin fiarse de lo que ya hubiera (D388)", vol, rotulo ? rotulo : "", g.bs, g.blocos, g.grupos, g.inodos,
-              z.escritos / 2048);
+    registrar("formatar: %s %s \"%s\", bloques de %u, %u bloques, %u grupos, %u inodos de %u bytes, diario de %u bloques; "
+              "tablas de inodos: %u MB escritos, siempre, sin fiarse de lo que ya hubiera (D388, D622)", vol, nome_fs,
+              rotulo ? rotulo : "", g.bs, g.blocos, g.grupos, g.inodos, g.tinode, g.jdados, z.escritos / 2048);
     return 0;
 falha:
     libera(b);
     libera(gdt);
     erro_txt(erro, max, "error al escribir en %s: %s (el volumen queda sin formato válido)", vol, nome_erro(r));
     return r;
+}
+
+int fs_formatar_ext2(const char *vol, const char *rotulo, fs_progresso_t prog, void *ctx, char *erro, int max)
+{
+    return formatar_ext(vol, rotulo, 2, prog, ctx, erro, max);
+}
+int fs_formatar_ext3(const char *vol, const char *rotulo, fs_progresso_t prog, void *ctx, char *erro, int max)
+{
+    return formatar_ext(vol, rotulo, 3, prog, ctx, erro, max);
+}
+int fs_formatar_ext4(const char *vol, const char *rotulo, fs_progresso_t prog, void *ctx, char *erro, int max)
+{
+    return formatar_ext(vol, rotulo, 4, prog, ctx, erro, max);
 }

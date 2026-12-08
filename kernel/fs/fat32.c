@@ -12,6 +12,7 @@
  * entradas especiales (atributo 0x0F) antes de la entrada corta 8.3. Ver D026. */
 #include "fat32.h"
 #include "montagem.h"
+#include "trim_fs.h"
 #include "console.h"
 #include "memoria.h"
 #include "relogio.h"
@@ -1252,6 +1253,32 @@ static int fat_sincronizar(void *priv, void *arq)
     return terminar(0);
 }
 
+/* D621: TRIM de los clusteres libres (entrada 0 de la FAT), unos 64.000 de la FAT por llamada
+ * (*cursor = el primer cluster por mirar; 0 = el principio). Con trava_fs tomado (trim_fs.c). Antes de mirar
+ * la FAT, la cache de sectores del volumen y la de discos se graban: lo que la FAT dice "libre" ya
+ * lo dice el disco. Un tramo libre que llega al final del trozo se sigue hasta donde acabe, para no
+ * partirlo. La FAT no se modifica; un error al leerla nunca cuenta como "libre". */
+#define TRIM_CLUSTERES 65536u
+static int fat_trim(void *priv, uint32_t *cursor, trim_est_t *est)
+{
+    vp = priv;
+    uint32_t c = *cursor < 2 ? 2 : *cursor, fim_c = v.total_clusters + 2;
+    if (c >= fim_c) return 0;
+    if (terminar(0) < 0 || trim_fs_sincronizar(v.disco) < 0) return ERRO_ACESSO;
+    uint32_t limite = c + TRIM_CLUSTERES;
+    int x = 0;
+    while (c < fim_c && c < limite && x == 0) {
+        if (fat_ler_entrada(c) != 0) { c++; continue; }
+        uint32_t ini = c;
+        while (c < fim_c && fat_ler_entrada(c) == 0) c++;
+        x = trim_fs_tramo(v.disco, setor_do_cluster(ini), (c - ini) * v.setores_cluster, est);
+    }
+    erro_es = 0;
+    if (x < 0) return x;
+    *cursor = c;
+    return c < fim_c;
+}
+
 const sistema_arquivos_t fs_fat32 = {
     .nome = "fat32", .tam_arq = sizeof(fat_arq_t),
     .montar = fat_montar, .desmontar = fat_desmontar, .info = fat_info, .datas = fat_datas, .listar = fat_listar,
@@ -1259,5 +1286,6 @@ const sistema_arquivos_t fs_fat32 = {
     .criar_pasta = fat_criar_pasta, .remover_pasta = fat_remover_pasta, .apagar = fat_apagar,
     .renomear = fat_renomear, .espaco = fat_espaco,
     .fixar_datas = fat_fixar_datas,   /* D341 */
+    .trim = fat_trim,                 /* D621 */
 };
 

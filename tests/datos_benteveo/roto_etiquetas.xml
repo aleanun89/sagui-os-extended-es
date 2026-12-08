@@ -1,0 +1,7 @@
+<rss version="2.0"><channel><title>Mal <b>formado</title>
+<item><title>Uno</title><link>http://r.invalid/u</link><description>a < b y c > d <br> sin cerrar <p>párrafo<p>otro</description>
+<pubDate>fecha rara</pubDate></item></wrongclose>
+<item attr="comilla rota><title>Dos</title><link>http://r.invalid/d</link></item>
+<item><title>Tres</title></ITEM>
+<item><title>Cuatro &noexiste; &#xZZ; &#99999999; &amp</title><link>http://r.invalid/c</link></item>
+</channel></rss>

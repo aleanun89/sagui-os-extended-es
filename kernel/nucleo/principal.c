@@ -39,6 +39,7 @@
 #include "mandos.h"
 #include "xhci.h"
 #include "info_hardware.h"
+#include "iommu.h"
 #include "montagem.h"
 #include "raiz.h"
 #include "ata.h"
@@ -262,6 +263,7 @@ void inicio_kernel(uint32_t magico, info_boot_t *bi)
     hw_capturar_boot();   /* VBE y SMBIOS para el infopc (D041), con toda la memoria física a la vista */
     cpu_lapic_capturar();   /* D157: los APIC locales de la MADT, antes de la paginación */
     ioapic_capturar();      /* D166: los IOAPIC y las overrides de la MADT, también antes */
+    iommu_capturar();       /* D632: las tablas DMAR e IVRS (IOMMU), también antes */
 
     /* H05, H06, H10: interrupciones, reloj, memoria y paginación. Van antes
      * de cualquier texto porque la terminal gráfica (H18) necesita el kmalloc y
@@ -595,6 +597,7 @@ void inicio_kernel(uint32_t magico, info_boot_t *bi)
     /* D113: apagado por ACPI (S5) y botón de encendido por el SCI. Después de
      * la red (D113). */
     acpi_iniciar();
+    iommu_iniciar();      /* D632: informe del IOMMU y, con «modo vigilar» en /sistema/conf/iommu.conf, vigilar el DMA */
     arranque_marca("acpi");
     /* D192: el intérprete de AML (uACPI) para la batería, en su propia tarea
      * y un segundo después: nunca retrasa ni tumba el arranque. Solo si

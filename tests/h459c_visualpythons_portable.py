@@ -36,7 +36,7 @@ import tempfile
 import threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from qemu import verificar, RAIZ, SAIDA, CAPTURAS  # noqa: E402
+from qemu import verificar, RAIZ, SAIDA, CAPTURAS, env_portable, CORREO_PRUEBAS  # noqa: E402
 
 DIR = os.path.join(SAIDA, "h459c")
 TRAB = os.path.join(DIR, "trabajo")
@@ -281,9 +281,11 @@ def higiene_repo(repo):
     git = lambda *a: subprocess.run(["git", "-C", repo, *a], capture_output=True, text=True, check=True).stdout
     verificar(git("rev-list", "--count", "HEAD").strip() == "1", "un único commit")
     # el correo no va en el código (publicar.sh no deja correos): el mismo nombre y un noreply de GitHub en los dos
+    # (o el ficticio de las pruebas, en una máquina sin correo configurado; nunca uno personal)
     quem = git("log", "-1", "--format=%an <%ae>|%cn <%ce>").strip().split("|")
     verificar(len(quem) == 2 and quem[0] == quem[1] and
-              re.fullmatch(r"aleanun89 <(\d+\+)?aleanun89@users\.noreply\.github\.com>", quem[0]) is not None, "autor público")
+              (re.fullmatch(r"aleanun89 <(\d+\+)?aleanun89@users\.noreply\.github\.com>", quem[0]) is not None
+               or quem[0] == "aleanun89 <" + CORREO_PRUEBAS + ">"), "autor público: " + quem[0])
     verificar("Co-Authored-By" not in git("log", "-1", "--format=%B"), "sin firma de IA")
     ficheros = git("ls-files").splitlines()
     for f in ("LICENSE", "README.md", "AVISOS-TERCEROS.md", "Makefile", "CMakeLists.txt", ".gitignore", "docs/visualpythons.png",
@@ -319,7 +321,7 @@ def prueba_repo():
     shutil.rmtree(destino, ignore_errors=True)
     shutil.rmtree(clon, ignore_errors=True)
     os.makedirs(destino)
-    r = subprocess.run([sys.executable, os.path.join(RAIZ, "tools", "portable_repos.py"), destino, "visualpythons"], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, os.path.join(RAIZ, "tools", "portable_repos.py"), destino, "visualpythons"], capture_output=True, text=True, env=env_portable())
     verificar(r.returncode == 0, "portable_repos.py genera el repositorio: " + r.stdout + r.stderr[-400:])
     repo = os.path.join(destino, "visualpythons")
     higiene_repo(repo)

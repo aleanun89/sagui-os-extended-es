@@ -15,6 +15,8 @@ Parte 3 (escritorio): el asistente (capturas H149-*), instalando en un disco de 
 D379 (M1): el origen es, como las imágenes de serie, una live con la raíz en SAGUI-RAIZ: lo instalado lleva
 SAGUI-RAIZ (el sistema por ficheros, con /apps dentro) en lugar de SAGUI-APPS y SAGUI-CONF (h387 E, I y K
 prueban además reinstalar y el instalador de antes). Con SAGUI_RAIZ_CLASICA=1, lo de siempre.
+D617: la parte 1 pide el reparto de antes (--clasico, que se sigue probando aquí); el pendrive y el asistente
+llevan el de ahora: todo en / (una sola SAGUI-RAIZ con /home, /jogos y /apps dentro; h615 lo prueba a fondo).
 """
 import os
 import re
@@ -70,6 +72,8 @@ def comprobar_disco(img, origem, jogo=None, rotulo=""):
                 f.seek(t[k][0] * 512 + 1024 + 120)
                 rot[f.read(16).split(b"\0")[0].decode("latin-1")] = k
     print("    lógicas:", rot)
+    if list(rot) == ["SAGUI-RAIZ"]:   # D617: todo en /
+        return comprobar_tudo(img, origem, t, ultima, rotulo)
     verificar(rot.get("SAGUI-DATOS") == ultima, f"[{rotulo}] /home (SAGUI-DATOS) es la última lógica (D388: se amplía sin mover nada)")
     nh, nj = rot.get("SAGUI-DATOS", 5), rot.get("SAGUI-JOGOS", 6)
     raiz = None
@@ -143,17 +147,47 @@ def comprobar_disco(img, origem, jogo=None, rotulo=""):
     return t
 
 
-def arrancar_instalado(img, modo, rotulo, com_jogos):
+def comprobar_tudo(img, origem, t, nr, rotulo):
+    """D617: una sola lógica SAGUI-RAIZ hasta el final del disco, con /home, /jogos y /apps dentro."""
+    verificar(t[nr][0] + t[nr][1] == t[2][0] + t[2][1], f"[{rotulo}] la raíz es la última lógica y llega al final de la extendida")
+    raiz = extrair_particao(img, t[nr][0], t[nr][1] // 2048)
+    verificar(rotulo_ext2(raiz) == "SAGUI-RAIZ" and e2fsck(raiz)[0] == 0, f"[{rotulo}] SAGUI-RAIZ es un ext2 sano")
+    dbg = lambda c: subprocess.run(["/usr/sbin/debugfs", "-R", c, raiz], capture_output=True).stdout
+    verificar(dbg("cat /sistema/raiz/versao").startswith(b"v"), f"[{rotulo}] la raíz instalada lleva la marca de versión")
+    verificar(b".ch8" in dbg("ls /jogos/chip8"), f"[{rotulo}] los juegos de la base, en /jogos de la raíz")
+    verificar(b"leeme.txt" in dbg("ls /home"), f"[{rotulo}] /home, con su leeme, dentro de la raíz")
+    ns = os.path.join(APPS_RAIZ, "bin", "netsurf")
+    if os.path.exists(ns):
+        verificar(dbg("cat /apps/bin/netsurf") == open(ns, "rb").read(), f"[{rotulo}] /apps/bin/netsurf copiado byte a byte a SAGUI-RAIZ")
+    with open(img, "rb") as f:
+        dst = f.read(2 * 512)
+        cab = dst[512:1024]
+        verificar(cab[:4] == b"SGHD" and cab[144:148] == b"SGIN", f"[{rotulo}] cabecera de arranque con el identificador de instalación (144)")
+        verificar(int.from_bytes(cab[136:140], "little") == t[nr][1], f"[{rotulo}] CAB_SIS_SETORES (136) = la raíz")
+        e2, total = int.from_bytes(cab[8:12], "little"), int.from_bytes(cab[48:52], "little")
+        f.seek(e2 * 512)
+        copiado = f.read((total - e2) * 512)
+    with open(origem, "rb") as g:
+        orig = g.read(total * 512)
+    verificar(copiado == orig[e2 * 512:total * 512], f"[{rotulo}] etapa 2, kernel y ramdisk iguales byte a byte al origen")
+    verificar(dst[:440] == orig[:440] and dst[510:512] == b"\x55\xAA", f"[{rotulo}] el código del MBR es el de SaguiOS")
+    return t
+
+
+def arrancar_instalado(img, modo, rotulo, com_jogos, tudo=False):
     with Maquina(f"h149-{rotulo}-a", modo, imagem=img, snapshot=False) as m:
         m.esperar_serial("sagui:/$", 180)
         s = m.serial()
         verificar("es el disco de arranque (cabecera igual" in s, f"[{rotulo}] el disco instalado se reconoce como el de arranque")
         out = m.comando("mount")
         en_raiz = re.search(r"en /\s+tipo ext2\s+\(rw", out)   # D379: /apps dentro de la raíz en disco
-        verificar(re.search(r"\s/home\s", out) and re.search(r"\s/jogos\s", out) and (en_raiz or re.search(r"\s/apps\s", out)),
-                  f"[{rotulo}] /home, /jogos y /apps montados (por etiqueta; /apps, o la raíz en disco con /apps dentro)")
-        verificar(re.search(r"/jogos\s+tipo ext2\s+\(rw", out), f"[{rotulo}] los juegos, ext2 de lectura y escritura como en la imagen (D228)")
-        verificar(en_raiz or re.search(r"/apps\s+tipo ext2\s+\(rw", out), f"[{rotulo}] /apps, ext2 de lectura y escritura (D194, o la raíz D379)")
+        if tudo:   # D617: /home, /jogos y /apps son carpetas de la raíz
+            verificar(en_raiz and not re.search(r"\s/(home|jogos|apps)\s", out), f"[{rotulo}] todo en /: la raíz rw, sin montajes de /home, /jogos ni /apps")
+        else:
+            verificar(re.search(r"\s/home\s", out) and re.search(r"\s/jogos\s", out) and (en_raiz or re.search(r"\s/apps\s", out)),
+                      f"[{rotulo}] /home, /jogos y /apps montados (por etiqueta; /apps, o la raíz en disco con /apps dentro)")
+            verificar(re.search(r"/jogos\s+tipo ext2\s+\(rw", out), f"[{rotulo}] los juegos, ext2 de lectura y escritura como en la imagen (D228)")
+            verificar(en_raiz or re.search(r"/apps\s+tipo ext2\s+\(rw", out), f"[{rotulo}] /apps, ext2 de lectura y escritura (D194, o la raíz D379)")
         out = m.comando("ls /jogos /jogos/opentyrian /apps")
         verificar("chip8" in out, f"[{rotulo}] /jogos/chip8 está (copiado a la partición, D228)")
         if com_jogos:
@@ -166,7 +200,8 @@ def arrancar_instalado(img, modo, rotulo, com_jogos):
         m.esperar_serial("sagui:/$", 180)
         out = m.comando("cat /home/h149.txt")
         verificar(f"persistente {rotulo}" in out, f"[{rotulo}] /home persiste entre dos arranques")
-        verificar(re.search(r"\s/jogos\s", m.comando("mount")), f"[{rotulo}] los juegos siguen montados en el segundo arranque")
+        if not tudo:
+            verificar(re.search(r"\s/jogos\s", m.comando("mount")), f"[{rotulo}] los juegos siguen montados en el segundo arranque")
 
 
 def parte1():
@@ -183,7 +218,7 @@ def parte1():
         out = m.comando("instalar hda -s")
         verificar("es el disco de arranque" in out, "instalar en el disco de arranque se niega")
         m.comando("mount hdc1 /jogos/opentyrian")   # como la partición de la imagen (D181)
-        out = m.comando("instalar hdb --copiar-jogos -s", 1200)
+        out = m.comando("instalar hdb --clasico --copiar-jogos -s", 1200)
         verificar("SaguiOS instalado en hdb y verificado" in out, f"instalar hdb termina y verifica ({out.strip()[-300:]})")
         verificar(re.search(r"Datos de juegos copiados: (\d+) archivos", out) and int(re.search(r"Datos de juegos copiados: (\d+) archivos", out).group(1)) >= 2,
                   "se copian los datos de /jogos (los del disco en /jogos/opentyrian y los juegos de la base, D228)")
@@ -205,7 +240,7 @@ def parte2():
         out = m.comando("instalar usb0 -s", 2400)   # USB emulado: con Freedoom (D383) la raíz crece
         verificar("SaguiOS instalado en usb0 y verificado" in out, f"instalar en el pendrive termina ({out.strip()[-300:]})")
     comprobar_disco(dest, origem, None, "usb")
-    arrancar_instalado(dest, "usb", "usb", False)
+    arrancar_instalado(dest, "usb", "usb", False, tudo=True)
 
 
 def parte3():

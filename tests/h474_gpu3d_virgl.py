@@ -24,7 +24,7 @@ import time
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(RAIZ, "tests"))
-from qemu import Maquina, FalhaTeste, imagem_de_teste, verificar, APPS_RAIZ  # noqa: E402
+from qemu import Maquina, FalhaTeste, imagem_de_teste, verificar, APPS_RAIZ, tem_gl  # noqa: E402
 
 GL = ["-vga", "none", "-device", "virtio-vga-gl", "-display", "sdl,gl=on"]
 
@@ -71,6 +71,9 @@ def parecido(a, b, tol=8):
 
 
 def virgl():
+    if not tem_gl():
+        print("    OMITIDA: este QEMU no puede abrir una pantalla con GL (virtio-vga-gl, display sdl,gl=on)")
+        return
     img = imagem_de_teste("", ["--vesa", "--apps", APPS_RAIZ])
     try:
         with Maquina("h474g", "ide", imagem=img, extras=GL) as m:

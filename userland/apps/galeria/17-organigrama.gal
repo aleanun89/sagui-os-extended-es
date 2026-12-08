@@ -1,0 +1,14 @@
+GAL1|organigrama|Organigrama ampliado|GPL-3.0-or-later|SaguiOS-Extended (formas propias, GPL v3)|13
+I|caja|Organigrama|Cargo|position role cargo puesto|1000|500|40,80,960,920|0|142
+I|caja-titulo|Organigrama|Cargo con franja|position stripe cargo franja|1000|560|40,267,960,964|142|187
+I|persona|Organigrama|Persona con foto|person photo persona|1000|560|330,71,970,928|329|324
+I|silueta|Organigrama|Silueta de persona|silhouette person silueta|600|800|60,60,940,940|653|189
+I|equipo|Organigrama|Equipo|team group equipo grupo|1000|700|60,60,940,940|842|606
+I|departamento|Organigrama|Departamento|department area departamento|1000|620|30,274,970,967|1448|187
+I|cinta-cargo|Organigrama|Cargo en cinta|ribbon position cargo|1000|400|130,100,880,900|1635|64
+I|empresa|Organigrama|Organización|company building empresa edificio|800|1000|60,60,940,940|1699|448
+I|vacante|Organigrama|Vacante|vacant position vacante|1000|500|40,80,960,920|2147|318
+I|asistente|Organigrama|Asistente|assistant asistente|800|400|50,75,950,925|2465|138
+I|consejo|Organigrama|Consejo|board consejo|1000|500|140,140,860,860|2603|117
+I|proyecto|Organigrama|Proyecto|project proyecto|1000|500|40,80,860,920|2720|54
+I|linea-h|Organigrama|Línea de enlace horizontal|link line|1000|200|60,60,940,940|2774|84

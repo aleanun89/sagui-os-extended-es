@@ -15,6 +15,9 @@ typedef struct {
     unsigned ms_carga, ms_leitura, ms_geracao;
     int n_leitura, n_geracao;
     struct llm_visao *visao;              /* el proyector de imágenes (mmproj), si se cargó (fase 2) */
+    /* Gemma 3 (D616): el sistema no tiene turno propio, va delante de la primera pregunta */
+    char sistema_pend[4096];
+    bool tem_sistema_pend;
 } llm_sessao_t;
 
 /* A dónde va el texto generado: al terminal (f NULL) o a una función (el servidor). */

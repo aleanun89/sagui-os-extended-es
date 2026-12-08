@@ -214,7 +214,8 @@ def principal():
             oks = autoprueba(m, "autoprueba_disenador.py", 80)
             for clave in ("caja de herramientas: los componentes nuevos", "diseñador: un control dentro de las Pestanas",
                           "editor: «wh» ofrece la palabra clave while", "editor: def + Tab expande la plantilla",
-                          "editor: Intro tras «:» sangra", "editor: ( cierra el paréntesis"):
+                          "editor: Intro tras «:» sangra", "editor: ( cierra el paréntesis",
+                          "guardar: reescribir una carpeta y un fichero que ya existen"):
                 verificar(any(clave in o for o in oks), "autoprueba del diseñador: " + clave)
 
         # ---------------------------------------------------------- 2. los ejemplos con clics reales

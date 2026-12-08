@@ -58,7 +58,7 @@ def parte_fuentes():
     verificar(not re.search(r"while\s*\(\s*1\s*\)|for\s*\(\s*;\s*;\s*\)", c), "ningún bucle sin fin en ar5008.c")
     verificar("EXPERIMENTAL" in c and "[AR5008]" in c, "marcado experimental y con diagnóstico [AR5008]")
     w = ler("kernel/rede/wifi.c")
-    verificar("#define PCI(f) (pci_5008 ? ar5008_##f : ar9485_##f)" in w and "ar5008_procurar()" in w, "wifi.c despacha a los dos drivers PCIe")
+    verificar("#define PCI(f) (W->pci_5008 ? ar5008_##f : ar9485_##f)" in w and "ar5008_procurar()" in w, "wifi.c despacha a los dos drivers PCIe")
     verificar("ar9485_iniciar(&motivo)" in w, "el AR9485 sigue arrancando igual")
     for f in ("ar5008reg.h", "ar9280reg.h", "ar9285reg.h"):
         t = ler("kernel/terceros/bsd/athn/" + f)

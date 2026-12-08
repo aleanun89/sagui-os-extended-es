@@ -46,7 +46,10 @@ Um programa que usa a SDL conhece apenas a interface; a implementação muda de 
 - **Renderizador por software e por GPU**: com `SDL_CreateRenderer(..., SDL_RENDERER_ACCELERATED)` o lienzo vai para a GPU se houver uma com 3D; se não,
   continua por software sem que o programa perceba (decisão D288, `docs/sdl-gpu.md`). `SDL_RenderGeometry` desenha triângulos (o AoEN usa isso pela D436).
 - **Tela cheia sem passar pela RAM**: a GPU escreve o quadro na tela (decisão D432).
-- **OpenGL ES 1.1**: `userland/libsdl2/sdl2_gl.c` implementa `SDL_GL_*` sobre EGL e SaguiGL (decisão D425).
+- **OpenGL ES 1.1**: `userland/libsdl2/sdl2_gl.c` implementa `SDL_GL_*` sobre EGL e SaguiGL (decisão D425). Um contexto de ES 2.0
+  por `SDL_GL_*` ainda não é oferecido (o SaguiGL 2.0 se usa diretamente com EGL, decisão D475).
+- **Controles e mouse relativo**: os joysticks e controles do sistema (decisão D307) aparecem como `SDL_Joystick` e
+  `SDL_GameController`, e `SDL_SetRelativeMouseMode` usa a captura de mouse do núcleo (decisão D242).
 
 ### 2.2 Duas bibliotecas: SDL 1.2 e SDL 2
 
@@ -55,7 +58,7 @@ Um programa que usa a SDL conhece apenas a interface; a implementação muda de 
 - Exemplos de portes que usam essas bibliotecas: Command & Conquer (D230 e D247), DOOM com Chocolate Doom (D383), Freeciv (D374), mGBA (D322),
   Brumacanto (D444) e AoEN (D393, D431, D436).
 
-**O que não há.** Não há `SDL_AddTimer` (devolve erro) nem temporizadores com chamada de retorno, nem controles, nem mouse relativo, e os cursores próprios
+**O que não há.** Não há `SDL_AddTimer` (devolve erro) nem temporizadores com chamada de retorno, e os cursores próprios
 são aceitos mas não desenhados. O comentário de cabeçalho de `userland/libsdl2/SDL.h` dizia que não havia threads nem OpenGL; já não é verdade (a D393 acrescentou as
 threads e `sdl2_gl.c` implementa OpenGL ES) e o cabeçalho está em dia.
 

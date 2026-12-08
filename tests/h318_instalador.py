@@ -12,7 +12,7 @@ Parte 1 (anfitrión, sin QEMU): la libsagui de particiones compilada para el PC
     «tamano 5 0» lo hace; e2fsck -fn limpio en las tres y los archivos iguales;
   - reducir una primaria FAT32 con datos (pt_executar) y que NTFS se niegue.
 Parte 2 (QEMU, escritorio, dos discos): el asistente de punta a punta con «Usar todo el disco»,
-  /tmp en FAT32, contraseña de root, nombre del equipo, sshd y configuración copiada; capturas
+  D617: todo en / salvo /home (partición nueva, ext2) y /tmp (partición nueva, FAT32), contraseña de root, nombre del equipo, sshd y configuración copiada; capturas
   H318-* de cada paso. El disco instalado: tabla, e2fsck/fsck.fat, la configuración en /home y en
   SAGUI-CONF; arranca solo (BIOS) con su nombre de equipo y, con OVMF, por UEFI.
 Parte 3 (QEMU, escritorio): «Junto a lo que hay» sobre un disco con una FAT32 con datos: se
@@ -346,11 +346,15 @@ def parte2():
         m.captura("H318-3-tipo-entero")
         a.pulsar("siguiente")
         a.esperar_pagina(3)
-        a.pulsar("usa-tmp")
-        a.escribir("mb-tmp", "64")
-        a.pulsar("fs-tmp")
+        # D617: «Reparto del disco»: todo en /, y dos carpetas con su propio sitio en particiones nuevas de hdb:
+        # /home (256 MB, ext2, la que se propone) y /tmp (64 MB, FAT32)
+        a.pulsar("ded-anadir")
+        a.pulsar("ded-anadir")
+        a.escribir("ded-ponto-1", "/tmp")
+        a.escribir("ded-mb-1", "64")
+        a.pulsar("ded-fs-1")
         time.sleep(0.5)
-        verificar(re.search(r"instalar: plan ok", m.serial()[m.serial().rfind("instalar: pagina 3"):]), "los tamaños dan un plan válido")
+        verificar(re.search(r"instalar: plan ok", m.serial()[m.serial().rfind("instalar: pagina 3"):]), "el reparto da un plan válido")
         m.captura("H318-4-tamanos")
         a.pulsar("siguiente")
         a.esperar_pagina(4)
@@ -403,13 +407,14 @@ def parte2():
     home, conf = rotulos["SAGUI-DATOS"], rotulos.get("SAGUI-CONF") or rotulos["SAGUI-RAIZ"]
     ext = [v for n, v in t.items() if n < 5 and v[2] in ("f", "5", "85")][0]
     ult = t[max(logicas)]
-    verificar(num_rot.get("SAGUI-DATOS") == max(logicas) and ult[0] + ult[1] == ext[0] + ext[1],
-              "D388: /home es la última lógica y llega al final de la extendida")
-    verificar(b"CasaH318" in debugfs(home, "cat /.config/wifi.conf") and b"fondo=azul" in debugfs(home, "cat /.config/prueba318.conf"),
-              "/home instalado: preferencias y Wi-Fi copiadas")
-    verificar(b"AAAAH318" in debugfs(home, "cat /.ssh/authorized_keys") and b"documento h318" in debugfs(home, "cat /carta318.txt"),
+    verificar(num_rot.get("SAGUI-RAIZ") == max(logicas) and ult[0] + ult[1] == ext[0] + ext[1],
+              "D617: la raíz (con todo lo demás) es la última lógica y llega al final de la extendida")
+    verificar(sorted(rotulos) == ["SAGUI-DATOS", "SAGUI-RAIZ", "SAGUI-TMP"], f"D617: solo /home, /tmp y la raíz ({sorted(rotulos)})")
+    verificar(b"CasaH318" in debugfs(home, "cat /sagui/.config/wifi.conf") and b"fondo=azul" in debugfs(home, "cat /sagui/.config/prueba318.conf"),
+              "/home instalado: preferencias y Wi-Fi copiadas (D617: en /home/sagui)")
+    verificar(b"AAAAH318" in debugfs(home, "cat /sagui/.ssh/authorized_keys") and b"documento h318" in debugfs(home, "cat /sagui/carta318.txt"),
               "/home instalado: claves SSH y documentos copiados")
-    st = debugfs(home, "stat /carta318.txt") + debugfs(home, "stat /.config")
+    st = debugfs(home, "stat /sagui/carta318.txt") + debugfs(home, "stat /sagui/.config")
     verificar(len(re.findall(rb"User:\s+1000\b", st)) == 2, "D282: lo copiado a /home y lo que crea el instalador es de sagui (uid 1000)")
     if "SAGUI-APPS" in rotulos:
         verificar(re.search(rb"User:\s+1000\b", debugfs(rotulos["SAGUI-APPS"], "stat /vps")) and re.search(rb"User:\s+0\b", debugfs(rotulos["SAGUI-APPS"], "stat /")),
@@ -428,6 +433,9 @@ def parte2():
         verificar("es el disco de arranque (cabecera igual" in s, "el disco instalado arranca por BIOS y se reconoce como el de arranque")
         out = m.comando("hostname", 60)
         verificar("h318pc" in out, "con el nombre de equipo elegido")
+        out = m.comando("mount", 60)
+        verificar(re.search(r"\s/\s+tipo ext2\s+\(rw", out) and re.search(r"\s/home\s+tipo ext2", out) and re.search(r"\s/tmp\s+tipo (?!ramfs)", out),
+                  f"D617: la raíz rw y /home y /tmp montados de sus particiones por /etc/fstab ({out.strip()[-300:]})")
         m.captura("H318-11-arranca")
     # Y por UEFI (OVMF), si está.
     try:

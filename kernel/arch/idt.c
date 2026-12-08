@@ -23,6 +23,7 @@
 #include "bootinfo.h"
 #include "msr.h"
 #include "msi.h"
+#include "sistema.h"
 
 typedef struct EMPACOTADO {
     uint16_t desloc_baixo;
@@ -347,6 +348,11 @@ quadro_t *tratar_interrupcao(quadro_t *q)
      * tiene ningún cerrojo del kernel. No vuelve. */
     if (v == VETOR_PARAR)
         smp_parar_esta_cpu();
+
+    /* D633: las llamadas al sistema que no necesitan el cerrojo (la hora, el pid) se atienden sin tomarlo.
+     * kernel_saida no suelta nada: esta CPU no lo tiene. */
+    if (v == VETOR_SISTEMA && (q->cs & 3) == 3 && !trava_geral_minha() && sistema_rapida(q))
+        return q;
 
     trava_geral_pegar();
 

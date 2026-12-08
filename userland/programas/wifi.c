@@ -9,6 +9,11 @@
  *   wifi olvidar SSID
  *   wifi compatibles [VID:PID]  qué pinchos USB reconoce el sistema; con un VID:PID (hex), de qué familia es (D409)
  *   wifi --ventana              la ventana de redes (la que abre el icono Wi-Fi de la bandeja, D354)
+ *   wifi adaptadores            los adaptadores Wi-Fi (D604: varios a la vez, cada uno con su wlanN)
+ *   wifi ligar SSID wlanN|todos liga una red recordada a un adaptador (o la deja para cualquiera)
+ *   -i wlanN                    (delante de la orden) el adaptador; sin -i, el principal: el conectado o,
+ *                               si no, el de mejor métrica (Configuración > Red > Interfaces)
+ *   --ligar                     (con conectar) la red recordada solo valdrá para ese adaptador
  *
  * Conectar y desconectar no piden ser root: vale la sesión local (D354). Las redes recordadas son
  * de cada usuario (su /home/.config/wifi.conf).
@@ -35,12 +40,16 @@
 
 static bool simulado;   /* --simulado: redes de mentira para probar la ventana sin adaptador (D354) */
 static int wifi_sim(int op, void *p, unsigned n);
+static const char *iface;   /* D604: «-i wlanN»; NULL = el principal */
+static bool ligar;          /* D604: «--ligar»: la red recordada, solo para este adaptador */
+static const char *nome_if(void);
+static int consultar_if(config_rede_t *c);
 
 static int wifi(int op, void *p, unsigned n)
 {
     int r;
     if (simulado) return wifi_sim(op, p, n);
-    __asm__ volatile("int $0x80" : "=a"(r) : "a"(SIS_WIFI), "b"(op), "c"(p), "d"(n), "S"(0), "D"(0) : "memory");
+    __asm__ volatile("int $0x80" : "=a"(r) : "a"(SIS_WIFI), "b"(op), "c"(p), "d"(n), "S"(iface), "D"(0) : "memory");
     return r;
 }
 
@@ -130,7 +139,7 @@ static void ler_config(void)
     if (fd < 0) return;
     static char l[TAM_LINHA + 64];
     while (nlinhas < MAX_LINHAS && ler_linha(fd, l, sizeof l) >= 0)
-        if (comeca_com(l, "rede ")) copia_texto(linhas[nlinhas++], l, sizeof linhas[0]);
+        if (comeca_com(l, "rede ") || comeca_com(l, "adaptador ")) copia_texto(linhas[nlinhas++], l, sizeof linhas[0]);   /* D604 */
     wpa_apagar(l, sizeof l);
     fechar(fd);
 }
@@ -183,6 +192,7 @@ static bool ler_recordada(const char *ssid, pedido_wifi_t *p, bool *aberta)
     return true;
 }
 
+static const uint8_t *mac_conexao;   /* D604: la MAC del adaptador con el que se acaba de conectar */
 static void recordar(const char *ssid, const pedido_wifi_t *p)
 {
     ler_config();
@@ -211,7 +221,28 @@ static void recordar(const char *ssid, const pedido_wifi_t *p)
         hex(t, p->pwe[k].pwe, 64);
         formatar_texto(h + tam_texto(h), sizeof h - tam_texto(h), " pwe=%s:%s", b, t);
     }
+    /* D604: la red ligada a un adaptador («if=<MAC>»): con --ligar, al de esta conexión; si no, la que tuviera. */
+    const char *velho_if = 0;
+    for (const char *x = acha_char(linhas[i], ' '); x && !velho_if; x = acha_char(x + 1, ' '))
+        if (comeca_com(x + 1, "if=")) velho_if = x + 4;
+    if (ligar && mac_conexao) {
+        hex(t, mac_conexao, 6);
+        formatar_texto(h + tam_texto(h), sizeof h - tam_texto(h), " if=%s", t);
+    } else if (velho_if && tam_texto(velho_if) >= 12) {
+        char m[13];
+        copia_texto(m, velho_if, sizeof m);
+        formatar_texto(h + tam_texto(h), sizeof h - tam_texto(h), " if=%s", m);
+    }
     copia_texto(linhas[i], h, sizeof linhas[0]);
+    /* D604: el adaptador ya se usó a mano: puede conectarse solo a las redes abiertas recordadas. */
+    if (mac_conexao) {
+        char m[13], a[32];
+        hex(m, mac_conexao, 6);
+        formatar_texto(a, sizeof a, "adaptador %s", m);
+        bool ja = false;
+        for (int k = 0; k < nlinhas; k++) if (!compara_texto(linhas[k], a)) ja = true;
+        if (!ja && nlinhas < MAX_LINHAS) copia_texto(linhas[nlinhas++], a, sizeof linhas[0]);
+    }
     if (gravar_config() < 0) imprimir_em(ERROS, "wifi: no se pudo guardar %s\n", CONFIG);
     wpa_apagar(h, sizeof h);
     wpa_apagar(t, sizeof t);
@@ -228,6 +259,8 @@ static int estado(void)
         imprimir("Wi-Fi: no hay ningún adaptador (el pincho Realtek RTL8188EU 0bda:8179)\n");
         return 1;
     }
+    static adaptador_wifi_t ads_[WIFI_MAX_ADAPTADORES];
+    if (wifi(WIFI_ADAPTADORES, ads_, WIFI_MAX_ADAPTADORES) > 1 || iface) imprimir("Interfaz:  %s\n", nome_if());   /* D604 */
     imprimir("Adaptador: %s\n", v.chip[0] ? v.chip : "Realtek RTL8188EU");
     if (contem_texto(v.chip, "experimental"))   /* D409: RTL8188CU/8192CU y RT2870/RT3070/RT5370 */
         avisa(false, _("AVISO: este pincho es experimental: el driver se escribió sin tener el dispositivo y no se ha probado en hardware (D409).\n"));
@@ -259,7 +292,7 @@ static int estado(void)
         imprimir("Conectado: hace %u s\n", v.conectado_s);
         config_rede_t c;
         char ip[16];
-        if (config_rede(REDE_CONSULTAR, &c) == 0 && c.ip) imprimir("IP:        %s (wlan0)\n", ip_para_texto(c.ip, ip));
+        if (consultar_if(&c) == 0 && c.ip) imprimir("IP:        %s (%s)\n", ip_para_texto(c.ip, ip), nome_if());
     }
     if (v.fullmac)
         imprimir("Tramas:    %u recibidas, %u enviadas (balizas y sondeos: los lleva el firmware; %u avisos suyos ignorados)\n",
@@ -275,6 +308,13 @@ static int estado(void)
     if (v.tx_cola_llena || v.tx_perdidas)
         imprimir("Envío:     cola llena %u veces, %u tramas perdidas\n", v.tx_cola_llena, v.tx_perdidas);
     if (v.addba_rechazados) imprimir("Block Ack: %u pedidos rechazados (sin A-MPDU)\n", v.addba_rechazados);
+    /* D612: dónde se pierde la bajada (núcleos viejos no lo rellenan: ceros) */
+    if (v.rx_dados_par || v.rx_huecos || v.rx_fila_llena)
+        imprimir("Bajada:    %u tramas de datos, %u MSDU a la red (%u en cola llena), %u huecos de secuencia, %u reintentos del AP\n",
+                 v.rx_dados_par, v.rx_msdu, v.rx_fila_llena, v.rx_huecos, v.rx_reintentos);
+    if (v.rx_chip_invalidas || v.rx_chip_cola_llena || v.rx_chip_sin_oyente)
+        imprimir("Driver:    tiradas %u no válidas, %u sin sitio en la cola, %u sin nadie escuchando\n",
+                 v.rx_chip_invalidas, v.rx_chip_cola_llena, v.rx_chip_sin_oyente);
     if (v.erros_usb) imprimir("Errores USB: %u\n", v.erros_usb);
     if (v.erro[0]) imprimir("Último aviso: %s\n", v.erro);
     return v.estado == WIFI_FALHOU || v.estado == WIFI_SEM_FIRMWARE ? 1 : 0;
@@ -429,6 +469,7 @@ static int conectar_rede(const char *ssid, const char *senha)
         imprimir_em(ERROS, "wifi: no se pudo conectar: %s\n", v.erro[0] ? v.erro : "tiempo agotado");
         return 1;
     }
+    mac_conexao = v.mac;
     recordar(ssid, &p);
     wpa_apagar(&p, sizeof p);
     imprimir("Conectado a %s (canal %u, %d dBm, %s). Pidiendo IP por DHCP...\n", v.ssid, v.canal, v.sinal,
@@ -436,14 +477,14 @@ static int conectar_rede(const char *ssid, const char *senha)
     if (v.seguranca == WIFI_WEP) imprimir("AVISO: conexión WEP: trátala como una red abierta.\n");
     config_rede_t c;
     for (int t = 0; t < 50; t++) {
-        if (config_rede(REDE_CONSULTAR, &c) == 0 && c.ip) {
+        if (consultar_if(&c) == 0 && c.ip) {
             char a[16], b[16];
-            imprimir("wlan0: %s, puerta de enlace %s\n", ip_para_texto(c.ip, a), c.roteador ? ip_para_texto(c.roteador, b) : "ninguna");
+            imprimir("%s: %s, puerta de enlace %s\n", nome_if(), ip_para_texto(c.ip, a), c.roteador ? ip_para_texto(c.roteador, b) : "ninguna");
             return 0;
         }
         dormir(200);
     }
-    imprimir("wlan0: el DHCP aún no ha respondido (ifconfig wlan0 para verlo)\n");
+    imprimir("%s: el DHCP aún no ha respondido (ifconfig %s para verlo)\n", nome_if(), nome_if());
     return 0;
 }
 
@@ -452,6 +493,7 @@ static int recordadas(void)
     ler_config();
     if (!nlinhas) { imprimir("No hay redes recordadas.\n"); return 0; }
     for (int i = 0; i < nlinhas; i++) {
+        if (!comeca_com(linhas[i], "rede ")) continue;   /* D604: las líneas «adaptador» */
         char ssid[40];
         int k = 0;
         for (const char *p = linhas[i] + 5; p[0] != ' ' && p[0] && p[1] && k < 32; p += 2) {
@@ -466,7 +508,13 @@ static int recordadas(void)
         ler_recordada(ssid, &p, &aberta);
         bool sae = p.tem_pt || p.npwe;
         const char *tipo = aberta ? "abierta" : p.nwep ? "WEP" : sae && p.tem_pmk ? "WPA2/WPA3" : sae ? "WPA3" : "WPA/WPA2";
-        imprimir("%s (%s)\n", ssid, tipo);
+        const char *li = 0;
+        for (const char *x = acha_char(linhas[i], ' '); x && !li; x = acha_char(x + 1, ' ')) if (comeca_com(x + 1, "if=")) li = x + 4;
+        if (li) {
+            char m[13];
+            copia_texto(m, li, sizeof m);
+            imprimir("%s (%s; %s %.2s:%.2s:%.2s:%.2s:%.2s:%.2s)\n", ssid, tipo, _("solo con el adaptador"), m, m + 2, m + 4, m + 6, m + 8, m + 10);
+        } else imprimir("%s (%s)\n", ssid, tipo);
         wpa_apagar(&p, sizeof p);
     }
     wpa_apagar(linhas, sizeof linhas);
@@ -543,13 +591,93 @@ static int compatibles(int argc, char **argv)
     for (int i = 0; i < WPCI_N_CATALOGO; i++) if (wpci_catalogo[i].fabricante == WPCI_V_INTEL) intel++;
     imprimir("  %-30s %3d  Intel iwlwifi (AX201/AX200/AX210 y familia So): reconocidas por PCI, sin soporte todavia (D516)\n",
              "Wi-Fi PCIe (Intel)", intel);
-    imprimir("Un solo adaptador Wi-Fi a la vez. Comprueba el tuyo con: wifi compatibles VID:PID (el VID:PID lo ves con el programa usb).\n");
+    imprimir("Varios adaptadores a la vez, uno de cada driver (D604: wifi adaptadores). Comprueba el tuyo con: wifi compatibles VID:PID (el VID:PID lo ves con el programa usb).\n");
+    return 0;
+}
+
+/* ------------------------------------------------------------ varios adaptadores (D604) */
+
+/* El nombre de la interfaz del adaptador elegido (el principal, sin -i). */
+static const char *nome_if(void)
+{
+    static adaptador_wifi_t a[WIFI_MAX_ADAPTADORES];
+    if (iface) return iface;
+    int n = wifi(WIFI_ADAPTADORES, a, WIFI_MAX_ADAPTADORES);
+    for (int i = 0; i < n; i++) if (a[i].principal) return a[i].nome;
+    return "wlan0";
+}
+
+/* REDE_CONSULTAR de la interfaz de ese adaptador. */
+static int consultar_if(config_rede_t *c)
+{
+    int r;
+    const char *n = nome_if();
+    __asm__ volatile("int $0x80" : "=a"(r) : "a"(SIS_CONFIG_REDE), "b"(REDE_CONSULTAR), "c"(c), "d"(n), "S"(0), "D"(0) : "memory");
+    return r;
+}
+
+static int adaptadores(void)
+{
+    static adaptador_wifi_t a[WIFI_MAX_ADAPTADORES];
+    int n = wifi(WIFI_ADAPTADORES, a, WIFI_MAX_ADAPTADORES);
+    if (n <= 0) { imprimir("%s", _("Wi-Fi: no hay ningún adaptador\n")); return 1; }
+    imprimir("%s", _("Interfaz  Adaptador                               MAC                Prioridad  Estado\n"));
+    for (int i = 0; i < n; i++) {
+        char est[80];
+        if (a[i].estado == WIFI_CONECTADO) formatar_texto(est, sizeof est, "%s %s (%d dBm)", _("conectado a"), a[i].ssid, a[i].sinal);
+        else if (a[i].buscando) copia_texto(est, _("buscando redes"), sizeof est);
+        else copia_texto(est, nome_estado(a[i].estado), sizeof est);
+        imprimir("%-9s %-39s %02x:%02x:%02x:%02x:%02x:%02x  %-9u  %s%s\n", a[i].nome, a[i].chip, a[i].mac[0], a[i].mac[1],
+                 a[i].mac[2], a[i].mac[3], a[i].mac[4], a[i].mac[5], a[i].metrica, est, a[i].principal ? _(" [principal]") : "");
+        if ((a[i].estado == WIFI_FALHOU || a[i].estado == WIFI_SEM_FIRMWARE) && a[i].erro[0]) imprimir("          %s\n", a[i].erro);
+    }
+    return 0;
+}
+
+/* «wifi ligar SSID wlanN|todos»: la red recordada solo vale para ese adaptador (o para cualquiera). */
+static int ligar_rede(const char *ssid, const char *alvo)
+{
+    ler_config();
+    int i = achar(ssid);
+    if (i < 0) { imprimir_em(ERROS, "%s", _("wifi: esa red no está recordada\n")); wpa_apagar(linhas, sizeof linhas); return 1; }
+    /* quitar el if= que tuviera */
+    char *x = linhas[i];
+    for (char *y = acha_char(x, ' '); y; y = acha_char(y + 1, ' '))
+        if (comeca_com(y + 1, "if=")) {
+            char *f = acha_char(y + 1, ' ');
+            if (f) memmove(y, f, tam_texto(f) + 1); else *y = 0;
+            break;
+        }
+    if (compara_texto(alvo, "todos")) {
+        info_wifi_t v;
+        iface = alvo;
+        if (wifi(WIFI_ESTADO, &v, sizeof v) < 0) {
+            imprimir_em(ERROS, _("wifi: no hay el adaptador %s (wifi adaptadores)\n"), alvo);
+            wpa_apagar(linhas, sizeof linhas);
+            return 1;
+        }
+        char m[13];
+        hex(m, v.mac, 6);
+        formatar_texto(x + tam_texto(x), sizeof linhas[0] - tam_texto(x), " if=%s", m);
+        imprimir(_("%s: solo con %s (%02x:%02x:%02x:%02x:%02x:%02x)\n"), ssid, alvo, v.mac[0], v.mac[1], v.mac[2], v.mac[3], v.mac[4], v.mac[5]);
+    } else imprimir(_("%s: vale para cualquier adaptador\n"), ssid);
+    int r = gravar_config();
+    wpa_apagar(linhas, sizeof linhas);
+    if (r < 0) { imprimir_em(ERROS, "wifi: no se pudo guardar %s\n", CONFIG); return 1; }
     return 0;
 }
 
 int principal(int argc, char **argv)
 {
     for (int i = 1; i < argc; i++) if (!compara_texto(argv[i], "--simulado")) simulado = true;
+    /* D604: «-i wlanN» y «--ligar», en cualquier sitio: se quitan de argv */
+    int m = 1;
+    for (int i = 1; i < argc; i++) {
+        if (!compara_texto(argv[i], "-i") && i + 1 < argc) { iface = argv[++i]; continue; }
+        if (!compara_texto(argv[i], "--ligar")) { ligar = true; continue; }
+        argv[m++] = argv[i];
+    }
+    argc = m;
     if (argc > 1 && (!compara_texto(argv[1], "--ventana") || !compara_texto(argv[1], "-v"))) return ventana();
     if (argc < 2 || !compara_texto(argv[1], "estado")) return estado();
     if (!compara_texto(argv[1], "buscar")) return buscar();
@@ -563,6 +691,9 @@ int principal(int argc, char **argv)
     if (!compara_texto(argv[1], "compatibles")) return compatibles(argc, argv);
     if (!compara_texto(argv[1], "recordadas")) return recordadas();
     if (!compara_texto(argv[1], "olvidar") && argc >= 3) return olvidar(argv[2]);
-    imprimir_em(ERROS, "uso: wifi [estado | buscar | conectar SSID [clave] | desconectar | recordadas | olvidar SSID | compatibles [VID:PID] | --ventana]\n");
+    if (!compara_texto(argv[1], "adaptadores")) return adaptadores();
+    if (!compara_texto(argv[1], "ligar") && argc >= 4) return ligar_rede(argv[2], argv[3]);
+    imprimir_em(ERROS, "uso: wifi [-i wlanN] [estado | buscar | conectar SSID [clave] [--ligar] | desconectar | recordadas | olvidar SSID | "
+                       "ligar SSID wlanN|todos | adaptadores | compatibles [VID:PID] | --ventana]\n");
     return 2;
 }

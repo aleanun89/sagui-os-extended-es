@@ -12,22 +12,28 @@ d = sys.argv[1]
 modo = sys.argv[2] if len(sys.argv) > 2 else ""
 
 if modo == "escritor":
+    import os
     c = sqlite3.connect(d + "/l.db")
     c.execute("create table if not exists t(x)")
     c.commit()
     c.execute("insert into t values (1)")     # abre la transacción: toma el cerrojo
+    # Aviso al otro proceso: ya hay tabla y cerrojo. La carpeta l.db-lock no basta como
+    # señal: también existe mientras se confirma el CREATE TABLE, y un intento que la ve
+    # entonces lee la base sin la tabla («no such table: t»).
+    open(d + "/l.listo", "w").close()
     print("escritor: con el cerrojo")
     time.sleep(6)
     c.commit()
     c.close()
+    os.remove(d + "/l.listo")
     print("escritor: libre")
     sys.exit()
 
 if modo == "intento":
     import os
-    for i in range(300):                      # esperar a que el escritor tenga el cerrojo
+    for i in range(300):                      # esperar a que el escritor tenga el cerrojo (tras el CREATE TABLE)
         try:
-            os.stat(d + "/l.db-lock")
+            os.stat(d + "/l.listo")
             break
         except OSError:
             time.sleep(0.1)

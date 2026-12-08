@@ -1,0 +1,277 @@
+# Traducción de SaguiOS: catálogo «lince», idioma en (D313).
+# Los msgid son los textos en español del código: no se cambian a mano.
+msgid ""
+msgstr ""
+"Project-Id-Version: SaguiOS-Extended\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: userland/programas/lince.c:986
+msgid "CI bien"
+msgstr "CI passing"
+
+#: userland/programas/lince.c:986
+msgid "CI en curso"
+msgstr "CI running"
+
+#: userland/programas/lince.c:986
+msgid "CI falla"
+msgstr "CI failing"
+
+#: userland/programas/lince.c:986
+msgid "sin CI"
+msgstr "no CI"
+
+#: userland/programas/lince.c:1036
+msgid "abiertos"
+msgstr "open"
+
+#: userland/programas/lince.c:1039
+msgid "Sin repositorios: abre Lince"
+msgstr "No repositories: open Lince"
+
+#: userland/programas/lince.c:1111
+msgid "Issues"
+msgstr "Issues"
+
+#: userland/programas/lince.c:1111
+msgid "PR"
+msgstr "PRs"
+
+#: userland/programas/lince.c:1111
+msgid "CI"
+msgstr "CI"
+
+#: userland/programas/lince.c:1111
+msgid "Versiones"
+msgstr "Releases"
+
+#: userland/programas/lince.c:1111
+msgid "Commits"
+msgstr "Commits"
+
+#: userland/programas/lince.c:1111
+msgid "Actividad"
+msgstr "Activity"
+
+#: userland/programas/lince.c:1112
+msgid "Actualizar"
+msgstr "Refresh"
+
+#: userland/programas/lince.c:1113
+msgid "En Cipó"
+msgstr "In Cipó"
+
+#: userland/programas/lince.c:1114 userland/programas/lince.c:1291
+msgid "Copia local"
+msgstr "Local copy"
+
+#: userland/programas/lince.c:1115 userland/programas/lince.c:1337
+msgid "Ajustes"
+msgstr "Settings"
+
+#: userland/programas/lince.c:1116
+msgid "Cerrar"
+msgstr "Close"
+
+#: userland/programas/lince.c:1118
+msgid "Cambiar token..."
+msgstr "Change token..."
+
+#: userland/programas/lince.c:1119
+msgid "Quitar token"
+msgstr "Remove token"
+
+#: userland/programas/lince.c:1120
+msgid "Añadir repositorio..."
+msgstr "Add repository..."
+
+#: userland/programas/lince.c:1121
+msgid "Quitar el seleccionado"
+msgstr "Remove selected"
+
+#: userland/programas/lince.c:1122
+msgid "Carpeta de las copias..."
+msgstr "Copies folder..."
+
+#: userland/programas/lince.c:1167
+msgid "nunca"
+msgstr "never"
+
+#: userland/programas/lince.c:1169
+msgid "hace un momento"
+msgstr "a moment ago"
+
+#: userland/programas/lince.c:1170
+#, c-format
+msgid "hace %d min"
+msgstr "%d min ago"
+
+#: userland/programas/lince.c:1171
+#, c-format
+msgid "hace %d h"
+msgstr "%d h ago"
+
+#: userland/programas/lince.c:1177
+msgid "Repositorios"
+msgstr "Repositories"
+
+#: userland/programas/lince.c:1182
+#, c-format
+msgid "Actualizado %s. Cuota de la API: %d de %d."
+msgstr "Updated %s. API quota: %d of %d."
+
+#: userland/programas/lince.c:1183
+#, c-format
+msgid "Actualizado %s."
+msgstr "Updated %s."
+
+#: userland/programas/lince.c:1189
+msgid "Ajustes de Lince"
+msgstr "Lince settings"
+
+#: userland/programas/lince.c:1192
+msgid "Lince habilitado (si se quita, se cierra y no vuelve a arrancar)"
+msgstr "Lince enabled (if cleared, it closes and no longer starts)"
+
+#: userland/programas/lince.c:1194
+msgid "Widget en el escritorio"
+msgstr "Desktop widget"
+
+#: userland/programas/lince.c:1196
+msgid "Abrir al iniciar la sesión"
+msgstr "Open when the session starts"
+
+#: userland/programas/lince.c:1204
+#, c-format
+msgid "Cada %d min"
+msgstr "Every %d min"
+
+#: userland/programas/lince.c:1207
+msgid "Servidor de la API:"
+msgstr "API server:"
+
+#: userland/programas/lince.c:1209
+msgid "El token es de solo lectura y se guarda cifrado en el llavero (nunca en claro en el disco)."
+msgstr "The token is read-only and is stored encrypted in the keyring (never in clear text on disk)."
+
+#: userland/programas/lince.c:1210
+msgid "Sin token funciona con el límite bajo de la API para repositorios públicos."
+msgstr "Without a token it works with the low API limit for public repositories."
+
+#: userland/programas/lince.c:1216
+msgid "No hay repositorios fijados."
+msgstr "No pinned repositories."
+
+#: userland/programas/lince.c:1217
+msgid "Abre «Ajustes» y añade uno (propietario/nombre)."
+msgstr "Open \"Settings\" and add one (owner/name)."
+
+#: userland/programas/lince.c:1222
+msgid "rama"
+msgstr "branch"
+
+#: userland/programas/lince.c:1226
+#, c-format
+msgid "Copia local: %s, rama %s, %d con cambios"
+msgstr "Local copy: %s, branch %s, %d changed"
+
+#: userland/programas/lince.c:1227
+#, c-format
+msgid "Copia local: %s, rama %s"
+msgstr "Local copy: %s, branch %s"
+
+#: userland/programas/lince.c:1229
+msgid "Sin copia local (botón «Copia local» para clonarla)"
+msgstr "No local copy (\"Local copy\" button to clone it)"
+
+#: userland/programas/lince.c:1235
+msgid "Commits por semana (últimas 26 semanas)"
+msgstr "Commits per week (last 26 weeks)"
+
+#: userland/programas/lince.c:1242
+#, c-format
+msgid "Máximo: %d por semana"
+msgstr "Maximum: %d per week"
+
+#: userland/programas/lince.c:1246
+msgid "(nada)"
+msgstr "(nothing)"
+
+#: userland/programas/lince.c:1269
+msgid "(hay un token guardado)"
+msgstr "(a token is stored)"
+
+#: userland/programas/lince.c:1269
+msgid "(sin token)"
+msgstr "(no token)"
+
+#: userland/programas/lince.c:1280
+msgid "Actualizando..."
+msgstr "Refreshing..."
+
+#: userland/programas/lince.c:1281
+msgid "El servicio no está en marcha: ábrelo desde la bandeja o Configuración."
+msgstr "The service is not running: open it from the tray or Settings."
+
+#: userland/programas/lince.c:1287
+msgid "Este sistema no tiene la orden git."
+msgstr "This system has no git command."
+
+#: userland/programas/lince.c:1291
+msgid "¿Clonar el repositorio en la carpeta de copias?"
+msgstr "Clone the repository into the copies folder?"
+
+#: userland/programas/lince.c:1298
+msgid "Clonando... (se ve al refrescar)"
+msgstr "Cloning... (shows after a refresh)"
+
+#: userland/programas/lince.c:1337
+msgid "Volver"
+msgstr "Back"
+
+#: userland/programas/lince.c:1350
+msgid "Token de GitHub"
+msgstr "GitHub token"
+
+#: userland/programas/lince.c:1350
+msgid "Token personal de solo lectura:"
+msgstr "Read-only personal token:"
+
+#: userland/programas/lince.c:1352
+msgid "Token guardado en el llavero."
+msgstr "Token stored in the keyring."
+
+#: userland/programas/lince.c:1353
+msgid "No pude guardarlo: el llavero está cerrado."
+msgstr "Could not store it: the keyring is closed."
+
+#: userland/programas/lince.c:1366
+msgid "Token borrado del llavero."
+msgstr "Token removed from the keyring."
+
+#: userland/programas/lince.c:1372
+msgid "Añadir repositorio"
+msgstr "Add repository"
+
+#: userland/programas/lince.c:1372
+msgid "Propietario/nombre (por ejemplo, torvalds/linux):"
+msgstr "Owner/name (for example, torvalds/linux):"
+
+#: userland/programas/lince.c:1373
+msgid "Escribe propietario/nombre."
+msgstr "Type owner/name."
+
+#: userland/programas/lince.c:1374
+msgid "Ya hay demasiados repositorios."
+msgstr "There are too many repositories."
+
+#: userland/programas/lince.c:1387
+msgid "Carpeta de las copias"
+msgstr "Copies folder"
+
+#: userland/programas/lince.c:1387
+msgid "Carpeta donde están (o irán) tus repositorios:"
+msgstr "Folder where your repositories are (or will go):"

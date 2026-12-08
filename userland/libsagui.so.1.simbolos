@@ -415,6 +415,7 @@ maquina_gravar_arquivo
 maquina_gravar_linhas
 maquina_ler
 maquina_migrar
+maquina_rede_metrica
 maquina_separada
 mascara_criacao
 matar

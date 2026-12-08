@@ -219,7 +219,14 @@
  * llavero de cada cuenta en la memoria del kernel (CHAVEIRO_*, abajo). La 158 y la 159 para dejar sitio. */
 #define SIS_PONTE         158   /* (PONTE_*, a, b, c, d) -> según la operación */
 #define SIS_CHAVEIRO      159   /* (CHAVEIRO_*, a, b) -> según la operación */
-#define SIS_MAX           160
+#define SIS_BANDEJA_APP   160   /* D542: (op, n) -> 0; el indicador de la aplicación de mensajes en la bandeja (n = no leídos; BANDEJA_APP_QUITAR lo quita) */
+#define BANDEJA_APP_QUITAR 0xFFFFFFFFu
+#define BANDEJA_APP_LINCE  1   /* D575: op = 1: el icono de Lince (n = issues y PR abiertos, c = semáforo 0 gris, 1 verde, 2 ámbar, 3 rojo); op = 0: Abubilla */
+#define SIS_ARRASTRE      161   /* D590: arrastrar y soltar entre ventanas: (ARR_OP_*, ventana, a, b) -> según la operación */
+#define SIS_TV_TAMANHO    162   /* D627: tamaño de la terminal virtual: (TV_TAM_LER|TV_TAM_FIJAR, fd, lineas, columnas) -> (lineas<<16)|columnas */
+#define TV_TAM_LER   0   /* fd: la entrada/salida de un programa en la terminal (esclavo); 0 si el tamaño no se conoce */
+#define TV_TAM_FIJAR 1   /* fd: el extremo maestro (quien dibuja) o el esclavo; si cambia, SIGWINCH al primer plano */
+#define SIS_MAX           163
 
 /* SIS_USUARIO (D255). Cada proceso tiene un usuario (uid) y un grupo (gid);
  * los hijos y los hilos los heredan. Solo root (uid 0) los cambia. Lo que
@@ -405,6 +412,18 @@ typedef struct {
  * LoEj); con a = 1, la cierra. ERRO_OCUPADO si un programa lo tiene reservado (el
  * instalador copiando del CD) o no se puede desmontar; ERRO_NAO_SUPORTADO si no es un CD. */
 #define DBLOCO_EXPULSAR   8   /* (nombre, cerrar) -> 0 */
+/* D621: TRIM del espacio libre de un sistema de archivos MONTADO (como fstrim). (punto de montaje,
+ * &trim_fs_t) -> 0. No pide reserva (no escribe datos): solo root, y el kernel lo hace con el sistema
+ * de archivos bloqueado de un grupo/tramo en un tramo, cediendo la CPU entre medias. ERRO_NAO_SUPORTADO
+ * si el disco no manda TRIM o el sistema de archivos no se sabe recorrer (solo ext2 y FAT32 con
+ * escritura); ERRO_SO_LEITURA si está montado de solo lectura; ERRO_NAO_EXISTE si no es un punto de montaje. */
+#define DBLOCO_TRIM_FS    9
+typedef struct {
+    unsigned int min_kb;       /* entrada: tamaño mínimo de un tramo libre a descartar (0 = 1024 KB) */
+    unsigned int tramos;       /* salida: cuántos tramos se descartaron */
+    unsigned int kb;           /* salida: KB descartados */
+    unsigned int reservado;
+} trim_fs_t;
 #define DBLOCO_CONF_ARRANQUE 1   /* reservar el disco de arranque: la persona lo confirmó dos veces */
 #define DBLOCO_CONF_GPT      2   /* reservar un disco GPT para borrarlo entero (el instalador) */
 /* D213: reservar aunque haya particiones montadas (el disco de arranque con /home, /apps...).
@@ -416,7 +435,10 @@ typedef struct {
  * arranque deja de ser intocable: se puede escribir DENTRO de ella (la etapa 2 nueva, el kernel de
  * prueba, la cabecera). Lo montado sigue protegido y la tabla tiene que seguir describiéndola igual.
  * Es lo que usa «arranque» (probar un kernel con el sistema en marcha). Un kernel de antes lo ignora
- * (la escritura se rechaza con ERRO_OCUPADO, sin escribir nada). */
+ * (la escritura se rechaza con ERRO_OCUPADO, sin escribir nada).
+ * D620: también en un disco GPT (instalado por UEFI) con particiones montadas, pero solo con las tres banderas
+ * (ARRANQUE | MONTADO | SAGUI): entonces solo se escribe DENTRO de la partición de SaguiOS sin montar, nada fuera
+ * (ni la GPT, ni la ESP, ni otra partición), y no se descarta nada. */
 #define DBLOCO_CONF_SAGUI    8
 #define DBLOCO_MAX_SETORES 256   /* D338: 128 KB por llamada (antes 64 KB) */
 
@@ -975,7 +997,9 @@ typedef struct {
     unsigned int confirmada;                 /* D244: 1 = tarjeta confirmada; 0 = «por autoprueba» */
     unsigned int apagado;                    /* D244: 0 = no; 1 = lo apagó el vigilante; 2 = a mano */
     unsigned int prazo_ms;                   /* D244: plazo máximo de cada espera de la GPU en sesión */
-    unsigned int reservado[2];
+    unsigned int gcn_sdma;                   /* D608: 1 = la tarjeta es una GCN 1.1-1.2 del driver del SDMA (Configuración
+                                                enseña su interruptor, kconfig sdma_gcn); 0 = no */
+    unsigned int reservado;
     char         placa[48];                  /* nombre de la tarjeta según la tabla del acelerador (vacío si no es de ella) */
     /* D346 (solo lectura, sin ser administrador): reparto GPU / software desde el arranque. Los índices de sw_* son
      * ACEL_SW_* de acel2d.h: 0 mover rectángulos, 1 desplazar la consola, 2 rellenos del escritorio, 3 volcado del
@@ -2238,6 +2262,11 @@ typedef struct {
 #define WIFI_REDES       2   /* (rede_wifi_t[], n) -> cuántas redes de la última búsqueda */
 #define WIFI_CONECTAR    3   /* (&pedido_wifi_t) -> 0: empieza; WIFI_ESTADO dice cómo acaba */
 #define WIFI_DESCONECTAR 4   /* (0) -> 0 */
+#define WIFI_ADAPTADORES 5   /* D604: (adaptador_wifi_t[], n) -> cuántos adaptadores hay (libre) */
+/* D604: varios adaptadores a la vez. El 4.º argumento de SIS_WIFI es el nombre de la interfaz
+ * («wlan1», cadena del programa); 0 = el principal (el conectado o, si no, el de mejor métrica), como
+ * antes de la D604 cuando solo había uno. */
+#define WIFI_MAX_ADAPTADORES 4
 
 /* Estados (info_wifi_t.estado) */
 #define WIFI_SEM_PINCHO   0   /* no hay ningún adaptador */
@@ -2332,7 +2361,32 @@ typedef struct info_wifi {
     unsigned char  rx_cola, tx_cola;       /* transferencias de cada cola USB (0 = una cada vez, D215) */
     unsigned char  rx_en_vuelo, tx_en_vuelo;   /* armadas o sin terminar ahora mismo */
     unsigned int   ind_ignoradas;          /* FullMAC: avisos del firmware sin interés (MM 0x004f...) atendidos en silencio */
+    /* D612 (745 G3, 2026-12-07): la recepción de datos de la conexión, para saber dónde se pierde (al final: los
+     * programas viejos piden menos). Huecos: números de secuencia que no llegaron (el AP se rindió o se tiraron antes
+     * de wifi.c); reintentos: tramas con el bit de reintento (el AP no vio nuestro ACK a la primera). */
+    unsigned int   rx_huecos, rx_reintentos;
+    unsigned int   rx_dados_par, rx_msdu;  /* datos de par del AP que llegan a wifi.c y MSDU que salen (la diferencia: tiradas allí) */
+    unsigned int   rx_fila_llena;          /* MSDU perdidos con la cola hacia la red llena */
+    unsigned int   rx_chip_invalidas, rx_chip_cola_llena, rx_chip_sin_oyente;   /* antes de wifi.c (iwlwifi) */
 } info_wifi_t;
+
+/* D604: un adaptador de «wifi adaptadores» (WIFI_ADAPTADORES). */
+typedef struct {
+    char           nome[8];        /* "wlan0": su interfaz y lo que se pasa con «wifi -i» */
+    unsigned int   estado;         /* WIFI_* */
+    char           chip[40];
+    unsigned char  mac[6];
+    unsigned char  principal;      /* 1 = el de las órdenes sin «-i» */
+    unsigned char  indice;         /* el hueco (0..WIFI_MAX_ADAPTADORES-1) */
+    char           ssid[33];       /* conectado o conectando: la red */
+    signed char    sinal;          /* dBm */
+    unsigned char  qualidade;      /* 0..100 */
+    unsigned char  usb;            /* 1 = pincho USB; 0 = tarjeta interna (PCIe) */
+    unsigned char  buscando;
+    unsigned char  reservado[3];
+    unsigned int   metrica;        /* la de la interfaz (ruta por defecto): menor = preferida */
+    char           erro[80];
+} adaptador_wifi_t;
 
 /* SIS_BLOQUEO (D218). La tabla la compila el programa «bloqueo» en
  * /home/.config/bloqueo/tabla.bin (formato en kernel/inc/bloqueo_tabla.h) y el
@@ -2868,6 +2922,26 @@ typedef struct {
 #define EV_TEMA      21  /* D428: cambió el esquema de apariencia (Configuración > Estilos): los colores del sistema son otros.
                             La libsagui ya los recargó al entregar el evento (esq, mod_tema); el programa repinta. Quien no la
                             trata, la ignora y coge el esquema al abrirse. */
+#define EV_ARRASTRE  22  /* D590: arrastre entre ventanas. tecla = ARRF_*; x, y = posición en el contenido de la ventana;
+                            cliques = tipo ofrecido (ARR_TIPO_*); modificadores como en el ratón. Al destino llegan ENTRAR,
+                            MOVER, SALIR y SOLTAR; al origen, FIN (cliques = 1 si alguien recibió los datos, 0 si se canceló).
+                            El destino responde a ENTRAR y MOVER con SIS_ARRASTRE/ARR_OP_ACEPTAR; quien no la trata, la ignora. */
+#define ARRF_ENTRAR  1
+#define ARRF_MOVER   2
+#define ARRF_SALIR   3
+#define ARRF_SOLTAR  4
+#define ARRF_FIN     5
+/* SIS_ARRASTRE (D590). El origen lo inicia con el botón izquierdo pulsado y el ratón capturado por su ventana (en EV_MOVER);
+ * desde ese momento el gestor sigue el ratón y avisa a la ventana de debajo. Los datos viajan por un búfer del kernel de
+ * ARR_MAX_DATOS bytes como mucho, que solo puede leer la ventana en la que se soltó. */
+#define ARR_OP_INICIAR   1   /* (ventana origen, datos, n | tipo << 24) -> 0; ERRO_ACESSO si no hay botón pulsado en esa ventana */
+#define ARR_OP_ACEPTAR   2   /* (ventana destino, 0|1) -> 0; si acepta o no soltar donde está el puntero (cambia el aviso junto al cursor) */
+#define ARR_OP_DATOS     3   /* (ventana destino, buf, max) -> tamaño; solo tras ARRF_SOLTAR; copia min(tamaño, max) bytes */
+#define ARR_OP_CANCELAR  4   /* (ventana origen) -> 0; el origen anula su arrastre */
+#define ARR_OP_ESTADO    5   /* () -> 1 si hay un arrastre en marcha */
+#define ARR_TIPO_URIS    1   /* text/uri-list: rutas absolutas, una por línea (separadas por \n) */
+#define ARR_TIPO_TEXTO   2   /* text/plain: texto Latin-1 */
+#define ARR_MAX_DATOS    32768
 #define EVW_MOVIDO     1
 #define EVW_QUITAR     2
 #define EVW_FIN_SESION 3
@@ -2945,7 +3019,7 @@ typedef struct { int x, y, largura, altura; } retangulo_t;
 #define FUNDO_LINHAS 1
 #define FUNDO_FIM    2
 /* D380: el logo «IA Powered» abajo a la izquierda del escritorio (y = 1 lo muestra, 0 lo quita).
- * Lo pone `llm --anunciar` cuando la IA local puede funcionar (más de 1,8 GB y un modelo). */
+ * Lo pone `llm --anunciar` cuando la IA local puede funcionar (más de 1,5 GB y un modelo). */
 #define FUNDO_MARCA_IA 3
 #define ACENTO_PADRAO 0x0B7A3E   /* o verde do SaguiOS */
 
@@ -2974,6 +3048,11 @@ enum {
     BC_MENU,         /* menú Inicio: 0 SaguiOS, 1 Clásico, 2 Dos columnas, 3 Moderno */
     BC_BUSCADOR,     /* Moderno: 0 buscador arriba, 1 abajo */
     BC_TRANSLUCIDO,  /* Moderno: 1 translúcido, 0 degradado oscuro */
+    BC_RECIENTES,    /* D540: 1 con documentos recientes por programa y en el buscador */
+    BC_NUSADOS,      /* D540: cuántos programas «más usados» salen (0 = ninguno, hasta 8) */
+    BC_ICONOS_MENU,  /* D540: iconos del menú: 0 de 16 píxeles, 1 grandes (32) */
+    BC_ANIM_INICIO,  /* D540: 1 con la animación de apertura (unos 120 ms) */
+    BC_TODOS_VISTA,  /* D540: «Todos los programas»: 0 por grupos, 1 alfabético con cabeceras de letra */
     BC_N
 };
 #define BC_POS_ARRIBA 0
@@ -3003,6 +3082,7 @@ typedef struct {
 #define PAINEL_TIPO_ALPS      2
 #define PAINEL_TIPO_ELANTECH  3
 #define PAINEL_TIPO_I2C       4   /* D514: HID over I2C (panel de precisión o modo ratón) */
+#define PAINEL_SONDEAR        0x534F4E44u   /* D624: versao de INFO_PAINEL_GRAVAR = sondeo crudo del ratón PS/2 (root) */
 typedef struct {
     unsigned int  versao;          /* 1 */
     /* las opciones (se leen y se escriben) */
@@ -3013,7 +3093,7 @@ typedef struct {
     unsigned char sensib;          /* 1-10 (5 = normal) */
     unsigned char sem_usb;         /* no usar el panel mientras haya un ratón USB */
     unsigned char modo_ps2;        /* 1 = no usar el modo absoluto: el panel como ratón PS/2 de siempre */
-    unsigned char pad0;
+    unsigned char inercia;         /* D624: el desplazamiento con dos dedos sigue un momento al levantarlos deprisa */
     unsigned int  ms_teclado;      /* no hacer caso del panel estos ms tras una tecla (0 = nunca; hasta 2000) */
     /* solo lectura */
     unsigned int  tipo;            /* PAINEL_TIPO_* en uso (NENHUM = ratón PS/2) */
@@ -3052,7 +3132,7 @@ typedef struct {
 #define SENS_FONTE_INTEL   1   /* MSR IA32_THERM_STATUS (0x19C) e IA32_PACKAGE_THERM_STATUS (0x1B1) */
 #define SENS_FONTE_AMD_K8  2   /* PCI 00:18.3, registro 0xE4 */
 #define SENS_FONTE_AMD_K10 3   /* PCI 00:18.3, registro 0xA4 (famílias 10h-16h) */
-#define SENS_FONTE_AMD_ZEN 4   /* SMN 0x59800 pelo índice/dado de 00:00.0 (17h/19h; 15h modelos 60h-7Fh: 0xD8200CA4) */
+#define SENS_FONTE_AMD_ZEN 4   /* SMN 0x59800 pelo índice/dado de 00:00.0 (17h/19h); 15h modelos 60h-7Fh: 0xD8200CA4 por el índice 0xB8 (D613) */
 /* info_sensores_t.throttling */
 #define SENS_THR_TERMICO   0x01   /* reduzindo agora por temperatura */
 #define SENS_THR_REGISTRO  0x02   /* já reduziu desde o arranque (bit de registro) */
@@ -3120,10 +3200,22 @@ typedef struct {
 #define FREQ_POL_RENDIMENTO 0   /* por defecto: el estado más rápido */
 #define FREQ_POL_ECONOMIA   1   /* el más lento */
 #define FREQ_POL_DEMANDA    2   /* sube con carga y baja en reposo */
+#define FREQ_POL_AUTOMATICA 3   /* D613, de serie: a demanda con batería y sin cargador; rendimiento si no.
+                                 * En info_frequencia_t, «politica» es la que aplica ahora y «automatica» = 1 */
+
+/* D613: Core Performance Boost (AMD) o turbo (Intel), solo leído: el driver no lo enciende ni lo apaga. */
+#define FREQ_CPB_NAO       0   /* la CPU no lo tiene (o no se sabe) */
+#define FREQ_CPB_ATIVO     1   /* lo hace el hardware por encima del estado más rápido, si hay margen */
+#define FREQ_CPB_DESLIGADO 2   /* desactivado por la BIOS (HWCR[25] CpbDis o MISC_ENABLE[38]) */
+/* D613: de dónde sale la temperatura que usa el límite. */
+#define FREQ_FONTE_NENHUMA 0
+#define FREQ_FONTE_CPU     1   /* el sensor de la CPU (sensores.c) */
+#define FREQ_FONTE_ACPI    2   /* respaldo: la zona térmica ACPI de la CPU (_TMP), con 3 °C de margen */
 
 /* Operaciones de SIS_FREQUENCIA */
 #define FREQ_OP_POLITICA  1   /* (FREQ_POL_*) */
-#define FREQ_OP_LIMITE    2   /* (milésimas de °C): de 40000 a 79000; más de 79000 -> ERRO_INVALIDO */
+#define FREQ_OP_LIMITE    2   /* (milésimas de °C): de 40000 al máximo de la CPU (limite_max_mc: 79000, o 82000 en
+                               * AMD 15h modelo 60h, D613); más -> ERRO_INVALIDO */
 #define FREQ_OP_DESATIVAR 3   /* deja la CPU en el estado de la BIOS y no escribe más */
 #define FREQ_OP_ATIVAR    4   /* vuelve a activarlo (no después de un #GP) */
 #define FREQ_OP_FORCAR    5   /* (0/1): subir aunque no se pueda leer la temperatura */
@@ -3166,7 +3258,16 @@ typedef struct {
     unsigned int origem_desativado; /* 1 = opción de arranque, 2 = /home/.frecuencia o /etc/frecuencia, 3 = comando */
     unsigned int cpus;             /* versión 2 (D175): CPU con el driver (las arrancadas; detalle en INFO_FREQ_NUCLEOS) */
     unsigned int coordenacao;      /* versión 2: FREQ_COORD_* */
-    unsigned int reservado[6];
+    /* Versión 3 (D613); en las anteriores, ceros. */
+    unsigned int real_khz;         /* frecuencia efectiva (APERF/MPERF): la mayor de las CPU en el último periodo; 0 = n/d */
+    unsigned int boost_khz;        /* el estado de boost más rápido que declara la BIOS (0 = ninguno) */
+    int          limite_max_mc;    /* el máximo de esta CPU (79000, u 82000 en AMD 15h modelo 60h) */
+    unsigned int cpu_id;           /* familia << 8 | modelo (para el texto del límite) */
+    unsigned char cpb;             /* FREQ_CPB_* */
+    unsigned char fonte_temp;      /* FREQ_FONTE_* */
+    unsigned char automatica;      /* 1 = política automática (politica es la que aplica ahora) */
+    unsigned char bateria;         /* lo que ve «automática»: 0 sin batería, 1 con batería sin cargador, 2 con cargador */
+    unsigned int reservado[1];
 } info_frequencia_t;
 
 /* INFO_FREQ_NUCLEOS (D175). Cada CPU escribe su propio registro de P-state;
@@ -3185,7 +3286,9 @@ typedef struct {
     unsigned int khz;        /* frecuencia del estado actual (0 = n/d) */
     unsigned int escritas;   /* escrituras de esa CPU desde el arranque */
     unsigned int pendente;   /* 1 = aún no aplicó lo último que se le pidió (lo hace en su tic) */
-    unsigned int reservado[3];
+    int          rapido;     /* D613: su PStateCurLim (el más rápido que la plataforma le permite ahora) */
+    unsigned int real_khz;   /* D613: su frecuencia efectiva con APERF/MPERF en el último periodo (0 = n/d) */
+    unsigned int estado_difere;   /* D613: 1 = escribió «pedido» pero su registro de estado sigue diciendo «atual» */
 } info_freq_nucleo_t;
 /* INFO_ENERGIA (D113): apagado por ACPI e botão de energia. */
 #define INFO_ENERGIA   59   /* (&info_energia_t, sizeof) -> 0 */

@@ -206,6 +206,24 @@ int32_t tv_escrever(tv_t *t, const char *origem, uint32_t n)
     return r;
 }
 
+/* D627: quien dibuja (el Terminal, el sshd) dice cuántas celdas tiene la pantalla; si cambió, SIGWINCH a los
+ * procesos del primer plano (Vim, less... vuelven a pedir el tamaño con TIOCGWINSZ). */
+void tv_tamanho(tv_t *t, uint32_t lin, uint32_t col)
+{
+    if (lin > 1000 || col > 1000) return;
+    bool mudou = t->lin != lin || t->col != col;
+    bool havia = t->lin != 0;
+    t->lin = (uint16_t)lin;
+    t->col = (uint16_t)col;
+    if (!mudou || !havia || !t->primeiro_plano) return;
+    for (int i = 0; i < MAX_PROCESSOS; i++) {
+        processo_t *p = processo_indice(i);
+        if (!p || !p->usuario || p->lider || p->estado == P_ZUMBI || p->estado == P_LIVRE) continue;
+        if (p->pid == t->primeiro_plano || p->grupo == t->primeiro_plano)
+            sinais_enviar(p, SINAL_WINCH, 0, 0, SINAL_SI_KERNEL);
+    }
+}
+
 void tv_modo(tv_t *t, int modo)
 {
     t->modo = modo;

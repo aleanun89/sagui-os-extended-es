@@ -1,0 +1,17 @@
+Galería de formas, iconos e ilustraciones de SaguiOS-Extended (D538)
+=====================================================================
+Lo que se baja con tools/galeria_datos.sh (fuera de git, con SHA-256 fijo) y se instala en /apps/galeria:
+
+  Tabler Icons 3.53.0        MIT         (c) 2020-2026 Pawel Kuna     https://tabler.io/icons          LICENCIA-tabler-MIT.txt
+                                         Solo la serie «outline» y «filled», sin la categoría «Brand» (logotipos de marcas).
+  Lucide 1.83.0 (lucide-static) ISC      (c) 2026 Lucide Icons and Contributors   https://lucide.dev   LICENCIA-lucide-ISC.txt
+                                         (partes de Feather, MIT, (c) 2013-2023 Cole Bemis; el aviso va en ese mismo texto)
+  Material Symbols 0.49.0    Apache-2.0  (c) Google LLC               https://fonts.google.com/icons   LICENCIA-material-symbols-Apache-2.0.txt
+                                         Estilo «outlined», peso 400, sin las variantes rellenas. Convertidos al formato de la galería
+                                         (trazados M/L/C/Z con enteros); no se modifica su forma.
+  Openclipart (selección)    CC0 1.0     dominio público             https://openclipart.org          (autores en la ficha de cada dibujo)
+                                         La lista exacta (identificador, título y suma SHA-256 de cada SVG) está en tools/galeria_clipart_lista.txt.
+
+Las formas de diagrama (formas, flujo, UML, BPMN, red, planos, eléctrico, organigrama y mapas mentales; userland/apps/galeria/) son
+propias, dibujadas en tools/galeria_formas.py, y van bajo la GPL v3 como el resto del sistema. No se usan los stencils de draw.io
+(jgraph/drawio): su licencia añade una restricción de uso (Atlassian) que la GPL v3 no admite.

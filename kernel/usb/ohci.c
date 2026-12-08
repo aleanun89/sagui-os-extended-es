@@ -36,6 +36,9 @@
 #include "processo.h"
 #include "texto.h"
 #include "trava.h"
+#include "giro.h"
+
+static giro_t giro_ohci;   /* D614 (giro.h) */
 
 /* Registros (desplazamiento / 4) */
 #define HC_REVISION   0
@@ -296,7 +299,7 @@ static int executar(ohci_t *c, oed_t *ed, uint32_t flags, bool bulk, otd_t *t, i
         *completos = i;
         if (r || i == n) break;
         if (prazo_vencido(&p)) { r = USB_ERRO_TEMPO; break; }
-        if (ehci_pode_dormir()) ceder();
+        if (ehci_pode_dormir()) giro_ceder(&giro_ohci, &giro_ohci);   /* D614: duerme si el tic se atrasa */
     }
     ed->flags = flags | ED_SALTAR;
     pausa_ms(2);                                          /* el controlador ya dejó la ED */

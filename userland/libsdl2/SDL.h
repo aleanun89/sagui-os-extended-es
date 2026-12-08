@@ -30,8 +30,7 @@
  *   - reloj, pistas (hints), rutas (SDL_GetBasePath, SDL_GetPrefPath).
  *
  * No hay: temporizadores con llamada de vuelta (SDL_AddTimer devuelve 0), mandos
- * (ninguno conectado), ratón relativo (SDL_SetRelativeMouseMode devuelve -1 al
- * pedirlo), cursores propios (los de los programas se aceptan y no se usan;
+ * (ninguno conectado), cursores propios (los de los programas se aceptan y no se usan;
  * SDL_ShowCursor(SDL_DISABLE) sí oculta el del sistema sobre la ventana, D230).
  * De la SDL original solo se conserva la interfaz.
  */

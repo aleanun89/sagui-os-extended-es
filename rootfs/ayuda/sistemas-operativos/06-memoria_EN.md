@@ -92,7 +92,7 @@ memory.
 | Reference | 7 | 0 | 1 | 2 | 0 | 3 | 0 | 4 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | FIFO (the oldest leaves) | 7 | 7,0 | 7,0,1 | 0,1,2 | (hit) | 1,2,3 | 2,3,0 | 3,0,4 |
-| LRU (the least recently used leaves) | 7 | 7,0 | 7,0,1 | 0,1,2 | 1,2,0 | 2,0,3 | 2,3,0 | 3,0,4 |
+| LRU (the least recently used leaves) | 7 | 7,0 | 7,0,1 | 0,1,2 | 1,2,0 (hit) | 2,0,3 | 2,3,0 (hit) | 3,0,4 |
 
 Faults: **FIFO = 7** and **LRU = 6**. LRU hits more often because page 0 is used again and again, but it needs to know the order
 of use on each access, which is expensive. The **clock** algorithm (second chance) is the cheap approximation: a page with its
@@ -188,21 +188,23 @@ swap), the average is 100 + 10^-4 × 20,000 = **102 ns**.
 
 ### 2.1 Decisions, alternatives and current limits
 
-- **Decision: three zones of physical memory.** Decisions **D008** and **D348** separate the low zone, the high zone (high
-  memory for temporary windows) and the upper zone (with PAE, RAM above 4 GB). Each zone has its own bitmap
-  (`kernel/mem/fisica.c`).
+- **Decision: three zones of physical memory.** Decisions **D008** and **D348** separate the low zone (up to about 1.9 GB,
+  with its own address inside the kernel), the high zone (the rest of the RAM below 4 GB) and the upper zone (with PAE, RAM
+  above 4 GB). The last two only serve programs; the kernel touches them through temporary windows
+  (`kernel/mem/memalta.c`). Each zone has its own bitmap (`kernel/mem/fisica.c`).
 - **Decision: PAE with dual mode.** Decision **D349** supports up to 64 GB of physical RAM and the NX bit. An old 32-bit
   computer keeps using the classic mode.
-- **Decision: the boundary at 2 GB.** Decision **D049** divides each process's space with the kernel; a process does not see
-  more than about 2 GB of managed RAM. It is the practical limit of this version.
+- **Decision: the boundary at 2 GB.** Decision **D049** splits the 4 GB of virtual addresses into two halves: the
+  kernel takes the low 2 GB (it sees the low RAM as is, with physical address equal to virtual) and each program gets the
+  high 2 GB (from `0x80000000` to `0xFFC00000`, with the stack at the top). It is the map in `kernel/inc/paginacao.h`.
 - **Decision: compressed swap in RAM.** Decision **D352** compresses pages in RAM itself (zram style) instead of writing them to a
   disk; it chooses the victim with a second-chance clock over the page tables (`kernel/mem/troca.c`).
 - **Decision: dynamic `/bin` by default.** Decision **D462** saves disk and leaves the essentials static; the price is a bit
   more RAM per process. It can be undone with `DINAMICO=0`.
 - **Limit: there is no ASLR.** The address layout of programs is fixed. The dynamic linking plan leaves it as an optional phase
   (`docs/enlace-dinamico.md`, section 9). Linux and Windows randomize it to make overflow attacks harder.
-- **Limit: a process still sees 4 GB.** With PAE the system has more RAM, but each process keeps a 32-bit space. More than 4 GB
-  per program would need 64 bits, which SaguiOS does not use.
+- **Limit: each process has a 32-bit space, about 2 GB of it usable.** With PAE the system has more RAM, but each process is
+  still limited by its addresses. More memory per program would need 64 bits, which SaguiOS does not use yet.
 
 ## 3. Experiment in SaguiOS
 

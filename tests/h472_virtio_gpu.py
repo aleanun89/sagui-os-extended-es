@@ -28,7 +28,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from qemu import Maquina, FalhaTeste, imagem_de_teste, verificar, SAIDA, ler_ppm  # noqa: E402
+from qemu import Maquina, FalhaTeste, imagem_de_teste, verificar, SAIDA, ler_ppm, tem_gl  # noqa: E402
 
 PURA = ["-vga", "none", "-device", "virtio-gpu-pci"]
 VGA = ["-vga", "virtio"]
@@ -143,6 +143,9 @@ def mixta():
 
 
 def virgl():
+    if not tem_gl():
+        print("    OMITIDA: este QEMU no puede abrir una pantalla con GL (virtio-vga-gl, display sdl,gl=on)")
+        return
     img = imagem_de_teste("", ["--vesa"])
     extras = ["-vga", "none", "-device", "virtio-vga-gl", "-display", "sdl,gl=on"]
     try:

@@ -15,6 +15,7 @@
  *   sem N: mede so com um processo;
  *   com N: mede com um e com N processos e diz o ganho;
  *   c: so calculo (D164); s: muitas chamadas ao sistema (D165);
+ *   y: como s, mas cedendo a CPU (hilo_ceder) em vez de pedir o PID (D633);
  *   k: mata N processos enquanto correm noutras CPU, varias vezes (D165);
  *   h: o calculo repartido em N hilos do mesmo processo (D167).
  */
@@ -44,7 +45,8 @@ static unsigned chamadas(void)
     volatile unsigned x = 1;
     unsigned soma = 0;
     for (unsigned i = 0; i < VOLTAS_CHAMADAS; i++) {
-        soma += (unsigned)meu_pid();
+        if (modo_chamadas == 2) { hilo_ceder(); soma++; }   /* D633: ceder sem ninguem pronto */
+        else soma += (unsigned)meu_pid();
         for (int k = 0; k < 16; k++)
             x = x * 1664525u + 1013904223u;
     }
@@ -176,6 +178,8 @@ int principal(int argc, char **argv)
     if (argc > 2 && argv[1][0] != '-' && argv[2][0] == 'c') modo_calculo = 1;   /* bench N c */
     if (argc > 3 && argv[3][0] == 's') modo_chamadas = 1;
     if (argc > 2 && argv[1][0] != '-' && argv[2][0] == 's') modo_chamadas = 1;   /* bench N s (D165) */
+    if (argc > 3 && argv[3][0] == 'y') modo_chamadas = 2;
+    if (argc > 2 && argv[1][0] != '-' && argv[2][0] == 'y') modo_chamadas = 2;   /* bench N y (D633) */
     /* "--filho" (antes se miraba argv[1][1] == 'f', que en "--filho" es '-':
      * los hijos hacían el trabajo del padre entero, calentamiento incluido). */
     if (argc > 2 && argv[1][0] == '-' && argv[1][1] == '-' && argv[1][2] == 'f') {

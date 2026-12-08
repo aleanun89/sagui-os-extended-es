@@ -149,7 +149,7 @@ static void silencio(void)
 static void radio(void)
 {
     radio_apagada = !radio_apagada;
-    if (radio_apagada) sis_wifi(WIFI_DESCONECTAR, 0, 0, 0, 0);
+    if (radio_apagada) wifi_desconectar_todos();   /* D604: todos los adaptadores */
     portatil_radio_mudou(radio_apagada);
     klog("[ACCIONES] radio inalambrica %s\n", radio_apagada ? "apagada (modo avion)" : "encendida");
     acoes_osd(OSD_RADIO, radio_apagada ? 1 : 0);

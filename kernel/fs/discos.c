@@ -569,6 +569,23 @@ disco_t *disco_toca_protegida(disco_t *d, uint32_t lba, uint32_t n)
     return NULL;
 }
 
+/* D620: la partición de SaguiOS (0xDA, sin montar) que contiene ENTERO el tramo [lba, lba+n) de un disco GPT,
+ * siempre que ninguna otra partición del disco lo toque (montada o no: la ESP, la raíz...). NULL si no. Es lo
+ * único que se deja escribir en un disco GPT reservado con particiones montadas (blocos.c). */
+disco_t *disco_so_na_sagui(disco_t *d, uint32_t lba, uint32_t n)
+{
+    disco_t *achada = NULL;
+    if (!n || lba + n < lba) return NULL;
+    for (int i = 0; i < MAX_DISCOS; i++) {
+        disco_t *p = &discos[i];
+        if (!p->usado || p->pai != d) continue;
+        if (!(lba < p->inicio + p->setores && p->inicio < lba + n)) continue;
+        if (achada || p->tipo_mbr != 0xDA || p->montagem || lba < p->inicio || n > p->inicio + p->setores - lba) return NULL;
+        achada = p;
+    }
+    return achada;
+}
+
 /* D338: los sectores que leyó la última comprobación que salió bien (el 0 y los EBR de la cadena,
  * también el que la cortó). Lo que dice la tabla depende solo de ellos: una escritura que no toca
  * ninguno deja la tabla igual, y no hace falta volver a leerla (en un pendrive, sin caché, eran

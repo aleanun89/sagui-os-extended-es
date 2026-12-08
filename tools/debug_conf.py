@@ -11,11 +11,19 @@ mkimagem.py (--conf-extra) copia a SAGUI-CONF de cada imagen de disco:
   etc/servicios/activados          sshd=si y ntp=si (arrancan solos)
   etc/zona                         Europe/Madrid
 
+Con --tunel-clave (D603, «llamar a casa»; make debug_variantes DEBUG_TUNEL_CLAVE=~/.ssh/saguios_tunel):
+  etc/ssh/tunel_ed25519            la clave PRIVADA del túnel (solo en estas imágenes privadas)
+  etc/ssh/tunel.conf               activado=si contra aleanun.hopto.org:27624, usuario tunel, -R 127.0.0.1:2222
+  etc/ssh/tunel_known_hosts        la clave del servidor de casa, si se da con --tunel-hostkey
+  etc/servicios/activados          además tunel=si
+Sin --tunel-clave no se escribe nada del túnel: el servicio queda apagado y sin servidor ni clave.
+
 La clave del servidor se genera UNA vez y vive FUERA de git, en la carpeta privada
 (por defecto ~/SO/private/debug-ssh, permisos 600). Nunca se imprime: solo su huella.
 Además deja en la carpeta privada un known_hosts listo para el cliente ssh.
 
 Uso: debug_conf.py --salida CARPETA [--clave PUB] [--privado DIR]
+                   [--tunel-clave PRIV [--tunel-servidor N] [--tunel-puerto P] [--tunel-usuario U] [--tunel-hostkey F]]
 """
 import argparse
 import base64
@@ -27,6 +35,35 @@ import sys
 
 MARCA_CLAVE = "SAGUIOS-ED25519-SEMILLA"   # el formato de la clave del servidor de userland/programas/sshd.c
 TZ_MADRID = "CET-1CEST,M3.5.0,M10.5.0/3"   # la misma que userland/libsagui/zonas.c
+MARCA_TUNEL = "TUNEL-DEPURACION-D603-NO-DISTRIBUIR"   # tools/publicar.sh y tunel_clave_prohibida.sh la buscan
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def clave_tunel(ruta):
+    """La clave privada del túnel (D603): de OpenSSH, ed25519, sin frase y FUERA del repositorio."""
+    ruta = os.path.realpath(os.path.expanduser(ruta))
+    if not os.path.isfile(ruta):
+        sys.exit(f"debug_conf: no existe la clave del túnel {ruta} (DEBUG_TUNEL_CLAVE=...)")
+    if ruta.startswith(os.path.realpath(RAIZ) + os.sep):
+        sys.exit("debug_conf: la clave del túnel está dentro del repositorio: sácala de ahí (nunca a git)")
+    t = open(ruta, encoding="ascii", errors="replace").read()
+    if not t.startswith("-----BEGIN OPENSSH PRIVATE" " KEY-----") or "-----END OPENSSH PRIVATE" " KEY-----" not in t:
+        sys.exit("debug_conf: --tunel-clave tiene que ser la clave PRIVADA de OpenSSH (ssh-keygen -t ed25519 -N '')")
+    cuerpo = base64.b64decode("".join(l for l in t.splitlines() if l and not l.startswith("-----")))
+    if b"ssh-ed25519" not in cuerpo[:200] or b"aes256-ctr" in cuerpo[:100] or b"bcrypt" in cuerpo[:100]:
+        sys.exit("debug_conf: la clave del túnel tiene que ser ed25519 y sin frase de paso (el cliente de SaguiOS no las admite)")
+    return t
+
+
+def linea_hostkey(ruta, servidor, puerto):
+    """Una línea de known_hosts para el servidor de casa a partir de su .pub o de una línea de known_hosts."""
+    for l in open(os.path.expanduser(ruta), encoding="utf-8"):
+        p = l.split()
+        for i in range(len(p) - 1):
+            if p[i] == "ssh-ed25519":
+                nombre = servidor if puerto == 22 else f"[{servidor}]:{puerto}"
+                return f"{nombre} ssh-ed25519 {p[i + 1]}\n"
+    sys.exit(f"debug_conf: {ruta} no tiene una clave ssh-ed25519 del servidor (el cliente de SaguiOS solo usa esas)")
 
 
 def blob_ed25519(pub):
@@ -80,6 +117,11 @@ def principal():
     ap.add_argument("--clave", default=os.path.expanduser("~/.ssh/saguios_amilo.pub"), help="clave pública del PC (ssh-ed25519)")
     ap.add_argument("--privado", default=os.environ.get("DEBUG_PRIVADO") or os.path.expanduser("~/SO/private/debug-ssh"),
                     help="carpeta privada (fuera de git) con la clave del servidor")
+    ap.add_argument("--tunel-clave", help="D603: clave PRIVADA del túnel «llamar a casa» (fuera de git)")
+    ap.add_argument("--tunel-servidor", default="aleanun.hopto.org")
+    ap.add_argument("--tunel-puerto", type=int, default=27624)
+    ap.add_argument("--tunel-usuario", default="tunel")
+    ap.add_argument("--tunel-hostkey", help="la clave pública del servidor de casa (.pub o línea de known_hosts): sin ella, la primera se acepta")
     a = ap.parse_args()
     if not os.path.isfile(a.clave):
         sys.exit(f"debug_conf: no existe la clave pública {a.clave} (DEBUG_CLAVE=...)")
@@ -103,8 +145,19 @@ def principal():
     escribir(os.path.join(s, "etc/ssh/ssh_host_ed25519_key.pub"), linea_pub + "\n", 0o644)
     escribir(os.path.join(s, "etc/ssh/sshd.conf"),
              "# Imagen de depuración (D418): solo desde la red local.\npuerto=22\nsolo_red_local=si\n", 0o644)
+    tunel = clave_tunel(a.tunel_clave) if a.tunel_clave else None
     escribir(os.path.join(s, "etc/servicios/activados"),
-             "# Imagen de depuración (D418): sshd y ntp arrancan solos.\nsshd=si\nntp=si\n", 0o644)
+             "# Imagen de depuración (D418): sshd y ntp arrancan solos.\nsshd=si\nntp=si\n" + ("tunel=si\n" if tunel else ""), 0o644)
+    if tunel:
+        escribir(os.path.join(s, "etc/ssh/tunel_ed25519"), tunel, 0o600)
+        escribir(os.path.join(s, "etc/ssh/tunel.conf"),
+                 f"# {MARCA_TUNEL}\n# Imagen de DEPURACIÓN (D603): llama a casa sola. No distribuir.\n"
+                 f"activado=si\nservidor={a.tunel_servidor}\npuerto={a.tunel_puerto}\nusuario={a.tunel_usuario}\n"
+                 "escucha_remota=127.0.0.1\npuerto_remoto=2222\nvivo=30\nespera_max=300\n", 0o644)
+        if a.tunel_hostkey:
+            escribir(os.path.join(s, "etc/ssh/tunel_known_hosts"), linea_hostkey(a.tunel_hostkey, a.tunel_servidor, a.tunel_puerto), 0o644)
+        print(f"debug_conf: túnel «llamar a casa» ACTIVADO contra {a.tunel_usuario}@{a.tunel_servidor}:{a.tunel_puerto} "
+              f"(-R 127.0.0.1:2222:127.0.0.1:22){'' if a.tunel_hostkey else '; sin --tunel-hostkey: se acepta la primera clave del servidor'}")
     escribir(os.path.join(s, "etc/zona"),
              f"# Zona horaria (imagen de depuración, D418)\nzona=Europe/Madrid\ntz={TZ_MADRID}\nformato=24\n", 0o644)
     # D493: la depuración del 3D (vigía de la pila de los drivers v4, volcados) encendida en cada «gpu3d encender»

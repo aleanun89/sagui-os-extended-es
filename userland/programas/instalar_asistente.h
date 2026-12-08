@@ -10,7 +10,9 @@
  *     «Junto a lo que hay» (el espacio libre, o reducir una partición FAT32/ext2: el tirador de la
  *     barra o el cuadro de MB marcan su tamaño nuevo) o «Avanzado» (se elige en la barra qué hueco
  *     usar, qué partición reducir o cuál sustituir);
- *   4 Tamaños: /home, /apps, juegos, /tmp y /logs, cada uno con su sistema de archivos;
+ *   4 Tamaños (D617, «Reparto»): todo va en una sola partición «/» que ocupa el disco (menos lo que se deja
+ *     libre al final); se puede dar a una carpeta (/home, /jogos...) su propio sitio: una partición nueva del
+ *     disco, otro disco entero o una partición de otro disco (formateada o tal cual);
  *   5 Opciones: arranque BIOS/UEFI/los dos, idioma, teclado, zona, contraseñas, nombre del equipo,
  *     servicios y qué copiar de /apps y de los juegos;
  *   6 Configuración: qué se copia de esta sesión (con su tamaño);
@@ -66,8 +68,16 @@ static caixa_t cx_mb[N_DADOS];
 static int fs_esc[N_DADOS];
 static casilla_t cs_resto;
 static bool tamanhos_prontos;
+/* D617: las carpetas con su propio sitio. sitio 0 = partición nueva en el disco de destino; los demás, de sitios[]
+ * (otros discos enteros y sus particiones). formato: 0 ext2, 1 FAT32, 2 tal cual (solo una partición que ya existe). */
+static int nded_ui;
+static caixa_t cx_ded_ponto[MAX_DEDICADOS], cx_ded_mb[MAX_DEDICADOS], cx_reserva;
+static int ded_sitio[MAX_DEDICADOS], ded_formato[MAX_DEDICADOS];
+static char sitios[24][16];
+static int nsitios;
 /* opciones */
 static int arranque = AR_AMBOS, tecl = TECLADO_ES;
+static int fs_sel = PA_FS_EXT2;   /* D628: sistema de archivos de la raíz (y /home): ext2, o ext3/ext4 (beta) */
 static lista_t lz;
 static char (*zonas_txt)[64];
 static const zona_info_t *zonas;
@@ -357,6 +367,8 @@ static bool montar_plano(bool com_tamanhos)
     if (sel_dest < 0) { txt(plano_erro, sizeof plano_erro, "elige un disco"); return false; }
     copia_texto(pl.destino, destinos[sel_dest], sizeof pl.destino);
     pl.teclado = tecl;
+    pl.reserva_mb = RESERVA_AUTO;   /* D617 */
+    pl.borrar_raiz_home = true;     /* D617: lo dice el resumen y se confirma escribiendo el nombre del disco */
     if (tipo == TI_ENTERO) pl.modo = M_ENTERO;
     else if (esc == ES_HUECO) { pl.modo = M_HUECO; pl.hueco_ini = esc_hueco; }
     else if (esc == ES_REDUCIR) { pl.modo = M_HUECO; pl.reduzir = true; pl.reduzir_part = esc_part; pl.reduzir_set = esc_red; }
@@ -375,18 +387,27 @@ static bool montar_plano(bool com_tamanhos)
         return false;
     }
     pl.sem_copiar_apps = !cs_apps.marcada;
-    pl.fs_home = fs_esc[D_HOME]; pl.fs_apps = fs_esc[D_APPS]; pl.fs_jogos = fs_esc[D_JOGOS]; pl.fs_tmp = fs_esc[D_TMP]; pl.fs_logs = fs_esc[D_LOGS];
-    if (com_tamanhos) {
-        if (!cs_resto.marcada) pl.home_mb = mb_caixa(&cx_mb[D_HOME]);
-        if (pl.apps) pl.apps_mb = mb_caixa(&cx_mb[D_APPS]);
-        if (pl.jogos) pl.jogos_mb = mb_caixa(&cx_mb[D_JOGOS]);
-        if (pl.tmp) pl.tmp_mb = mb_caixa(&cx_mb[D_TMP]);
-        if (pl.logs) pl.logs_mb = mb_caixa(&cx_mb[D_LOGS]);
-    } else {
+    pl.fs_raiz = fs_sel; pl.fs_home = fs_sel;   /* D628 */
+    pl.fs_home = fs_esc[D_HOME] == PA_FS_EXT2 ? fs_sel : fs_esc[D_HOME]; pl.fs_apps = fs_esc[D_APPS]; pl.fs_jogos = fs_esc[D_JOGOS]; pl.fs_tmp = fs_esc[D_TMP]; pl.fs_logs = fs_esc[D_LOGS];
+    {   /* D617: el reparto clásico (al conservar una SAGUI-DATOS, o sin raíz en disco) va con los tamaños automáticos */
         info_disco_t d;
         bool grande = info_de(pl.destino, &d) && d.setores >= 8192u * MB;
         if (pl.tmp) pl.tmp_mb = grande ? 512 : 64;
         if (pl.logs) pl.logs_mb = grande ? 128 : 40;
+    }
+    if (com_tamanhos) {   /* D617: las carpetas con su propio sitio y la reserva */
+        pl.nded = nded_ui;
+        for (int i = 0; i < nded_ui; i++) {
+            dedicado_t *x = &pl.ded[i];
+            copia_texto(x->ponto, cx_ded_ponto[i].texto, sizeof x->ponto);
+            int s = ded_sitio[i] < nsitios ? ded_sitio[i] : 0;
+            info_disco_t q;
+            if (s == 0) { x->origem = MO_NOVA; x->mb = mb_caixa(&cx_ded_mb[i]); }
+            else { x->origem = info_de(sitios[s], &q) && q.particao ? MO_PARTICAO : MO_DISCO; copia_texto(x->vol, sitios[s], sizeof x->vol); }
+            x->fs = ded_formato[i] == 1 ? PA_FS_FAT32 : PA_FS_EXT2;
+            x->conservar = ded_formato[i] == 2 && x->origem == MO_PARTICAO;
+        }
+        if (cx_reserva.texto[0]) pl.reserva_mb = mb_caixa(&cx_reserva);
     }
     copia_texto(pl.nome_equipo, cx_nome.texto, sizeof pl.nome_equipo);
     if (lz.sel >= 0 && lz.sel < nzonas) copia_texto(pl.zona, zonas[lz.sel].nome, sizeof pl.zona);
@@ -426,7 +447,74 @@ static void tamanhos_por_defecto(void)
     }
     mb_para_caixa(&cx_mb[D_TMP], grande ? 512 : 64);
     mb_para_caixa(&cx_mb[D_LOGS], grande ? 128 : 40);
+    /* D617: sin carpetas con su propio sitio y con la reserva automática (la que calcula el plan) */
+    nded_ui = 0;
+    caixa_definir(&cx_reserva, "");
+    if (montar_plano(false) && pl.tudo_raiz) mb_para_caixa(&cx_reserva, pl.reserva_set / MB);
     tamanhos_prontos = true;
+}
+
+/* D617: los sitios fuera del disco de destino que se pueden dar a una carpeta: otros discos enteros (ni el de
+ * arranque ni un CD) y sus particiones de datos. */
+static void ler_sitios(void)
+{
+    nsitios = 1;
+    sitios[0][0] = 0;
+    info_disco_t d, q;
+    for (int i = 0; listar_discos(i, &d) == 1 && nsitios < 24; i++) {
+        if (d.particao || (sel_dest >= 0 && compara_texto(d.nome, destinos[sel_dest]) == 0) || (d.flags & (DISCO_ARRANQUE_REAL | DISCO_CD)) ||
+            compara_texto(d.nome, origem_txt) == 0 || d.setores < 64u * MB) continue;
+        copia_texto(sitios[nsitios++], d.nome, 16);
+        for (int k = 0; listar_discos(k, &q) == 1 && nsitios < 24; k++)
+            if (q.particao && compara_texto(q.pai, d.nome) == 0 && !comeca_com(q.formato, "extendida") && !comeca_com(q.formato, "SaguiOS"))
+                copia_texto(sitios[nsitios++], q.nome, 16);
+    }
+}
+
+/* El texto del botón «Dónde» de la carpeta i. */
+static void texto_sitio(int i, char *t, int max)
+{
+    int s = ded_sitio[i] < nsitios ? ded_sitio[i] : 0;
+    info_disco_t q;
+    char tm[16];
+    if (s == 0) { txt(t, max, "partición nueva en %s", destinos[sel_dest]); return; }
+    if (!info_de(sitios[s], &q)) { txt(t, max, "%s (ya no está)", sitios[s]); return; }
+    tamanho(q.setores, tm, sizeof tm);
+    if (!q.particao) txt(t, max, "disco %s entero, %s", q.nome, tm);
+    else txt(t, max, "%s (%s, %s)", q.nome, q.suportado ? q.formato : "sin formato", tm);
+}
+
+/* D617: una carpeta más, con la primera de las habituales que no esté ya. */
+static void anadir_dedicado(void)
+{
+    if (nded_ui >= MAX_DEDICADOS) return;
+    static const char *const habituales[] = { "/home", "/jogos", "/apps", "/home/compartido", "/tmp", "/logs", "/datos" };
+    const char *p = "/datos";
+    for (unsigned k = 0; k < sizeof habituales / sizeof habituales[0]; k++) {
+        bool usada = false;
+        for (int i = 0; i < nded_ui; i++) if (compara_texto(cx_ded_ponto[i].texto, habituales[k]) == 0) usada = true;
+        if (!usada) { p = habituales[k]; break; }
+    }
+    int i = nded_ui++;
+    caixa_definir(&cx_ded_ponto[i], p);
+    info_disco_t d;
+    bool grande = sel_dest >= 0 && info_de(destinos[sel_dest], &d) && d.setores >= 8192u * MB;
+    mb_para_caixa(&cx_ded_mb[i], grande ? 4096 : 256);
+    ded_sitio[i] = 0;
+    ded_formato[i] = 0;
+}
+
+static void quitar_dedicado(int i)
+{
+    if (i < 0 || i >= nded_ui) return;
+    for (int k = i; k < nded_ui - 1; k++) {
+        caixa_definir(&cx_ded_ponto[k], cx_ded_ponto[k + 1].texto);
+        caixa_definir(&cx_ded_mb[k], cx_ded_mb[k + 1].texto);
+        ded_sitio[k] = ded_sitio[k + 1];
+        ded_formato[k] = ded_formato[k + 1];
+    }
+    nded_ui--;
+    cx_ded_ponto[nded_ui].foco = cx_ded_mb[nded_ui].foco = false;
 }
 
 /* ------------------------------------------------------------ las páginas */
@@ -614,37 +702,49 @@ static void pagina_tipo(void)
 
 static void pagina_tamanos(void)
 {
-    cabecera("Tamaños de las particiones", "Cada partición con su tamaño en MB y su sistema de archivos (pulsa ext2/FAT32 para cambiarlo). "
-             "FAT32 se lee también desde Windows; ext2 guarda mejor los permisos.");
-    int y = 98;
-    g_texto(j, CX0 + 24, y, "Partición", W98_SOMBRA);
-    g_texto(j, CX0 + 200, y, "MB", W98_SOMBRA);
-    g_texto(j, CX0 + 300, y, "Sistema", W98_SOMBRA);
-    y += 22;
-    bool gpt = arranque == AR_UEFI && tipo == TI_ENTERO;
-    for (int i = 0; i < N_DADOS; i++, y += 32) {
-        char id[20];
-        bool ativo = i == D_HOME || !gpt;
-        txt(id, sizeof id, "usa-%s", id_dado[i]);
-        if (i == D_HOME) { cs_usa[i].marcada = true; g_texto(j, CX0 + 24, y + 4, nome_dado[i], W98_NEGRO); }
-        else marcar98(id, &cs_usa[i], CX0, y + 4, nome_dado[i], ativo);
-        bool caixa_ativa = cs_usa[i].marcada && ativo && !(i == D_HOME && cs_resto.marcada);
-        txt(id, sizeof id, "mb-%s", id_dado[i]);
-        if (caixa_ativa) caixa98(id, &cx_mb[i], CX0 + 200, y, 80);
-        else { g_retangulo(j, CX0 + 200, y, 80, 24, W98_FACE); g_bisel(j, CX0 + 200, y, 80, 24, true); g_texto(j, CX0 + 206, y + 4, cx_mb[i].texto, W98_SOMBRA); }
-        txt(id, sizeof id, "fs-%s", id_dado[i]);
-        botao98(id, CX0 + 300, y - 1, 80, fs_esc[i] == PA_FS_FAT32 ? "FAT32" : "ext2", cs_usa[i].marcada && ativo);
-    }
-    marcar98("resto", &cs_resto, CX0, y + 4, "Usar el espacio restante para /home", true);
-    y += 30;
-    if (gpt) y = texto_linhas(CX0, y, "Con arranque solo UEFI (GPT) el sistema ve cuatro particiones: EFI, SaguiOS, /home y la configuración. "
-                                     "Para tener /apps y juegos, elige «BIOS y UEFI» en Opciones.", CXL / 8, 0xA05000) + 4;
+    /* D617: el reparto. Todo en «/» salvo las carpetas que tengan su propio sitio. */
+    cabecera("Reparto del disco", "Todo va en una sola partición «/» que ocupa el disco: el sistema, /home, los juegos y las "
+             "aplicaciones. Si quieres, da a una carpeta su propio sitio: una partición nueva de este disco, otro disco entero "
+             "o una partición de otro disco.");
     bool ok = montar_plano(true);
-    if (ok && cs_resto.marcada) mb_para_caixa(&cx_mb[D_HOME], pl.home_set / MB);   /* lo que le queda a /home */
+    int y = 104;
+    if (!pl.tudo_raiz && !plano_erro[0]) {
+        y = texto_linhas(CX0, y, pl.home_conservar ? "Se conserva el /home (SAGUI-DATOS) de la instalación anterior: se usa el reparto de antes "
+                                                     "(/home, juegos y la raíz en particiones). Solo se pueden añadir carpetas en otros discos."
+                                                   : "El sistema que corre no tiene la raíz en disco: se usa el reparto de antes (particiones para "
+                                                     "/home, juegos, /apps y la configuración).", CXL / 8, 0xA05000) + 6;
+    }
+    g_texto(j, CX0, y, "Carpeta", W98_SOMBRA);
+    g_texto(j, CX0 + 136, y, "Dónde", W98_SOMBRA);
+    g_texto(j, CX0 + 352, y, "MB", W98_SOMBRA);
+    g_texto(j, CX0 + 420, y, "Formato", W98_SOMBRA);
+    y += 20;
+    if (!nded_ui) { g_texto(j, CX0, y + 4, "(ninguna: todo en /)", W98_SOMBRA); y += 30; }
+    for (int i = 0; i < nded_ui; i++, y += 30) {
+        char id[24], t[64];
+        txt(id, sizeof id, "ded-ponto-%d", i);
+        caixa98(id, &cx_ded_ponto[i], CX0, y, 130);
+        texto_sitio(i, t, sizeof t);
+        txt(id, sizeof id, "ded-donde-%d", i);
+        botao98(id, CX0 + 136, y - 1, 210, t, true);
+        bool nova = ded_sitio[i] == 0;
+        txt(id, sizeof id, "ded-mb-%d", i);
+        if (nova) caixa98(id, &cx_ded_mb[i], CX0 + 352, y, 62);
+        else { g_retangulo(j, CX0 + 352, y, 62, 24, W98_FACE); g_bisel(j, CX0 + 352, y, 62, 24, true); g_texto(j, CX0 + 358, y + 4, "-", W98_SOMBRA); }
+        txt(id, sizeof id, "ded-fs-%d", i);
+        botao98(id, CX0 + 420, y - 1, 64, ded_formato[i] == 2 ? "tal cual" : ded_formato[i] == 1 ? "FAT32" : "ext2", true);
+        txt(id, sizeof id, "ded-quitar-%d", i);
+        botao98(id, CX0 + 488, y - 1, 50, "Quitar", true);
+    }
+    botao98("ded-anadir", CX0, y, 170, "Añadir una carpeta", nded_ui < MAX_DEDICADOS);
+    g_texto(j, CX0 + 196, y + 5, "Libre al final del disco:", W98_NEGRO);
+    caixa98("reserva", &cx_reserva, CX0 + 400, y + 1, 70);
+    g_texto(j, CX0 + 476, y + 5, "MB", W98_NEGRO);
+    y += 36;
     quadro(CX0, y, CXL, BOT_Y - 16 - y);
     if (!ok) texto_linhas(CX0 + 8, y + 8, plano_erro, CXL / 8 - 2, 0xC00000);
     else {
-        char d[300];
+        char d[600];
         descrever_plano(&pl, d, sizeof d);
         texto_linhas(CX0 + 8, y + 8, d, CXL / 8 - 2, W98_NEGRO);
     }
@@ -693,7 +793,11 @@ static void pagina_opcoes(void)
     y += 102;
     negrito(CX0, y, "Servicios", W98_NEGRO);
     marcar98("sshd", &cs_sshd, CX0 + 8, y + 20, "Servidor SSH (sshd)", true);
-    marcar98("vncd", &cs_vncd, CX0 + 200, y + 20, "Escritorio remoto (VNC)", true);
+    marcar98("vncd", &cs_vncd, CX0 + 170, y + 20, "Escritorio remoto (VNC)", true);
+    negrito(CX0 + 360, y, "Sistema de archivos (raíz y /home)", W98_NEGRO);   /* D628 */
+    radio98("fs-ext2", CX0 + 368, y + 20, fs_sel == PA_FS_EXT2, "ext2", true);
+    radio98("fs-ext3", CX0 + 428, y + 20, fs_sel == PA_FS_EXT3, "ext3 (beta)", true);
+    radio98("fs-ext4", CX0 + 540, y + 20, fs_sel == PA_FS_EXT4, "ext4 (beta)", true);
     y += 44;
     negrito(CX0, y, "Qué copiar", W98_NEGRO);
     char t[96];
@@ -745,7 +849,7 @@ static void resumo(char *s, int max)
     tamanho(d.setores, tm, sizeof tm);
     txt(s, max, "Disco de destino: %s (%s %s, %s, %s).\n\n", pl.destino, d.fabricante, d.produto, tm, tipo_disco(&d));
     if (pl.reduzir) { txt(x, sizeof x, "SE REDUCE: %s.\n", pl.reduzir_txt); junta_texto(s, x, (size_t)max); }
-    txt(x, sizeof x, pl.modo == M_HUECO ? "SE BORRA: nada (se usa espacio libre).\n" : "SE BORRA: %s.\n", pl.perde);
+    txt(x, sizeof x, pl.modo == M_HUECO && !contem(pl.perde, "otros discos") ? "SE BORRA: nada (se usa espacio libre).\n" : "SE BORRA: %s.\n", pl.perde);
     junta_texto(s, x, (size_t)max);
     if (pl.modo != M_ENTERO)
         junta_texto(s, "AVISO: el arranque por BIOS de este disco pasa a ser el de SaguiOS: el otro sistema sigue ahí, pero no "
@@ -897,9 +1001,10 @@ static void inf_janela(int f, int pc, const char *t)
 static void comecar(void)
 {
     char t[500], q[700];
-    txt(t, sizeof t, pl.modo == M_HUECO ? "Se va a instalar SaguiOS en %s%s%s.\n\n¿Instalar ahora?"
-                                         : "Se va a instalar SaguiOS en %s.\nSE BORRA: %s.\n\n¿Instalar ahora?",
-        pl.destino, pl.modo == M_HUECO ? (pl.reduzir ? ". Antes, " : ", en el espacio libre") : pl.perde, pl.modo == M_HUECO && pl.reduzir ? pl.reduzir_txt : "");
+    bool so_livre = pl.modo == M_HUECO && !contem(pl.perde, "otros discos");   /* D617: lo de otros discos se dice siempre */
+    txt(t, sizeof t, so_livre ? "Se va a instalar SaguiOS en %s%s%s.\n\n¿Instalar ahora?"
+                              : "Se va a instalar SaguiOS en %s.\nSE BORRA: %s.\n\n¿Instalar ahora?",
+        pl.destino, so_livre ? (pl.reduzir ? ". Antes, " : ", en el espacio libre") : pl.perde, so_livre && pl.reduzir ? pl.reduzir_txt : "");
     quebrar(t, q, sizeof q, 44);
     if (!confirmar("Instalar SaguiOS", q)) return;
     info_disco_t d;
@@ -1003,7 +1108,10 @@ static caixa_t *caixas_da_pagina(int *n, caixa_t **v)
 {
     int k = 0;
     if (pagina == P_TIPO) { if (tipo == TI_ENTERO) v[k++] = &cx_confirma; else if (esc == ES_REDUCIR) v[k++] = &cx_red; }
-    if (pagina == P_TAMANOS) for (int i = 0; i < N_DADOS; i++) v[k++] = &cx_mb[i];
+    if (pagina == P_TAMANOS) {   /* D617 */
+        for (int i = 0; i < nded_ui; i++) { v[k++] = &cx_ded_ponto[i]; if (ded_sitio[i] == 0) v[k++] = &cx_ded_mb[i]; }
+        v[k++] = &cx_reserva;
+    }
     if (pagina == P_OPCIONES) {
         v[k++] = &cx_nome; v[k++] = &cx_conta; v[k++] = &cx_u1; v[k++] = &cx_u2;
         if (!cs_misma.marcada) { v[k++] = &cx_r1; v[k++] = &cx_r2; }
@@ -1045,6 +1153,7 @@ static void seguinte(void)
         /* Lo mismo que el botón: con Intro tampoco se pasa sin escribir el nombre del disco. */
         if (tipo == TI_ENTERO ? compara_texto(cx_confirma.texto, destinos[sel_dest]) != 0 : esc == ES_NADA) return;
         if (!tamanhos_prontos) tamanhos_por_defecto();
+        ler_sitios();   /* D617 */
         pagina = P_TAMANOS;
     }
     else if (pagina == P_TAMANOS) { if (!montar_plano(true)) return; pagina = P_OPCIONES; }
@@ -1102,7 +1211,7 @@ static int janela(void)
         if (esperar_evento(j->id, &e, 1000) != 1) continue;
         if (e.tipo == EV_FECHAR) { if (pagina != P_PROGRESSO) break; continue; }
         int nc;
-        caixa_t *cs[8], *foco = caixas_da_pagina(&nc, cs);
+        caixa_t *cs[2 * MAX_DEDICADOS + 8], *foco = caixas_da_pagina(&nc, cs);
         if (e.tipo == EV_TECLA) {
             if (e.tecla == '\t' && nc) {   /* Tab: el cuadro siguiente */
                 int k = 0;
@@ -1166,23 +1275,35 @@ static int janela(void)
                 if (confirmar("Instalar SaguiOS", q)) { esc = ES_SUSTITUIR; esc_part = sel_part; tipo_aviso[0] = 0; }
                 layout_mudou = true; tamanhos_prontos = false;
             }
-        } else if (pagina == P_TAMANOS) {
-            for (int i = 0; i < N_DADOS; i++) {
-                char id[20];
-                txt(id, sizeof id, "usa-%s", id_dado[i]);
-                if (e_zona(z, id)) { cs_usa[i].marcada = !cs_usa[i].marcada; layout_mudou = true; }
-                txt(id, sizeof id, "fs-%s", id_dado[i]);
-                if (e_zona(z, id)) { fs_esc[i] = fs_esc[i] == PA_FS_FAT32 ? PA_FS_EXT2 : PA_FS_FAT32; layout_mudou = true; }
-            }
-            if (e_zona(z, "resto")) {
-                cs_resto.marcada = !cs_resto.marcada;
-                if (!cs_resto.marcada && montar_plano(true)) mb_para_caixa(&cx_mb[D_HOME], pl.home_set / MB);
-                layout_mudou = true;
+        } else if (pagina == P_TAMANOS) {   /* D617 */
+            if (e_zona(z, "ded-anadir")) { anadir_dedicado(); layout_mudou = true; }
+            for (int i = 0; i < nded_ui; i++) {
+                char id[24];
+                txt(id, sizeof id, "ded-donde-%d", i);
+                if (e_zona(z, id)) {
+                    ler_sitios();
+                    ded_sitio[i] = (ded_sitio[i] + 1) % (nsitios > 0 ? nsitios : 1);
+                    info_disco_t q;
+                    if (ded_formato[i] == 2 && !(ded_sitio[i] && info_de(sitios[ded_sitio[i]], &q) && q.particao)) ded_formato[i] = 0;
+                    layout_mudou = true;
+                }
+                txt(id, sizeof id, "ded-fs-%d", i);
+                if (e_zona(z, id)) {
+                    info_disco_t q;
+                    bool part = ded_sitio[i] && ded_sitio[i] < nsitios && info_de(sitios[ded_sitio[i]], &q) && q.particao;
+                    ded_formato[i] = (ded_formato[i] + 1) % (part ? 3 : 2);
+                    layout_mudou = true;
+                }
+                txt(id, sizeof id, "ded-quitar-%d", i);
+                if (e_zona(z, id)) { quitar_dedicado(i); layout_mudou = true; break; }
             }
         } else if (pagina == P_OPCIONES) {
             if (e_zona(z, "ar-bios")) arranque = AR_BIOS;
             else if (e_zona(z, "ar-uefi")) arranque = AR_UEFI;
             else if (e_zona(z, "ar-ambos")) arranque = AR_AMBOS;
+            else if (e_zona(z, "fs-ext2")) fs_sel = PA_FS_EXT2;   /* D628 */
+            else if (e_zona(z, "fs-ext3")) fs_sel = PA_FS_EXT3;
+            else if (e_zona(z, "fs-ext4")) fs_sel = PA_FS_EXT4;
             else if (e_zona(z, "tec-es")) tecl = TECLADO_ES;
             else if (e_zona(z, "tec-abnt2")) tecl = TECLADO_ABNT2;
             else if (e_zona(z, "zona")) lista_tratar(j, &lz, &e);

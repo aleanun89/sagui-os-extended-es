@@ -26,7 +26,7 @@ LIB_NOMES ?= presentacion presentacion_io presentacion_pptx compressao deflado_c
   gui_arquivos gui_arvore gui_barras gui_cinta gui_componentes gui_desfazer gui_explorador gui_inspetor gui_moderno gui_pestanas gui_revisar gui_selcor gui_vista \
   hora icones iconos98 idioma json_mini imagem imagem_gif imagem_idct imagem_jpeg imagem_png_escribir inflado_continuo \
   pdf_escribir regex rtf texto texto_rico utilitarios wordart entrada zonas sincronia http sonidos conf_maquina contas empacotar dialogos_cf dialogos_objeto \
-  gui_grafico grafico_calc gui_progreso unidades_red
+  gui_grafico grafico_calc gui_progreso unidades_red galeria galeria_dialogo
 KLIB_NOMES := fuso catalogo sha256
 PORT_NOMES := janelas_sdl sistema_sdl sistema_nulo rapido_c
 LIB_OBJ  := $(addprefix $(B)/libsagui/,$(addsuffix .o,$(LIB_NOMES))) \
@@ -107,6 +107,12 @@ $(B)/arara: $(B)/programas/arara.o $(B)/libsagui.a
 	$(CC) -o $@ $^ $(LDLIBS)
 $(B)/quati: $(B)/programas/quati.o $(FONTES_OBJ) $(B)/libsagui.a
 	$(CC) -o $@ $^ $(LDLIBS)
+# D538: la herramienta de prueba de la galería de formas e iconos (make galeria_cli)
+$(B)/galeria_cli: $(B)/portable/galeria_cli.o $(B)/libsagui.a
+	$(CC) -o $@ $^ $(LDLIBS)
+.PHONY: galeria_cli
+galeria_cli: $(B)/galeria_cli
+	@:
 
 clean:
 	rm -rf $(B)

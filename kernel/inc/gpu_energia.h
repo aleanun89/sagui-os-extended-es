@@ -57,6 +57,8 @@ int32_t gpu_energia_ctl(uint32_t pedido);             /* INFO_GPU_ENERGIA_CTL */
 void zonas_termicas_iniciar(void);
 void zonas_termicas_ciclo(void);
 int  zonas_termicas_ler(int *mili_c, char (*nome)[8], int max);   /* las últimas leídas */
+/* D613: la zona de la CPU («CPU…») leída hace como mucho idade_max_s s, para el driver de frecuencia. */
+bool zonas_termicas_cpu(int *mili_c, uint32_t idade_max_s);
 
 /* De acel2d.c y gpu3d.c (D399). */
 uint32_t acel2d_ordens_total(void);

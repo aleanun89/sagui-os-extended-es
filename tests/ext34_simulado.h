@@ -25,6 +25,8 @@
 #define SAGUI_TEXTO_H
 #define SAGUI_DISCO_H
 #define SAGUI_VFS_H
+#define SAGUI_TRIM_FS_H   /* el TRIM (D621) se simula: el arnés no descarta nada */
+typedef struct { uint32_t min_setores, tramos; uint64_t bytes; int erro; } trim_est_t;
 
 typedef struct disco {
     char     nome[12];
@@ -60,7 +62,10 @@ typedef struct sistema_arquivos {
     int  (*meta)(void *priv, const char *rel, meta_t *m);
     int  (*fixar_meta)(void *priv, const char *rel, int32_t uid, int32_t gid, int32_t modo);
     int  (*fixar_datas)(void *priv, const char *rel, uint32_t modificado, uint32_t acessado);   /* D341 */
+    int  (*trim)(void *priv, uint32_t *cursor, trim_est_t *est);   /* D621 */
 } sistema_arquivos_t;
+int trim_fs_sincronizar(disco_t *vol);
+int trim_fs_tramo(disco_t *vol, uint32_t lba, uint32_t n, trim_est_t *est);
 
 #define AVISO_INFO 5
 #define CAMINHO_MAX 128
@@ -78,12 +83,15 @@ int      disco_escrever(disco_t *d, uint32_t lba, uint32_t n, const void *buf);
 int      disco_sincronizar(disco_t *d);
 void     disco_avisar(int tipo, const char *fmt, ...);
 void     klog(const char *fmt, ...);
+void     kprintf(const char *fmt, ...);   /* el fsck de ext2.c escribe en la consola con colores */
+void     console_cor(int frente, int fundo);
+enum { COR_PRETO, COR_CINZA = 7, COR_AMARELO = 14 };   /* los valores de kernel/inc/console.h */
 int      snformatar(char *dst, size_t max, const char *fmt, ...);
 uint32_t hora_utc(void);
 uint32_t relogio_tiques(void);
 void     permisos_dono_novo(bool pasta, uint32_t *uid, uint32_t *gid, uint16_t *modo);
 #define kmalloc(n)  malloc(n)
-#define kcalloc(n)  calloc((n), 1)
+#define kcalloc(n)  calloc(1, (n))   /* (n, 1) da -Wcalloc-transposed-args en GCC 15 con sizeof */
 #define kfree(p)    free(p)
 
 #endif

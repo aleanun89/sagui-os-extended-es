@@ -542,7 +542,9 @@ static void franja_cajas(int k, const u32 *src, int fh) {
 	ncajas[k] = 0;
 	for (int by = 0; by < fh; by += BLOQ_A) {
 		int bh = MIN(BLOQ_A, fh - by), ini = -1, op_ini = 0;
-		for (int bx = 0; bx <= capa_w; bx += BLOQ_L) {
+		/* una vuelta más allá del borde derecho, para cerrar la caja que llega hasta él: con un ancho que no es múltiplo de
+		 * BLOQ_L (1366) «bx <= capa_w» se saltaba esa vuelta y las cajas de lado a lado (la barra y el panel) no se dibujaban (D638) */
+		for (int bx = 0; bx < capa_w + BLOQ_L; bx += BLOQ_L) {
 			int tipo = 0;   /* 0 vacío, 1 mezcla, 2 opaco */
 			if (bx < capa_w) {
 				int bw = MIN(BLOQ_L, capa_w - bx), alg = 0, todo = 1;

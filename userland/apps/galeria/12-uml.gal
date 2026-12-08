@@ -1,0 +1,34 @@
+GAL1|uml|UML|GPL-3.0-or-later|SaguiOS-Extended (formas propias, GPL v3)|33
+I|clase|UML|Clase|class clase|1000|800|30,25,970,237|0|101
+I|clase-simple|UML|Clase (dos compartimentos)|class simple|1000|600|30,33,970,350|101|73
+I|clase-abstracta|UML|Clase abstracta|abstract class|1000|800|30,25,970,237|174|130
+I|interfaz|UML|Interfaz|interface interfaz|1000|600|30,33,970,416|304|73
+I|interfaz-circulo|UML|Interfaz (círculo)|interface lollipop|400|400|125,125,875,875|377|109
+I|enumeracion|UML|Enumeración|enumeration enum|1000|600|30,33,970,383|486|73
+I|actor|UML|Actor|actor stick figure usuario persona|500|1000|0,0,0,0|559|231
+I|caso-uso|UML|Caso de uso|use case caso uso|1000|560|130,214,870,785|790|117
+I|sistema|UML|Límite del sistema|system boundary|1000|1000|20,10,980,120|907|55
+I|paquete|UML|Paquete|package paquete|1000|800|30,187,970,975|962|92
+I|componente|UML|Componente|component componente|1000|700|240,57,960,942|1054|141
+I|nodo|UML|Nodo|node nodo 3d servidor|1000|850|30,247,790,964|1195|130
+I|artefacto|UML|Artefacto|artifact artefacto|800|1000|50,240,950,960|1325|92
+I|nota-uml|UML|Nota|note nota comentario|1000|700|40,57,780,971|1417|93
+I|estado|UML|Estado|state estado|1000|600|30,33,970,300|1510|175
+I|estado-simple|UML|Estado (simple)|state simple|1000|500|60,80,940,920|1685|147
+I|estado-inicial|UML|Estado inicial|initial state|400|400|60,60,940,940|1832|109
+I|estado-final|UML|Estado final|final state|400|400|60,60,940,940|1941|234
+I|decision-uml|UML|Decisión / fusión|decision merge|500|500|250,250,750,750|2175|47
+I|barra|UML|Barra de bifurcación|fork join bar bifurcacion|1000|100|60,60,940,940|2222|45
+I|objeto|UML|Objeto|object objeto|1000|500|30,60,970,940|2267|45
+I|linea-vida|UML|Línea de vida|lifeline linea de vida|1000|1400|30,14,970,142|2312|105
+I|activacion|UML|Barra de activación|activation focus|160|700|60,60,940,940|2417|43
+I|destruccion|UML|Destrucción|destroy x terminate|400|400|60,60,940,940|2460|50
+I|frame|UML|Marco de interacción|frame fragment combined|1000|800|20,10,300,162|2510|105
+I|borde|UML|Frontera (boundary)|boundary robustness|1000|800|440,312,840,687|2615|178
+I|control|UML|Control|control robustness|800|900|125,222,875,844|2793|162
+I|entidad|UML|Entidad|entity robustness|800|900|125,166,875,722|2955|147
+I|senal|UML|Envío de señal|signal send|1000|500|40,80,780,920|3102|54
+I|recepcion|UML|Recepción de señal|signal receive|1000|500|230,80,960,920|3156|55
+I|agregacion|UML|Rombo de agregación|aggregation diamond|300|160|60,60,940,940|3211|51
+I|composicion|UML|Rombo de composición|composition diamond|300|160|60,60,940,940|3262|45
+I|herencia|UML|Triángulo de herencia|generalization triangle|200|240|60,60,940,940|3307|43

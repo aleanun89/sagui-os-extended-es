@@ -802,8 +802,70 @@ static int accionar(dlg_t *d, int f, int *fim)
     return 0;
 }
 
+/* D540: los documentos recientes de la cuenta, para el menú Inicio. Cada vez que una persona abre o guarda un documento con el
+ * diálogo común, se anota «programa<TAB>ruta» en ~/.config/recientes (el último, al final; sin repetidos; los 60 últimos).
+ * El kernel lo lee al abrir el menú y lo enseña por programa (al pasar el ratón) y en el buscador. */
+extern char **__argv_inicial;   /* lo guarda inicio.asm */
+#define RECIENTES_ARQ  "/home/.config/recientes"
+#define RECIENTES_MAX  60
+static void reciente_anotar(const char *ruta)
+{
+    if (!ruta || ruta[0] != '/' || tam_texto(ruta) > 110) return;
+    char app[32] = "";
+    const char *a0 = __argv_inicial ? __argv_inicial[0] : NULL;
+    if (a0) {
+        const char *b = a0;
+        for (const char *q = a0; *q; q++) if (*q == '/') b = q + 1;
+        copia_texto(app, b, sizeof app);
+    }
+    if (!app[0]) return;
+    char nova[256];
+    int nn = formatar_texto(nova, sizeof nova, "%s\t%s\n", app, ruta);
+    char *b = aloca(8192 + 1);
+    if (!b) return;
+    int t = 0;
+    int fd = abrir(RECIENTES_ARQ, ABRIR_LER);
+    if (fd >= 0) {
+        int k;
+        while (t < 8192 && (k = ler(fd, b + t, 8192u - (unsigned)t)) > 0) t += k;
+        fechar(fd);
+    }
+    b[t] = 0;
+    /* líneas viejas sin la repetida; si hay más de las que caben, se pierden las primeras */
+    int nl = 0;
+    for (int i = 0; i < t; i++) if (b[i] == '\n') nl++;
+    int saltar = nl + 1 > RECIENTES_MAX ? nl + 1 - RECIENTES_MAX : 0;
+    criar_pasta("/home/.config");
+    fd = abrir(RECIENTES_ARQ, ABRIR_ESCREVER | ABRIR_CRIAR | ABRIR_TRUNCAR);
+    if (fd >= 0) {
+        const char *l = b;
+        while (*l) {
+            const char *e = l;
+            while (*e && *e != '\n') e++;
+            int len = (int)(e - l) + (*e ? 1 : 0);
+            bool igual = (int)(e - l) + 1 == nn && compara_texto_n(l, nova, (size_t)(nn - 1)) == 0;
+            if (saltar > 0) saltar--;
+            else if (!igual && len > 1) escrever_tudo(fd, l, (unsigned)len);
+            l = *e ? e + 1 : e;
+        }
+        escrever_tudo(fd, nova, (unsigned)nn);
+        fechar(fd);
+    }
+    libera(b);
+}
+
+static bool dialogo_arquivo_(int guardar, const char *titulo, const char *filtros, const char *inicial,
+                             char *saida, int max);
 static bool dialogo_arquivo(int guardar, const char *titulo, const char *filtros, const char *inicial,
                             char *saida, int max)
+{
+    bool ok = dialogo_arquivo_(guardar, titulo, filtros, inicial, saida, max);
+    if (ok) reciente_anotar(saida);
+    return ok;
+}
+
+static bool dialogo_arquivo_(int guardar, const char *titulo, const char *filtros, const char *inicial,
+                             char *saida, int max)
 {
     dlg_t *d = aloca_zerado(sizeof *d);
     if (!d) return false;

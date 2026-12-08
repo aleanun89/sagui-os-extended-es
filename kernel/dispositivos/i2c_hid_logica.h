@@ -268,6 +268,7 @@ static inline void ihid_modelo_painel(const ihid_ptp_t *p, painel_modelo_t *m)
     m->multidedo = true;
     m->largura = true;
     m->larg_palma = 1;   /* q.largura = 1 cuando todo lo que toca es «sin confianza» (la palma) */
+    m->clickpad = p->botao[0].ok;   /* D624: la franja del pulgar (el botón lo decide ihid_decodificar) */
 }
 
 /* El Feature del modo de entrada (sin el identificador): todo a 0 salvo el modo = 3 (y, si van en el
@@ -396,10 +397,14 @@ static inline int ihid_ptp_decodificar(const ihid_ptp_t *p, ihid_ptp_estado_t *e
     /* clickpad: al pulsar se decide qué botón es (dos dedos o la esquina inferior derecha = derecho)
      * y se mantiene hasta soltar */
     if (fis && !e->pulsado) {
+        /* D624: con el dedo más bajo (el pulgar que pulsa en la zona de los botones mientras el índice descansa
+         * arriba: su mitad decide; fuera de esa zona, dos dedos = derecho) */
         int32_t xm = p->xlmax - p->xlmin, ym = (p->ylmax - p->ylmin) * p->fator_y / 256;
-        if (dedos >= 2) e->botao_fis = PNL_DIR;
-        else if (prim >= 0 && e->c[prim].x > xm / 2 && e->c[prim].y > ym * 4 / 5) e->botao_fis = PNL_DIR;
-        else e->botao_fis = PNL_ESQ;
+        int baixo = prim;
+        for (int s = 0; s < IHID_CONTATOS; s++)
+            if (e->c[s].usado && e->c[s].ponta && e->c[s].confia && (baixo < 0 || e->c[s].y > e->c[baixo].y)) baixo = s;
+        e->botao_fis = baixo >= 0 ? pnl_botao_clickpad_xy(xm / 2 + 1, ym * 4 / 5 + 1, dedos, e->c[baixo].x, e->c[baixo].y)
+                                  : PNL_ESQ;
         e->pulsado = true;
     } else if (!fis) {
         e->pulsado = false;

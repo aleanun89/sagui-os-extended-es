@@ -1,0 +1,18 @@
+GAL1|mapas|Mapas mentales|GPL-3.0-or-later|SaguiOS-Extended (formas propias, GPL v3)|17
+I|central|Mapas mentales|Idea central|central idea main topic tema central|1000|640|120,156,880,843|0|117
+I|rama|Mapas mentales|Rama principal|branch rama topic|1000|400|100,100,900,900|117|147
+I|subrama|Mapas mentales|Subrama|subtopic subrama|1000|300|100,66,900,933|264|155
+I|nube-idea|Mapas mentales|Nube de ideas|cloud nube ideas|1000|640|130,234,880,921|419|214
+I|bombilla|Mapas mentales|Idea (bombilla)|idea light bulb bombilla|700|1000|142,120,857,560|633|514
+I|estrella-prioridad|Mapas mentales|Prioridad|priority star prioridad|1000|950|60,60,940,940|1147|114
+I|bandera|Mapas mentales|Bandera|flag bandera|800|1000|60,60,940,940|1261|155
+I|interrogacion|Mapas mentales|Pregunta|question mark pregunta|800|1000|60,60,940,940|1416|369
+I|exclamacion|Mapas mentales|Importante|exclamation important importante|800|1000|312,450,687,850|1785|204
+I|relacion|Mapas mentales|Relación (flecha curva)|relation arrow relacion|1000|500|60,60,940,940|1989|81
+I|resumen|Mapas mentales|Resumen (llave)|summary brace resumen|400|1000|60,60,940,940|2070|136
+I|limite|Mapas mentales|Límite|boundary limite|1000|700|80,57,920,942|2206|155
+I|nota-mapa|Mapas mentales|Nota adhesiva|sticky note nota|800|800|50,50,950,675|2361|98
+I|comprobado|Mapas mentales|Tarea hecha|task done check hecho|800|800|60,60,940,940|2459|159
+I|pendiente|Mapas mentales|Tarea pendiente|task pending pendiente|800|800|60,60,940,940|2618|119
+I|enlace|Mapas mentales|Enlace|link enlace hipervinculo|1000|500|60,60,940,940|2737|214
+I|flechas-bidireccionales|Mapas mentales|Conexión bidireccional|bidirectional connection|1000|300|60,60,940,940|2951|108

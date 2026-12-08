@@ -42,6 +42,8 @@
 #include "trava.h"
 #include "irq_rotas.h"
 #include "prazo.h"
+#include "giro.h"
+#include "bootinfo.h"
 
 /* Registros de operación (desplazamiento / 4) */
 #define USBCMD     0
@@ -508,6 +510,8 @@ void ehci_modo_assincrono(bool ligado)
             ehci_t *c = &ctls[i];
             uint32_t l = pci_le32(&c->pci, 0x3C) & 0xFF;   /* "interrupt line" que la BIOS dejó */
             c->irq = (l >= 1 && l < 16 && l != 2) ? (uint8_t)l : 0;
+            /* D614 (solo pruebas, --irq-prueba ehci-sin-irq): sin línea, como el EHCI del HP 745 G3 por UEFI. */
+            if (cabecalho_boot[CAB_IRQ_PRUEBA] & IRQ_PRUEBA_EHCI_SIN_IRQ) c->irq = 0;
             c->irq_usavel = c->irq != 0;
             c->esperas_sem_irq = 0;
             if (c->irq) {
@@ -530,14 +534,19 @@ static bool pode_dormir(void)
 
 bool ehci_pode_dormir(void) { return pode_dormir(); }
 
+static giro_t giro_ehci;   /* D614: sin IRQ, se duerme si el tic se atrasa (giro.h) */
+
 /* Una vuelta de espera: duerme hasta la IRQ del controlador (con el reloj como
- * red de seguridad, como mucho un tic) o, sin IRQ, sólo cede el turno. */
+ * red de seguridad, como mucho un tic) o, sin IRQ, cede el turno; D614: si el
+ * tic se atrasa, duerme hasta él (giro.h). */
 static void esperar_evento(ehci_t *c, bool por_irq)
 {
-    if (por_irq) {
-        bloquear(c);
-        processo_atual()->acordar_em = relogio_tiques() + 1;
+    if (!por_irq) {
+        giro_ceder(&giro_ehci, c);
+        return;
     }
+    bloquear(c);
+    processo_atual()->acordar_em = relogio_tiques() + 1;
     ceder();
     processo_atual()->acordar_em = 0;
 }

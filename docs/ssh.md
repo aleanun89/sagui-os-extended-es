@@ -127,7 +127,8 @@ ssh -L 5901:localhost:5900 -L 8080:localhost:80 root@192.168.1.50   # varios a l
   PC) y queda anotado. Con `redirigir=red-local` se permiten también las direcciones de la red
   local (las mismas de `solo_red_local`), siempre **escritas con números**: los nombres no se
   resuelven. Con `redirigir=no` no hay túneles. Hacia Internet, nunca.
-- **`ssh -R` no existe** (abrir puertos en SaguiOS que salgan por el PC): se rechaza.
+- **`ssh -R` hacia el `sshd` de SaguiOS no existe** (abrir puertos en SaguiOS que salgan por el PC): se rechaza. Lo contrario, el
+  cliente `ssh` de SaguiOS con `-R` hacia otra máquina, sí (D603, abajo).
 - Hasta **8 túneles a la vez por conexión** (cada conexión del visor es uno), además de los 4
   canales de sesión; el noveno se rechaza hasta que se cierre alguno. Cada túnel gasta 64 KB.
 - Cada túnel abierto (con su destino y de qué puerto del PC venía), rechazado (con el motivo)
@@ -188,6 +189,23 @@ y `-o BatchMode=yes` (no preguntar nada). Sin usuario, el de la cuenta de SaguiO
 `scp` copia **un archivo** cada vez (sin `-r`) usando `cat` en el otro lado: no necesita `scp`
 ni `sftp` en el servidor. Lo que se trae se escribe primero en `ARCHIVO.scp-parcial` y solo
 toma su nombre si la copia terminó bien.
+
+### Túneles del cliente: `-R`, `-L` y `-N` (D603)
+
+El `ssh` de SaguiOS también redirige puertos:
+
+```
+ssh -N -R 127.0.0.1:2222:127.0.0.1:22 usuario@servidor   # el servidor escucha en su 2222 y lo lleva al sshd de aquí
+ssh -N -L 7001:127.0.0.1:80 usuario@servidor             # el puerto 7001 de aquí llega al 80 de 127.0.0.1 del servidor
+ssh -N -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes -R ... usuario@servidor
+```
+
+- `-N`: sin sesión, solo los túneles; `-v` cuenta qué pasa; `-o UserKnownHostsFile=ARCHIVO` fija el archivo de claves de servidores.
+- `-L` solo atiende conexiones desde esta misma máquina. Con `-R`, el destino es siempre el pedido; cualquier otro canal que abra el servidor se rechaza.
+- `ServerAliveInterval` (segundos) manda «¿sigues ahí?»; sin respuesta tras `ServerAliveCountMax` avisos (3 de serie), corta. Con `ExitOnForwardFailure=yes`
+  termina con código 255 si el servidor no admite la redirección.
+- Hasta 8 túneles a la vez. Lo usa el servicio `tunel` («llamar a casa», solo imágenes de depuración): ver `docs/debug-ssh.md` y D603.
+- Las órdenes que ejecuta el `sshd` de SaguiOS convierten el texto de su salida (Latin-1 y UTF-8): para bajar o subir binarios por una orden, usar `base64` o `scp`/`sftp`.
 
 ### vim, less, htop, nano y mc desde el Terminal (D320)
 

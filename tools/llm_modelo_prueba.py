@@ -18,8 +18,22 @@ Con --mmproj genera en su lugar un proyector de imágenes sintético de LFM3-VL 
 (convolución 3x3 y atención alternas), embedding 64, 2 cabezas de 32 (1 de K/V), parches de 8,
 pesos en Q8_0 y los dos núcleos de parche en F16.
 
+Con --arq gemma3 o --arq qwen35 (D616) genera en su lugar un modelo sintético de esas
+arquitecturas (los modelos reales tampoco van a git):
+
+  - gemma3: 7 bloques de atención (5 de ventana de 8 posiciones, uno global y otro de ventana),
+    normas antes y después, QK-norm, GEGLU, embedding escalado y final_logit_softcapping;
+    embedding 128, FFN 256, 4 cabezas de 64 (1 de K/V), pesos en Q8_0 (como el real);
+    tokenizador SPM «llama» con puntuaciones, tokens de byte (y dos caracteres que solo
+    salen por ellos), los especiales de la plantilla y los «\n» definidos por el usuario;
+  - qwen35: 8 bloques, Gated DeltaNet salvo uno de cada cuatro (atención completa con la
+    puerta en attn_q y RoPE parcial de 16 de 64 dimensiones con secciones); embedding 256,
+    FFN 512, 4 cabezas de 64 (2 de K/V); DeltaNet con 4 cabezas de K y 8 de V (para el
+    reparto de cabezas) de 32; pesos en Q4_0 y embedding en Q8_0; tokenizador BPE con el
+    pretokenizador «qwen35» y los especiales de la plantilla (<think>, <tool_call>...).
+
 Sin numpy (solo la biblioteca estándar).
-Uso: python3 tools/llm_modelo_prueba.py SALIDA.gguf [--grande | --mmproj]"""
+Uso: python3 tools/llm_modelo_prueba.py SALIDA.gguf [--grande | --mmproj | --arq gemma3|qwen35]"""
 import random
 import re
 import struct
@@ -93,7 +107,13 @@ El modelo de lenguaje escribe texto en español y en portugués. La capital de F
 Los ordenadores viejos todavía sirven: tienen memoria, disco y teclado. Una prueba de tokens."""
 
 
-def entrenar_bpe(n_fusoes):
+ESPECIAIS_LFM3 = [("<|pad|>", 3), ("<|startoftext|>", 3), ("<|endoftext|>", 3), ("<|im_start|>", 3), ("<|im_end|>", 3),
+                  ("<think>", 4), ("</think>", 4)]
+ESPECIAIS_QWEN35 = [("<|endoftext|>", 3), ("<|im_start|>", 3), ("<|im_end|>", 3), ("<think>", 4), ("</think>", 4),
+                    ("<tool_call>", 4), ("</tool_call>", 4), ("<tool_response>", 4), ("</tool_response>", 4)]
+
+
+def entrenar_bpe(n_fusoes, especiais=None):
     bc = byte_cp()
     palavras = re.findall(r" ?\w+| ?[^\w\s]+|\s+", CORPUS)
     seqs = [[bc[b] for b in p.encode("utf-8")] for p in palavras]
@@ -126,14 +146,70 @@ def entrenar_bpe(n_fusoes):
         if a + b not in tokens:
             tokens.append(a + b)
     tipos = [1] * len(tokens)
-    especiais = [("<|pad|>", 3), ("<|startoftext|>", 3), ("<|endoftext|>", 3), ("<|im_start|>", 3), ("<|im_end|>", 3),
-                 ("<think>", 4), ("</think>", 4)]
     ids = {}
-    for t, tp in especiais:
+    for t, tp in especiais or ESPECIAIS_LFM3:
         ids[t] = len(tokens)
         tokens.append(t)
         tipos.append(tp)
     return tokens, tipos, ["%s %s" % p for p in fusoes], ids
+
+
+SPM_FORA = "¿ñ"   # caracteres que no entran en el vocabulario SPM: solo salen como tokens de byte
+
+
+def entrenar_spm(n_fusoes):
+    """Vocabulario SPM («llama», como Gemma 3) entrenado aquí: los especiales de la plantilla,
+    los «\n» definidos por el usuario, los 256 tokens de byte y piezas con «▁» por espacio,
+    con puntuaciones (las fusiones más tempranas, más altas)."""
+    texto_c = CORPUS.replace(" ", "\u2581")
+    seqs = [list(t) for t in re.split(r"(?=\u2581)|\n", texto_c) if t]
+    fusoes = []
+    for _ in range(n_fusoes):
+        pares = {}
+        for sq in seqs:
+            for a, b in zip(sq, sq[1:]):
+                if a not in SPM_FORA and b not in SPM_FORA:
+                    pares[(a, b)] = pares.get((a, b), 0) + 1
+        if not pares:
+            break
+        melhor = max(sorted(pares), key=lambda p: pares[p])
+        if pares[melhor] < 2:
+            break
+        fusoes.append(melhor[0] + melhor[1])
+        novas = []
+        for sq in seqs:
+            o, i = [], 0
+            while i < len(sq):
+                if i + 1 < len(sq) and (sq[i], sq[i + 1]) == melhor:
+                    o.append(sq[i] + sq[i + 1])
+                    i += 2
+                else:
+                    o.append(sq[i])
+                    i += 1
+            novas.append(o)
+        seqs = novas
+    tokens, tipos, pontos, ids = [], [], [], {}
+    for t, tp in [("<pad>", 3), ("<eos>", 3), ("<bos>", 3), ("<unk>", 3), ("<start_of_turn>", 3), ("<end_of_turn>", 3),
+                  ("\n", 4), ("\n\n", 4), ("\n\n\n", 4)]:
+        ids[t] = len(tokens)
+        tokens.append(t)
+        tipos.append(tp)
+        pontos.append(-1000.0)
+    for b in range(256):
+        tokens.append("<0x%02X>" % b)
+        tipos.append(6)
+        pontos.append(0.0)
+    base = sorted(set(texto_c.replace("\n", "")) - set(SPM_FORA))
+    for i, c in enumerate(base):
+        tokens.append(c)
+        tipos.append(1)
+        pontos.append(-1000.0 + i * 0.5 - len(base))
+    for i, f in enumerate(fusoes):
+        if f not in tokens:
+            tokens.append(f)
+            tipos.append(1)
+            pontos.append(-float(i))
+    return tokens, tipos, pontos, ids
 
 
 # ---------------------------------------------------------------- escritura GGUF
@@ -300,9 +376,129 @@ def gerar(saida, grande=False):
     print("%s: %d tensores, vocabulario %d, %d fusiones, %d bytes" % (saida, len(tens), V, len(fusoes), n))
 
 
+def gerar_gemma3(saida):
+    """Gemma 3 sintético (D616): la misma forma que gemma-3-270m-it, en pequeño."""
+    r = random.Random(SEMILLA + 616)
+    A = "gemma3"
+    N_CAM, E, F, H, D, KVH, JAN = 7, 128, 256, 4, 64, 1, 8
+    tokens, tipos, pontos, ids = entrenar_spm(260)
+    meta = [
+        kv("general.architecture", 8, A), kv("general.name", 8, "Gemma 3 sintetico de prueba"),
+        kv("general.file_type", 4, 7), kv("general.quantization_version", 4, 2),
+        kv(A + ".context_length", 4, 4096), kv(A + ".embedding_length", 4, E),
+        kv(A + ".block_count", 4, N_CAM), kv(A + ".feed_forward_length", 4, F),
+        kv(A + ".attention.head_count", 4, H), kv(A + ".attention.head_count_kv", 4, KVH),
+        kv(A + ".attention.layer_norm_rms_epsilon", 6, 1e-6),
+        kv(A + ".attention.key_length", 4, D), kv(A + ".attention.value_length", 4, D),
+        kv(A + ".rope.freq_base", 6, 1000000.0), kv(A + ".attention.sliding_window", 4, JAN),
+        kv(A + ".final_logit_softcapping", 6, 30.0),
+        kv("tokenizer.ggml.model", 8, "llama"), kv("tokenizer.ggml.pre", 8, "default"),
+        kv("tokenizer.ggml.tokens", 9, (8, tokens)), kv("tokenizer.ggml.scores", 9, (6, pontos)),
+        kv("tokenizer.ggml.token_type", 9, (5, tipos)),
+        kv("tokenizer.ggml.bos_token_id", 4, ids["<bos>"]), kv("tokenizer.ggml.eos_token_id", 4, ids["<eos>"]),
+        kv("tokenizer.ggml.unknown_token_id", 4, ids["<unk>"]), kv("tokenizer.ggml.padding_token_id", 4, ids["<pad>"]),
+        kv("tokenizer.ggml.add_bos_token", 7, True), kv("tokenizer.ggml.add_eos_token", 7, False),
+        kv("tokenizer.ggml.add_space_prefix", 7, False),
+    ]
+    V = len(tokens)
+    tens = [("output_norm.weight", [E], "F32", vetor(r, E)),
+            ("token_embd.weight", [E, V], "Q8_0", matriz(r, "Q8_0", E, V, 3.0))]
+    Q, KV = H * D, KVH * D
+    for i in range(N_CAM):
+        p = "blk.%d." % i
+        tens.append((p + "attn_norm.weight", [E], "F32", vetor(r, E)))
+        tens.append((p + "attn_q.weight", [E, Q], "Q8_0", matriz(r, "Q8_0", E, Q, 6.0)))
+        tens.append((p + "attn_k.weight", [E, KV], "Q8_0", matriz(r, "Q8_0", E, KV, 6.0)))
+        tens.append((p + "attn_v.weight", [E, KV], "Q8_0", matriz(r, "Q8_0", E, KV, 6.0)))
+        tens.append((p + "attn_output.weight", [Q, E], "Q8_0", matriz(r, "Q8_0", Q, E, 6.0)))
+        tens.append((p + "attn_q_norm.weight", [D], "F32", vetor(r, D)))
+        tens.append((p + "attn_k_norm.weight", [D], "F32", vetor(r, D)))
+        tens.append((p + "post_attention_norm.weight", [E], "F32", vetor(r, E, 2.0, 0.1)))
+        tens.append((p + "ffn_norm.weight", [E], "F32", vetor(r, E)))
+        tens.append((p + "ffn_gate.weight", [E, F], "Q8_0", matriz(r, "Q8_0", E, F, 6.0)))
+        tens.append((p + "ffn_up.weight", [E, F], "Q8_0", matriz(r, "Q8_0", E, F, 6.0)))
+        tens.append((p + "ffn_down.weight", [F, E], "Q8_0", matriz(r, "Q8_0", F, E, 6.0)))
+        tens.append((p + "post_ffw_norm.weight", [E], "F32", vetor(r, E, 2.0, 0.1)))
+    n = escrever_gguf(saida, meta, tens)
+    print("%s: gemma3 sintético, %d tensores, vocabulario %d, %d bytes" % (saida, len(tens), V, n))
+
+
+def gerar_qwen35(saida):
+    """Qwen3.5 sintético (D616): la misma forma que Qwen3.5-0.8B (sin la parte de visión), en pequeño."""
+    r = random.Random(SEMILLA + 6160)
+    A = "qwen35"
+    N_CAM, E, F, H, D, KVH, ROT = 8, 256, 512, 4, 64, 2, 16
+    LCONV, EST, HK, HV = 4, 32, 4, 8
+    INNER = HV * EST
+    CANAIS = 2 * HK * EST + INNER
+    tokens, tipos, fusoes, ids = entrenar_bpe(220, ESPECIAIS_QWEN35)
+    meta = [
+        kv("general.architecture", 8, A), kv("general.name", 8, "Qwen3.5 sintetico de prueba"),
+        kv("general.file_type", 4, 2), kv("general.quantization_version", 4, 2),
+        kv(A + ".block_count", 4, N_CAM), kv(A + ".context_length", 4, 4096),
+        kv(A + ".embedding_length", 4, E), kv(A + ".feed_forward_length", 4, F),
+        kv(A + ".attention.head_count", 4, H), kv(A + ".attention.head_count_kv", 4, KVH),
+        kv(A + ".rope.dimension_sections", 9, (5, [3, 3, 2, 0])), kv(A + ".rope.freq_base", 6, 10000000.0),
+        kv(A + ".attention.layer_norm_rms_epsilon", 6, 1e-6),
+        kv(A + ".attention.key_length", 4, D), kv(A + ".attention.value_length", 4, D),
+        kv(A + ".ssm.conv_kernel", 4, LCONV), kv(A + ".ssm.state_size", 4, EST),
+        kv(A + ".ssm.group_count", 4, HK), kv(A + ".ssm.time_step_rank", 4, HV),
+        kv(A + ".ssm.inner_size", 4, INNER), kv(A + ".full_attention_interval", 4, 4),
+        kv(A + ".rope.dimension_count", 4, ROT),
+        kv("tokenizer.ggml.model", 8, "gpt2"), kv("tokenizer.ggml.pre", 8, "qwen35"),
+        kv("tokenizer.ggml.tokens", 9, (8, tokens)), kv("tokenizer.ggml.token_type", 9, (5, tipos)),
+        kv("tokenizer.ggml.merges", 9, (8, fusoes)),
+        kv("tokenizer.ggml.eos_token_id", 4, ids["<|im_end|>"]),
+        kv("tokenizer.ggml.padding_token_id", 4, ids["<|endoftext|>"]),
+        kv("tokenizer.ggml.add_bos_token", 7, False),
+    ]
+    V = len(tokens)
+    tens = [("output_norm.weight", [E], "F32", vetor(r, E)),
+            ("token_embd.weight", [E, V], "Q8_0", matriz(r, "Q8_0", E, V, 4.0))]
+    for i in range(N_CAM):
+        p = "blk.%d." % i
+        tens.append((p + "attn_norm.weight", [E], "F32", vetor(r, E)))
+        tens.append((p + "post_attention_norm.weight", [E], "F32", vetor(r, E)))
+        if (i + 1) % 4:
+            tens.append((p + "attn_qkv.weight", [E, CANAIS], "Q4_0", matriz(r, "Q4_0", E, CANAIS, 2.0)))
+            tens.append((p + "attn_gate.weight", [E, INNER], "Q4_0", matriz(r, "Q4_0", E, INNER, 2.0)))
+            tens.append((p + "ssm_a", [HV], "F32", struct.pack("<%df" % HV, *[-r.uniform(0.2, 2.0) for _ in range(HV)])))
+            tens.append((p + "ssm_alpha.weight", [E, HV], "Q4_0", matriz(r, "Q4_0", E, HV, 2.0)))
+            tens.append((p + "ssm_beta.weight", [E, HV], "Q4_0", matriz(r, "Q4_0", E, HV, 2.0)))
+            tens.append((p + "ssm_conv1d.weight", [LCONV, CANAIS], "F32", vetor(r, LCONV * CANAIS, 0.0, 0.6)))
+            tens.append((p + "ssm_dt.bias", [HV], "F32", vetor(r, HV, 0.0, 1.0)))
+            tens.append((p + "ssm_norm.weight", [EST], "F32", vetor(r, EST)))
+            tens.append((p + "ssm_out.weight", [INNER, E], "Q4_0", matriz(r, "Q4_0", INNER, E, 2.0)))
+        else:
+            Q, KV = H * D, KVH * D
+            tens.append((p + "attn_q.weight", [E, 2 * Q], "Q4_0", matriz(r, "Q4_0", E, 2 * Q, 2.0)))
+            tens.append((p + "attn_k.weight", [E, KV], "Q4_0", matriz(r, "Q4_0", E, KV, 2.0)))
+            tens.append((p + "attn_v.weight", [E, KV], "Q4_0", matriz(r, "Q4_0", E, KV, 2.0)))
+            tens.append((p + "attn_output.weight", [Q, E], "Q4_0", matriz(r, "Q4_0", Q, E, 2.0)))
+            tens.append((p + "attn_q_norm.weight", [D], "F32", vetor(r, D)))
+            tens.append((p + "attn_k_norm.weight", [D], "F32", vetor(r, D)))
+        tens.append((p + "ffn_gate.weight", [E, F], "Q4_0", matriz(r, "Q4_0", E, F, 2.0)))
+        tens.append((p + "ffn_up.weight", [E, F], "Q4_0", matriz(r, "Q4_0", E, F, 2.0)))
+        tens.append((p + "ffn_down.weight", [F, E], "Q4_0", matriz(r, "Q4_0", F, E, 2.0)))
+    n = escrever_gguf(saida, meta, tens)
+    print("%s: qwen35 sintético, %d tensores, vocabulario %d, %d fusiones, %d bytes" % (saida, len(tens), V, len(fusoes), n))
+
+
 if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if a not in ("--grande", "--mmproj")]
-    if "--mmproj" in sys.argv[1:]:
+    args = sys.argv[1:]
+    arq = None
+    if "--arq" in args:
+        k = args.index("--arq")
+        arq = args[k + 1]
+        del args[k:k + 2]
+    args = [a for a in args if a not in ("--grande", "--mmproj")]
+    if arq == "gemma3":
+        gerar_gemma3(args[0] if args else "gemma3-sintetico.gguf")
+    elif arq == "qwen35":
+        gerar_qwen35(args[0] if args else "qwen35-sintetico.gguf")
+    elif arq not in (None, "lfm3"):
+        sys.exit("--arq: lfm3, gemma3 o qwen35")
+    elif "--mmproj" in sys.argv[1:]:
         gerar_mmproj(args[0] if args else "mmproj-sintetico.gguf")
     else:
         gerar(args[0] if args else "sintetico.gguf", "--grande" in sys.argv[1:])

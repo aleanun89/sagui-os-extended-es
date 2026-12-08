@@ -3527,6 +3527,23 @@ static int es_pot2(int n) { return n > 0 && (n & (n - 1)) == 0; }
 static int es_e2_v3;     /* D457: el estado se calcula para un dibujo v3 */
 static int es_neb_cpu;   /* D451: la niebla de este dibujo v2 va mezclada en el vértice (el driver no la tiene) */
 
+/* D638: con SAGUI_GL_DIAG=4, una línea en el registro del kernel ([GPU3D] v4 (libsgl): …) cada vez que cambia lo que
+ * le falta al driver para un dibujo (los bits G3D_CAP_* que no anuncia, o las unidades): dice por qué un programa va
+ * por software teniendo GPU. */
+static void es_diag_falta(uint32_t falta, int unidades)
+{
+    static uint32_t ult_falta = 0xFFFFFFFFu;
+    static int ult_un = -1;
+    if (!(gpu_diag & 4) || (falta == ult_falta && unidades == ult_un)) return;
+    ult_falta = falta; ult_un = unidades;
+    char t[80] = "ES 1.1 a software: faltan capacidades 0x00000000, unidades 0";
+    int n = 0;
+    while (t[n]) n++;
+    for (int i = 0; i < 8; i++) t[n - 12 - 8 + i] = "0123456789abcdef"[(falta >> (28 - 4 * i)) & 15u];
+    t[n - 1] = (char)('0' + (unidades > 9 ? 9 : unidades));
+    gpu_chamar(GPU3D_OP_V4_INFORME, 3, (unsigned)n, 0, t);
+}
+
 /* El estado de este dibujo en gpu3d v2 (sin los huecos de textura). 0: no cabe en lo anunciado. */
 static int es_estado2(gpu3d_estado2_t *e)
 {
@@ -3575,7 +3592,7 @@ static int es_estado2(gpu3d_estado2_t *e)
     if (C->fog && !es_neb_cpu)
         e->cor_neblina = ((uint32_t)es_byte(C->fog_cor[0] / 255.0f) << 16) | ((uint32_t)es_byte(C->fog_cor[1] / 255.0f) << 8) | (uint32_t)es_byte(C->fog_cor[2] / 255.0f);
     e->unidades = (unsigned char)EN;
-    if ((uint32_t)EN > C->gpu_unid) return 0;
+    if ((uint32_t)EN > C->gpu_unid) { es_diag_falta(0, EN); return 0; }
     for (int i = 0; i < EN; i++) {
         const es_unid_t *x = &EU[i];
         gpu3d_unidade_t *u = &e->u[i];
@@ -3611,6 +3628,7 @@ static int es_estado2(gpu3d_estado2_t *e)
             if (!mat_e_identidade(tm) && !(es_e2_v3 && afin)) falta |= G3D_CAP_TEX_PROJ;
         }
     }
+    if ((b & G3D_CAP_V2) && (falta & ~b)) es_diag_falta(falta & ~b, EN);
     return (b & G3D_CAP_V2) && !(falta & ~b);
 }
 

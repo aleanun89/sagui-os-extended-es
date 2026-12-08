@@ -316,6 +316,18 @@ def sujar_cola(img, ini, qtd, gb):
             pos += 512 * 1024
 
 
+def tablas_enteras(esc):
+    """La línea «tablas de inodos nuevas: N MB escritos <= M MB»: se escribió todo lo que tocaba (N >= M) y no es poco.
+    Antes se pedía N >= 25 fijo, pero M depende de cuánto crece /home, y eso del tamaño de la raíz de la imagen."""
+    if not esc:
+        return False
+    m = re.search(r"(\d+) MB escritos <= (\d+) MB", esc.group(0))
+    if m:
+        return int(m.group(1)) >= int(m.group(2)) >= 16
+    # Sin «<= M» (disco sin TRIM: «N MB escritos (siempre, sin fiarse ...)»): se escribe todo lo que hay.
+    return int(esc.group(1)) >= 16 and "sin fiarse" in esc.group(0)
+
+
 def parte_f():
     """F (D388, ampliación del 2026-11-19): ampliar /home sobre un disco con restos de otro sistema detrás. Las
     tablas de inodos de los grupos nuevos tienen que quedar a cero: e2fsck -fn limpio (antes, con basura en ellas,
@@ -334,7 +346,7 @@ def parte_f():
         verificar("100 %" in out, f"F: ampliar /home termina ({out[-300:]!r})")
         s = m.serial()
         esc = re.search(r"tablas de inodos nuevas: (\d+) MB escritos[^\n]*", s)
-        verificar(esc and int(esc.group(1)) >= 25,
+        verificar(tablas_enteras(esc),
                   f"F: las tablas de inodos de los grupos nuevos se escriben enteras, sin fiarse de lo leído ({esc.group(0) if esc else 'sin línea de redimensao'})")
         apagar(m)
     n_home = particao(img, "SAGUI-DATOS")
@@ -370,7 +382,7 @@ def parte_g():
         out = m.comando("particiones ampliar hdb1 -s", 300)
         s = m.serial()
         esc = re.search(r"tablas de inodos nuevas: (\d+) MB escritos[^\n]*", s)
-        verificar(esc and int(esc.group(1)) >= 25,
+        verificar(tablas_enteras(esc),
                   f"G: AHCI sin TRIM: las tablas de inodos nuevas se escriben enteras ({esc.group(0) if esc else out[-300:]})")
         apagar(m)
     p = extrair_particao(img, 2048, 2047)

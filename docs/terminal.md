@@ -44,6 +44,9 @@ Con `TERM` (Terminal y SSH), sagsh guarda cada línea en `/home/.sagsh_historial
 
 ## Aplicaciones de pantalla completa: vim, less, htop, nano, mc (D320)
 
+*(D627)* **Vim** (`/apps/bin/vim`) corre ya dentro de SaguiOS, en el Terminal y por el sshd; para eso la terminal virtual guarda su tamaño
+(`SIS_TV_TAMANHO`: `ioctl(TIOCGWINSZ)` y `SIGWINCH` al redimensionar) y `termios` elige el modo línea o bruto con `ICANON`. Ver `docs/vim.md`.
+
 El emulador del Terminal vive en `userland/programas/terminal_vt.h` (lógica pura, probada en el PC con
 `tests/terminal_vt_unidad.c`) y entiende un subconjunto de xterm/VT220 suficiente para las aplicaciones de pantalla
 completa que se usan por `ssh` (D317). El emulador de la consola del kernel (`kernel/dispositivos/terminal_grafico.c`) es

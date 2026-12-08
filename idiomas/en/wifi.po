@@ -8,200 +8,243 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: userland/programas/wifi.c:233
+#: userland/programas/wifi.c:266
 msgid "AVISO: este pincho es experimental: el driver se escribió sin tener el dispositivo y no se ha probado en hardware (D409).\n"
 msgstr "WARNING: this adapter is experimental: the driver was written without having the device and has not been tested on hardware (D409).\n"
 
-#: userland/programas/wifi.c:346
+#: userland/programas/wifi.c:384
 msgid "wifi: la clave WEP tiene 5 o 13 caracteres, o 10 o 26 cifras hexadecimales\n"
 msgstr "wifi: the WEP key has 5 or 13 characters, or 10 or 26 hex digits\n"
 
-#: userland/programas/wifi.c:350
+#: userland/programas/wifi.c:388
 #, c-format
 msgid "AVISO: %s usa WEP, que no protege nada: cualquiera cerca puede leer y falsificar el tráfico. Cámbialo a WPA2-AES o WPA3.\n"
 msgstr "WARNING: %s uses WEP, which protects nothing: anyone nearby can read and forge the traffic. Switch to WPA2-AES or WPA3.\n"
 
-#: userland/programas/wifi.c:356
+#: userland/programas/wifi.c:394
 msgid "wifi: la clave de WPA/WPA2 tiene de 8 a 63 caracteres ASCII\n"
 msgstr "wifi: the WPA/WPA2 key has 8 to 63 ASCII characters\n"
 
-#: userland/programas/wifi.c:360
+#: userland/programas/wifi.c:398
 #, c-format
 msgid "AVISO: %s usa TKIP, que está obsoleto. Mejor WPA2-AES o WPA3.\n"
 msgstr "WARNING: %s uses TKIP, which is obsolete. Prefer WPA2-AES or WPA3.\n"
 
-#: userland/programas/wifi.c:363
+#: userland/programas/wifi.c:401
 msgid "wifi: la contraseña de WPA3 tiene de 1 a 128 caracteres\n"
 msgstr "wifi: the WPA3 password has 1 to 128 characters\n"
 
-#: userland/programas/wifi_ventana.h:94 userland/programas/wifi_ventana.h:230
+#: userland/programas/wifi.c:509
+msgid "solo con el adaptador"
+msgstr "only with the adapter"
+
+#: userland/programas/wifi.c:616
+msgid "Wi-Fi: no hay ningún adaptador\n"
+msgstr "Wi-Fi: there is no adapter\n"
+
+#: userland/programas/wifi.c:617
+msgid "Interfaz  Adaptador                               MAC                Prioridad  Estado\n"
+msgstr "Interface Adapter                                 MAC                Priority   State\n"
+
+#: userland/programas/wifi.c:620
+msgid "conectado a"
+msgstr "connected to"
+
+#: userland/programas/wifi.c:621
+msgid "buscando redes"
+msgstr "scanning for networks"
+
+#: userland/programas/wifi.c:624
+msgid " [principal]"
+msgstr " [main]"
+
+#: userland/programas/wifi.c:635
+msgid "wifi: esa red no está recordada\n"
+msgstr "wifi: that network is not remembered\n"
+
+#: userland/programas/wifi.c:648
+#, c-format
+msgid "wifi: no hay el adaptador %s (wifi adaptadores)\n"
+msgstr "wifi: there is no adapter %s (wifi adaptadores)\n"
+
+#: userland/programas/wifi.c:655
+#, c-format
+msgid "%s: solo con %s (%02x:%02x:%02x:%02x:%02x:%02x)\n"
+msgstr "%s: only with %s (%02x:%02x:%02x:%02x:%02x:%02x)\n"
+
+#: userland/programas/wifi.c:656
+#, c-format
+msgid "%s: vale para cualquier adaptador\n"
+msgstr "%s: valid for any adapter\n"
+
+#: userland/programas/wifi_ventana.h:120 userland/programas/wifi_ventana.h:263
 msgid "Buscar de nuevo"
 msgstr "Scan again"
 
-#: userland/programas/wifi_ventana.h:95 userland/programas/wifi_ventana.h:98
+#: userland/programas/wifi_ventana.h:121 userland/programas/wifi_ventana.h:124
 msgid "Conectar"
 msgstr "Connect"
 
-#: userland/programas/wifi_ventana.h:96
+#: userland/programas/wifi_ventana.h:122
 msgid "Desconectar"
 msgstr "Disconnect"
 
-#: userland/programas/wifi_ventana.h:97
+#: userland/programas/wifi_ventana.h:123
 msgid "Olvidar"
 msgstr "Forget"
 
-#: userland/programas/wifi_ventana.h:98
+#: userland/programas/wifi_ventana.h:124
 msgid "Cancelar"
 msgstr "Cancel"
 
-#: userland/programas/wifi_ventana.h:188
+#: userland/programas/wifi_ventana.h:220
 msgid "conectada"
 msgstr "connected"
 
-#: userland/programas/wifi_ventana.h:188
+#: userland/programas/wifi_ventana.h:220
 msgid "recordada, fuera de alcance"
 msgstr "remembered, out of range"
 
-#: userland/programas/wifi_ventana.h:188
+#: userland/programas/wifi_ventana.h:220
 msgid "recordada"
 msgstr "remembered"
 
-#: userland/programas/wifi_ventana.h:199
+#: userland/programas/wifi_ventana.h:231
 msgid "sin adaptador"
 msgstr "no adapter"
 
-#: userland/programas/wifi_ventana.h:201
+#: userland/programas/wifi_ventana.h:233
 msgid "iniciando el adaptador..."
 msgstr "starting the adapter..."
 
-#: userland/programas/wifi_ventana.h:202
+#: userland/programas/wifi_ventana.h:234
 msgid "sin conectar"
 msgstr "not connected"
 
-#: userland/programas/wifi_ventana.h:203
+#: userland/programas/wifi_ventana.h:235
 msgid "conectando..."
 msgstr "connecting..."
 
-#: userland/programas/wifi_ventana.h:204
+#: userland/programas/wifi_ventana.h:236
 msgid "conectado"
 msgstr "connected"
 
-#: userland/programas/wifi_ventana.h:205
+#: userland/programas/wifi_ventana.h:237
 msgid "falta el firmware"
 msgstr "firmware missing"
 
-#: userland/programas/wifi_ventana.h:207
+#: userland/programas/wifi_ventana.h:239
 msgid "error"
 msgstr "error"
 
-#: userland/programas/wifi_ventana.h:223
+#: userland/programas/wifi_ventana.h:255
 msgid "Wi-Fi: no hay ningún adaptador (el pincho Realtek RTL8188EU)."
 msgstr "Wi-Fi: there is no adapter (the Realtek RTL8188EU dongle)."
 
-#: userland/programas/wifi_ventana.h:226
+#: userland/programas/wifi_ventana.h:258
 #, c-format
 msgid "Wi-Fi: conectado a %s (%u %%)"
 msgstr "Wi-Fi: connected to %s (%u %%)"
 
-#: userland/programas/wifi_ventana.h:227
+#: userland/programas/wifi_ventana.h:259 userland/programas/wifi_ventana.h:260
 #, c-format
 msgid "Wi-Fi: %s"
 msgstr "Wi-Fi: %s"
 
-#: userland/programas/wifi_ventana.h:230
+#: userland/programas/wifi_ventana.h:263
 msgid "Buscando..."
 msgstr "Scanning..."
 
-#: userland/programas/wifi_ventana.h:237
+#: userland/programas/wifi_ventana.h:278
 msgid "Buscando redes..."
 msgstr "Scanning for networks..."
 
-#: userland/programas/wifi_ventana.h:237
+#: userland/programas/wifi_ventana.h:278
 msgid "No se ve ninguna red. Pulsa «Buscar de nuevo»."
 msgstr "No network in sight. Click \"Scan again\"."
 
-#: userland/programas/wifi_ventana.h:239
+#: userland/programas/wifi_ventana.h:280
 #, c-format
 msgid "Contraseña de «%s»:"
 msgstr "Password for \"%s\":"
 
-#: userland/programas/wifi_ventana.h:245
+#: userland/programas/wifi_ventana.h:286
 msgid "Mostrar la contraseña"
 msgstr "Show password"
 
-#: userland/programas/wifi_ventana.h:257
+#: userland/programas/wifi_ventana.h:298
 msgid "Elige una red y pulsa «Conectar» (o doble clic)."
 msgstr "Pick a network and click \"Connect\" (or double-click)."
 
-#: userland/programas/wifi_ventana.h:258
+#: userland/programas/wifi_ventana.h:299
 msgid "Conectar y desconectar no necesita ser administrador."
 msgstr "Connecting and disconnecting does not need an administrator."
 
-#: userland/programas/wifi_ventana.h:269
+#: userland/programas/wifi_ventana.h:310
 msgid "Solo la sesión local o root pueden conectar o desconectar el Wi-Fi."
 msgstr "Only the local session or root can connect or disconnect Wi-Fi."
 
-#: userland/programas/wifi_ventana.h:270
+#: userland/programas/wifi_ventana.h:311
 msgid "No hay adaptador Wi-Fi."
 msgstr "There is no Wi-Fi adapter."
 
-#: userland/programas/wifi_ventana.h:271
+#: userland/programas/wifi_ventana.h:312
 #, c-format
 msgid "No se pudo: %s"
 msgstr "Could not: %s"
 
-#: userland/programas/wifi_ventana.h:283
+#: userland/programas/wifi_ventana.h:324
 msgid "La clave de WPA/WPA2 tiene de 8 a 63 caracteres."
 msgstr "The WPA/WPA2 key has 8 to 63 characters."
 
-#: userland/programas/wifi_ventana.h:302
+#: userland/programas/wifi_ventana.h:343
 #, c-format
 msgid "Conectando a %s..."
 msgstr "Connecting to %s..."
 
-#: userland/programas/wifi_ventana.h:309
+#: userland/programas/wifi_ventana.h:350
 msgid "Elige primero una red de la lista."
 msgstr "Pick a network from the list first."
 
-#: userland/programas/wifi_ventana.h:311
+#: userland/programas/wifi_ventana.h:352
 msgid "Ya estás conectado a esa red."
 msgstr "You are already connected to that network."
 
-#: userland/programas/wifi_ventana.h:312
+#: userland/programas/wifi_ventana.h:353
 msgid "Esa red no se puede usar (Enterprise u otra no admitida)."
 msgstr "That network cannot be used (Enterprise or unsupported)."
 
-#: userland/programas/wifi_ventana.h:329
+#: userland/programas/wifi_ventana.h:370
 msgid "Escribe la contraseña."
 msgstr "Type the password."
 
-#: userland/programas/wifi_ventana.h:356
+#: userland/programas/wifi_ventana.h:400
 #, c-format
 msgid "Conectado a %s."
 msgstr "Connected to %s."
 
-#: userland/programas/wifi_ventana.h:363
+#: userland/programas/wifi_ventana.h:407
 #, c-format
 msgid "No se pudo conectar: %s"
 msgstr "Could not connect: %s"
 
-#: userland/programas/wifi_ventana.h:367
+#: userland/programas/wifi_ventana.h:411
 msgid "No se pudo conectar: tiempo agotado."
 msgstr "Could not connect: timed out."
 
-#: userland/programas/wifi_ventana.h:381 userland/programas/wifi_ventana.h:417
+#: userland/programas/wifi_ventana.h:425 userland/programas/wifi_ventana.h:475
 msgid "Redes Wi-Fi"
 msgstr "Wi-Fi networks"
 
-#: userland/programas/wifi_ventana.h:410
+#: userland/programas/wifi_ventana.h:468
 msgid "Desconectado."
 msgstr "Disconnected."
 
-#: userland/programas/wifi_ventana.h:417
+#: userland/programas/wifi_ventana.h:475
 msgid "¿Olvidar esta red? Habrá que escribir la contraseña otra vez."
 msgstr "Forget this network? You will have to type the password again."
 
-#: userland/programas/wifi_ventana.h:423
+#: userland/programas/wifi_ventana.h:481
 msgid "Esa red no está entre las recordadas."
 msgstr "That network is not among the remembered ones."
 

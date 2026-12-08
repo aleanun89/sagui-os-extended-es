@@ -1,0 +1,33 @@
+GAL1|plano|Planos de planta|GPL-3.0-or-later|SaguiOS-Extended (formas propias, GPL v3)|32
+I|muro|Plano|Muro|wall muro pared|1000|100|60,60,940,940|0|51
+I|muro-hueco|Plano|Muro con hueco|wall gap|1000|100|60,60,940,940|51|104
+I|puerta|Plano|Puerta|door puerta|1000|1000|60,60,940,940|155|85
+I|puerta-doble|Plano|Puerta doble|double door|1600|800|60,60,940,940|240|101
+I|puerta-corredera|Plano|Puerta corredera|sliding door|1000|200|60,60,940,940|341|144
+I|ventana|Plano|Ventana|window ventana|1000|160|60,60,940,940|485|77
+I|ventana-doble|Plano|Ventana doble|double window|1000|160|60,60,940,940|562|104
+I|cama-individual|Plano|Cama individual|single bed cama|500|1000|60,60,940,940|666|328
+I|cama-doble|Plano|Cama doble|double bed cama matrimonio|800|1000|60,60,940,940|994|490
+I|mesa|Plano|Mesa rectangular|table mesa|1000|560|60,60,940,940|1484|144
+I|mesa-redonda|Plano|Mesa redonda|round table mesa redonda|1000|1000|60,60,940,940|1628|126
+I|silla|Plano|Silla|chair silla|600|600|60,60,940,940|1754|311
+I|sofa|Plano|Sofá|sofa couch|1000|450|60,60,940,940|2065|469
+I|sillon|Plano|Sillón|armchair sillon|500|500|60,60,940,940|2534|459
+I|inodoro|Plano|Inodoro|toilet wc inodoro|450|700|60,60,940,940|2993|401
+I|lavabo|Plano|Lavabo|sink basin lavabo|700|500|60,60,940,940|3394|395
+I|banera|Plano|Bañera|bathtub banera bañera|1000|500|60,60,940,940|3789|441
+I|ducha|Plano|Ducha|shower ducha|700|700|60,60,940,940|4230|211
+I|cocina|Plano|Cocina (fogones)|stove cooker cocina|700|700|60,60,940,940|4441|652
+I|nevera|Plano|Nevera|fridge refrigerator nevera|600|700|60,60,940,940|5093|224
+I|fregadero|Plano|Fregadero|kitchen sink fregadero|1000|560|60,60,940,940|5317|466
+I|escalera|Plano|Escalera|stairs escalera|700|1000|60,60,940,940|5783|364
+I|armario|Plano|Armario|wardrobe closet armario|1000|400|60,60,940,940|6147|140
+I|television|Plano|Televisión|tv television|1000|300|60,60,940,940|6287|108
+I|planta|Plano|Planta|plant planta maceta|600|600|60,60,940,940|6395|294
+I|columna|Plano|Columna|column pilar|300|300|60,60,940,940|6689|49
+I|alfombra|Plano|Alfombra|rug carpet alfombra|1000|700|60,60,940,940|6738|295
+I|escritorio|Plano|Escritorio|desk escritorio|1000|500|60,60,940,940|7033|256
+I|lavadora|Plano|Lavadora|washing machine lavadora|600|650|60,60,940,940|7289|422
+I|chimenea|Plano|Chimenea|fireplace chimenea|1000|400|60,60,940,940|7711|108
+I|cotas|Plano|Cota|dimension cota medida|1000|160|60,60,940,940|7819|155
+I|norte|Plano|Indicador del norte|north arrow norte brujula|600|800|60,60,940,940|7974|76

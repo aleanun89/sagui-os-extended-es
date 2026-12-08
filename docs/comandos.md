@@ -105,6 +105,7 @@ Todos con `--help` y entrada en `ayuda`. Los marcados con (PC) tienen la lógica
 | `base64` (PC), `md5sum`, `sha1sum` (PC) | `base64 -d -i -w`; `-c` en los resúmenes | |
 | `file` (PC), `realpath`, `mktemp`, `truncate` | `file -b`; `realpath -e`; `mktemp -d -u -p`; `truncate -s [+-]N[KMG] -c` | no hay enlaces: `ln`/`readlink` no existen |
 | `expr` (PC), `bc` (PC), `cal` (PC) | `bc -l -s -e` (punto fijo, 6 decimales); `cal [-s] [[MES] AÑO]` (semana desde el lunes) | |
+| `coruja` (`/apps/bin`, D626) | `coruja` (consola), `coruja archivo.sce`, `coruja -e ORDEN`, `coruja -g` (ventana); sintaxis cercana a Scilab con matrices, complejos, `fsolve`, `intg`, `ode`, `plot` y `xs2png` | `docs/coruja.md`; la calculadora de verdad, frente a `bc` (punto fijo) |
 | `id`, `nproc`, `lscpu`, `lspci`, `dmesg` | `lspci -n -v`; `dmesg -n N [texto]` | `lsusb` es alias de `usb` |
 | `time`, `timeout`, `watch`, `top` | `timeout [-k] DURACIÓN` (124 al agotarse); `watch -n -t -c`; `top -d -n -b -o` | solo programas; los internos del shell no se pueden lanzar así |
 
@@ -136,15 +137,17 @@ a la **principal** (la de la ruta por defecto), como antes con una sola tarjeta.
 sola), como antes. En Configuración, **Red > Interfaces** lista todas y permite renovar el DHCP,
 activar/desactivar y cambiar la prioridad («Preferir esta», «-», «+»).
 
-## 6. `mount` y `montar` con XFS (D446)
+## 6. `mount` y `montar` con XFS (D446, D623)
 
-- `mount [-t xfs] <disp> <carpeta>`: un XFS de Linux (v4 o v5) se reconoce solo (`auto`) y se monta **siempre en solo
-  lectura**; con `-o rw` se monta igual en solo lectura y se avisa. `mount` sin argumentos lo lista como
-  `tipo xfs (solo lectura, N MB libres de M MB)`.
+- `mount [-t xfs] <disp> <carpeta>`: un XFS de Linux (v4 o v5) se reconoce solo (`auto`) y se monta en **solo
+  lectura**. Con `-o rw` (D623) se monta para escribir si es v5 sin reflink, rmapbt ni cuotas (`mkfs.xfs -m
+  reflink=0,rmapbt=0`); si no, en solo lectura y `mount` dice por qué. `mount` sin argumentos lo lista como
+  `tipo xfs (solo lectura, ...)` o `tipo xfs (lectura y escritura, ...)`.
 - Un XFS que no se puede leer (funciones incompatibles desconocidas, `needsrepair`...) no se monta: `mount` dice el
   motivo (`mount: hdb4: XFS: funciones desconocidas 0x80000000`), y `discos` e `infopc` lo muestran como formato.
-- Con el diario sucio (apagado incorrecto) se monta igual, con un aviso: lo último escrito puede no verse.
-- Escribir, crear, borrar o renombrar dentro da «solo lectura» (`ERRO_SO_LEITURA`, el EROFS de SaguiOS).
+- Con el diario sucio (apagado incorrecto) se reproduce el diario al montar (D623): en el disco con `-o rw`, en memoria
+  sin él. Si no se puede, se monta en solo lectura con un aviso: lo último escrito puede no verse.
+- En solo lectura, escribir, crear, borrar o renombrar dentro da «solo lectura» (`ERRO_SO_LEITURA`, el EROFS de SaguiOS).
 - `montar` (la forma antigua, en `/usb`) dice «Pendrive montado en /usb (xfs, solo lectura)».
 - Los enlaces simbólicos con destino relativo se siguen; uno con destino absoluto o roto se lee como un fichero con el
   destino de texto. Detalles en `docs/xfs.md`.

@@ -89,10 +89,10 @@ int ia_catalogo_ler(const char *caminho, ia_modelo_cat_t *v, int max)
         char *prox = fim ? fim + 1 : NULL;
         recortar(l);
         if (l[0] && l[0] != '#') {
-            /* id | nombre | fichero | bytes | sha256 | url | ram_mb | extra | nota */
-            char *c[9] = { 0 };
+            /* id | nombre | fichero | bytes | sha256 | url | ram_mb | extra | nota | licencia | términos (D616) */
+            char *c[11] = { 0 };
             int nc = 0;
-            for (char *p = l; nc < 9;) {
+            for (char *p = l; nc < 11;) {
                 c[nc++] = p;
                 char *b = acha_char(p, '|');
                 if (!b) break;
@@ -113,6 +113,10 @@ int ia_catalogo_ler(const char *caminho, ia_modelo_cat_t *v, int max)
                 m->ram_mb = (unsigned)texto_para_int(c[6]);
                 if (nc > 7) copia_texto(m->extra, c[7], sizeof m->extra);
                 if (nc > 8) copia_texto(m->nota, c[8], sizeof m->nota);
+                if (nc > 9) copia_texto(m->licenca, c[9], sizeof m->licenca);
+                if (nc > 10) copia_texto(m->termos, c[10], sizeof m->termos);
+                /* unos términos que no son una URL no se pueden enseñar: la línea no vale */
+                if (m->termos[0] && !comeca_com(m->termos, "https://")) ok = false;
                 if (ok && m->id[0] && nome_ok(m->ficheiro) && (comeca_com(m->url, "https://") || comeca_com(m->url, "http://")))
                     q++;
             }

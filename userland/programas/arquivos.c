@@ -4153,6 +4153,62 @@ static void soltar_em(const char *dest, bool mover)
     desenhar_rodape(msg);
 }
 
+/* D590: arrastrar y soltar entre ventanas. Origen: al salir del contenido con el botón pulsado, los elementos marcados
+ * viajan como rutas (text/uri-list). Destino: lo que llega se copia a la carpeta bajo el puntero. */
+static char arr_dados[ARR_MAX_DATOS + 1];
+
+static bool arrastre_externo(void)
+{
+    int n = 0, k = 0;
+    for (int i = 0; i < lista.qtd; i++) {
+        if (!marcados[i] || tipos[i] == TIPO_GRUPO) continue;
+        char c[200];
+        caminho_de(i, c, sizeof c);
+        int l = (int)tam_texto(c);
+        if (c[0] != '/' || k + l + 1 > ARR_MAX_DATOS) continue;
+        for (int q = 0; q < l; q++) arr_dados[k++] = c[q];
+        arr_dados[k++] = '\n';
+        n++;
+    }
+    if (!n || arrastre_iniciar(j->id, ARR_TIPO_URIS, arr_dados, k) != 0) return false;
+    registrar("arquivos: arrastre externo empezado (%d itens)", n);
+    return true;
+}
+
+static void arrastre_soltar(const evento_t *e)
+{
+    if (e->tecla != ARRF_SOLTAR || e->cliques != ARR_TIPO_URIS) return;
+    if (arrastre_datos(j->id, arr_dados, sizeof arr_dados) <= 0) return;
+    int k = painel_em(e->x, e->y);
+    if (k < 0) k = ativo;
+    char d[160];
+    painel_t *ant = P;
+    P = &paineis[k];
+    copia_texto(d, pasta, sizeof d);
+    if (compara_texto(pasta, INICIO_RUTA) == 0 || em_busca) d[0] = 0;
+    else if (dentro_lista(e->x, e->y)) {
+        int i = item_de_ponto(e->x, e->y);
+        if (i >= 0 && tipos[i] == TIPO_PASTA) caminho_de(i, d, sizeof d);
+    }
+    P = ant;
+    if (!destino_valido(d)) { desenhar_rodape(_("Aquí no se pueden soltar archivos")); return; }
+    static char tab[64][200];
+    const char *origens[64];
+    int total = 0, pos = 0;
+    while (total < 64 && arrastre_ruta(arr_dados, &pos, tab[total], sizeof tab[0])) { origens[total] = tab[total]; total++; }
+    int n = total ? transferir(total, origens, d, false) : 0;
+    registrar("arquivos: arrastre recibido: %d de %d itens copiados a %s", n, total, d);
+    int act = ativo;
+    for (int q = 0; q < n_paineis; q++) {
+        usar_painel(q);
+        if (compara_texto(pasta, d) == 0) { git_atualizar(true); carregar(); }
+    }
+    usar_painel(act);
+    char msg[160];
+    formatar_texto(msg, sizeof msg, _("%d elementos copiados a %s"), n, d);
+    desenhar_rodape(msg);
+}
+
 static void dnd_soltar(bool mover)
 {
     int t = dnd.tipo;
@@ -4372,6 +4428,7 @@ int principal(int argc, char **argv)
     ler_etiquetas();
     j = jan_abrir(_("Archivos"), LARG_INICIO, ALT_INICIO);
     tema_ao_mudar(repintar_tema);   /* D428 */
+    arrastre_destino(1u << ARR_TIPO_URIS);   /* D590 */
     if (!j) return 1;
     jan_estilo(j, JAN_REDIMENSIONAVEL, 420, 260);
     /* La carpeta de arranque es el primer paso del historial (el botón "Atrás"). */
@@ -4415,6 +4472,7 @@ int principal(int argc, char **argv)
         int c;
         while (recolher(&c) > 0) ;   /* programas abertos desde acá que ya terminaron */
         if (e.tipo == EV_FECHAR) break;
+        if (e.tipo == EV_ARRASTRE) { arrastre_soltar(&e); continue; }   /* D590 */
         if (e.tipo == EV_MOVER) dica_atualizar(e.x, e.y);
         else if (e.tipo == EV_CLIQUE || e.tipo == EV_TECLA || e.tipo == EV_RODA) dica_ocultar(j, &dica);
         if (jan_redimensionar(j, &e)) { dica_ocultar(j, &dica); novo_tamanho(); continue; }
@@ -4657,6 +4715,13 @@ int principal(int argc, char **argv)
             if (!dnd.ativo) {
                 int dx = e.x - dnd.x0, dy = e.y - dnd.y0;
                 if (dx * dx + dy * dy > 36 && n_marcados > 0) { dnd.ativo = true; dnd.origem = ativo; registrar("arquivos: arrastre empezado (%d itens)", n_marcados); }
+            }
+            if (dnd.ativo && (e.x < 0 || e.y < 0 || e.x >= j->larg || e.y >= j->alt) && arrastre_externo()) {   /* D590: fuera de la ventana */
+                dnd_limpiar();
+                desenhar_lateral();
+                for (int k = 0; k < n_paineis; k++) desenhar_painel(k);
+                dnd.premido = false;
+                continue;
             }
             if (dnd.ativo) dnd_calcular(e.x, e.y);
             continue;

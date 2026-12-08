@@ -353,6 +353,30 @@ int32_t gpu_energia_info(uint32_t ptr, uint32_t n)
     v->cambios = n_cambios; v->fallos = n_fallos; v->ultimo_us = ultimo_us;
     v->actividad = (uint32_t)aut.ocupadas;
     txt_copia_n(v->ultimo, ultimo, sizeof v->ultimo);
+    /* D637: las APU GCN (Carrizo) no tienen driver ATOM de energía: la SCLK la lleva el SMU (acel_gcn_sdma.c). Si es
+     * nuestro (kconfig smu_gcn distinto de automático y de «no»), se enseña el nivel, su reloj, VDDGFX y la temperatura. */
+    if (!drv) {
+        extern bool gcn_energia_resumo(uint32_t *nivel, uint32_t *niveis, uint32_t khz[8], uint32_t *mv, int *temp_mc, uint32_t *modo,
+                                       char *texto, int nt);
+        uint32_t nivel = 0, niveis = 0, khz[8], mv = 0, m = 0;
+        int t = GPU_EN_SIN_SENSOR;
+        if (gcn_energia_resumo(&nivel, &niveis, khz, &mv, &t, &m, v->motivo, (int)sizeof v->motivo)) {
+            v->soporte = GPU_EN_LECTURA;
+            txt_copia_n(v->driver, "gcn-smu8", sizeof v->driver);
+            v->modo = m;
+            v->estado = (int)nivel;
+            v->n_estados = niveis < GPU_EN_MAX_ESTADOS_ABI ? niveis : GPU_EN_MAX_ESTADOS_ABI;
+            for (uint32_t i = 0; i < v->n_estados; i++) { v->estados[i].sclk_khz = khz[i]; v->estados[i].indice_bios = (unsigned char)i; }
+            v->sclk_khz = nivel < niveis ? khz[nivel] : 0;
+            v->sclk_def_khz = niveis ? khz[0] : 0;
+            v->relojes_fuente = 1;
+            v->tensao_mv = mv;
+            v->temp_mili_c = t;
+            txt_copia_n(v->temp_fuente, "SMU (THM_TCON_CUR_TMP)", sizeof v->temp_fuente);
+            v->estado_bajo = 0;
+            v->estado_alto = niveis ? (int)niveis - 1 : -1;
+        }
+    }
     return 0;
 }
 

@@ -34,7 +34,7 @@ Compilación `make all INPUT_SHARE= OPENJAZZ_DATOS=0 QUAKE_DATOS=0`:
 | `/etc`, `/imagenes`, `/ayuda`, `/jogos` (chip8, jclic) | 0,3 + 0,2 + 0,1 + 0,1 MiB |
 | `kernel.bin` | 1,39 MiB |
 | `/apps` (partición SAGUI-APPS, fuera del ramdisk desde D324) | 21,7 MiB de contenido, partición de 52 MB |
-| `/jogos` (SAGUI-JOGOS) | 6,9 MiB de contenido, partición de 9 MB (800 MB en las imágenes «grandes») |
+| `/jogos` (SAGUI-JOGOS) | 6,9 MiB de contenido, partición de 9 MB (2253 MB en las imágenes «grandes», 4096 MB con el instalador) |
 
 La rama `v8.5.4.1-dinamico` (D378) ya pone `libsagui.so.1`, `libc.so.1` y `libsagui_medios.so.1` en
 `/apps/lib` y sus pruebas en `/apps/testes` porque el ramdisk no tenía sitio.

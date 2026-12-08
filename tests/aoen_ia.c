@@ -428,6 +428,7 @@ int main(int argc, char **argv) {
 		int oro = 0, piedra = 0;
 		for (int i = 0; i < W.nents; ++i) if (W.ents[i].alive) { oro += W.ents[i].type == E_GOLD; piedra += W.ents[i].type == E_STONE; }
 		printf("mapa oro=%d piedra=%d\n", oro, piedra);
+		hilos_parar();   /* sin esto, salir con los hilos dormidos en la condición falla a veces con SIGSEGV */
 		return 0;
 	}
 	/* AOEN_IA_ALIADOS=1: los jugadores 0 y 1 empiezan aliados por la diplomacia (equipos distintos con AOEN_IA_FFA) */

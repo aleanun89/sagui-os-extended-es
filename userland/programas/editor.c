@@ -228,6 +228,42 @@ static void repintar_tema(void)
     jan_mostrar(j);
 }
 
+/* D590: destino: un archivo se abre y un texto se escribe en el cursor; origen: arrastrar fuera de la ventana con una
+ * selección lleva el texto seleccionado. */
+static char arr_dados[ARR_MAX_DATOS + 1];
+static void arrastre_soltar(const evento_t *e)
+{
+    if (e->tecla != ARRF_SOLTAR) return;
+    int n = arrastre_datos(j->id, arr_dados, sizeof arr_dados);
+    if (n <= 0) return;
+    if (e->cliques == ARR_TIPO_URIS) {
+        int pos = 0;
+        char c[160];
+        if (!arrastre_ruta(arr_dados, &pos, c, sizeof c) || !pode_descartar()) return;
+        registrar("editor: arrastre: abierto %s\n", c);
+        abrir_arquivo(c);
+    } else {
+        if (n > 4000) n = 4000;
+        for (int i = 0; i < n; i++) {
+            evento_t t = { .tipo = EV_TECLA, .tecla = (unsigned char)arr_dados[i] };
+            area_tratar(j, &area, &t);
+        }
+        registrar("editor: arrastre: insertados %d bytes de texto\n", n);
+    }
+    atualizar_titulo();
+    area_desenhar(j, &area);
+    jan_mostrar(j);
+}
+
+static void arrastre_origen(const evento_t *e)
+{
+    if (e->tipo != EV_MOVER || !(e->botoes & 1) || (e->x >= 0 && e->y >= 0 && e->x < j->larg && e->y < j->alt)) return;
+    if (area.ancora < 0 || area.ancora == area.cursor) return;
+    int a = area.ancora < area.cursor ? area.ancora : area.cursor, b = area.ancora < area.cursor ? area.cursor : area.ancora;
+    if (b - a > ARR_MAX_DATOS) b = a + ARR_MAX_DATOS;
+    if (arrastre_iniciar(j->id, ARR_TIPO_TEXTO, area.buf + a, b - a) == 0) registrar("editor: arrastre: empieza con %d bytes de texto\n", b - a);
+}
+
 int principal(int argc, char **argv)
 {
     j = jan_abrir(_("Editor - sin nombre"), LARG_INICIO, ALT_INICIO);
@@ -241,6 +277,7 @@ int principal(int argc, char **argv)
     area_desenhar(j, &area);
     jan_mostrar(j);
     registrar("editor: pronto\n");
+    arrastre_destino(1u << ARR_TIPO_URIS | 1u << ARR_TIPO_TEXTO);   /* D590 */
 
     evento_t e;
     for (;;) {
@@ -249,6 +286,8 @@ int principal(int argc, char **argv)
             if (pode_descartar()) break;
             continue;
         }
+        if (e.tipo == EV_ARRASTRE) { arrastre_soltar(&e); continue; }   /* D590 */
+        arrastre_origen(&e);
         if (jan_redimensionar(j, &e)) { novo_tamanho(); continue; }
         if (e.tipo == EV_TECLA && e.tecla == 19) {          /* Ctrl+S */
             salvar();

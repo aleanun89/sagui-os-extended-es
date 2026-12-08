@@ -13,13 +13,13 @@ Motor propio en C para ejecutar modelos de lenguaje GGUF dentro de SaguiOS. Ayud
 | `llm_gguf.c` | lector GGUF v2/v3; la cabecera en memoria, los pesos en un mapa de páginas |
 | `llm_quant.c` | bloques Q4_0/Q8_0/Q4_K/Q6_K: decuantizar, cuantizar la entrada (Q8_K, Q8_0), productos en C, elección de ruta |
 | `llm_quant_sse2.c`, `llm_quant_ssse3.c` | los mismos productos con SSE2 (`pmaddwd`) y SSSE3 (`pmaddubsw`) |
-| `llm_modelo.c` | la red LFM3, la caché K/V en Q8_0 y la multiplicación por lotes |
-| `llm_token.c`, `llm_unicode.h` | BPE gpt2 con el pretokenizador de llama3; tablas Unicode de `tools/llm_unicode.py` |
+| `llm_modelo.c` | las redes LFM3, Gemma 3 y Qwen3.5 (D616), la caché K/V en Q8_0, el estado de DeltaNet y la multiplicación por lotes |
+| `llm_token.c`, `llm_unicode.h` | BPE gpt2 (pretokenizadores de llama3, qwen2 y qwen35) y SPM «llama» con tokens de byte (D616); tablas Unicode de `tools/llm_unicode.py` |
 | `llm_amostra.c` | temperatura, top-k, top-p, repetición, semilla (xorshift64*) |
 | `llm_principal.c`, `llm_programa.h` | el programa: opciones, chat, `--info`, modelos, memoria |
 | `llm_anuncio.c` | `llm --anunciar`: logo «IA Powered» (SIS_FUNDO `FUNDO_MARCA_IA`) |
 | `llm_servidor.c` | `llm --servidor`: API compatible con OpenAI en 127.0.0.1, con herramientas e imágenes (fase 2) |
-| `llm_ferramentas.c/.h` | fase 2: la plantilla de chat de LFM3 (herramientas, llamadas, respuestas, imágenes) y la lectura de los `<tool_call>` (compila `userland/ia/json.c`) |
+| `llm_ferramentas.c/.h` | fase 2: las plantillas de chat de LFM3 (herramientas, llamadas, respuestas, imágenes), Qwen3.5 (herramientas) y Gemma 3 (D616), y la lectura de los `<tool_call>` (compila `userland/ia/json.c`) |
 | `llm_visao.c` | fase 2: el proyector de imágenes de LFM3-VL (`mmproj`, `--imagen`) |
 | `userland/ia/modelos.c`, `userland/inc/ia_modelos.h` | fase 2: el descargador (`ia descargar`, Configuración > IA local); lista en `rootfs/etc/ia/modelos.lista` |
 
@@ -31,6 +31,40 @@ canal y un estado de 6 posiciones; `out_proj`); si las tiene, **atención** GQA 
 normas RMS de Q y K por cabeza, RoPE NEOX (base 1e6 y factores `rope_freqs` en las completas; 1e4 en las de ventana
 de 256), `o *= sigmoide(attn_gate · h)` por cabeza y `attn_output`; norma posterior; residuo; FFN SwiGLU con su norma
 posterior; residuo. Salida atada al embedding (Q6_K).
+
+## Gemma 3 y Qwen3.5 (D616)
+
+Referencias: llama.cpp `src/models/gemma3.cpp` y `qwen35.cpp` (y `ggml_gated_delta_net`, `ggml_ssm_conv`). La
+arquitectura sale de `general.architecture`; la familia decide también la plantilla de chat.
+
+- **Gemma 3** (`gemma3`, gemma-3-270m-it: 18 bloques, embedding 640, FFN 2048, 4 cabezas de 256 y 1 de K/V). Todo
+  atención: 5 de cada 6 capas con ventana de 512 (RoPE 1e4; las globales 1e6), QK-norm, normas antes y después de la
+  atención y de la FFN, FFN **GEGLU** con la tabla f16 de GELU de ggml (`GGML_GELU_FP16`: así salen los mismos números
+  que en llama.cpp), embedding multiplicado por raíz(640) y `final_logit_softcapping` si lo trae. Salida atada al
+  embedding (Q8_0, 262144 tokens: el 60 % del modelo).
+- **Qwen3.5** (`qwen35`, Qwen3.5-0.8B: 24 bloques, embedding 1024, FFN 3584). Una capa de cada cuatro es **atención
+  completa** (8 cabezas de 256, 2 de K/V; `attn_q` da, por cabeza, q y una **puerta** que multiplica la salida por
+  sigmoide elemento a elemento; QK-norm; RoPE en 64 de las 256 dimensiones, base 1e7: las secciones IMROPE de texto
+  son NEOX). Las otras 18 son **Gated DeltaNet**: `attn_qkv` → convolución causal de 4 por canal (6144 canales) y
+  silu → q y k con norma L2 (16 cabezas de 128), v (16 de 128); por cabeza, `S *= exp(softplus(alfa + dt) · A)`,
+  `S += beta (v − S k) kᵀ`, `o = S q / raíz(128)`; norma RMS de la cabeza por `silu(z)` (`attn_gate`) y `ssm_out`. El
+  estado (`S`, 16 × 128 × 128 floats por capa, y las 3 últimas entradas de la convolución) va en la caché: 18,9 MB
+  que no crecen con el contexto. Sin la parte de visión (el GGUF del 0.8B no trae `mmproj`) ni la predicción de
+  varios tokens (`nextn`, se ignora si viene).
+- **Tokenizadores.** Gemma: SPM «llama» (como `llm_tokenizer_spm` de llama.cpp: pares por puntuación, de izquierda a
+  derecha en los empates, y los caracteres que no están, por sus tokens `<0xXX>`), sin espacio delante
+  (`add_space_prefix` 0) y con los «\n» repetidos como tokens definidos por el usuario. Qwen3.5: BPE gpt2 con el
+  pretokenizador `qwen35` (las letras incluyen las marcas `\p{M}`, los números van de uno en uno; la tabla de marcas
+  es nueva en `tools/llm_unicode.py`). Los especiales se buscan de más largo a más corto, por su primer byte.
+- **Plantillas** (`llm_plantilla`, la del servidor, el chat y `--probar-plantilla --familia F`): Qwen3.5 con
+  herramientas (el bloque `# Tools` de su jinja, las llamadas en XML como LFM3, las respuestas de herramienta dentro
+  de un turno `user`, el `<think>` vacío al pedir la respuesta); Gemma 3 sin herramientas (el sistema va delante del
+  primer turno del usuario; las que manden los agentes se ignoran). Iguales a las jinja de los GGUF con jinja2.
+- **Igual que llama.cpp** (h614, `tools/llm_comparar.py`): la tokenización de textos con acentos, emojis, marcas,
+  devanagari, tabuladores y especiales, idéntica en los dos modelos reales y en los sintéticos. Logits con la caché q8:
+  Qwen3.5 los mismos 24 tokens, top-1 igual en 48 de 49 posiciones, coseno mínimo 0,992; Gemma 3 la misma respuesta
+  («La capital de Francia es París.»), top-1 en 42 de 46, coseno mínimo 0,975 (llama.cpp con caché f16 o q8 se separa
+  de sí mismo lo mismo: Gemma es muy sensible al redondeo). Los sintéticos, top-1 igual en todas las posiciones.
 
 ## Caché y memoria
 
@@ -51,6 +85,9 @@ SSSE3 10,8 tok/s, SSE2 7,6 tok/s, C 1,9 tok/s.
     python3 tools/llm_comparar.py --compilar                      # baja y compila llama.cpp fuera de git
     python3 tools/llm_comparar.py input_share/modelos/LFM3-1.7B-Q4_K_M.gguf --q8 -n 16
     python3 tools/llm_comparar.py --sintetico -n 30
+    python3 tools/llm_comparar.py --sintetico qwen35 -n 24        # o gemma3 (D616)
+
+Sin texto, la pregunta de prueba va con la plantilla de la arquitectura del modelo.
 
 llama.cpp (MIT) vive en `~/.local/saguitools/llama.cpp` (cmake de un venv, `~/.local/saguitools/llmvenv`).
 `tools/llm_referencia.c` pasa los tokens uno a uno y vuelca los logits. Resultado con el LFM3 real y la caché q8:
@@ -77,6 +114,11 @@ PC compila el motor con ASan+UBSan y le pasa GGUF mutados, textos largos y petic
   mala, sin sitio), la página de Configuración (capturas `H412-ia-local-*`) y, en QEMU, la visión y el servidor con
   herramientas e imágenes iguales al PC.
 - `tools/llm_visao_referencia.c`: la referencia de llama.cpp (libmtmd) para los vectores de una imagen (solo PC).
+- `tools/llm_modelo_prueba.py SALIDA.gguf --arq gemma3|qwen35` (D616): Gemma 3 (7 bloques, ventana de 8, softcap,
+  SPM con tokens de byte) y Qwen3.5 (8 bloques, 6 de DeltaNet con 4 cabezas de K y 8 de V, RoPE parcial) sintéticos.
+- `tests/h614_llm_qwen_gemma.py` (D616): rutas e hilos iguales, tokenización y logits contra llama.cpp (sintéticos y,
+  si están, los reales), plantillas contra la jinja, y en QEMU los tokens del PC, la plantilla y el aviso de licencia
+  de `ia descargar` y de Configuración (captura `H614-ia-local-licencia`). `--solo-pc` se salta QEMU.
 
 ## Modelos
 
@@ -157,11 +199,15 @@ proyector se suman a los del modelo (con 12k cabe).
 
 `ia descargar` (y Configuración > IA > «IA local: modelos», que lanza `ia descargar ID --estado FICHERO` y pinta la
 barra con lo que ese fichero dice) baja los modelos de `/etc/ia/modelos.lista`: `id | nombre | fichero | bytes |
-sha256 | url | RAM | fichero que va con este | nota`. Tamaños y sumas (el `lfs.oid` de la API de Hugging Face,
+sha256 | url | RAM | fichero que va con este | nota | licencia | términos` (los dos últimos, D616). Tamaños y sumas (el `lfs.oid` de la API de Hugging Face,
 comprobado el 2026-11-19, y con `sha256sum` los tres que había en el PC): LFM3 1.7B Q4_K_M, QAD-Q4_0 y Q8_0, LFM3-VL 2B
 Q4_K_M, QAD-Q4_0 y Q8_0 (con su `mmproj` Q8_0). No hay Q4_0 «a secas» en los repositorios de Liquid AI: el Q4_0 es el
 QAD. Los Q8_0 (1,8 GB) aún no caben en el proceso de `llm` (~1,44 GB, falta la fase de pesos por ventanas).
 
+- **Licencias no libres (D616).** Si la línea trae la URL de unos términos (Gemma 3: Gemma Terms of Use,
+  `https://ai.google.dev/gemma/terms`), `ia descargar` lo dice al listar y no lo baja sin `--acepto-licencia`, y
+  Configuración enseña el aviso con el enlace al elegirlo y pide pulsar «Descargar» otra vez (esa segunda pulsación
+  lanza `ia descargar ... --acepto-licencia`). Qwen3.5 (Apache-2.0) y LFM3 no lo necesitan.
 - Por **trozos de 32 MB con `Range`**: cada respuesta mide menos de 10^9 bytes, un corte solo pierde su trozo, se
   reintenta 5 veces (con pausa creciente) desde el último byte escrito y, de una sesión a otra, se sigue desde
   `NOMBRE.gguf.parte`.
@@ -179,8 +225,10 @@ QAD. Los Q8_0 (1,8 GB) aún no caben en el proceso de `llm` (~1,44 GB, falta la 
 
 De serie, un hilo por CPU que trabaja (`INFO_NUCLEOS`; sin la imagen SMP, uno). Las filas de cada multiplicación y
 las cabezas de la atención se reparten; el resultado es idéntico con cualquier número de hilos. En el PC: 1 hilo
-10,8 tok/s al leer y 10,5 al generar; 4 hilos 29,4 y 19,1. `llm --info` mide 0,3 s de productos Q4_K y estima los
-tok/s y el tiempo de leer el contexto elegido, y avisa si pasa de 5 minutos.
+10,8 tok/s al leer y 10,5 al generar; 4 hilos 29,4 y 19,1. `llm --info` mide 0,3 s de productos de cada tipo de
+peso que tiene el modelo (D616: Q4_0 y Q8_0 van más despacio por elemento que Q4_K) y el estado de DeltaNet, y estima
+los tok/s y el tiempo de leer el contexto elegido, y avisa si pasa de 5 minutos. En el PC (AVX2, un hilo): LFM3
+20,8 estimados y 18,7-22,1 medidos; Qwen3.5 10,9 y 11,1-14,2; Gemma 3 35 y 40-71.
 
 ## Medidas
 
@@ -191,6 +239,10 @@ tok/s y el tiempo de leer el contexto elegido, y avisa si pasa de 5 minutos.
 | PC | SSE2 | 1 | 7,6 tok/s | 7,6 tok/s | |
 | PC | C (x87) | 1 | 1,9 tok/s | 1,9 tok/s | |
 | SaguiOS en QEMU/KVM (2 GB, CPU de QEMU sin SSSE3) | SSE2 | 1 | 6,6 tok/s | 5,6 tok/s | contexto 12k; carga de 1,1 GB desde un pendrive USB virtual: ~70 s |
+| PC, Qwen3.5 0.8B Q4_0 (D616) | AVX2 / SSSE3 / SSE2 / C | 1 | 13,7 / 13,3 / 12,5 / 12,1 tok/s | 10,8 / 10,3 / 9,7 / 9,0 tok/s | QEMU en marcha a la vez; DeltaNet ~25 % del tiempo |
+| PC, Qwen3.5 0.8B Q4_0 | AVX2 | 4 | 33,4 tok/s | 18,7 tok/s | |
+| PC, Gemma 3 270M Q8_0 (D616) | AVX2 / SSSE3 / SSE2 / C | 1 | 71,1 / 64,0 / 56,7 / 52,1 tok/s | 39,6 / 36,8 / 32,1 / 27,8 tok/s | generar pesa más: la salida es de 262144 tokens |
+| PC, Gemma 3 270M Q8_0 | AVX2 | 4 | 92,3 tok/s | 38,7 tok/s | |
 
 Leer el texto va casi a la misma velocidad que generar: con SSE las multiplicaciones están limitadas por el
 cálculo, no por la memoria, y el lote solo ahorra lecturas de pesos. Leer 12k tokens enteros llevaría unos

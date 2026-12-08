@@ -190,9 +190,14 @@ ssize_t rs_write(int fd, const void *buf, size_t n)
 }
 
 /* Un pipe se puede leer si tiene bytes o si ya no hay quien escriba (la
- * lectura devuelve 0). Un fichero siempre. Escribir se da siempre por posible:
- * la escritura de un pipe lleno espera sola a que el otro lado lea (D010), y
- * el otro lado (sshd, o la propia sesión) lee sin esperar a que escriba */
+ * lectura devuelve 0). Un fichero siempre. Escribir en un pipe: se pregunta al
+ * kernel si queda sitio (D401). Antes se daba siempre por posible porque la
+ * escritura de un pipe lleno esperaba sola (D010); pero el servidor de openrsync
+ * pone O_NONBLOCK en su entrada y salida (server.c) y desde D401 un pipe lleno da
+ * EAGAIN en vez de esperar: con los 512 bytes de la tubería, los bloques de
+ * sumas de la segunda subida (h314) fallaban. El otro lado (sshd, o la propia
+ * sesión) lee sin esperar a que escriba, así que esperar a que haya sitio no
+ * interbloquea. */
 static int cli_socket = -1;
 void rs_cliente_socket(int fd) { cli_socket = fd; }
 
@@ -207,7 +212,11 @@ static int listo_leer(int fd)
 
 static int listo_escrever(int fd)
 {
-    if (fd != cli_a || cli_a < 0) return 1;
+    if (fd != cli_a || cli_a < 0) {
+        if (fd < 0 || tipo_descritor(fd) != TIPO_PIPE) return 1;
+        sondagem_t s = { fd, SONDA_ESCREVER, 0 };
+        return sondar(&s, 1, 0) > 0;   /* con sitio, o con el lector cerrado (el write fallará y se verá) */
+    }
     drenar();
     return cabe_a_ssh() != 0;   /* con ssh terminado (-1) también: el write fallará y se verá */
 }

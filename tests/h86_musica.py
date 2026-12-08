@@ -163,13 +163,14 @@ def sonido(arqs):
         esperar(m, r"arquivos: pronto", 20, ini)
         time.sleep(0.5)
         a = janela(m.serial()[ini:], "Archivos")
-        m.clique(a["x"] + 146 + 120, a["y"] + 70 + 2 + 0 * 20 + 8, duplo=True)
+        m.clique(a["x"] + 146 + 120, a["y"] + 98 + 2 + 0 * 20 + 8, duplo=True)
         esperar(m, r"musica: pista 1 a_tono.wav: WAV PCM 44100 Hz 2 canales 6000 ms", 30, ini)
         esperar(m, r"musica: reproduciendo a_tono.wav", 10, ini)
         verificar(True, "doble clic en un .wav en Archivos abre el reproductor y toca")
         jm = janela(m.serial()[ini:], "M.sica")
         bx, by, bw = jm["x"] + 12, jm["y"] + 124, jm["l"] - 24
         verificar(jm["l"] == 560 and jm["a"] == 440, f"ventana de {jm['l']}x{jm['a']}")
+        m.mouse_para(jm["x"] + 400, jm["y"] + 380)   # el puntero (tras el doble clic) tapaba el «1» de «16 bits»
         time.sleep(1.0)
         m.captura("h86-musica-tocando")
         t = tela(m)

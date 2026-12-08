@@ -48,6 +48,7 @@ The **master/slave** model (the kernel runs on only one CPU) is the simplest to 
 lets the whole kernel run on several CPUs at once, with much more complexity. Between the two there is a very common middle
 point: **all CPUs can serve system calls, but they enter the kernel one at a time under a kernel-wide lock** (the *big kernel
 lock* of old Linux). That is what SaguiOS does (chapter 7).
+Breaking up that lock is the next step: chapter 7 (sections 1.17 and 1.18) explains how to start and how to measure it.
 
 ### 1.5 Measuring
 
@@ -157,6 +158,10 @@ several ready processes, but each one takes memory (chapter 6): more processes i
   until another one sends it a wake-up IPI. The IRQs of the devices are spread among the secondary CPUs (decision D168). The
   choice of CPU for each process is in `kernel/nucleo/planificadores.c`, which also handles the SMT topology (the two threads
   of the same physical core) (decision D174).
+- **Scheduling under the lock.** Choosing the next process to run, waking another one or moving it to another CPU needs the
+  kernel-wide lock, because the queues are shared. The exception is `SIS_CEDER` when nobody waits for a CPU (decision D633,
+  `kernel/nucleo/sistema.c`): yielding then changes nothing and is served without the lock. Interrupts sent as messages (MSI)
+  go to CPU 0 (decision D519).
 - **Measuring.** `userland/programas/benchmark.c` measures single-processor and multiprocessor performance with a score
   (decision D176). To see the load live: `top` (shows CPU and memory) and the Task manager.
 
@@ -175,6 +180,8 @@ several ready processes, but each one takes memory (chapter 6): more processes i
   master/slave model of D164, in which the secondary CPUs handed everything the kernel needed back to CPU 0.
 - **Limit: there are no real-time guarantees.** `PLAN_AUDIO` improves responsiveness but does not guarantee deadlines (a
   real-time system guarantees them with a prior analysis).
+- **Limit: the scheduler is still under the kernel-wide lock.** Every decision about which process runs next goes through it
+  (decision D165). It is the bottleneck that chapter 7 starts to break up.
 - **Limit: `nice` only counts in the `prioridad` policy.** The other policies ignore it.
 - **Limit: measuring is expensive.** The benchmark (D176) measures throughput, not the latency of each interaction. A latency
   study would need scheduler traces, which the course does not include.
@@ -184,8 +191,9 @@ several ready processes, but each one takes memory (chapter 6): more processes i
 1. Type `planificador`. You will see the active policy (for example `rr`) and the list of the four with their explanation.
 2. Open `top` and leave it for a moment. Use `top -n 3 -b` for a fixed output of three rounds. Note which process uses
    the most CPU.
-3. Run the benchmark with `benchmark` and note the score. Repeat with another policy (if the image was booted with
-   `--smp`, `planificador` lets you change it live) and compare.
+3. Run the benchmark with `benchmark` and note the score. Repeat with another policy (for example `planificador equilibrio`;
+   it is changed live, although the differences only show with several CPUs, that is, with the `--smp` image) and compare.
+   With `planificador nice PID N` you change the `nice` of a process (it only counts in the `prioridad` policy).
 4. Use `ps -c` to sort by CPU and compare with `top`.
 
 **What to observe:** with two programs working at the same time, each receives half of the CPU, in turns of 20 ms. If you

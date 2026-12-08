@@ -290,16 +290,15 @@ def _prueba(m, cl, p_ssh, p_vnc, tuneis, visores):
     enter(cl1)
     esperar_ok(m, "confoco-ok", 20, marca)
     verificar(True, f"un clic remoto en {punto} devuelve el foco al Terminal: ahora sí llega la orden")
-    # cerrar Archivos con Alt+F4 remoto (queda la ventana que tiene el foco: el Terminal): se enfoca Archivos antes
-    aw, ah, ax, ay = ventana(m, "Archivos")
-    pa = (ax + aw // 2, ay + ah + 22)    # la franja inferior de Archivos (con marco y título) que el Terminal no tapa
-    verificar(not (tx <= pa[0] < tx + tw and ty <= pa[1] < ty + th + 26), f"punto de Archivos sin tapar {pa}")
+    # cerrar Archivos con Alt+F4 remoto (cierra la ventana que tiene el foco: el Terminal): se enfoca Archivos antes.
+    # Desde D420 Archivos cabe entero dentro del Terminal y el Terminal (en primer plano tras el clic) la tapa:
+    # no hay punto que clicar, así que el foco se cambia con Alt+Tab (panel de ventanas).
     marca = len(m.serial())
-    cl1.raton(0, *pa)
-    time.sleep(0.3)
-    cl1.raton(1, *pa)
-    time.sleep(0.3)
-    cl1.raton(0, *pa)
+    cl1.tecla(0xFFE9, True)     # Alt
+    cl1.tecla(0xFF09, True)     # Tab
+    cl1.tecla(0xFF09, False)
+    time.sleep(0.5)
+    cl1.tecla(0xFFE9, False)
     time.sleep(1)
     cl1.tecla(0xFFE9, True)     # Alt
     cl1.tecla(0xFFC1, True)     # F4

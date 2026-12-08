@@ -776,6 +776,23 @@ int32_t sis_modo_terminal(uint32_t modo, uint32_t b, uint32_t c, uint32_t d, uin
     return 0;
 }
 
+/* D627: tamaño de la terminal virtual (ioctl TIOCGWINSZ/TIOCSWINSZ de la libc). Leer vale desde cualquier extremo;
+ * fijar, también (el Terminal y el sshd tienen el maestro). Sobre otra cosa (la consola del kernel), ERRO_INVALIDO. */
+int32_t sis_tv_tamanho(uint32_t op, uint32_t fd, uint32_t lin, uint32_t col, uint32_t e)
+{
+    (void)e;
+    arquivo_t *a = pegar(fd);
+    if (!a) return ERRO_DESCRITOR;
+    if (a->tipo != A_TV_MESTRE && a->tipo != A_TV_ESCRAVO) return ERRO_INVALIDO;
+    if (op == TV_TAM_FIJAR) {
+        if (lin == 0 || col == 0 || lin > 1000 || col > 1000) return ERRO_INVALIDO;
+        tv_tamanho(a->tv, lin, col);
+        return 0;
+    }
+    if (op != TV_TAM_LER) return ERRO_INVALIDO;
+    return (int32_t)(((uint32_t)a->tv->lin << 16) | a->tv->col);
+}
+
 int32_t sis_limpar_tela(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e)
 {
     (void)a; (void)b; (void)c; (void)d; (void)e;

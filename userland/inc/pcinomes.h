@@ -47,6 +47,9 @@ static inline const char *pci_nome_dispositivo(uint16_t v, uint16_t d)
     case 0x80862918: return "ICH9 LPC";
     case 0x80862922: return "ICH9 AHCI";
     case 0x8086100E: return "82540EM Gigabit (e1000)";
+    case 0x808610D3: return "82574L Gigabit (e1000e)";
+    case 0x808615FB: return "I219-LM Ethernet (Tiger Lake)";
+    case 0x808615FC: return "I219-V Ethernet (Tiger Lake)";
     case 0x808624CD: return "82801DB EHCI";
     case 0x8086293A: return "ICH9 EHCI";
     case 0x80862668: return "ICH6 HD Audio";
@@ -68,6 +71,7 @@ static inline const char *pci_nome_dispositivo(uint16_t v, uint16_t d)
     case 0x19691083: return "AR8151 v2.0 Gigabit";
     case 0x19691063: return "AR8131 Gigabit";
     case 0x19691062: return "AR8132 Fast Ethernet";
+    case 0x14E41687: return "BCM5762 NetXtreme Gigabit";
     case 0x168C002B: return "AR9285 Wi-Fi";
     case 0x168C0032: return "AR9485 Wi-Fi";
     case 0x80EEBEEF: return "VGA de VirtualBox";

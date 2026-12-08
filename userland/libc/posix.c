@@ -117,6 +117,17 @@ void __ns_assert_falhou(const char *expr, const char *arq, int linha)
 
 /* ------------------------------------------------------------- descriptores */
 
+/* «Número de nodo» por resumen de la ruta (stat) y, para fstat, el de la ruta con que se abrió el descriptor (D627: Vim
+ * compara st_ino de stat y de fstat antes de escribir y, si no coinciden, da E949). Una tabla pequeña por proceso. */
+unsigned __ino_de_ruta(const char *caminho)
+{
+    unsigned h = 5381;
+    for (const char *p = caminho; *p; p++) h = h * 33 + (unsigned char)*p;
+    return h;
+}
+#define INO_FD_MAX 256
+static unsigned ino_fd[INO_FD_MAX];
+
 int open(const char *caminho, int flags, ...)
 {
     int acc = flags & O_ACCMODE;
@@ -134,6 +145,7 @@ int open(const char *caminho, int flags, ...)
     if (fd < 0) return falha(fd);
     if (flags & O_CLOEXEC) descritor_op(fd, DESC_FIXAR_FD, DESC_FD_FECHAR_EXEC);   /* D401 */
     if (flags & O_NONBLOCK) descritor_op(fd, DESC_FIXAR_FL, DESC_FL_NAO_BLOQUEAR);
+    if (fd < INO_FD_MAX) ino_fd[fd] = __ino_de_ruta(caminho);
     return fd;
 }
 
@@ -199,10 +211,21 @@ ssize_t read(int fd, void *buf, size_t n)
     return r < 0 ? falha(r) : r;
 }
 
+/* D627: como en POSIX, una escritura que bloquea no vuelve hasta escribirlo todo. La llamada del kernel escribe
+ * lo que cabe en la tubería o en la terminal virtual y devuelve ese número; Vim (os_unix.c, mch_write) hace UN write
+ * y no mira el resultado, así que perdía el resto de la pantalla. Si la segunda vuelta falla o escribe 0 (descriptor
+ * sin bloqueo lleno), se devuelve lo escrito hasta entonces. */
 ssize_t write(int fd, const void *buf, size_t n)
 {
     int r = escrever(fd, buf, (unsigned)n);
-    return r < 0 ? falha(r) : r;
+    if (r < 0) return falha(r);
+    size_t hecho = (size_t)r;
+    while (hecho < n && r > 0) {
+        r = escrever(fd, (const char *)buf + hecho, (unsigned)(n - hecho));
+        if (r <= 0) break;
+        hecho += (size_t)r;
+    }
+    return (ssize_t)hecho;
 }
 
 off_t lseek(int fd, off_t desloc, int origem)
@@ -239,6 +262,7 @@ void __sock_olvidar(int fd);
 int close(int fd)
 {
     __sock_olvidar(fd);
+    if (fd >= 0 && fd < INO_FD_MAX) ino_fd[fd] = 0;
     int r = fechar(fd);
     return r < 0 ? falha(r) : 0;
 }
@@ -295,9 +319,7 @@ static int preencher_stat(const char *caminho, struct stat *st)
     st->st_blocks = (blkcnt_t)((inf.tamanho + 511) / 512);
     /* El SaguiOS no da número de nodo: un resumen de la ruta lo sustituye
      * (NetSurf solo lo usa para comparar). */
-    unsigned h = 5381;
-    for (const char *p = caminho; *p; p++) h = h * 33 + (unsigned char)*p;
-    st->st_ino = h;
+    st->st_ino = __ino_de_ruta(caminho);
     datas_arquivo_t d;
     if (datas_arquivo(caminho, &d) == 0) {
         st->st_mtime = (time_t)d.modificado;
@@ -323,6 +345,7 @@ int fstat(int fd, struct stat *st)
         if (antes >= 0) posicionar(fd, antes, POS_INICIO);
         st->st_mode = S_IFREG | 0644;
         st->st_size = fim < 0 ? 0 : fim;
+        if (fd >= 0 && fd < INO_FD_MAX) st->st_ino = ino_fd[fd];
     } else if (tipo == TIPO_PIPE) st->st_mode = S_IFIFO | 0644;
     else st->st_mode = S_IFCHR | 0644;
     st->st_nlink = 1;

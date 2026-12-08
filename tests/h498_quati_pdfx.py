@@ -111,13 +111,15 @@ def parte_portable():
     verificar(cmyk_texto(0x1f, 0x4e, 0x79).encode() + b" k" in c1 or cmyk_texto(0x1f, 0x4e, 0x79).encode() in c1, f"X-1a: el azul del título (#1f4e79) se convierte con la fórmula esperada ({cmyk_texto(0x1f, 0x4e, 0x79)})")
     verificar(not re.search(rb"\b(rg|RG)\b", c1) and re.search(rb"\b(k|K)\b", c1), "X-1a: ningún operador RGB en las páginas")
     cmyk_img = [i for i in i1["imagenes"] if i["espacio"] == "DeviceCMYK"]
-    verificar(len(cmyk_img) == len(i1["imagenes"]) and len(cmyk_img) == 4, f"X-1a: las cuatro imágenes (JPEG, PNG y dos aplanadas) son CMYK ({len(cmyk_img)})")
+    verificar(len(cmyk_img) == len(i1["imagenes"]) and len(cmyk_img) == 3, f"X-1a: las tres imágenes (JPEG, PNG y el WordArt aplanado sobre la forma) son CMYK ({len(cmyk_img)})")
     j = [i for i in cmyk_img if (i["ancho"], i["alto"]) == (64, 48)][0]
     px = j["datos"][(3 * 64 + 3) * 4:(3 * 64 + 3) * 4 + 4]                     # el bloque (0,0) del JPEG es (0, 0, 128)
     esperado = [round(v * 255 / 1000) for v in rgb_a_cmyk(0, 0, 128)]
     verificar(all(abs(a - e) <= 12 for a, e in zip(px, esperado)), f"X-1a: el JPEG se convirtió a CMYK con la fórmula ({list(px)} ~ {esperado})")
     plano = [i for i in cmyk_img if (i["ancho"], i["alto"]) not in ((64, 48), (40, 30))]
-    verificar(len(plano) == 2 and any(i["ancho"] > 900 for i in plano), "X-1a: el WordArt y la estrella con alfa están aplanados en imágenes CMYK a 300 ppp")
+    # D537: solo se aplana la zona transparente que tiene algo debajo. La estrella con alfa y el WordArt no tienen nada debajo: la estrella sale en vectores, mezclada con el
+    # papel, y el WordArt como su propia imagen CMYK mezclada con el papel (sin máscara suave), a 300 ppp.
+    verificar(len(plano) == 1 and plano[0]["ancho"] > 900 and b"/SMask" not in d1, f"X-1a: el WordArt sin nada debajo es una imagen CMYK a 300 ppp y la estrella con alfa va en vectores ({[(i['ancho'], i['alto']) for i in plano]})")
     verificar(b"/GSOP" not in d1, "X-1a: sin --sobreimprimir no hay estado de sobreimpresión")
     rc, out = ejecutar(q, ["--abrir", ruta, "--pdfx", "x1a", "--sobreimprimir", "--pdf", "x1a-op.pdf"], env, trab)
     d = open(os.path.join(trab, "x1a-op.pdf"), "rb").read()
@@ -246,7 +248,7 @@ def parte_saguios(trab):
             verificar(info["paginas"] == 3 and info["incrustadas"], f"SaguiOS {perfil}: PDF/X válido, fuentes incrustadas")
             verificar("Findelahistoria." in re.sub(r"\s+", "", " ".join(h496.texto_pdf(info))), f"SaguiOS {perfil}: el texto se extrae entero")
         x1 = pdf_validar.analizar(sacar("x1a.pdf"))
-        verificar(all(i["espacio"] == "DeviceCMYK" for i in x1["imagenes"]) and len(x1["imagenes"]) == 4, "SaguiOS X-1a: las imágenes y lo aplanado salen en CMYK")
+        verificar(all(i["espacio"] == "DeviceCMYK" for i in x1["imagenes"]) and len(x1["imagenes"]) == 3, "SaguiOS X-1a: las imágenes y lo aplanado salen en CMYK")
         verificar(b"0.000 0.000 0.000 1.000 k" in b"".join(x1["contenidos"]), "SaguiOS X-1a: el negro de texto es K 100 %")
         out = m.comando("quati --abrir /usb/rico.quati --preflight --pdfx x1a", 120)
         verificar("20 ppp efectivos" in out and "aplanar" in out, "SaguiOS: el comprobador previo avisa de la poca resolución y del aplanado")

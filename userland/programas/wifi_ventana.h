@@ -17,7 +17,10 @@
 
 /* ------------------------------------------------------------ simulación */
 
-static info_wifi_t sim_inf;
+/* D604: dos adaptadores simulados (wlan0, un pincho Realtek; wlan1, una Intel interna), cada uno con su estado. */
+static info_wifi_t sim_infs[2];
+#define sim_inf sim_infs[sim_k()]
+static int sim_k(void) { return iface && !compara_texto(iface, "wlan1") ? 1 : 0; }
 static unsigned sim_t0, sim_busca_t0;
 static bool sim_conectando, sim_pmk_ok;
 
@@ -29,7 +32,30 @@ static const struct { const char *ssid; unsigned char seg, qual; signed char sin
 static int wifi_sim(int op, void *p, unsigned n)
 {
     (void)n;
-    if (sim_inf.estado == 0) { sim_inf.estado = WIFI_PRONTO; copia_texto(sim_inf.chip, "Simulado", sizeof sim_inf.chip); }
+    if (sim_infs[0].estado == 0) {
+        static const char *const chips[2] = { "Realtek RTL8188EUS (simulado)", "Intel AX201 (simulado)" };
+        for (int k = 0; k < 2; k++) {
+            sim_infs[k].estado = WIFI_PRONTO;
+            copia_texto(sim_infs[k].chip, chips[k], sizeof sim_infs[k].chip);
+            sim_infs[k].mac[0] = 0x02; sim_infs[k].mac[5] = (unsigned char)(0x10 + k);
+        }
+    }
+    if (op == WIFI_ADAPTADORES) {   /* D604 */
+        adaptador_wifi_t *a = p;
+        for (int k = 0; k < 2 && k < (int)n; k++) {
+            memset(&a[k], 0, sizeof a[k]);
+            formatar_texto(a[k].nome, sizeof a[k].nome, "wlan%d", k);
+            a[k].indice = (unsigned char)k;
+            a[k].estado = sim_infs[k].estado;
+            copia_texto(a[k].chip, sim_infs[k].chip, sizeof a[k].chip);
+            memcpy(a[k].mac, sim_infs[k].mac, 6);
+            copia_texto(a[k].ssid, sim_infs[k].ssid, sizeof a[k].ssid);
+            a[k].metrica = 600;
+            a[k].usb = k == 0;
+        }
+        a[sim_infs[1].estado == WIFI_CONECTADO && sim_infs[0].estado != WIFI_CONECTADO ? 1 : 0].principal = 1;
+        return n < 2 ? (int)n : 2;
+    }
     if (op == WIFI_ESTADO) {
         if (sim_busca_t0 && tempo_ms() - sim_busca_t0 > 900) sim_busca_t0 = 0;
         sim_inf.buscando = sim_busca_t0 != 0;
@@ -96,6 +122,11 @@ static botao_t b_buscar = { 0, 8, 150, 26, N_("Buscar de nuevo"), false },
                b_desconectar = { 130, 0, 110, 26, N_("Desconectar"), false },
                b_olvidar = { 248, 0, 90, 26, N_("Olvidar"), false },
                b_ok = { 0, 0, 100, 26, N_("Conectar"), false }, b_cancel = { 0, 0, 100, 26, N_("Cancelar"), false };
+/* D604: con varios adaptadores, el botón que pasa de uno a otro (wlan0, wlan1...). */
+static botao_t b_adapt = { 0, 8, 130, 26, "", false };
+static adaptador_wifi_t vads[WIFI_MAX_ADAPTADORES];
+static int nvads;
+static char adapt_txt[40];
 static lista_t lista = { 12, 46, VL - 24, 200, itens, 0, -1, 0, 0, 0 };
 static caixa_t c_clave;
 static casilla_t c_mostrar;
@@ -123,6 +154,7 @@ static void cargar_recordadas(void)
     ler_config();
     nrec = 0;
     for (int i = 0; i < nlinhas && nrec < MAX_LINHAS; i++) {
+        if (!comeca_com(linhas[i], "rede ")) continue;   /* D604: las líneas «adaptador» */
         int k = 0;
         for (const char *p = linhas[i] + 5; p[0] != ' ' && p[0] && p[1] && k < 32; p += 2) {
             int a = hexval(p[0]), b = hexval(p[1]);
@@ -224,11 +256,20 @@ static void desenhar_tudo(void)
     } else {
         if (inf.estado == WIFI_CONECTADO)
             formatar_texto(t, sizeof t, _("Wi-Fi: conectado a %s (%u %%)"), inf.ssid, inf.qualidade);
+        else if (inf.estado == WIFI_FALHOU && inf.erro[0]) formatar_texto(t, sizeof t, _("Wi-Fi: %s"), inf.erro);
         else formatar_texto(t, sizeof t, _("Wi-Fi: %s"), nome_est());
         rotulo(jw, 12, 14, t, inf.estado == WIFI_FALHOU ? COR_AVISO : COR_TEXTO);
         b_buscar.x = L - 12 - b_buscar.l;
         b_buscar.texto = fase == F_BUSCANDO ? _("Buscando...") : _("Buscar de nuevo");
         botao_desenhar(jw, &b_buscar);
+        if (nvads > 1) {   /* D604 */
+            const char *n = iface ? iface : "wlan0";
+            for (int i = 0; i < nvads; i++) if (!iface && vads[i].principal) n = vads[i].nome;
+            formatar_texto(adapt_txt, sizeof adapt_txt, "%s »", n);
+            b_adapt.texto = adapt_txt;
+            b_adapt.x = b_buscar.x - 8 - b_adapt.l;
+            botao_desenhar(jw, &b_adapt);
+        }
     }
     int y0 = A - 124;
     lista.l = L - 24;
@@ -343,11 +384,14 @@ static void iniciar_busca(void)
 /* Cada vuelta: estado del adaptador y fin de búsqueda o de conexión. */
 static void refrescar(void)
 {
+    nvads = wifi(WIFI_ADAPTADORES, vads, WIFI_MAX_ADAPTADORES);   /* D604 */
+    if (nvads < 0) nvads = 0;
     tem = wifi(WIFI_ESTADO, &inf, sizeof inf) >= 0;
     unsigned dt = tempo_ms() - t_fase;
     if (fase == F_BUSCANDO && tem && !inf.buscando && dt > 600) { fase = F_NADA; cargar_redes(); }
     if (fase == F_CONECTANDO) {
         if (tem && inf.estado == WIFI_CONECTADO) {
+            mac_conexao = inf.mac;   /* D604: el adaptador ya se usó a mano */
             recordar(objetivo, &ped);
             wpa_apagar(&ped, sizeof ped);
             fase = F_NADA;
@@ -403,6 +447,20 @@ static int ventana(void)
                 if (q == LISTA_ATIVOU) pulsar_conectar();
                 else if (q != LISTA_NADA) msg_gui[0] = 0;
                 else if (botao_tratar(jw, &b_buscar, &e)) iniciar_busca();
+                else if (nvads > 1 && botao_tratar(jw, &b_adapt, &e)) {   /* D604: el siguiente adaptador */
+                    int k = 0;
+                    for (int i = 0; i < nvads; i++)
+                        if (iface ? !compara_texto(iface, vads[i].nome) : vads[i].principal) k = i;
+                    static char sel[8];
+                    copia_texto(sel, vads[(k + 1) % nvads].nome, sizeof sel);
+                    iface = sel;
+                    registrar("wifi: adaptador %s", iface);
+                    fase = F_NADA;
+                    msg_gui[0] = 0;
+                    refrescar();
+                    cargar_redes();
+                    if (tem && inf.estado == WIFI_PRONTO && !nrede) iniciar_busca();
+                }
                 else if (botao_tratar(jw, &b_conectar, &e)) pulsar_conectar();
                 else if (botao_tratar(jw, &b_desconectar, &e)) {
                     int r = wifi(WIFI_DESCONECTAR, 0, 0);

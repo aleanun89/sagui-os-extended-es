@@ -24,7 +24,7 @@ FF_CFLAGS := $(filter-out -mgeneral-regs-only -Wall -Wextra -fno-builtin -Werror
 FF_ZL_S := $(abspath userland/terceros/zlib/fuentes)
 FF_ZL_C := adler32 compress crc32 deflate gzclose gzlib gzread gzwrite infback inffast inflate inftrees trees uncompr zutil
 FF_ZL_OBJ := $(addprefix $(FF_B)/zlib/,$(addsuffix .o,$(FF_ZL_C)))
-FF_ZL_CFLAGS := $(FF_CFLAGS) -I$(FF_ZL_S) -w -DNDEBUG
+FF_ZL_CFLAGS := $(FF_CFLAGS) -I$(FF_ZL_S) -w -DNDEBUG -DHAVE_UNISTD_H
 FF_CFLAGS := -I$(FF_ZL_S) $(FF_CFLAGS)
 $(FF_B)/zlib/%.o: $(FF_ZL_S)/%.c
 	@mkdir -p $(dir $@)

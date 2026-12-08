@@ -107,7 +107,7 @@ Quando o serviço está em outra máquina, a troca de mensagens (capítulo 7) cr
 - **Pilha de rede.** `kernel/rede/rede.c` implementa Ethernet, ARP (com cache e fila), IPv4, ICMP (`ping`), UDP, DHCP com renovação e DNS, segundo o seu cabeçalho.
 - **TCP e sockets.** `kernel/rede/tcp.c` e `kernel/rede/socket.c`. A interface para programas está em `kernel/inc/abi.h`, com as chamadas de rede do sistema.
 - **Drivers de placas.** `e1000.c`, `r8169.c`, `rtl8139.c`, `ne2000.c` e `alc.c` em `kernel/rede/`. O driver recebe e envia quadros
-  Ethernet; a pilha faz o resto. Os Wi-Fi são `wifi.c` (cliente 802.11), `rtl8188eu.c`, `rt2870.c` e `ar9485.c`, com WPA2 e WPA3
+  Ethernet; a pilha faz o resto. Os Wi-Fi são `wifi.c` (cliente 802.11), `rtl8188eu.c`, `rt2870.c`, `ar9485.c`, `wifi_iwlwifi.c` (Intel) e `aic8800.c` (pendrive USB), com WPA2 e WPA3
   em `kernel/lib/wpa.c` e `kernel/lib/sae.c`. O Ethernet USB da Realtek (RTL8152, RTL8153 e RTL8156) é `ure.c` (decisão **D433**,
   com a sequência de inicialização do OpenBSD e uma tarefa do núcleo própria).
 - **Túnel e VPN.** `kernel/rede/tunel.c` é a interface `wg0` do WireGuard (`docs/wireguard.md`).
@@ -156,7 +156,7 @@ calcule a velocidade máxima do TCP. Explique por que, com esse valor, baixar ma
 3. Um computador tem IP mas não navega. Que testes você faria, em ordem, para encontrar a camada que falha?
 4. O que o `accept` do socket faz que o `connect` não faz?
 5. Uma rede de 10 Mbit/s e uma janela de 64 KB com RTT de 10 ms: o que limita a velocidade? E com RTT de 200 ms?
-6. Calcule a eficiência de um quadro Ethernet com 500 bytes de dados (sem MSS, sem TCP), com a mesma conta de cabeçalhos.
+6. Calcule a eficiência de um quadro Ethernet com 500 bytes de dados, contando os mesmos cabeçalhos (Ethernet, IP e TCP).
 7. Por que a pilha de rede do MINIX 3 é mais segura contra falhas, mas mais lenta que a do Linux?
 8. Com `eth0` (192.168.1.10/24, métrica 100) e `wlan0` (10.0.0.7/24, métrica 600), por onde sai um pacote para 10.0.0.20? E um para
    1.1.1.1? E se o cabo de `eth0` for desconectado?

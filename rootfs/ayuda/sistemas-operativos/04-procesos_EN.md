@@ -139,8 +139,9 @@ the non-blocking form of `waitpid`.
 - **Decision: threads are table entries.** Decision **D167** shares the leader's space. It is simple and easy to follow in
   the code (`kernel/nucleo/hilos.c`).
 - **Decision: the stack grows on demand.** Decision **D186** places a guard page, as most systems do.
-- **Limit: `vfork` exists in the libc, but it is a full `fork`.** This avoids a compatibility failure without introducing a
-  dangerous shared-memory model. Linux uses `vfork` to avoid copying; here that saving is not gained.
+- **Limit: `vfork` exists in the libc, but it is a `fork`.** Programs that use it work without introducing a dangerous
+  shared-memory model. Since `fork` already uses copy-on-write, it barely copies any pages; the only thing Linux's `vfork`
+  saves and this one does not is duplicating the page tables (`userland/libc/sinais.c`).
 - **Limit: services are handled by a simple supervisor.** Decision **D216** starts and restarts services, but it does not
   implement complex dependencies like systemd units.
 

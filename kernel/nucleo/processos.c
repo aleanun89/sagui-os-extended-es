@@ -14,6 +14,7 @@
  * D174: round-robin, afinidad, equilibrio o prioridad); aquí queda el
  * mecanismo. El proceso 0 ("ocioso") sólo corre cuando nadie más está listo. */
 #include "processo.h"
+#include "trava.h"
 #include "smp.h"
 #include "console.h"
 #include "memoria.h"
@@ -660,6 +661,7 @@ quadro_t *escalonador_tique(quadro_t *q)
     }
 
     planificador_tique0(agora);   /* D174: el uso reciente y el reparto de la carga */
+    trava_vigiar(agora);          /* D614: un cerrojo que no llega nunca o un dormido que no despierta */
     sinais_tique(agora);          /* D401: las alarmas (SIGALRM) */
 
     /* Cambia cuando se acaba la rebanada, o al instante si el ocioso está corriendo y
@@ -719,6 +721,15 @@ quadro_t *escalonador_tique_secundaria(quadro_t *q)
     }
     d->tics_sem_trava = 0;
     return escalonar(q);
+}
+
+/* D633: ¿hay algún proceso listo que ninguna CPU tenga? Sin el cerrojo general, solo leyendo (como el tic
+ * ocioso de la D517): puede fallar por poco, y quien lo usa tiene que aceptarlo. */
+bool processo_algum_pronto_livre(void)
+{
+    for (int i = 1; i < MAX_PROCESSOS; i++)
+        if (tabela[i].estado == P_PRONTO && !tabela[i].na_cpu) return true;
+    return false;
 }
 
 /* D401: el hijo de un fork empieza donde estaba el que llamó, con eax = 0. */

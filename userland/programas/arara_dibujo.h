@@ -16,6 +16,8 @@ typedef struct {
     void (*abierta)(void *ctx, const int *xy, int n, uint32_t linea, int grosor);                      /* poligonal */
     void (*elipse)(void *ctx, int cx, int cy, int rx, int ry, uint32_t relleno, uint32_t linea, int grosor);
     void (*texto)(void *ctx, int x, int y, int l, int a, const char *t, uint32_t color, bool izq);     /* en el rectángulo */
+    /* un elemento de la galería (D538) estirado al rectángulo; el destino lo dibuja a su manera (trama o trazados SVG) */
+    void (*galeria)(void *ctx, const gal_item_t *it, int x, int y, int l, int a, uint32_t relleno, uint32_t linea, int grosor);
 } sink_t;
 
 static uint32_t cmezcla(uint32_t a, uint32_t b, int t)      /* a*(100-t)% + b*t%, conserva el alfa de a */
@@ -81,6 +83,20 @@ static void dib_fig(const sink_t *s, const fig_t *f)
         n = arco(xy, n, x + l - r, y + a - r, r, r, 0, 90, 6);
         n = arco(xy, n, x + r, y + a - r, r, r, 90, 180, 6);
         s->poli(s->ctx, xy, n, rel, lin, g);
+        break;
+    }
+    case T_GAL: {
+        const gal_item_t *it = gal_por_id(f->gal);
+        if (it && s->galeria) {
+            s->galeria(s->ctx, it, x, y, l, a, rel, lin, g);
+            tx = x + (l * it->tx0 / 1000); ty = y + (a * it->ty0 / 1000);
+            tl = (l * (it->tx1 - it->tx0) / 1000); ta = (a * (it->ty1 - it->ty0) / 1000);
+            if (tl < 8) { tx = x; tl = l; ty = y + a; ta = 18; }          /* sin zona de texto (actor, iconos...): el rótulo va debajo */
+        } else {                                                           /* elemento que falta: un cuadro tachado */
+            dib_rect(s, x, y, l, a, 0xFFF4F4F4, 0xFF999999, 1);
+            xy[0] = x; xy[1] = y; xy[2] = x + l; xy[3] = y + a; s->abierta(s->ctx, xy, 2, 0xFF999999, 1);
+            xy[0] = x + l; xy[2] = x; s->abierta(s->ctx, xy, 2, 0xFF999999, 1);
+        }
         break;
     }
     case T_ELIPSE:
@@ -218,31 +234,82 @@ static void dib_fig(const sink_t *s, const fig_t *f)
     if (f->texto[0]) s->texto(s->ctx, tx, ty, tl, ta, f->texto, tc, izq);
 }
 
-/* Dibuja un conector con sus puntas de flecha. */
+/* La etiqueta del conector: un rótulo sobre un fondo claro, centrado donde toca de la línea (sigue a la línea cuando se mueven las figuras). */
+static void dib_etiqueta(const sink_t *s, const con_t *c, const int pts[][2], int n)
+{
+    if (!c->etq[0]) return;
+    int x = 0, y = 0;
+    ruta_en(pts, n, 50 + c->etq_des, &x, &y);
+    char lin[LIN_MAX][LIN_LONG];
+    int nl = texto_lineas(c->etq, ETQ_LONG, lin), ml = 0;
+    for (int i = 0; i < nl; i++) { int ln = (int)tam_texto(lin[i]); if (ln > ml) ml = ln; }
+    int l = ml * 8 + 8, a = nl * 16 + 4;
+    int xy[8];
+    rect4(xy, x - l / 2, y - a / 2, l, a);
+    s->poli(s->ctx, xy, 4, 0xF0FFFFFF, 0, 1);
+    s->texto(s->ctx, x - l / 2, y - a / 2, l, a, c->etq, 0xFF202020, false);
+}
+
+/* Dibuja un conector con sus puntas de flecha, sus saltos y su etiqueta. */
 static void dib_con(const sink_t *s, const pag_t *p, const con_t *c)
 {
-    int pts[RUTA_MAX][2], xy[2 * RUTA_MAX];
+    int pts[RUTA_MAX][2], xy[2 * POLI_MAX];
     int n = con_ruta(p, c, pts);
-    for (int i = 0; i < n; i++) { xy[2 * i] = pts[i][0]; xy[2 * i + 1] = pts[i][1]; }
-    s->abierta(s->ctx, xy, n, c->linea, c->grosor);
+    int m = con_con_saltos(p, c, xy, NULL);
+    s->abierta(s->ctx, xy, m, c->linea, c->grosor);
     int fl[6];
     if (c->flecha_fin) { flecha_puntos(pts[n - 2][0], pts[n - 2][1], pts[n - 1][0], pts[n - 1][1], c->grosor, fl); s->poli(s->ctx, fl, 3, c->linea, c->linea, 1); }
     if (c->flecha_ini) { flecha_puntos(pts[1][0], pts[1][1], pts[0][0], pts[0][1], c->grosor, fl); s->poli(s->ctx, fl, 3, c->linea, c->linea, 1); }
+    dib_etiqueta(s, c, (const int (*)[2])pts, n);
 }
 
+/* El marco de un grupo (D539): un rectángulo con el estilo del grupo alrededor de sus figuras visibles; false si no hay ninguna. */
+static bool grupo_caja(const pag_t *p, int id, int *x0, int *y0, int *x1, int *y1)
+{
+    bool hay = false;
+    for (int i = 0; i < p->nfig; i++) {
+        const fig_t *f = &p->fig[i];
+        if (f->grupo != id || !fig_visible(p, f)) continue;
+        if (!hay) { *x0 = f->x; *y0 = f->y; *x1 = f->x + f->l; *y1 = f->y + f->a; hay = true; continue; }
+        if (f->x < *x0) *x0 = f->x;
+        if (f->y < *y0) *y0 = f->y;
+        if (f->x + f->l > *x1) *x1 = f->x + f->l;
+        if (f->y + f->a > *y1) *y1 = f->y + f->a;
+    }
+    return hay;
+}
+#define GRUPO_MARGEN 12
+static void dib_grupos(const sink_t *s, const pag_t *p)
+{
+    for (int g = 0; g < p->ngru; g++) {
+        int x0, y0, x1, y1;
+        if (!p->gru[g].marco || !grupo_caja(p, p->gru[g].id, &x0, &y0, &x1, &y1)) continue;
+        int xy[8];
+        rect4(xy, x0 - GRUPO_MARGEN, y0 - GRUPO_MARGEN - (p->gru[g].nombre[0] ? 14 : 0), x1 - x0 + 2 * GRUPO_MARGEN, y1 - y0 + 2 * GRUPO_MARGEN + (p->gru[g].nombre[0] ? 14 : 0));
+        s->poli(s->ctx, xy, 4, p->gru[g].relleno, p->gru[g].linea, 1);
+        if (p->gru[g].nombre[0]) s->texto(s->ctx, x0 - GRUPO_MARGEN + 2, y0 - GRUPO_MARGEN - 14, x1 - x0 + 2 * GRUPO_MARGEN - 4, 16, p->gru[g].nombre, cmezcla(p->gru[g].linea, 0xFF000000, 40) | 0xFF000000u, true);
+    }
+}
+
+/* La página entera: primero los marcos de grupo; después, capa por capa (de la del fondo hacia arriba), sus figuras y luego sus conectores. */
 static void dib_pagina(const sink_t *s, const pag_t *p)
 {
-    for (int i = 0; i < p->nfig; i++) dib_fig(s, &p->fig[i]);
-    for (int i = 0; i < p->ncon; i++) dib_con(s, p, &p->con[i]);
+    dib_grupos(s, p);
+    for (int k = 0; k < p->ncapa; k++) {
+        if (!p->capa[k].vis) continue;
+        for (int i = 0; i < p->nfig; i++) if (capa_de(p, p->fig[i].capa) == k) dib_fig(s, &p->fig[i]);
+        for (int i = 0; i < p->ncon; i++) if (capa_de(p, p->con[i].capa) == k) dib_con(s, p, &p->con[i]);
+    }
 }
 
-/* Rectángulo que ocupa el contenido de la página; false si está vacía. */
+/* Rectángulo que ocupa el contenido visible de la página; false si está vacía. */
 static bool pag_limites(const pag_t *p, int *x0, int *y0, int *x1, int *y1)
 {
     bool hay = false;
     int ax = 0, ay = 0, bx = 0, by = 0;
     for (int i = 0; i < p->nfig; i++) {
         const fig_t *f = &p->fig[i];
+        if (!fig_visible(p, f)) continue;
         if (!hay) { ax = f->x; ay = f->y; bx = f->x + f->l; by = f->y + f->a; hay = true; continue; }
         if (f->x < ax) ax = f->x;
         if (f->y < ay) ay = f->y;
@@ -250,6 +317,7 @@ static bool pag_limites(const pag_t *p, int *x0, int *y0, int *x1, int *y1)
         if (f->y + f->a > by) by = f->y + f->a;
     }
     for (int i = 0; i < p->ncon; i++) {
+        if (!con_visible(p, &p->con[i])) continue;
         int pts[RUTA_MAX][2];
         int n = con_ruta(p, &p->con[i], pts);
         for (int k = 0; k < n; k++) {
@@ -259,6 +327,15 @@ static bool pag_limites(const pag_t *p, int *x0, int *y0, int *x1, int *y1)
             if (pts[k][0] > bx) bx = pts[k][0];
             if (pts[k][1] > by) by = pts[k][1];
         }
+    }
+    for (int g = 0; g < p->ngru && hay; g++) {                              /* los marcos de grupo también cuentan */
+        int gx0, gy0, gx1, gy1;
+        if (!p->gru[g].marco || !grupo_caja(p, p->gru[g].id, &gx0, &gy0, &gx1, &gy1)) continue;
+        gx0 -= GRUPO_MARGEN; gy0 -= GRUPO_MARGEN + 14; gx1 += GRUPO_MARGEN; gy1 += GRUPO_MARGEN;
+        if (gx0 < ax) ax = gx0;
+        if (gy0 < ay) ay = gy0;
+        if (gx1 > bx) bx = gx1;
+        if (gy1 > by) by = gy1;
     }
     *x0 = ax; *y0 = ay; *x1 = bx; *y1 = by;
     return hay;
@@ -423,6 +500,32 @@ static void rd_s_elipse(void *ctx, int cx, int cy, int rx, int ry, uint32_t rel,
 static void rd_s_texto(void *ctx, int x, int y, int l, int a, const char *t, uint32_t col, bool izq)
 {
     const rd_t *r = ctx;
+    if (r->zoom < 1000) {                      /* alejado: el texto se reparte como a tamaño real y cada punto de la letra se encoge con el zoom (no se rompen las palabras) */
+        char lin[LIN_MAX][LIN_LONG];
+        int nl = texto_lineas(t, l / 8, lin);
+        int alto = nl * 16, y0 = y + (a - alto) / 2;
+        if (y0 < y - 4 && nl > 1) y0 = y;
+        for (int k = 0; k < nl; k++) {
+            int ln = (int)tam_texto(lin[k]);
+            int x0 = izq ? x : x + (l - ln * 8) / 2;
+            for (int i = 0; i < ln; i++) {
+                const unsigned char *gl = fonte_sagui[(unsigned char)lin[k][i]];
+                int gx = x0 + i * 8, gy = y0 + k * 16;
+                for (int row = 0; row < 16; row++) {
+                    if (!gl[row]) continue;
+                    int ya = rd_y(r, gy + row), yb = rd_y(r, gy + row + 1);
+                    if (yb <= ya) yb = ya + 1;
+                    for (int cc = 0; cc < 8; cc++) {
+                        if (!(gl[row] & (0x80 >> cc))) continue;
+                        int xa = rd_x(r, gx + cc), xb = rd_x(r, gx + cc + 1);
+                        if (xb <= xa) xb = xa + 1;
+                        for (int yy = ya; yy < yb; yy++) rd_span(r, yy, xa, xb, col);
+                    }
+                }
+            }
+        }
+        return;
+    }
     int ts = r->ts;
     int dx = rd_x(r, x), dy = rd_y(r, y), dl = l * r->zoom / 1000, da = a * r->zoom / 1000;
     int cpl = dl / (8 * ts);
@@ -451,9 +554,20 @@ static void rd_s_texto(void *ctx, int x, int y, int l, int a, const char *t, uin
     }
 }
 
+/* La galería pinta directamente en la trama con su propio rasterizador suavizado (recortado al área del destino). */
+static void rd_s_galeria(void *ctx, const gal_item_t *it, int x, int y, int l, int a, uint32_t rel, uint32_t lin, int g)
+{
+    const rd_t *r = ctx;
+    int dx = rd_x(r, x), dy = rd_y(r, y);
+    int dl = limitar(fdivi(l * r->zoom + 500, 1000), 1, DEV_MAX), da = limitar(fdivi(a * r->zoom + 500, 1000), 1, DEV_MAX);
+    int w = r->cx1 - r->cx0, h = r->cy1 - r->cy0;
+    if (w < 1 || h < 1) return;
+    gal_pintar(it, r->px + r->cy0 * r->stride + r->cx0, r->stride, w, h, dx - r->cx0, dy - r->cy0, dl, da, rel, lin, rd_grosor(r, g), false);
+}
+
 static sink_t rd_sink(rd_t *r)
 {
-    sink_t s = { r, rd_s_poli, rd_s_abierta, rd_s_elipse, rd_s_texto };
+    sink_t s = { r, rd_s_poli, rd_s_abierta, rd_s_elipse, rd_s_texto, rd_s_galeria };
     return s;
 }
 
@@ -531,6 +645,35 @@ static void sv_texto(void *ctx, int x, int y, int l, int a, const char *t, uint3
     }
 }
 
+/* Un elemento de la galería como trazados SVG vectoriales (con sus curvas). */
+typedef struct { buf_t *b; buf_t d; } sv_gal_t;
+static void sg_m(void *c, int x, int y) { buf_f(&((sv_gal_t *)c)->d, "M%d %d", x, y); }
+static void sg_l(void *c, int x, int y) { buf_f(&((sv_gal_t *)c)->d, "L%d %d", x, y); }
+static void sg_c(void *c, int a, int b, int d, int e, int x, int y) { buf_f(&((sv_gal_t *)c)->d, "C%d %d %d %d %d %d", a, b, d, e, x, y); }
+static void sg_z(void *c) { buf_s(&((sv_gal_t *)c)->d, "Z"); }
+static void sg_p(void *c, uint32_t rel, uint32_t lin, int g, bool eo)
+{
+    sv_gal_t *s = c;
+    buf_f(s->b, "    <path d=\"%s\"", s->d.p ? s->d.p : "");
+    svg_color(s->b, "fill", rel);
+    if (eo) buf_s(s->b, " fill-rule=\"evenodd\"");
+    svg_trazo(s->b, lin, g);
+    buf_s(s->b, "/>\n");
+    s->d.n = 0;
+    if (s->d.p) s->d.p[0] = 0;
+}
+static void sv_galeria(void *ctx, const gal_item_t *it, int x, int y, int l, int a, uint32_t rel, uint32_t lin, int g)
+{
+    sv_gal_t s = { ((svg_t *)ctx)->b, { 0 } };
+    gal_pincel_t p = { sg_m, sg_l, sg_c, sg_z, sg_p };
+    char id[40];
+    gal_id_texto(it, id, sizeof id);
+    buf_f(s.b, "    <g id=\"%s\">\n", id);
+    gal_ruta(it, x, y, l, a, rel, lin, g, 0, &p, &s);
+    buf_s(s.b, "    </g>\n");
+    libera(s.d.p);
+}
+
 /* El SVG de una página (con un margen de 16). */
 static void pag_a_svg(const pag_t *p, buf_t *b)
 {
@@ -543,7 +686,7 @@ static void pag_a_svg(const pag_t *p, buf_t *b)
     buf_s(b, "  <rect width=\"100%\" height=\"100%\" fill=\"#ffffff\"/>\n");
     buf_f(b, "  <g transform=\"translate(%d,%d)\">\n", m - x0, m - y0);
     svg_t sv = { b };
-    sink_t s = { &sv, sv_poli, sv_abierta, sv_elipse, sv_texto };
+    sink_t s = { &sv, sv_poli, sv_abierta, sv_elipse, sv_texto, sv_galeria };
     dib_pagina(&s, p);
     buf_s(b, "  </g>\n</svg>\n");
 }

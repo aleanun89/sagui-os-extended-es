@@ -384,12 +384,13 @@ int32_t ocio_ctl(uint32_t pedido)
         if (estado == OCIO_ESTADO_ACTIVO) empezar(OCIO_ESTADO_SALVA, (int)arg);
         return 0;
     case OCIO_OP_BATERIA_SIM:
-        if (arg == 0xFFFF) { bat_sim = false; klog("[OCIO] bateria: la real\n"); }
+        if (arg == 0xFFFF) { bat_sim = false; frequencia_bateria_simulada(-1); klog("[OCIO] bateria: la real\n"); }
         else {
             bat_sim = true;
             bat_sim_con = !(arg & 0x200);
             bat_sim_ac = (arg & 0x100) != 0;
             bat_sim_pct = (int)(arg & 0xFF);
+            frequencia_bateria_simulada(!bat_sim_con ? 0 : bat_sim_ac ? 2 : 1);   /* D613: también la política automática */
             klog("[OCIO] bateria simulada: %s %d %% %s\n", bat_sim_con ? "con bateria" : "sin bateria", bat_sim_pct,
                  bat_sim_ac ? "enchufada" : "desenchufada");
         }

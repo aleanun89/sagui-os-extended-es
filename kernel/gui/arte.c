@@ -1042,6 +1042,63 @@ static const char *const ia[] = {   /* IA: uma cabeca de robo */
     "................",
 };
 
+static const char *const abubilla[] = {   /* Abubilla (D542): cresta naranja con puntas negras, alas a rayas blancas y negras */
+    "..P.P.P.P.......",
+    "..PoPoPoP.......",
+    "..PoooooP.......",
+    "...PoooRRP......",
+    "...PRRPRRRPPPPP.",
+    "...PRRRRRRPPP...",
+    "....PRRRRP......",
+    "...PRRRRRRP.....",
+    "..PBPBPBPRRP....",
+    "..PPBPBPBRRP....",
+    "..PBPBPBPRRP....",
+    "..PPBPBPBPP.....",
+    "...PBPBPBP......",
+    "....PPPPP.......",
+    ".....P..P.......",
+    "................",
+};
+
+static const char *const benteveo[] = {   /* Benteveo (D615): gorro negro, ceja blanca, antifaz negro, pecho amarillo y ala parda */
+    "................",
+    ".....PPPPPP.....",
+    "....PPPPPPPP....",
+    "...PBBBBBBBBP...",
+    "..PPPPPPPPPPPP..",
+    "PPPPPPbPPPPPPP..",
+    "PPPP.PPPPPPPPM..",
+    "....PYYYYYYYMMM.",
+    "....YYYYYYYYMMM.",
+    "....YYYYYYYYMMM.",
+    ".....YYYYYYMMME.",
+    ".....AYYYYYMMEE.",
+    "......AYYYYMEE..",
+    ".......AAAAAE...",
+    ".......P.P.EE...",
+    "................",
+};
+
+static const char *const lince[] = {   /* Lince (D575): cara de lince con tufos en las orejas */
+    "................",
+    ".P..........P...",
+    ".PP........PP...",
+    ".PMP......PMP...",
+    ".PMMPPPPPPMMP...",
+    "..PMMMMMMMMP....",
+    "..PMYPMMPYPMP...",
+    "..PMPPMMPPPMP...",
+    "..PMMMMMMMMMP...",
+    "..PMMMPRPMMMP...",
+    "..PBMMMPMMMBP...",
+    "...PBBMMMBBP....",
+    "....PBBBBBP.....",
+    ".....PPPPP......",
+    "................",
+    "................",
+};
+
 static const char *const chatia[] = {   /* Chat IA: uma bolha de fala */
     "................",
     "................",
@@ -1268,6 +1325,44 @@ static const char *const brumacanto[] = {   /* Brumacanto: un bloque con hierba 
     "...PEEEPEEEEP...",
     "....PPPPPPPP....",
     "................",
+};
+
+static const char *const cube[] = {   /* Cube: un cubo en perspectiva con la cara de arriba clara (D543; dibujo propio) */
+    "................",
+    ".......PP.......",
+    ".....PPYYPP.....",
+    "...PPYYYYYYPP...",
+    ".PPYYYYYYYYYYPP.",
+    "PYYYYYYYYYYYYYYP",
+    ".PPYYYYYYYYYYPP.",
+    ".PMPPYYYYYYPPCP.",
+    ".PMMMPPYYPPCCCP.",
+    ".PMMMMMPPCCCCCP.",
+    ".PMMMMMPCCCCCCP.",
+    ".PMMMMMPCCCCCCP.",
+    ".PEMMMMPCCCCCCP.",
+    "..PPEMMPCCCCPP..",
+    "....PPPPPPPP....",
+    "................",
+};
+
+static const char *const raylib[] = {   /* raylib: el cuadrado negro del logo con la «r» blanca, a su manera (D639; dibujo propio) */
+    "PPPPPPPPPPPPPPPP",
+    "PPPPPPPPPPPPPPPP",
+    "PPPPPPPPPPPPPPPP",
+    "PPPPbbbbbbbbPPPP",
+    "PPPPbPPPPPPbPPPP",
+    "PPPPbPPPPPPbPPPP",
+    "PPPPbPPPPPPbPPPP",
+    "PPPPbbbbbbbbPPPP",
+    "PPPPbPPPbPPPPPPP",
+    "PPPPbPPPPbPPPPPP",
+    "PPPPbPPPPPbPPPPP",
+    "PPPPbPPPPPPbPPPP",
+    "PPPPPPPPPPPPPPPP",
+    "PPPPPPPPPPPPPPPP",
+    "PPPPPPPPPPPPPPPP",
+    "PPPPPPPPPPPPPPPP",
 };
 
 static const char *const aoen[] = {   /* AoEN: una torre de castillo con bandera roja (D382) */
@@ -1588,6 +1683,8 @@ const desenho_t arte_mini_snake       = { snake, 16, 16 };   /* D463: Snake */
 const desenho_t arte_mini_ayuda       = { ayuda, 16, 16 };   /* D455: la aplicación Ayuda */
 const desenho_t arte_mini_aoen        = { aoen, 16, 16 };     /* D382: AoEN */
 const desenho_t arte_mini_brumacanto  = { brumacanto, 16, 16 };   /* D444: Brumacanto */
+const desenho_t arte_mini_cube        = { cube, 16, 16 };   /* D543: Cube */
+const desenho_t arte_mini_raylib      = { raylib, 16, 16 };   /* D639: raylib */
 const desenho_t arte_mini_capibara    = { capibara, 16, 16 };   /* D452: Capibara */
 const desenho_t arte_mini_capibara_editor = { capibara_editor, 16, 16 };   /* D460: el editor de Capibara */
 #ifndef SAGUI_SEM_GPL
@@ -1605,6 +1702,9 @@ const desenho_t arte_mini_recreativa  = { recreativa, 16, 16 };   /* D294: Recre
 #endif
 const desenho_t arte_mini_chatia      = { chatia, 16, 16 };
 const desenho_t arte_mini_correo      = { correu, 16, 16 };   /* 082: o cliente de correio */
+const desenho_t arte_mini_abubilla    = { abubilla, 16, 16 };   /* D542: la mensajería */
+const desenho_t arte_mini_benteveo    = { benteveo, 16, 16 };   /* D615: el lector de noticias */
+const desenho_t arte_mini_lince       = { lince, 16, 16 };   /* D575 */
 
 /* Paleta: letra -> color. Devuelve false para transparente. */
 bool arte_cor(char letra, uint32_t *cor)
@@ -1627,6 +1727,7 @@ bool arte_cor(char letra, uint32_t *cor)
     case 's': *cor = 0x7EC8E3; return true;   /* cielo */
     case 'g': *cor = 0x0B7A3E; return true;   /* verde del SaguiOS */
     case 'r': *cor = 0xD83A30; return true;   /* rojo (tinta del Paint) */
+    case 'o': *cor = 0xE8782A; return true;   /* naranja (cresta de la abubilla, D542) */
     case 'W': *cor = 0xC8202A; return true;   /* rojo liso de la capa del sagui (D101) */
     case 'w': *cor = 0x7A1218; return true;   /* sombra de la capa */
     default: return false;

@@ -27,7 +27,7 @@ import xml.etree.ElementTree as ET
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from qemu import Maquina, verificar, criar_pendrive, pendrive_qemu, mtools, SAIDA, RAIZ, CAPTURAS, ler_ppm  # noqa: E402
+from qemu import Maquina, verificar, criar_pendrive, pendrive_qemu, mtools, SAIDA, RAIZ, CAPTURAS, ler_ppm, env_portable  # noqa: E402
 import pdf_validar  # noqa: E402
 
 TITULO = "Arara"
@@ -164,7 +164,7 @@ def parte_portable():
     # el repositorio portable que genera tools/portable_repos.py (en una carpeta de prueba; no se sube nada) compila solo
     repos = os.path.join(SAIDA, "h465-repos")
     shutil.rmtree(repos, ignore_errors=True)
-    r = subprocess.run([sys.executable, os.path.join(RAIZ, "tools/portable_repos.py"), repos, "arara"], capture_output=True)
+    r = subprocess.run([sys.executable, os.path.join(RAIZ, "tools/portable_repos.py"), repos, "arara"], capture_output=True, env=env_portable())
     verificar(r.returncode == 0 and os.path.isdir(os.path.join(repos, "arara", "datos/ejemplos/arara")), "portable_repos.py genera el repositorio de Arara: " + r.stderr.decode()[-200:])
     r = subprocess.run(["make", "-C", os.path.join(repos, "arara"), "-j4"], capture_output=True)
     verificar(r.returncode == 0 and os.path.exists(os.path.join(repos, "arara", "build/portable/arara")), "el repositorio de Arara compila solo: " + r.stderr.decode()[-200:])

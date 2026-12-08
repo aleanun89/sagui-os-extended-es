@@ -36,7 +36,7 @@ MAX_INITRAMFS = 1024 * 1024       # D379 (M1): el ramdisk de la 8.4.2 era 19,3 M
 MIN_LIBRE_KB = 4 * 1024           # con 32 MB y escritorio
 MOVIDAS = ("cipo", "pluma", "macaco", "mico", "correo", "planomini", "gebramini", "visorpdf", "chatia", "ia",
            "reproductor", "musica", "camara", "grabadora", "paint", "pascal", "cc", "spider", "sagui3d",
-           "buscaminas", "banana", "chip8", "jclic", "python")
+           "buscaminas", "banana", "chip8", "jclic", "python", "abubilla", "lince", "benteveo", "coruja")
 APPS_RAIZ = os.path.join(BUILD, "apps", "raiz")
 
 

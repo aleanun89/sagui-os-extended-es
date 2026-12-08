@@ -365,3 +365,32 @@ int gpt_gravar(gpt_t *g, bool reescrever_mbr, const uint8_t *codigo, char *erro,
     registrar("gpt: %s: tabla escrita (%u entradas usadas, crc entradas %x)", g->disco, (unsigned)gpt_num_usadas(g), crc_ent);
     return 0;
 }
+
+/* ------------------------------------------------------------ D620: la partición de SaguiOS */
+
+int gpt_particao_sagui(const char *disco, uint32_t *inicio, uint32_t *setores, int *num, char *erro, int max)
+{
+    static gpt_t g;   /* 16 KB de entradas: fuera de la pila */
+    char e[120];
+    int r = gpt_ler(disco, &g, e, sizeof e);
+    if (r < 0) { txt(erro, max, "%s", e); return r; }
+    if (g.origem != GPT_PRINCIPAL) { txt(erro, max, "la GPT principal de %s no vale (solo la de respaldo): no se toca", disco); return ERRO_FORMATO; }
+    if (g.esc != 1) { txt(erro, max, "%s tiene bloques de 4096 bytes: no soportado", disco); return ERRO_NAO_SUPORTADO; }
+    int achadas = 0;
+    for (int i = 0; i < (int)GPT_ENTRADAS; i++) {
+        if (!gpt_usada(&g, i) || !igual16(gpt_tipo(&g, i), GPT_TIPO_SAGUI)) continue;
+        uint32_t ini = gpt_inicio(&g, i), n = gpt_setores_ent(&g, i);
+        uint8_t s[512];
+        if (gpt_alem_32bits(&g, i) || n < 2 || blocos_ler(disco, ini, 1, s) < 0 || le32(s) != 0x44484753u) continue;   /* 'SGHD' */
+        if (gpt_numero_kernel(&g, i) != i + 1) {
+            txt(erro, max, "la partición de SaguiOS de %s es la entrada %d de la GPT y el kernel solo ve las cuatro primeras: no se toca", disco, i + 1);
+            return ERRO_NAO_SUPORTADO;
+        }
+        if (achadas++) { txt(erro, max, "%s tiene más de una partición de SaguiOS con cabecera de arranque: no se sabe cuál es", disco); return ERRO_INVALIDO; }
+        *inicio = ini;
+        *setores = n;
+        *num = i + 1;
+    }
+    if (!achadas) { txt(erro, max, "en la GPT de %s no hay una partición de SaguiOS con la cabecera de arranque en su primer sector", disco); return ERRO_NAO_EXISTE; }
+    return 0;
+}

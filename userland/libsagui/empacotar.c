@@ -77,11 +77,14 @@ int criar_pasta_p(const char *caminho)
     if (n >= sizeof t) return ERRO_INVALIDO;
     copia_texto(t, caminho, sizeof t);
     int r = 0;
+    info_arquivo_t ia;
     for (size_t i = 1; i <= n; i++) {
         if (t[i] != '/' && t[i] != 0) continue;
         char c = t[i];
         t[i] = 0;
-        if (tam_texto(t) && compara_texto(t, ".") != 0) {
+        /* Lo que ya existe no se crea: con todo en «/» (D617) /jogos es una carpeta de la raíz y el kernel responde
+         * «no permitido» (no «ya existe») al crearla sin ser administrador. */
+        if (tam_texto(t) && compara_texto(t, ".") != 0 && info_arquivo(t, &ia) < 0) {
             r = criar_pasta(t);
             if (r == ERRO_JA_EXISTE) r = 0;
             if (r < 0) return r;

@@ -38,6 +38,7 @@
 #include "gui.h"
 #include "contas.h"
 #include "sensores.h"
+#include "tareas_freq.h"
 #include "servicos.h"
 
 #define LARG_INI 664
@@ -100,19 +101,29 @@ static void ler_freq_nucleos(void)
     qtd_freq_nuc = freq_ok && freq.estado != FREQ_EST_NAO_DISPONIVEL ? frequencia_nucleos(freq_nuc, MAXN) : 0;
 }
 
-/* «P0 2100 MHz» de la CPU, o "" si el driver no la conoce. */
+static info_sensores_t sens;                          /* monitor de hardware (D092) */
+static bool sens_ok;
+static unsigned freq_mostrada(const char **orig);
+
+/* «P0 2100 MHz» de la CPU (D636: con la frecuencia efectiva y «turbo» si la hay), o "" si no se conoce.
+ * Sin driver de frecuencia por CPU (p. ej. AMD sin su driver), la del monitor de hardware (APERF/MPERF). */
 static const char *freq_da_cpu(unsigned cpu, char *b, int max)
 {
     b[0] = 0;
+    unsigned nominal = freq_ok && freq.qtd_estados ? freq.estado_khz[0] : (sens_ok ? sens.tsc_khz : 0);
     for (int k = 0; k < qtd_freq_nuc; k++) {
         const info_freq_nucleo_t *v = &freq_nuc[k];
-        if (v->cpu != cpu || !v->ligada || v->atual < 0 || v->atual >= (int)freq.qtd_estados) continue;
-        char m[24];
-        formatar_texto(b, max, "%s %s", freq.estado_nome[v->atual], v->khz ? sensores_mhz(m, sizeof m, v->khz) : "");
+        if (v->cpu != cpu || !v->ligada) continue;
+        bool estado_ok = v->atual >= 0 && v->atual < (int)freq.qtd_estados;
+        tareas_freq_texto(estado_ok ? freq.estado_nome[v->atual] : NULL, estado_ok ? v->khz : 0, v->real_khz, nominal, b, max);
+        return b;
+    }
+    if (!qtd_freq_nuc) {   /* sin datos por CPU: la frecuencia de la máquina */
+        unsigned f = freq_mostrada(NULL);
+        tareas_freq_texto(NULL, 0, f, sens_ok ? sens.tsc_khz : 0, b, max);
     }
     return b;
 }
-
 
 static void amostrar_nucleos(void)
 {
@@ -578,8 +589,6 @@ static void desenhar_grafico(int x, int y, int l, int a, const unsigned *v, int 
 }
 
 /* Monitor de hardware (D092): muestras sólo con la pestaña Rendimiento visible. */
-static info_sensores_t sens;
-static bool sens_ok;
 static unsigned hist_temp[HIST], hist_freq[HIST];   /* x 10 da escala do gráfico */
 static int qtd_hist_sens;
 static unsigned freq_escala;                         /* kHz do topo do gráfico */

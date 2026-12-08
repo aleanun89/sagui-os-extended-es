@@ -38,6 +38,14 @@
  * núcleo reciben el mismo estado) o por paquete; el límite de temperatura es
  * uno y manda sobre todas. Un #GP en cualquier CPU desactiva el driver en
  * todas, y desactivarlo devuelve cada CPU al estado en que la dejó la BIOS.
+ * D613 (HP EliteBook 745 G3, AMD 15h modelo 60h): el límite máximo depende
+ * de la CPU (82 °C en el Carrizo, decisión del mantenedor; 79 °C en el
+ * resto) y el usuario solo lo puede bajar; si el sensor de la CPU no da
+ * lectura, la zona térmica ACPI de la CPU sirve de respaldo (con 3 °C de
+ * margen, porque se lee cada 2 s); cada CPU mide su frecuencia efectiva con
+ * APERF/MPERF (la única que ve el boost); el boost (CPB/turbo) solo se lee,
+ * no se enciende ni se apaga; y la política de serie es «automática»: a
+ * demanda (cada 100 ms) con batería y sin cargador, rendimiento si no.
  * Los ventiladores no se tocan (los lleva el EC del
  * portátil). Sin avisos emergentes: el estado se ve en INFO_FREQUENCIA
  * (Administrador de tareas, «sensores», «frecuencia») y en el log. */
@@ -59,6 +67,9 @@
 #include "trava_geral.h"
 #include "vfs.h"
 #include "conf_sistema.h"
+#include "prazo.h"
+#include "bateria.h"
+#include "gpu_energia.h"
 
 #define MSR_PLATFORM_INFO   0xCE
 #define MSR_PERF_STATUS     0x198
@@ -69,9 +80,16 @@
 #define MSR_AMD_PSTATE_CTL  0xC0010062u
 #define MSR_AMD_PSTATE_ST   0xC0010063u
 #define MSR_AMD_PSTATE0     0xC0010064u
+#define MSR_AMD_HWCR        0xC0010015u   /* bit 25: CpbDis (solo se lee, D613) */
+#define MSR_TURBO_LIMITE    0x1AD
+#define MSR_MPERF           0xE7
+#define MSR_APERF           0xE8
 #define MSR_INEXISTENTE     0x0BADF00Du   /* para la prueba del #GP (solo simulado) */
 
 #define PERIODO_MS 250
+#define PERIODO_DEMANDA_MS 100        /* D613: a demanda decide cada 100 ms (sube enseguida con carga) */
+#define DESCE_DEMANDA      10         /* ... y baja un estado tras 1 s tranquilo (10 periodos) */
+#define MARGEM_ACPI_MC   3000         /* D613: la zona ACPI se lee cada 2 s: se cuenta 3 °C más caliente */
 
 static info_frequencia_t inf;
 static fpol_t pol;
@@ -79,6 +97,10 @@ static uint32_t fam, mod;
 static uint8_t mult[FREQ_MAX_ESTADOS];   /* Intel: multiplicador de cada estado */
 static int ult_limitada = -1;
 static bool tarefa_ligada;
+static bool automatica = true;           /* D613: política automática (de serie) */
+static int  ult_auto = -1;               /* la última que eligió (para el log) */
+static int  bat_sim = -1;                /* simulación de ocio (D422): -1 = la batería de verdad; si no, FREQ «bateria» */
+static bool tem_aperf;                   /* CPUID.06H:ECX[0]: APERF/MPERF */
 /* Simulación (imagen de prueba): nada toca el hardware salvo la prueba del #GP.
  * Una tabla en memoria hace de registro de cada CPU. */
 static int sim_temp = 50000, sim_uso = -1;
@@ -99,6 +121,11 @@ typedef struct {
     int      rapido;                /* su PStateCurLim (el más rápido permitido) */
     uint32_t escritas, uso;
     uint32_t tiques_ant, ociosos_ant;
+    uint64_t aperf_ant, mperf_ant;  /* D613: su muestra anterior (cada CPU lee los suyos) */
+    bool     tem_amostra;
+    uint32_t real_khz;              /* frecuencia efectiva en el último periodo (0 = n/d) */
+    uint32_t difere;                /* D613: periodos seguidos con el registro de estado distinto de lo escrito */
+    bool     avisou_difere;         /* ya se dijo en el log */
 } freq_cpu_t;
 static freq_cpu_t fc[NCPU];
 static fpol_nucleo_t fn[NCPU];
@@ -145,12 +172,17 @@ static bool detectar_amd(uint32_t x7d)
      * delante en la tabla (0xC0010064+) pero no en la numeración que se
      * escribe en PStateCtl: el desfase es la diferencia entre los estados
      * habilitados y PstateMaxVal + 1. Solo afecta a la frecuencia mostrada. */
-    uint32_t hab = 0, boost = 0;
+    uint32_t hab = 0, boost;
     for (uint32_t i = 0; i < 8; i++) {
         if (!msr_ler_seguro(MSR_AMD_PSTATE0 + i, &v) || !(v >> 63)) break;
         hab++;
     }
-    if ((fam == 0x10 || fam == 0x15 || fam == 0x16) && ((x7d >> 9) & 1) && hab > maxval + 1) boost = hab - (maxval + 1);
+    boost = sconv_amd_estados_boost(fam, x7d, hab, maxval);
+    /* D613: el boost (CPB) lo hace el hardware por encima del P0 de software cuando hay margen de
+     * potencia; aquí solo se lee si la BIOS lo dejó encendido (HWCR[25] CpbDis) y hasta dónde llega. */
+    if ((x7d >> 9) & 1)
+        inf.cpb = msr_ler_seguro(MSR_AMD_HWCR, &v) && ((v >> 25) & 1) ? FREQ_CPB_DESLIGADO : FREQ_CPB_ATIVO;
+    if (boost && msr_ler_seguro(MSR_AMD_PSTATE0, &v)) inf.boost_khz = sconv_amd_pstate_khz(fam, v);
     for (uint32_t i = 0; i <= maxval && i + boost < 8; i++) {
         if (!msr_ler_seguro(MSR_AMD_PSTATE0 + i + boost, &v) || !(v >> 63)) break;
         char n[8];
@@ -161,7 +193,9 @@ static bool detectar_amd(uint32_t x7d)
         nao_disponivel("la BIOS solo declara un P-state: no hay nada que elegir");
         return false;
     }
-    msr_ler_seguro(MSR_AMD_PSTATE_ST, &v);
+    /* D613: lo que dejó la BIOS es lo PEDIDO (PStateCtl), no el registro de estado: en 15h un núcleo en
+     * reposo informa de otro estado que el que pide su módulo (ver ler_bios_aqui). */
+    if (!msr_ler_seguro(MSR_AMD_PSTATE_CTL, &v)) msr_ler_seguro(MSR_AMD_PSTATE_ST, &v);
     inf.bios = (int)(v & 7);
     if (inf.bios >= (int)inf.qtd_estados) inf.bios = (int)inf.qtd_estados - 1;
     inf.mecanismo = FREQ_MEC_AMD;
@@ -207,6 +241,13 @@ static bool detectar_intel(uint32_t c1c, uint32_t c6a)
         snformatar(nome, sizeof nome, "x%u", m);
         mult[inf.qtd_estados] = (uint8_t)m;
         por_estado(m * base, nome);
+    }
+    /* D613: el turbo, solo leído: anunciado (CPUID 06H:EAX[1]) o apagado por la BIOS (MISC_ENABLE[38],
+     * que además borra el bit del CPUID). Hasta dónde llega: MSR_TURBO_RATIO_LIMIT con un núcleo. */
+    if (msr_ler_seguro(MSR_MISC_ENABLE, &v) && ((v >> 38) & 1)) inf.cpb = FREQ_CPB_DESLIGADO;
+    else if ((c6a >> 1) & 1) {
+        inf.cpb = FREQ_CPB_ATIVO;
+        if (msr_ler_seguro(MSR_TURBO_LIMITE, &v) && (uint32_t)(v & 0xFF) > max) inf.boost_khz = (uint32_t)(v & 0xFF) * base;
     }
     uint32_t pedido = (uint32_t)((c >> 8) & 0xFF);
     if (!pedido) pedido = (uint32_t)((st >> 8) & 0xFF);
@@ -279,6 +320,23 @@ static void falhar(const char *onde)
     klog("[FREQ] #GP al escribir %s: driver desactivado (la CPU se queda en el estado en que este)\n", onde);
 }
 
+/* Lo que pide ahora el registro de control de la CPU que ejecuta esto. D613: en AMD es PStateCtl, no el
+ * registro de estado. En 15h los dos núcleos de un módulo comparten reloj y el módulo va al estado más
+ * rápido que pida cualquiera de los dos; el registro de estado de un núcleo en reposo dice otra cosa (en el
+ * HP 745 G3 la CPU 1 decía P2 mientras su PStateCtl seguía en P0 y el módulo corría con boost). Antes, si
+ * el estado decía ya lo decidido, no se escribía nada: la CPU 1 se quedaba pidiendo P0 y el límite de
+ * temperatura no podía bajar su módulo (CPU 0 escrita a P2 y a 2533 MHz). */
+static int ler_pedido_hw(void)
+{
+    uint64_t v;
+    if (inf.mecanismo == FREQ_MEC_AMD) {
+        if (!msr_ler_seguro(MSR_AMD_PSTATE_CTL, &v)) return ler_atual();
+        int p = (int)(v & 7);
+        return p < (int)inf.qtd_estados ? p : (int)inf.qtd_estados - 1;
+    }
+    return ler_atual();
+}
+
 /* El estado de la BIOS en la CPU que ejecuta esto (en Intel, lo que pide su
  * PERF_CTL; si no, su registro de estado). -1 = no se puede leer. */
 static int ler_bios_aqui(void)
@@ -293,7 +351,7 @@ static int ler_bios_aqui(void)
             if (mult[k] <= pedido) return (int)k;
         return (int)inf.qtd_estados - 1;
     }
-    return ler_atual();
+    return ler_pedido_hw();
 }
 
 /* Escribe el estado e en el registro de LA CPU QUE EJECUTA ESTO (un wrmsr no
@@ -352,6 +410,69 @@ static uint32_t qtd_cpus(void)
     return n > NCPU ? NCPU : n;
 }
 
+/* D613: la frecuencia efectiva de la CPU que ejecuta esto, con sus APERF/MPERF (solo cuentan en C0;
+ * MPERF a la frecuencia del TSC, el P0 de software): TSC * dAPERF / dMPERF, con el boost incluido. En la
+ * imagen simulada, la del estado actual (no hay contadores). */
+static void medir_real_aqui(freq_cpu_t *f)
+{
+    if (inf.mecanismo == FREQ_MEC_SIMULADO) {
+        f->real_khz = f->atual >= 0 && f->atual < (int)inf.qtd_estados ? inf.estado_khz[f->atual] : 0;
+        return;
+    }
+    uint64_t a, m;
+    uint32_t tsc = hw_tsc_khz();
+    if (!tem_aperf || !tsc || !msr_ler_seguro(MSR_APERF, &a) || !msr_ler_seguro(MSR_MPERF, &m)) {
+        f->real_khz = 0;
+        return;
+    }
+    if (f->tem_amostra) {
+        uint64_t da = a - f->aperf_ant, dm = m - f->mperf_ant;
+        /* Menos de 1 ms en C0 desde la muestra anterior: la razón no dice nada, se deja la última. */
+        if (dm >= tsc) f->real_khz = sconv_freq_real_khz(tsc, da, dm);
+    }
+    f->aperf_ant = a;
+    f->mperf_ant = m;
+    f->tem_amostra = true;
+}
+
+/* D613: en el HP 745 G3 (15h modelo 60h) los secundarios, que leen su registro de estado en el tic, justo
+ * al salir del «hlt», dicen P2 aunque escribieron P0 (y APERF/MPERF dice que corren con boost). Si lo leído
+ * no es lo escrito, se espera 20 us (la latencia del _PSS es de 4 us) y se vuelve a leer: si entonces
+ * coincide, era la vuelta del reposo. Si sigue distinto tres periodos seguidos, se dice una vez en el log
+ * y «frecuencia» lo enseña como «escrito Px; el registro dice Py» en lugar de «pide» para siempre.
+ * No se vuelve a escribir: lo escrito sigue en PStateCtl. */
+static void conferir_estado(freq_cpu_t *f, uint32_t c)
+{
+    if (inf.mecanismo != FREQ_MEC_AMD || f->pedido < 0 || f->atual == f->pedido) {
+        f->difere = 0;
+        return;
+    }
+    int antes = f->atual;
+    uint32_t khz = hw_tsc_khz();
+    if (khz) {
+        uint64_t fim = prazo_tsc() + (uint64_t)khz * 20 / 1000;
+        while (prazo_tsc() < fim) __asm__ volatile("pause");
+        f->atual = ler_atual();
+    }
+    if (f->atual == f->pedido) {
+        if (!f->avisou_difere) {
+            f->avisou_difere = true;
+            klog("[FREQ] CPU %u: el registro de estado dice %s justo despues del reposo y %s 20 us despues (lo escrito)\n", c,
+                 antes >= 0 ? inf.estado_nome[antes] : "?", inf.estado_nome[f->atual]);
+        }
+        f->difere = 0;
+        return;
+    }
+    if (++f->difere == 3 && !f->avisou_difere) {
+        f->avisou_difere = true;
+        /* En 15h es lo normal en un núcleo cuya pareja de módulo pide otro estado (el módulo va al más
+         * rápido de los dos): la frecuencia efectiva es la que cuenta. */
+        klog("[FREQ] CPU %u: pide %s (PStateCtl %d); su registro de estado dice %s; PStateCurLim %s; frecuencia efectiva "
+             "%u MHz (en un modulo de 15h manda el mas rapido de la pareja)\n", c, inf.estado_nome[f->pedido], ler_pedido_hw(),
+             f->atual >= 0 ? inf.estado_nome[f->atual] : "?", inf.estado_nome[f->rapido >= 0 ? f->rapido : 0], f->real_khz / 1000);
+    }
+}
+
 /* Lo pendiente de la CPU que ejecuta esto: leer su estado de la BIOS la
  * primera vez, escribir el estado deseado (nunca más rápido que su
  * PStateCurLim) y leer su registro de estado. Con el cerrojo general y las
@@ -375,11 +496,13 @@ static void aplicar_aqui(void)
             int e = f->desejado;
             if (e >= 0 && f->bios >= 0) {
                 if (e < f->rapido) e = f->rapido;
-                if (e != f->pedido && !(f->pedido < 0 && e == ler_atual())) escrever(e);
+                if (e != f->pedido && !(f->pedido < 0 && e == ler_pedido_hw())) escrever(e);
             }
         }
         f->atual = ler_atual();
+        conferir_estado(f, c);
         if (c == 0) inf.atual = f->atual;
+        medir_real_aqui(f);
     }
     f->seq_feito = seq;
 }
@@ -431,19 +554,69 @@ static void medir_usos(uint32_t n)
  * tarea, en la CPU 0, y las llamadas al sistema, en cualquier CPU). Decide
  * para todas las CPU y deja a cada una su estado; la que ejecuta esto aplica
  * el suyo ya, las demás en su tic. */
+/* D613: la política automática. Con batería y sin cargador, a demanda; si no, rendimiento. La batería es
+ * la que ve bateria.c (ACPI) o, si ocio la simula (pruebas), la simulada. */
+static void politica_automatica(void)
+{
+    bool con = false, ac = true;
+    if (bat_sim >= 0) {
+        con = bat_sim != 0;
+        ac = bat_sim != 1;
+    } else {
+        info_bateria_t b;
+        con = bateria_estado(&b);
+        ac = !con || b.adaptador == 2 || (b.adaptador == 0 && !(b.estado & BATERIA_DESCARREGANDO));
+    }
+    int bat = !con ? 0 : ac ? 2 : 1;
+    /* La batería la encuentra uACPI después de arrancar el driver (y el cargador cambia): se reevalúa en
+     * cada periodo y se dice en el log cada vez que cambia lo que se ve (D613). */
+    bool mudou_bat = bat != (int)inf.bateria;
+    inf.bateria = (uint8_t)bat;
+    if (!automatica) return;
+    int p = fpol_politica_automatica(con, ac);
+    pol.politica = p;
+    if (p != ult_auto || mudou_bat) {
+        if (ult_auto >= 0) {   /* al cambiar, que «a demanda» empiece a contar de cero */
+            pol.calmos = 0;
+            for (int k = 0; k < NCPU; k++) fn[k].calmos = 0;
+        }
+        klog("[FREQ] politica automatica: %s (%s)\n", p == FPOL_DEMANDA ? "a demanda" : "rendimiento",
+             !con ? "sin bateria" : ac ? "con cargador" : "con bateria, sin cargador");
+        ult_auto = p;
+    }
+}
+
+/* La temperatura para el límite: el sensor de la CPU y, sin él, la zona ACPI de la CPU (D613). */
+static bool ler_temperatura(int *t)
+{
+    if (inf.mecanismo == FREQ_MEC_SIMULADO) {
+        *t = sim_temp;
+        inf.fonte_temp = sim_temp != FREQ_TEMP_ND ? FREQ_FONTE_CPU : FREQ_FONTE_NENHUMA;
+        return sim_temp != FREQ_TEMP_ND && fpol_temp_valida(sim_temp);
+    }
+    if (sensores_temp_cpu(t) && fpol_temp_valida(*t)) {
+        inf.fonte_temp = FREQ_FONTE_CPU;
+        return true;
+    }
+    int z;
+    if (zonas_termicas_cpu(&z, 10) && fpol_temp_valida(z)) {
+        *t = z + MARGEM_ACPI_MC;
+        inf.fonte_temp = FREQ_FONTE_ACPI;
+        return true;
+    }
+    inf.fonte_temp = FREQ_FONTE_NENHUMA;
+    return false;
+}
+
 static void ciclo(bool novo_periodo)
 {
     int t = FREQ_TEMP_ND;
-    bool ok;
     uint32_t n = qtd_cpus();
-    if (inf.mecanismo == FREQ_MEC_SIMULADO) {
-        ok = sim_temp != FREQ_TEMP_ND;
-        t = sim_temp;
-    } else {
-        ok = sensores_temp_cpu(&t);
-    }
-    if (ok && !fpol_temp_valida(t)) ok = false;
+    bool ok = ler_temperatura(&t);
     inf.temp_mc = ok ? t : FREQ_TEMP_ND;
+    politica_automatica();
+    pol.desce_periodos = pol.politica == FPOL_DEMANDA ? DESCE_DEMANDA : FPOL_DESCE_PERIODOS;
+    inf.periodo_ms = pol.politica == FPOL_DEMANDA ? PERIODO_DEMANDA_MS : PERIODO_MS;
     if (novo_periodo) medir_usos(n);
     unsigned usos[NCPU];
     int dom[NCPU], alvos[NCPU];
@@ -511,7 +684,7 @@ static void tarefa_frequencia(void *arg)
     for (;;) {
         int_desliga();
         if (inf.estado == FREQ_EST_ATIVO || inf.estado == FREQ_EST_DESATIVADO) ciclo(true);
-        processo_atual()->acordar_em = relogio_tiques() + PERIODO_MS * TIQUES_POR_SEGUNDO / 1000;
+        processo_atual()->acordar_em = relogio_tiques() + inf.periodo_ms * TIQUES_POR_SEGUNDO / 1000;
         bloquear(&canal);
         ceder();
         int_liga();
@@ -525,6 +698,7 @@ static int politica_por_nome(const char *v)
     if (txt_compara(v, "rendimiento") == 0 || txt_compara(v, "rendimento") == 0) return FPOL_RENDIMENTO;
     if (txt_compara(v, "ahorro") == 0 || txt_compara(v, "economia") == 0) return FPOL_ECONOMIA;
     if (txt_compara(v, "demanda") == 0 || txt_compara(v, "a-demanda") == 0) return FPOL_DEMANDA;
+    if (txt_compara(v, "automatica") == 0 || txt_compara(v, "automática") == 0) return FPOL_AUTOMATICA;
     return -1;
 }
 
@@ -534,6 +708,14 @@ static bool sim(const char *v)
 }
 
 static void desativar(uint32_t origem);
+
+/* Una política explícita (0-2) apaga la automática; FPOL_AUTOMATICA la vuelve a encender (D613). */
+static void mudar_politica(int p)
+{
+    automatica = p == FPOL_AUTOMATICA;
+    ult_auto = -1;
+    if (!automatica) pol.politica = p;
+}
 
 /* /home/.frecuencia (persistente) o /etc/frecuencia: líneas «clave=valor»
  * (politica=rendimiento|ahorro|demanda, limite=75, desactivar=si). Forzar
@@ -563,12 +745,12 @@ static void ler_config(void)
                 char *v = ig + 1;
                 for (char *p = v; *p; p++)
                     if (*p == '\r' || *p == ' ') { *p = 0; break; }
-                if (txt_compara(l, "politica") == 0 && politica_por_nome(v) >= 0) pol.politica = politica_por_nome(v);
+                if (txt_compara(l, "politica") == 0 && politica_por_nome(v) >= 0) mudar_politica(politica_por_nome(v));
                 else if (txt_compara(l, "limite") == 0) {
                     int g = 0;
                     for (char *p = v; *p >= '0' && *p <= '9'; p++) g = g * 10 + (*p - '0');
                     if (!fpol_mudar_limite(&pol, g * 1000))
-                        klog("[FREQ] %s: limite %s rechazado (de 40 a 79 C)\n", caminhos[c], v);
+                        klog("[FREQ] %s: limite %s rechazado (de 40 a %d C)\n", caminhos[c], v, pol.limite_max_mc / 1000);
                 } else if (txt_compara(l, "coordinacion") == 0) {
                     if (txt_compara(v, "paquete") == 0) pol.coordenacao = FPOL_PAQUETE;
                     else if (txt_compara(v, "nucleo") == 0 || txt_compara(v, "núcleo") == 0) pol.coordenacao = FPOL_POR_NUCLEO;
@@ -612,7 +794,7 @@ void frequencia_iniciar(void)
 {
     uint32_t r[4], c1c = 0, c6a = 0, x7d = 0;
     memset(&inf, 0, sizeof inf);
-    inf.versao = 2;
+    inf.versao = 3;
     memset(fc, 0, sizeof fc);
     for (int c = 0; c < NCPU; c++) {
         fc[c].desejado = fc[c].atual = fc[c].pedido = fc[c].bios = fc[c].alvo = -1;
@@ -638,7 +820,7 @@ void frequencia_iniciar(void)
         hv = (r[2] >> 31) & 1;
         tem_msr = (r[3] >> 5) & 1;
     }
-    if (max >= 6) { cpuid(6, 0, r); c6a = r[0]; }
+    if (max >= 6) { cpuid(6, 0, r); c6a = r[0]; tem_aperf = r[2] & 1; }
     cpuid(0x80000000u, 0, r);
     if (r[0] >= 0x80000007u && r[0] < 0x8000FFFFu) { cpuid(0x80000007u, 0, r); x7d = r[3]; }
 
@@ -658,6 +840,9 @@ void frequencia_iniciar(void)
     }
     inf.estado = FREQ_EST_ATIVO;
     fpol_iniciar(&pol, (int)inf.qtd_estados, inf.bios);
+    /* D613: el límite máximo según la CPU (82 °C en AMD 15h modelo 60h); en la simulada, el de serie. */
+    inf.cpu_id = fam << 8 | (mod & 0xFF);
+    if (!simulado) fpol_definir_maximo(&pol, fpol_limite_maximo_cpu(amd, fam, mod));
     pol.rapido = fc[0].rapido = ler_rapido();
     inf.atual = fc[0].atual = ler_atual();
     fc[0].bios = inf.bios;
@@ -671,6 +856,12 @@ void frequencia_iniciar(void)
                             inf.estado_khz[i] / 1000);
         klog("[FREQ] %s; estados: %s; BIOS %s, actual %s, permitido hasta %s\n", inf.mecanismo_txt, lista,
              inf.estado_nome[inf.bios], inf.atual >= 0 ? inf.estado_nome[inf.atual] : "?", inf.estado_nome[pol.rapido]);
+        static const char *const cpb[] = { "no", "activo (lo hace el hardware si hay margen)", "desactivado por la BIOS" };
+        char ate[24] = "";
+        if (inf.boost_khz) snformatar(ate, sizeof ate, ", hasta %u MHz", inf.boost_khz / 1000);
+        klog("[FREQ] boost: %s%s; frecuencia efectiva: %s; limite de temperatura %d C%s\n", cpb[inf.cpb <= 2 ? inf.cpb : 0], ate,
+             inf.mecanismo == FREQ_MEC_SIMULADO ? "simulada" : tem_aperf ? "APERF/MPERF" : "no (sin APERF/MPERF)",
+             pol.limite_max_mc / 1000, pol.limite_max_mc > FPOL_LIMITE_MAX_MC ? " (maximo para esta CPU, D613)" : "");
     }
     {
         uint32_t n = qtd_cpus(), ligadas = 0;
@@ -692,7 +883,7 @@ void frequencia_iniciar(void)
         /* D353: el gobernador que guardó kconfig manda sobre /home/.frecuencia y /etc/frecuencia. */
         uint32_t g = kconf_valor(KC_GOBERNADOR);
         if (g >= 1 && g <= 3) {
-            pol.politica = (int)g - 1;
+            mudar_politica((int)g - 1);
             static const char *const nomes[] = { "rendimiento", "ahorro", "a demanda" };
             klog("[FREQ] politica %s (kconfig)\n", nomes[g - 1]);
         }
@@ -703,6 +894,13 @@ void frequencia_iniciar(void)
 }
 
 /* ------------------------------------------------------------ llamadas */
+
+void frequencia_bateria_simulada(int estado)
+{
+    bool i0 = int_salva_desliga();
+    bat_sim = estado < 0 || estado > 2 ? -1 : estado;
+    int_restaura(i0);
+}
 
 static void copiar_estado(void)
 {
@@ -715,9 +913,16 @@ static void copiar_estado(void)
     inf.forcado = pol.forcado;
     inf.temp_simulada = inf.mecanismo == FREQ_MEC_SIMULADO;
     inf.coordenacao = (uint32_t)pol.coordenacao;
-    uint32_t ligadas = 0;
-    for (uint32_t c = 0; c < qtd_cpus(); c++) ligadas += cpu_ligada(c);
+    inf.limite_max_mc = pol.limite_max_mc;
+    inf.automatica = automatica;
+    uint32_t ligadas = 0, real = 0;
+    for (uint32_t c = 0; c < qtd_cpus(); c++) {
+        if (!cpu_ligada(c)) continue;
+        ligadas++;
+        if (fc[c].real_khz > real) real = fc[c].real_khz;
+    }
     inf.cpus = ligadas;
+    inf.real_khz = real;
 }
 
 bool frequencia_info_kernel(info_frequencia_t *f)
@@ -765,6 +970,9 @@ int32_t frequencia_info_nucleos(uint32_t ptr, uint32_t n)
         e.khz = e.atual >= 0 && e.atual < (int)inf.qtd_estados ? inf.estado_khz[e.atual] : 0;
         e.escritas = fc[c].escritas;
         e.pendente = e.ligada && fc[c].seq_pedido != fc[c].seq_feito;
+        e.rapido = fc[c].rapido;
+        e.real_khz = fc[c].real_khz;
+        e.estado_difere = fc[c].difere >= 3;
         v[c] = e;
     }
     int_restaura(i0);
@@ -779,17 +987,18 @@ int32_t sis_frequencia(uint32_t op, uint32_t arg, uint32_t c, uint32_t d, uint32
     bool simulado = inf.mecanismo == FREQ_MEC_SIMULADO;
     if (inf.mecanismo == FREQ_MEC_NENHUM) r = ERRO_NAO_EXISTE;
     else if (op == FREQ_OP_POLITICA) {
-        if (arg > FPOL_DEMANDA) r = ERRO_INVALIDO;
+        if (arg > FPOL_AUTOMATICA) r = ERRO_INVALIDO;
         else {
-            pol.politica = (int)arg;
+            mudar_politica((int)arg);
             pol.calmos = 0;
             for (int k = 0; k < NCPU; k++) fn[k].calmos = 0;
-            static const char *const nomes[] = { "rendimiento", "ahorro", "a demanda" };
+            static const char *const nomes[] = { "rendimiento", "ahorro", "a demanda", "automatica" };
             klog("[FREQ] politica: %s\n", nomes[arg]);
         }
     } else if (op == FREQ_OP_LIMITE) {
         if (!fpol_mudar_limite(&pol, (int)arg)) {
-            klog("[FREQ] limite %d C rechazado: de 40 a 79 C (no se puede subir de 79)\n", (int)arg / 1000);
+            klog("[FREQ] limite %d C rechazado: de 40 a %d C (no se puede subir del maximo de la CPU)\n", (int)arg / 1000,
+                 pol.limite_max_mc / 1000);
             r = ERRO_INVALIDO;
         } else {
             klog("[FREQ] limite de temperatura: %d C (vuelve a subir por debajo de %d C)\n", pol.limite_mc / 1000,

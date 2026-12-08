@@ -12,4 +12,11 @@
  * y único valor admitido, ver docs/valkey.md) los usa un solo hilo. */
 #define __thread
 #define _Thread_local   /* zmalloc.c: el índice de hilo de las estadísticas; con hilos de bio comparten hueco (solo INFO/maxmemory, no datos) */
+/* D627: la libc ahora hace funcionar termios (modo bruto, para Vim). linenoise de valkey-cli, con el modo bruto de la
+ * terminal, no ve las flechas ni las teclas especiales como espera (el Terminal las manda como ESC + letra), así que
+ * sigue como en D477: tcgetattr falla con ENOTTY y valkey-cli lee líneas enteras con fgets. */
+#include <errno.h>
+#include <termios.h>
+static inline int valkey_sagui_tcgetattr(int fd, struct termios *t) { (void)fd; (void)t; errno = ENOTTY; return -1; }
+#define tcgetattr valkey_sagui_tcgetattr
 #endif

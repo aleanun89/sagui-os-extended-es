@@ -11,13 +11,18 @@
 #include "stb_image.h"
 #include "arte/arte_meta.h"
 
-/* los PNG dentro del ejecutable */
+/* los PNG dentro del ejecutable. TCC no admite .incbin: para compilar dentro de SaguiOS (/apps/aoen/fuentes) los trae
+ * arte/arte_png.h, que genera el Makefile (tcc.mk) con los mismos bytes como tablas de C. */
+#ifdef __TINYC__
+#include "arte/arte_png.h"
+#else
 #define INCBIN(sym, fichero) \
 	__asm__(".section .rodata\n.balign 4\n.global " #sym "\n" #sym ":\n.incbin \"" fichero "\"\n.global " #sym "_fin\n" #sym "_fin:\n.previous\n"); \
 	extern const unsigned char sym[], sym##_fin[];
 INCBIN(arte_png_castillo, "userland/juegos/aoen/arte/castillo.png")
 INCBIN(arte_png_bombarda, "userland/juegos/aoen/arte/bombarda.png")
 INCBIN(arte_png_galeon, "userland/juegos/aoen/arte/galeon.png")
+#endif
 
 #define JUG 254   /* alfa de los píxeles del color del jugador */
 #define NARTE 3

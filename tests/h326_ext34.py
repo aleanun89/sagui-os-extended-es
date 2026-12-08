@@ -6,7 +6,7 @@ Parte "unidad" (en el PC, sin QEMU): tests/ext34_unidad.c compila kernel/fs/ext2
 escritura en ext3/ext4), jbd2.c y crc32c.c contra un disco simulado. Pruebas de unidad de
 CRC32c, CRC16, la lista de extents y el diario JBD2; después, sobre volúmenes de mkfs (ext3,
 ext4 por defecto con metadata_csum, ext4 sin metadata_csum, ext4 de bloques de 1 KB), una carga
-(carpetas, archivos, borrar, grandes fragmentados, renombrar, truncar) con un corte de luz en
+(carpetas, archivos, borrar, grandes fragmentados, renombrar, truncar; D622: las carpetas indexadas conservan el índice) con un corte de luz en
 cada escritura: cada estado se recupera con nuestro código y con el de Linux y los dos tienen que
 dar "e2fsck -fn" limpio. En la batería se comprueba uno de cada 10 cortes; con "completo", todos.
 Los volúmenes sin diario (ext4 sin has_journal y ext2) solo se comprueban al final: sin diario un
@@ -85,7 +85,7 @@ def unidad(completo):
             ls = debugfs(final, "ls /lista").decode()
             verificar("nuevo.txt" in ls and "e200-renombrado" in ls and "e123 " not in ls and "e122" in ls,
                       "[unidad] ext4: la carpeta de 400 entradas con lo añadido, borrado y renombrado")
-            verificar("Root node dump" not in debugfs(final, "htree /lista").decode(), "[unidad] ext4: y sin el índice (quitado de forma válida)")
+            verificar("Root node dump" in debugfs(final, "htree /lista").decode(), "[unidad] ext4: y con el índice conservado (D622)")
         shutil.rmtree(t, ignore_errors=True)
     shutil.rmtree(d, ignore_errors=True)
 
@@ -163,7 +163,10 @@ def qemu():
         for k, pto in enumerate(("/e3", "/e4", "/e4b", "/e4c")):
             dev = f"usb0p{k + 1}"
             out = m.comando(f"mount -o rw {dev} {pto}")
-            verificar(f"montado en {pto}" in out and "solo lectura" not in out, f"{dev}: montado con escritura\n{out}")
+            # Solo la línea del mount: el servicio «reparar» del arranque puede escribir a la vez en la serie
+            # «0 volumen(es) ext2 en solo lectura y sucios» (falso positivo en el servidor, 2026-11-29).
+            linhas = [l for l in out.splitlines() if l.strip().startswith(dev) and f"montado en {pto}" in l]
+            verificar(linhas and not any("solo lectura" in l for l in linhas), f"{dev}: montado con escritura\n{out}")
             if k < 2:
                 out = m.comando(f"cat {pto}/a.txt")
                 verificar("DESPUE" in out, f"{dev}: el diario se reprodujo (a.txt = DESPUES)")

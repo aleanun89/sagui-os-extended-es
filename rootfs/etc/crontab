@@ -10,3 +10,10 @@
 # Actualizar las listas del bloqueo de publicidad por DNS (D218) una vez por semana.
 # Solo tiene efecto si el bloqueo está activado (bloqueo activar); quita la # para usarla.
 # @weekly bloqueo actualizar
+
+# TRIM del espacio libre de los discos SSD (D621), una vez por semana, como el fstrim.timer de Linux:
+# solo toca ext2 y FAT32 montados con escritura en discos que admiten TRIM (AHCI, NVMe); en un pendrive,
+# un disco duro o la live no hace nada y no dice nada (-q). No escribe datos: el kernel descarta solo lo que
+# el sistema de archivos tiene libre en ese momento. APAGADO de serie hasta probarlo en SSD reales
+# (revisión de la v8.5.9.1): para activarlo, quita el # de la línea de abajo.
+# @weekly particiones trim --todos -q

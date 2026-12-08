@@ -196,6 +196,13 @@ static int primeira_visivel(const superficie_t *t)
 static void excl_vigiar(void);
 static void excl_soltar(const char *motivo, bool trazer);
 static janela_t *janela_por_id(int id);
+static void arr_desenhar(superficie_t *t);   /* D590 */
+static void arr_tique(void);
+#define ARR_ESPERA_TIQUES 30
+static janela_t *janela_do_processo(int id);
+static int indice_na_ordem(janela_t *j);
+static void trazer_para_cima(int k);
+static int janela_em(int x, int y);
 static int excl_id = -1;
 
 void gui_mostrar(void)
@@ -250,6 +257,7 @@ void gui_mostrar(void)
     barra_popup_desenhar(&tela);   /* panel o ayuda de la bandeja (D114) */
     atalhos_desenhar(&tela);       /* panel de Alt+Tab (D119) */
     menu_desenhar(&tela);   /* el menú contextual queda por encima de todo (D051) */
+    arr_desenhar(&tela);    /* D590: el aviso del arrastre entre ventanas */
     pd_desenhar(&tela);     /* D269: el diálogo de permisos, sobre todo lo demás, atenúa también la barra */
     sessao_desenhar(&tela); /* D340: la pantalla de inicio de sesión lo cubre todo */
     video_marcar(tela.cx0, tela.cy0, tela.cx1 - tela.cx0, tela.cy1 - tela.cy0);
@@ -269,7 +277,7 @@ static void entregar(janela_t *j, evento_t *e)
     uint32_t prox = (j->fim + 1) % FILA_EVENTOS;
     if (prox == j->ini) {
         /* Cola llena: los movimientos pueden descartarse; lo demás no. */
-        if (e->tipo == EV_MOVER) return;
+        if (e->tipo == EV_MOVER || (e->tipo == EV_ARRASTRE && e->tecla == ARRF_MOVER)) return;
         j->ini = (j->ini + 1) % FILA_EVENTOS;
     }
     j->fila[j->fim] = *e;
@@ -515,8 +523,249 @@ void gui_widgets_sessao_nova(void)
     }
 }
 
+/* ------------------------------------------------------------ arrastrar y soltar entre ventanas (D590)
+ *
+ * El origen (con el ratón capturado y el botón izquierdo pulsado) inicia el arrastre con SIS_ARRASTRE/ARR_OP_INICIAR y
+ * deja los datos (rutas o texto) en un búfer del kernel de ARR_MAX_DATOS bytes. Desde ahí el gestor sigue el ratón: avisa
+ * (EV_ARRASTRE: entrar, mover, salir) a la ventana de debajo, que contesta si acepta soltar ahí; junto al puntero se
+ * dibuja un aviso con lo que viaja y si se puede soltar. Al soltar el botón, el destino que aceptó recibe SOLTAR y lee los
+ * datos con ARR_OP_DATOS; el origen recibe FIN. Un icono del escritorio es un destino que decide el propio kernel (abre
+ * su programa con la primera ruta). Todo corre en el gestor y en las llamadas, con las interrupciones apagadas: sin cerrojos. */
+static int  mouse_x_ag, mouse_y_ag;   /* el último estado del ratón que vio el gestor */
+static uint8_t mouse_bot_ag;
+static struct {
+    bool ativo;          /* arrastre en marcha */
+    bool soltado;        /* ya se soltó: el destino puede leer los datos (hasta el siguiente arrastre) */
+    int  origem_id;
+    int  rec_id, rec_pid;   /* la ventana que recibió los datos al soltar (solo ella puede leerlos) */
+    int  alvo_id, alvo_pid;   /* ventana destino bajo el puntero (-1 = ninguna); tras soltar, la que recibió */
+    int  alvo_ic;        /* icono del escritorio bajo el puntero (-1 = ninguno) */
+    bool aceita;         /* el destino actual acepta soltar */
+    bool respondido;     /* el destino ya contestó al último ENTRAR */
+    bool pendente;       /* se soltó el botón y se espera la respuesta del destino (hasta prazo) */
+    uint32_t prazo;
+    int  ult_x, ult_y;
+    uint32_t tipo, n;
+    int  bx, by, bl, ba; /* rectángulo del aviso dibujado (para repintarlo) */
+    char dados[ARR_MAX_DATOS + 1];
+} arr = { .alvo_id = -1, .alvo_ic = -1 };
+
+static int arr_linhas(void)
+{
+    int n = 0;
+    for (uint32_t i = 0; i < arr.n; i++) if (i == 0 || arr.dados[i - 1] == '\n') n++;
+    return n;
+}
+
+static void arr_rotulo(char *t, size_t max)
+{
+    char base[40];
+    if (arr.tipo == ARR_TIPO_URIS) {
+        int n = arr_linhas();
+        if (n == 1) txt_copia_n(base, "1 elemento", sizeof base); else snformatar(base, sizeof base, "%d elementos", n);
+    } else txt_copia_n(base, "Texto", sizeof base);
+    if (arr.alvo_id < 0 && arr.alvo_ic < 0) txt_copia_n(t, base, max);
+    else if (arr.aceita) snformatar(t, max, "%s: soltar aquí", base);
+    else snformatar(t, max, "%s: no se puede soltar aquí", base);
+}
+
+static void arr_sujar(void)
+{
+    if (arr.bl > 0) gui_redesenhar(arr.bx, arr.by, arr.bl, arr.ba);
+    arr.bl = 0;
+}
+
+/* El aviso junto al puntero: verde si el destino acepta, rojo si lo rechaza, gris si no hay destino. */
+static void arr_desenhar(superficie_t *t)
+{
+    if (!arr.ativo) return;
+    char r[80];
+    arr_rotulo(r, sizeof r);
+    int l = texto_largura(r) + 12, a = 22;
+    int x = mouse_x_ag + 14, y = mouse_y_ag + 16;
+    if (x + l > (int)video_largura()) x = (int)video_largura() - l;
+    if (y + a > (int)video_altura()) y = (int)video_altura() - a;
+    uint32_t cor = (arr.alvo_id < 0 && arr.alvo_ic < 0) ? 0x808080 : arr.aceita ? 0x40B060 : 0xD04040;
+    sup_retangulo(t, x, y, l, a, 0x202020);
+    sup_moldura(t, x, y, l, a, cor);
+    sup_texto(t, x + 6, y + 3, r, 0xFFFFFF);
+    arr.bx = x - 1; arr.by = y - 1; arr.bl = l + 2; arr.ba = a + 2;
+}
+
+static void arr_enviar(janela_t *j, unsigned fase, int mx, int my, unsigned cliques)
+{
+    evento_t e = { .tipo = EV_ARRASTRE, .tecla = fase, .cliques = cliques,
+                   .x = mx - j->x - bd(j), .y = my - j->y - td(j), .modificadores = teclado_modificadores() & 3 };
+    entregar(j, &e);
+}
+
+/* Fin del arrastre: avisa al origen (si vive) y quita el aviso. El búfer se conserva si se soltó. */
+static void arr_terminar(bool entregado)
+{
+    janela_t *o = janela_por_id(arr.origem_id);
+    if (o) { evento_t e = { .tipo = EV_ARRASTRE, .tecla = ARRF_FIN, .cliques = entregado ? 1 : 0 }; entregar(o, &e); }
+    arr_sujar();
+    arr.ativo = false;
+    arr.alvo_id = -1; arr.alvo_ic = -1; arr.aceita = false;
+    gui_mostrar();
+}
+
+static void arr_cancelar(void)
+{
+    if (!arr.ativo) return;
+    janela_t *a = arr.alvo_id >= 0 ? janela_por_id(arr.alvo_id) : NULL;
+    if (a) arr_enviar(a, ARRF_SALIR, mouse_x_ag, mouse_y_ag, arr.tipo);
+    arr.soltado = false;
+    klog("[GUI] arrastre cancelado\n");
+    arr_terminar(false);
+}
+
+/* Movimiento y soltado con un arrastre en marcha. Devuelve true si el evento ya es suyo. */
+static void arr_concluir(void);
+static bool arr_mouse(evento_mouse_t *m)
+{
+    if (!arr.ativo) return false;
+    if (arr.pendente) return true;   /* esperando la respuesta del destino tras soltar */
+    if (!janela_por_id(arr.origem_id)) { arr.soltado = false; arr_terminar(false); return false; }   /* el origen se cerró */
+    mouse_x_ag = m->x; mouse_y_ag = m->y;
+    int x = m->x, y = m->y;
+    janela_t *a = NULL;
+    int ic = -1;
+    int bl, ba;
+    telas_principal_rect(&bl, &ba);
+    if (!(barra_contem(x, y) && x < bl)) {
+        int k = janela_em(x, y);
+        if (k >= 0) {
+            janela_t *c = &janelas[ordem[k]];
+            int cx = x - c->x - bd(c), cy = y - c->y - td(c);
+            if (!c->widget && c->id != arr.origem_id && cx >= 0 && cy >= 0 && cx < c->larg && cy < c->alt) a = c;
+        } else if (y >= BARRA_SUPERIOR) ic = area_icone_em(x, y);
+    }
+    arr_sujar();
+    int novo = a ? a->id : -1;
+    if (novo != arr.alvo_id || ic != arr.alvo_ic) {
+        janela_t *ant = arr.alvo_id >= 0 ? janela_por_id(arr.alvo_id) : NULL;
+        if (ant) arr_enviar(ant, ARRF_SALIR, x, y, arr.tipo);
+        arr.alvo_id = novo; arr.alvo_ic = ic;
+        arr.alvo_pid = a ? a->pid : 0;
+        arr.aceita = ic >= 0 && area_icone_aceita(ic, (int)arr.tipo);
+        arr.respondido = false;
+        if (a) { arr_enviar(a, ARRF_ENTRAR, x, y, arr.tipo); klog("[GUI] arrastre: entra en la ventana %d (%s)\n", a->id, a->titulo); }
+    } else if (a && (x != arr.ult_x || y != arr.ult_y)) arr_enviar(a, ARRF_MOVER, x, y, arr.tipo);
+    arr.ult_x = x; arr.ult_y = y;
+    if (m->botoes & BOTAO_ESQUERDO) {
+        gui_redesenhar(x + 12, y + 14, 400, 26);   /* el aviso se dibuja en gui_mostrar; esto cubre su sitio nuevo */
+        return true;
+    }
+    if (!arr.respondido && a) {   /* el destino aún no contestó (está ocupado): se le da un momento antes de decidir */
+        arr.pendente = true;
+        arr.prazo = relogio_tiques() + ARR_ESPERA_TIQUES;
+        return true;
+    }
+    arr_concluir();
+    return true;
+}
+
+/* Botón soltado: decide con lo último que contestó el destino. */
+static void arr_concluir(void)
+{
+    int x = arr.ult_x, y = arr.ult_y, ic = arr.alvo_ic;
+    janela_t *a = arr.alvo_id >= 0 ? janela_por_id(arr.alvo_id) : NULL;
+    arr.pendente = false;
+    bool entregado = false;
+    if (a && arr.aceita) {
+        arr_enviar(a, ARRF_SOLTAR, x, y, arr.tipo);
+        arr.soltado = true;
+        arr.rec_id = a->id; arr.rec_pid = a->pid;
+        int k = indice_na_ordem(a);
+        if (k >= 0) trazer_para_cima(k);
+        entregado = true;
+        klog("[GUI] arrastre: soltado en la ventana %d (%s), %u bytes\n", a->id, a->titulo, arr.n);
+    } else if (ic >= 0 && arr.aceita) {
+        area_icone_soltar(ic, arr.dados);
+        entregado = true;
+        klog("[GUI] arrastre: soltado en el icono %d\n", ic);
+    } else {
+        if (a) arr_enviar(a, ARRF_SALIR, x, y, arr.tipo);
+        klog("[GUI] arrastre: soltado sin destino\n");
+    }
+    arr_terminar(entregado);
+}
+
+/* Cada vuelta del gestor: si el destino no contestó a tiempo tras soltar, se da por rechazado. */
+static void arr_tique(void)
+{
+    if (arr.ativo && arr.pendente && (int32_t)(relogio_tiques() - arr.prazo) >= 0) arr_concluir();
+}
+
+/* SIS_ARRASTRE (D590): (ARR_OP_*, ventana, a, b). Ver abi.h. */
+int32_t sis_arrastre(uint32_t op, uint32_t id, uint32_t a, uint32_t b, uint32_t e)
+{
+    (void)e;
+    if (!ativa) return ERRO_ACESSO;
+    if (op == ARR_OP_ESTADO) return arr.ativo ? 1 : 0;
+    janela_t *j = janela_do_processo((int)id);
+    if (!j) return ERRO_INVALIDO;
+    switch (op) {
+    case ARR_OP_INICIAR: {
+        uint32_t n = b & 0xFFFFFF, tipo = b >> 24;
+        if (arr.ativo) return ERRO_OCUPADO;
+        if (captura < 0 || &janelas[captura] != j || !(mouse_bot_ag & BOTAO_ESQUERDO)) return ERRO_ACESSO;
+        if ((tipo != ARR_TIPO_URIS && tipo != ARR_TIPO_TEXTO) || n == 0 || n > ARR_MAX_DATOS) return ERRO_INVALIDO;
+        if (!usuario_ok((const void *)a, n, false)) return ERRO_ENDERECO;
+        memcpy(arr.dados, (const void *)a, n);
+        arr.dados[n] = 0;
+        if (tipo == ARR_TIPO_URIS) {   /* rutas absolutas, una por línea, sin controles (el escritorio las usa de argumento) */
+            bool inicio = true;
+            for (uint32_t i = 0; i < n; i++) {
+                unsigned char c = (unsigned char)arr.dados[i];
+                if (inicio && c != '/') return ERRO_INVALIDO;
+                if (c == '\n') { inicio = true; continue; }
+                if (c < 0x20 || c == 0x7F) return ERRO_INVALIDO;
+                inicio = false;
+            }
+            if (arr.dados[n - 1] == '\n') arr.dados[--n] = 0;   /* sin línea final vacía */
+            if (n == 0) return ERRO_INVALIDO;
+        }
+        arr.ativo = true; arr.soltado = false; arr.rec_id = -1; arr.pendente = false;
+        arr.origem_id = j->id; arr.tipo = tipo; arr.n = n;
+        arr.alvo_id = -1; arr.alvo_ic = -1; arr.aceita = false; arr.bl = 0;
+        arr.ult_x = mouse_x_ag; arr.ult_y = mouse_y_ag;
+        captura = -1;
+        klog("[GUI] arrastre: empieza en la ventana %d (%s), tipo %u, %u bytes\n", j->id, j->titulo, tipo, n);
+        gui_redesenhar(mouse_x_ag + 12, mouse_y_ag + 14, 400, 26);
+        gui_mostrar();
+        return 0;
+    }
+    case ARR_OP_ACEPTAR:
+        if (!arr.ativo || arr.alvo_id != j->id) return ERRO_INVALIDO;   /* una respuesta tardía de otra ventana se ignora */
+        arr.respondido = true;
+        if ((a != 0) != arr.aceita) {
+            arr.aceita = a != 0;
+            arr_sujar();
+            gui_redesenhar(mouse_x_ag + 12, mouse_y_ag + 14, 400, 26);
+            gui_mostrar();
+        }
+        if (arr.pendente) arr_concluir();
+        return 0;
+    case ARR_OP_DATOS: {
+        if (arr.ativo || !arr.soltado || arr.rec_id != j->id || arr.rec_pid != j->pid) return ERRO_ACESSO;
+        uint32_t n = arr.n < b ? arr.n : b;
+        if (n && !usuario_ok((void *)a, n, true)) return ERRO_ENDERECO;
+        memcpy((void *)a, arr.dados, n);
+        return (int32_t)arr.n;
+    }
+    case ARR_OP_CANCELAR:
+        if (!arr.ativo || arr.origem_id != j->id) return ERRO_INVALIDO;
+        arr_cancelar();
+        return 0;
+    }
+    return ERRO_INVALIDO;
+}
+
 static void tratar_mouse(evento_mouse_t *m)
 {
+    mouse_x_ag = m->x; mouse_y_ag = m->y; mouse_bot_ag = m->botoes;   /* D590 */
     if (sessao_ativa()) {   /* D340: la pantalla de inicio de sesión: todo el ratón es suyo */
         arrastando = -1; captura = -1; redimensionando = -1;
         sessao_mouse(m->x, m->y, m->botoes, m->mudaram);
@@ -528,6 +777,7 @@ static void tratar_mouse(evento_mouse_t *m)
         return;
     }
     if (cap_id >= 0 && tratar_captura(m)) return;
+    if (arr.ativo && arr_mouse(m)) return;   /* D590: arrastre entre ventanas en marcha */
     bool apertou = (m->mudaram & m->botoes) != 0;
     bool soltou = (m->mudaram & ~m->botoes) != 0;
 
@@ -739,6 +989,7 @@ static void tarefa_gerenciador(void *arg)
                 barra_abrir_inicio(true);
                 continue;
             }
+            if (arr.ativo && t == TECLA_ESC) { arr_cancelar(); continue; }   /* D590 */
             if (area_icone_tecla(t, mods)) continue;   /* D268: flechas e Intro con el foco en el escritorio */
             janela_t *j = focada();
             if (!j) {   /* D455: F1 en el escritorio (sin ventana con foco) abre la Ayuda */
@@ -753,6 +1004,7 @@ static void tarefa_gerenciador(void *arg)
             evento_t e = { .tipo = EV_TECLA, .tecla = (unsigned)t, .modificadores = mods & 7 };
             entregar(j, &e);
         }
+        arr_tique();   /* D590 */
         atalhos_tique();   /* soltar Alt (Alt+Tab) o la tecla Windows sola (D119) */
         barra_tique();   /* reloj y botones de las tareas: sólo ensucia lo que cambió */
         /* Pendrive: los avisos del kernel se convierten en notificaciones; el ícono acompaña. */

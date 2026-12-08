@@ -30,6 +30,12 @@ wifi compatibles 148f:5370      (de qué familia es un VID:PID)
 
 El VID:PID de lo que tienes enchufado lo da el programa `usb` (o `lsusb` en Linux).
 
+## Varios a la vez (D604)
+
+El pincho funciona a la vez que la Wi-Fi interna (y que otro pincho de otro driver): cada uno es una interfaz (`wlan0`, `wlan1`...)
+con su tarea. Dos pinchos del mismo driver (dos RTL8188EU, o un RTL8188EU y un RTL8192CU) no: el segundo se anota en el registro
+(`ya hay otro adaptador con este driver`) y no se usa. `wifi adaptadores` dice cuál es cuál; ver `docs/red.md`.
+
 ## Qué hace y qué no (los experimentales)
 
 - Solo **2,4 GHz a 20 MHz**; tasas **b/g fijas** (OFDM 24 Mb/s para los datos; las tramas de gestión van a 1 Mb/s):

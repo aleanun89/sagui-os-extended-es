@@ -102,4 +102,7 @@ pixbay_free
 # --- D418: imágenes de depuración y claves SSH (nunca al público) ---
 debug-ssh
 ssh_host_*_key
+# D603: la clave del túnel «llamar a casa» (solo en las imágenes de depuración privadas)
+tunel_ed25519*
+saguios_tunel*
 /debug/

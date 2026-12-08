@@ -71,6 +71,19 @@ static const kconf_op_t ops[] = {
     /* v8.5.8 (D519): las interrupciones por mensaje (MSI/MSI-X) de los dispositivos PCI. msi.c lo lee con
      * kconf_cab(CAB_IRQ_OPC). Encendido de serie: cada driver solo lo usa si su autoprueba pasa. */
     { "msi",                KC_MSI,                KCONF_SINO,  CAB_IRQ_OPC,   CAB_IRQ_SIN_MSI,        0, 0, 1 },
+    /* v8.5.9r2 (D608): el 2D de las Radeon GCN 1.1-1.2 por el SDMA (con su microcódigo). acel_gcn_sdma.c lo lee con
+     * kconf_cab(CAB_ACEL_OPC). Encendido de serie: solo se usa si su autoprueba pasa (en las demás tarjetas no hace nada). */
+    { "sdma_gcn",           KC_SDMA_GCN,           KCONF_SINO,  CAB_ACEL_OPC,  CAB_ACEL_SIN_SDMA_GCN,  0, 0, 1 },
+    /* v8.5.9r3 (D618): la SCLK de las APU Carrizo/Stoney por mensajes al SMU: 1 no, 2 alto, 3 dpm (alto y además el
+     * DPM de la SCLK encendido), 4 libre (DPM encendido sin forzar el nivel); 0 (automático) = no tocar, como «no», mientras ninguna esté confirmada. Con valor de
+     * la imagen (CAB_GCN_SMU, mkimagem.py --smu-gcn). acel_gcn_sdma.c lo lee con kconf_valor(). */
+    /* D637: 5 ahorro = libre y además UVD y VCE apagados por el SMU y, con el anillo GFX en marcha, su «clock gating». */
+    { "smu_gcn",            KC_SMU_GCN,            KCONF_LISTA, CAB_GCN_SMU,   0,                      1, 1, 5 },
+    /* v8.5.9r3c (D618): el anillo GFX de Carrizo (CP con su microcódigo): 1 no, 2 anillo (cargar el CP y probar el anillo:
+     * registro, WRITE_DATA y valla), 3 triangulo (D634: lo mismo y el primer triángulo dibujado por la GPU, comprobado
+     * leyendo la memoria); 0 (automático) = no, mientras no esté probado. Con valor de la imagen (CAB_GCN_GFX,
+     * mkimagem.py --gfx-gcn). acel_gcn_gfx.c lo lee con kconf_valor(). */
+    { "gfx_gcn",            KC_GFX_GCN,            KCONF_LISTA, CAB_GCN_GFX,   0,                      1, 1, 4 },
 };
 #define N_OPS ((int)(sizeof ops / sizeof ops[0]))
 

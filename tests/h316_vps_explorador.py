@@ -41,10 +41,16 @@ def janela(m, titulo, desde=0, tempo=40):
     raise AssertionError(f"no apareció la ventana {titulo!r}")
 
 
+def sin_avisos(t):
+    """El serie sin las líneas «[SAGUI] ...» del kernel, que a veces se cuelan en mitad de lo que escribe un programa
+    (con carga, «vps-autopr[SAGUI] processo 16 ... terminou\nueba: fin»)."""
+    return re.sub(r"\[SAGUI\][^\n]*\n", "", t)
+
+
 def esperar(m, texto, desde=0, tempo=40):
     fim = time.time() + tempo
     while time.time() < fim:
-        if texto in m.serial()[desde:]:
+        if texto in sin_avisos(m.serial()[desde:]):
             return True
         time.sleep(0.3)
     print(m.serial()[desde:][-1800:])
@@ -102,7 +108,7 @@ def autoprueba(m, script, minimo):
     marca = len(m.serial())
     m.digitar("python /lib/python/vps/%s\n" % script, 0.03)
     esperar(m, "vps-autoprueba: fin", marca, 240)
-    s = m.serial()[marca:]
+    s = sin_avisos(m.serial()[marca:])
     fallos = re.findall(r"vps-autoprueba: FALLO (.*)", s)
     oks = re.findall(r"vps-autoprueba: ok (.*)", s)
     verificar(not fallos, "%s sin fallos: %s" % (script, fallos))
@@ -320,9 +326,17 @@ def principal():
         # ---------------------------------------------------------- 4. el manual
         import subprocess
         raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        r = subprocess.run([sys.executable, os.path.join(raiz, "tools", "vps_manual.py"), "--comprobar"],
-                           capture_output=True, text=True, env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
-        verificar(r.returncode == 0, "el manual coincide con el código y enlaza capturas que existen: " + r.stdout.strip())
+        try:
+            import tkinter  # noqa: F401  (tools/vps_manual.py necesita el tkinter del anfitrión)
+            hay_tk = True
+        except ImportError:
+            hay_tk = False
+        if not hay_tk:
+            print("  aviso: el anfitrión no tiene tkinter (python3-tk): se salta la comprobación del manual (tools/vps_manual.py)")
+        else:
+            r = subprocess.run([sys.executable, os.path.join(raiz, "tools", "vps_manual.py"), "--comprobar"],
+                               capture_output=True, text=True, env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+            verificar(r.returncode == 0, "el manual coincide con el código y enlaza capturas que existen: " + r.stdout.strip())
         print("H316 OK")
 
 

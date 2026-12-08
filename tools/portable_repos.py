@@ -41,7 +41,7 @@ LIB = ("compressao deflado_continuo difer edicao_rica edicao_rica_dialogos edica
        "gui_arquivos gui_arvore gui_barras gui_cinta gui_componentes gui_desfazer gui_explorador gui_inspetor gui_moderno gui_pestanas gui_revisar gui_selcor gui_vista "
        "hora icones iconos98 idioma presentacion presentacion_io presentacion_pptx imagem imagem_gif imagem_idct imagem_jpeg imagem_png_escribir inflado_continuo "
        "pdf_escribir regex rtf texto texto_rico utilitarios wordart entrada zonas sincronia http sonidos conf_maquina "
-       "contas empacotar dialogos_cf dialogos_objeto gui_grafico grafico_calc json_mini gui_progreso unidades_red").split()
+       "contas empacotar dialogos_cf dialogos_objeto gui_grafico grafico_calc json_mini gui_progreso unidades_red galeria galeria_dialogo").split()
 PORT = "janelas_sdl sistema_sdl sistema_nulo rapido_c".split()
 FLAGS = ["-DSAGUI_HOST", "-DSAGUI_PORTABLE", "-w", "-I" + RAIZ + "/userland/inc", "-I" + RAIZ + "/userland/portable",
          "-I" + RAIZ + "/userland/libsagui", "-I" + RAIZ + "/userland/libfontes", "-I" + RAIZ + "/userland/ia", "-I" + RAIZ + "/userland/planomini", "-I" + RAIZ + "/userland/gebramini",
@@ -89,7 +89,8 @@ APPS = {
                       falta_es="nada relevante"),
     "arara": dict(desc_es="diagramas al estilo de Visio", desc_en="Visio-style diagrams", desc_pt="diagramas no estilo do Visio",
                   fuentes=lambda: ["userland/programas/arara.c"], fontes=False,
-                  extra=["userland/programas/arara_modelo.h", "userland/programas/arara_dibujo.h"], captura="H465-9-flujo.png",
+                  extra=["userland/programas/arara_modelo.h", "userland/programas/arara_dibujo.h", "userland/programas/arara_galeria.h",
+                         "userland/programas/arara_organizar.h", "userland/programas/arara_drawio.h", "userland/programas/arara_mosaico.h"], captura="H465-9-flujo.png",
                   ejemplos="arara", ejemplos_abrir=True,
                   funciona_es="figuras de las cuatro paletas, conectores rectos y en ángulo que siguen a las figuras, texto, inspector, "
                               "deshacer, varias páginas, guardado `.arara` (JSON) y exportar a PNG, SVG y PDF, modo sin ventana "
@@ -99,7 +100,7 @@ APPS = {
                   desc_pt="diagramação no estilo do Publisher com PDF de qualidade",
                   fuentes=lambda: ["userland/programas/quati.c"], fontes=True,
                   extra=["userland/programas/quati_modelo.h", "userland/programas/quati_texto.h", "userland/programas/quati_dibujo.h",
-                         "userland/programas/quati_plantillas.h", "userland/programas/quati_pdf.h"], captura="H496-portable-gui.png",
+                         "userland/programas/quati_plantillas.h", "userland/programas/quati_pdf.h", "userland/programas/quati_galeria.h"], captura="H496-portable-gui.png",
                   ejemplos="quati", ejemplos_abrir=True,
                   funciona_es="páginas con cuadros de texto enlazados, imágenes, formas, WordArt y tablas, maestras, guías, plantillas, "
                               "combinar correspondencia y PDF con fuentes incrustadas, sangrado y marcas de corte; modo sin ventana "

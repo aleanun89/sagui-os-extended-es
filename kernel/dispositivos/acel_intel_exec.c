@@ -665,7 +665,7 @@ static void iv_detalle(const char *fase)
          mmio ? rd(VG_PAT_HI) : 0, vg_ops);
 }
 
-static const acel_volcado_t intel_volcado = { iv_preparar, iv_mapear, iv_volcar, iv_esperar, iv_soltar, iv_detalle, NULL, NULL, NULL };
+static const acel_volcado_t intel_volcado = { iv_preparar, iv_mapear, iv_volcar, iv_esperar, iv_soltar, iv_detalle, NULL, NULL, NULL, false };
 
 static void in_desligar(void)
 {

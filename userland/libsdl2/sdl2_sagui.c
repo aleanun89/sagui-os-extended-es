@@ -2192,8 +2192,22 @@ void SDL_WarpMouseInWindow(SDL_Window *w, int x, int y)
 
 /* El ratón relativo (capturado) no existe: el programa lo sabe por el -1 y
  * sigue con el absoluto. */
-int SDL_SetRelativeMouseMode(SDL_bool ativo) { return ativo ? SDL_SetError("sin ratón relativo") : 0; }
-SDL_bool SDL_GetRelativeMouseMode(void) { return SDL_FALSE; }
+/* D543: el ratón relativo es la captura del kernel (D242, como la SDL 1.2 de Quake): congela y oculta el
+ * puntero y manda desplazamientos crudos (EV_MOVER_CRU) que aquí salen como SDL_MOUSEMOTION con xrel/yrel. */
+static int rato_relativo;
+int SDL_SetRelativeMouseMode(SDL_bool ativo)
+{
+    if (!janela) return SDL_SetError("sin ventana");
+    if (ativo && !rato_relativo) {
+        if (estilo_janela(janela->id, JAN_SO_CAPTURA | JAN_CAPTURA, 0, 0) != 0) return SDL_SetError("sin ratón relativo");
+        rato_relativo = 1;
+    } else if (!ativo && rato_relativo) {
+        estilo_janela(janela->id, JAN_SO_CAPTURA, 0, 0);
+        rato_relativo = 0;
+    }
+    return 0;
+}
+SDL_bool SDL_GetRelativeMouseMode(void) { return rato_relativo ? SDL_TRUE : SDL_FALSE; }
 
 /* D230: SDL_DISABLE oculta el puntero del sistema sobre la ventana (con el
  * foco; fuera de ella, en los menús y al cerrar, el kernel lo vuelve a
@@ -2450,15 +2464,22 @@ static void evento_texto(unsigned t)
     enfileirar(&ev);
 }
 
-static void evento_janela(Uint8 qual)
+static void evento_janela_datos(Uint8 qual, int d1, int d2)
 {
     SDL_Event ev;
     memset(&ev, 0, sizeof ev);
     ev.type = SDL_WINDOWEVENT;
     ev.window.windowID = 1;
     ev.window.event = qual;
+    ev.window.data1 = d1;
+    ev.window.data2 = d2;
     enfileirar(&ev);
 }
+
+static void evento_janela(Uint8 qual) { evento_janela_datos(qual, 0, 0); }
+
+/* D582: teclas cuyo KEYDOWN ya dio el mapa; el EV_TECLA de esa misma pulsación, que llega después, no vuelve a darlo. */
+static unsigned char dup_do_mapa[SDL_NUM_SCANCODES];
 
 /* Compara con el mapa de teclas que el kernel dice que están pulsadas:
  * KEYDOWN de las que se pulsaron y KEYUP de las que se soltaron. Sin foco,
@@ -2481,9 +2502,20 @@ static void teclas_do_mapa(void)
     for (int i = 0; i < N_TECLAS; i++) {
         int agora = foco && SEGURADA(mapa, teclas[i].sc);
         int sc = teclas[i].sdl;
-        if (agora && !estado_teclas[sc]) evento_tecla(SDL_KEYDOWN, sc, 0);
-        else if (!agora && estado_teclas[sc]) evento_tecla(SDL_KEYUP, sc, 0);
+        if (agora && !estado_teclas[sc]) { evento_tecla(SDL_KEYDOWN, sc, 0); dup_do_mapa[sc] = 1; }
+        else if (!agora && estado_teclas[sc]) { evento_tecla(SDL_KEYUP, sc, 0); dup_do_mapa[sc] = 0; }
     }
+}
+
+/* ¿Sigue pulsada esa tecla (código SDL) según el mapa del kernel? Sin foco, no. */
+static int tecla_en_mapa(int sdl)
+{
+    unsigned char mapa[32];
+    memset(mapa, 0, sizeof mapa);
+    if (!teclas_seguradas(mapa)) return 0;
+    for (int i = 0; i < N_TECLAS; i++)
+        if (teclas[i].sdl == sdl) return SEGURADA(mapa, teclas[i].sc) != 0;
+    return 0;
 }
 
 /* ------------------------------------------------------------------ eventos */
@@ -2517,7 +2549,8 @@ static void pos_logica(int *x, int *y)
 static void ao_redimensionar(SDL_Window *w, int l, int a, int estado)
 {
     int cheia = (estado == JAN_ESTADO_TELA_CHEIA);
-    if (l != w->jl || a != w->ja) {
+    int mudou = (l != w->jl || a != w->ja);
+    if (mudou) {
         uint32_t *px = NULL;
         if (redimensionar_janela(w->id, l, a, &px) < 0 || !px) return;
         w->px = px; w->jl = l; w->ja = a;
@@ -2525,6 +2558,12 @@ static void ao_redimensionar(SDL_Window *w, int l, int a, int estado)
     w->em_cheia = cheia;
     preparar_escala(w);
     apresentar(w);
+    /* El cambio vino de fuera (F11 del kernel, maximizar): se avisa como la SDL, para que el programa
+     * (p. ej. el viewport de GL) siga el tamaño nuevo de la ventana. */
+    if (mudou) {
+        evento_janela_datos(SDL_WINDOWEVENT_SIZE_CHANGED, l, a);
+        evento_janela_datos(SDL_WINDOWEVENT_RESIZED, l, a);
+    }
     evento_janela(SDL_WINDOWEVENT_EXPOSED);
     registrar("[%s] ventana %dx%d (%s)", sagui_sdl2_nome, l, a, cheia ? "pantalla completa" : "ventana");
 }
@@ -2545,8 +2584,21 @@ static void tratar_evento(evento_t *pe)
              * el evento lleva el Ctrl igualmente (AoEN: Ctrl+F, el HUD) */
             Uint16 antes = mods_atual;
             if ((e.modificadores & 2) && !(mods_atual & KMOD_CTRL)) mods_atual |= KMOD_LCTRL;
-            /* Ya pulsada (el mapa la vio): la repetición del teclado. */
-            evento_tecla(SDL_KEYDOWN, sc, estado_teclas[sc] ? 1 : 0);
+            /* Ya pulsada (el mapa la vio): la repetición del teclado. D582: pero si la tecla ya no está pulsada en el
+             * kernel, esta es una pulsación NUEVA que llegó antes de que el programa viera la anterior soltarse (un cuadro
+             * lento, p. ej. Brumacanto por software): se da el KEYUP que faltaba y el KEYDOWN sale sin «repetida», o el
+             * programa que ignora las repeticiones se comía la segunda pulsación. */
+            int repetida = estado_teclas[sc] ? 1 : 0;
+            if (dup_do_mapa[sc]) {
+                /* el mapa ya dio el KEYDOWN de esta pulsación (llegó antes que este evento): no se repite */
+                dup_do_mapa[sc] = 0;
+            } else {
+                if (repetida && !tecla_en_mapa(sc)) {
+                    evento_tecla(SDL_KEYUP, sc, 0);
+                    repetida = 0;
+                }
+                evento_tecla(SDL_KEYDOWN, sc, repetida);
+            }
             mods_atual = antes;
         }
         evento_texto(e.tecla);
@@ -2570,6 +2622,25 @@ static void tratar_evento(evento_t *pe)
         enfileirar(&ev);
         break;
     }
+    case EV_MOVER_CRU: {   /* D543: desplazamiento crudo con el ratón capturado */
+        int dx = e.x, dy = e.y;
+        int esc = sagui_sdl2_escala < 1 ? 1 : sagui_sdl2_escala;
+        if (esc > 1) { dx /= esc; dy /= esc; }
+        ev.type = SDL_MOUSEMOTION;
+        ev.motion.windowID = 1;
+        ev.motion.state = rato_botoes;
+        ev.motion.x = rato_x;
+        ev.motion.y = rato_y;
+        ev.motion.xrel = dx;
+        ev.motion.yrel = dy;
+        rato_rel_x += dx;
+        rato_rel_y += dy;
+        enfileirar(&ev);
+        break;
+    }
+    case EV_CAPTURA_SOLTA:   /* D543: el sistema soltó la captura (Ctrl+Alt, otro foco...): el siguiente clic la vuelve a pedir */
+        rato_relativo = 0;
+        break;
     case EV_CLIQUE:
     case EV_SOLTOU: {
         int x = e.x, y = e.y;

@@ -906,8 +906,22 @@ static void rolar(int dx, int dy)
     if (rol_x != ax || rol_y != ay) desenhar_area();
 }
 
+/* D590: soltar un archivo de imagen (desde Archivos, p. ej.) lo abre, como Abrir. */
+static char arr_dados[ARR_MAX_DATOS + 1];
+static void arrastre_soltar(const evento_t *e)
+{
+    if (e->tecla != ARRF_SOLTAR || e->cliques != ARR_TIPO_URIS) return;
+    if (arrastre_datos(j->id, arr_dados, sizeof arr_dados) <= 0) return;
+    int pos = 0;
+    char c[200];
+    if (!arrastre_ruta(arr_dados, &pos, c, sizeof c) || !pode_descartar()) return;
+    registrar("paint: arrastre: %s\n", c);
+    if (abrir_arquivo(c)) desenhar_tudo();
+}
+
 static bool tratar(evento_t *e)
 {
+    if (e->tipo == EV_ARRASTRE) { arrastre_soltar(e); return true; }
     if (e->tipo == EV_FECHAR) { if (desenhando) terminar(); return !pode_descartar(); }
     if (jan_redimensionar(j, e)) {
         registrar("paint: ventana %dx%d\n", j->larg, j->alt);
@@ -1009,6 +1023,7 @@ int principal(int argc, char **argv)
     }
     desenhar_tudo();
     registrar("paint: pronto, lienzo %dx%d en (%d,%d)\n", tela.larg, tela.alt, tela_x0(), tela_y0());
+    arrastre_destino(1u << ARR_TIPO_URIS);   /* D590 */
 
     evento_t e;
     bool continuar = true;

@@ -156,8 +156,9 @@ def arrancar_instalado(dest, rotulo, versao):
         verificar("es el disco de arranque (cabecera igual" in s, f"[{rotulo}] el disco instalado arranca y se reconoce como el de arranque")
         verificar("cd=0" in s, f"[{rotulo}] ya no arranca como CD (OPC_CD fuera de la cabecera)")
         out = m.comando("mount")
-        verificar(re.search(r"\s/home\s", out) and (re.search(r"\s/apps\s", out) or re.search(r"en /\s+tipo ext2\s+\(rw", out)),
-                  f"[{rotulo}] /home montado (por etiqueta) y /apps (partición, o dentro de la raíz en disco, D379)")
+        en_raiz = re.search(r"en /\s+tipo ext2\s+\(rw", out)   # D617: con la raíz en disco, /home y /apps van dentro
+        verificar((re.search(r"\s/home\s", out) or en_raiz) and (re.search(r"\s/apps\s", out) or en_raiz),
+                  f"[{rotulo}] /home y /apps montados (por etiqueta), o dentro de la raíz en disco (D379, D617)")
         v2 = linha_versao(m.comando("uname -a"))
         verificar(versao and versao == v2, f"[{rotulo}] la versión es la misma que desde el CD ({v2!r})")
         out = m.comando("which sqlite3")

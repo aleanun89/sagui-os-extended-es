@@ -14,6 +14,7 @@
  *                        su APIC local (no)
  *   registro     si|no   guardar el registro del kernel en /home/arranque-kernel.txt cada 2 s durante 60 s y
  *                        en cada paso de uACPI (no; si el fichero existe y no lo dice, si)
+ *   d614_justo, d614_giro, d614_trozos   si|no   las tres piezas de la D614 (trava.h; si)
  * Sin el fichero todo es como siempre (y no se guarda nada). Se cambia desde un kernel que arranca (por SSH) y
  * vale para el siguiente arranque, también el de la ranura de prueba. */
 #ifndef SAGUI_DEPURAR_ARRANQUE_H

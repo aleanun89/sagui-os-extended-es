@@ -88,13 +88,15 @@ MARCA_DEPURACION="IMAGEN-DE-DEPURACION-D418-NO-DISTRIBUIR"
 # $1 = fichero de imagen (.img, .img.xz, .vdi, .iso...): ¿lleva la marca de depuracion?
 imagen_de_depuracion() {
     case "$1" in
-        *.xz) xz -dc "$1" 2>/dev/null | grep -a -q -F "$MARCA_DEPURACION";;
-        *) grep -a -q -F "$MARCA_DEPURACION" "$1";;
+        *.xz) xz -dc "$1" 2>/dev/null | grep -a -q -F -e "$MARCA_DEPURACION" -e "TUNEL-DEPURACION-D603-NO-DISTRIBUIR";;
+        *) grep -a -q -F "$MARCA_DEPURACION" "$1" || grep -a -q -F "TUNEL-DEPURACION-D603-NO-DISTRIBUIR" "$1";;
     esac
 }
 comp_depuracion() {
     local a="$1" r
-    r="$(cd "$a" && find . -path ./.git -prune -o \( -name authorized_keys -o -name 'ssh_host_*_key' -o -name 'ssh_host_*_key.pub' -o -name debug-ssh -o -name 'IMAGEN-DE-DEPURACION*' \) -print 2>/dev/null | { grep -v -E '/(terceros|micropython)/' || true; })"
+    r="$(cd "$a" && find . -path ./.git -prune -o \( -name authorized_keys -o -name 'ssh_host_*_key' -o -name 'ssh_host_*_key.pub' -o -name debug-ssh -o -name 'IMAGEN-DE-DEPURACION*' -o -name 'tunel_ed25519*' -o -name 'saguios_tunel*' \) -print 2>/dev/null | { grep -v -E '/(terceros|micropython)/' || true; })"
+    # D603: la clave del túnel «llamar a casa» y la configuración activada de las imágenes de depuración
+    if ! "$AQUI/tunel_clave_prohibida.sh" --arbol "$a" >/dev/null 2>&1; then r="$r tunel_clave_prohibida.sh"; fi
     if [ -n "$r" ]; then fallo "claves o marcas de imagen de depuración (D418) en el árbol: $(echo "$r" | head -3 | tr '\n' ' ')"
     else ok "sin claves ni marcas de imágenes de depuración"; fi
 }
@@ -127,6 +129,8 @@ comp_correos() {
     printf '%s\n' 'damien.bergamini@free.fr' 'stsp@openbsd.org' >> "$permitidos"
     # D433: el aviso de copyright del if_ure.c de OpenBSD (BSD de dos clausulas) en kernel/rede/ure_logica.h.
     printf '%s\n' 'kevlo@openbsd.org' 'jonathon.fletcher@gmail.com' >> "$permitidos"
+    # Crédito del autor de los mapas «aard» de Cube (rootfs/jogos/CubeLibre/packages/aard/readme.txt): lo pide su licencia.
+    printf '%s\n' 'wouter@fov120.com' >> "$permitidos"
     r="$(cd "$a" && grep -rIoE --exclude-dir=.git --exclude-dir=terceros --exclude-dir=micropython --exclude='LICENSE*' --exclude='LICENCA*' --exclude='COPYING*' \
         --exclude=publicar.sh --exclude=h260_publicar.py --exclude=publicar.md \
         '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}' . 2>/dev/null \

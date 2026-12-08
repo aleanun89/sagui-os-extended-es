@@ -19,3 +19,5 @@
     P(glUniformMatrix4fv), P(glUseProgram), P(glValidateProgram), P(glVertexAttrib1f), P(glVertexAttrib1fv),
     P(glVertexAttrib2f), P(glVertexAttrib2fv), P(glVertexAttrib3f), P(glVertexAttrib3fv), P(glVertexAttrib4f),
     P(glVertexAttrib4fv), P(glVertexAttribPointer),
+    P(glGenVertexArraysOES), P(glBindVertexArrayOES), P(glDeleteVertexArraysOES), P(glIsVertexArrayOES),
+    P(glVertexAttribDivisorEXT), P(glDrawArraysInstancedEXT), P(glDrawElementsInstancedEXT),

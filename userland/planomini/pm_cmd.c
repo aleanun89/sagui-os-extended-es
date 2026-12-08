@@ -18,6 +18,13 @@ bool pm_ref_siempre;
 int  pm_hist_n;
 bool pm_modificado;
 
+static int ult_cota = -1;
+static int sel_pend;
+static double rastro_p[4][2], rastro_l[2][4];
+static int rastro_n, rastro_nl;
+static bool mantener_sel;
+static unsigned char sel_prev[PM_ENT_MAX];
+static int sel_prev_n;
 enum { V_INIT, V_PT, V_NUM, V_OPC, V_ENT, V_TXT, V_SEL, V_OBJ };
 typedef void (*hfn)(int ev, double x, double y, int k, const char *t);
 enum { F_SEL = 1, F_INM = 2 };
@@ -150,7 +157,10 @@ static void fin(void)
     act = false; cur = NULL;
     pm_esp = ESP_NADA;
     pm_prompt[0] = 0;
-    pm_sel_todo(false);
+    if (pm_sel_contar() > 0) { sel_prev_n = pm_n; for (int i = 0; i < pm_n; i++) sel_prev[i] = pm_ent[i].sel; }
+    if (!mantener_sel) pm_sel_todo(false);
+    mantener_sel = false;
+    rastro_n = 0; rastro_nl = 0;
     memset(&c, 0, sizeof c);
     pm_historial_guardar();
 }
@@ -162,6 +172,7 @@ static int nueva(pm_ent_t *e) { int r = pm_anadir_actual(e); if (r < 0) err(pm_e
 static void aplicar_sel(const double *m, bool copiar)
 {
     int n0 = pm_n;
+    if (!copiar) pm_asoc_toma();
     for (int i = 0; i < n0; i++) {
         if (!pm_ent[i].sel) continue;
         if (copiar) {
@@ -172,6 +183,7 @@ static void aplicar_sel(const double *m, bool copiar)
             pm_ent_liberar(&t);
         } else pm_ent_transformar(&pm_ent[i], m);
     }
+    if (!copiar) pm_asoc_aplicar();
 }
 
 /* ============================================================ órdenes de dibujo */
@@ -522,7 +534,7 @@ static void h_texto(int ev, double x, double y, int k, const char *t)
 }
 
 /* ---- cotas ---- */
-static int cota_nueva(pm_ent_t *e) { e->alt = pm_cota_alt; return nueva(e); }
+static int cota_nueva(pm_ent_t *e) { e->alt = pm_cota_alt; int r = nueva(e); if (r >= 0) ult_cota = r; return r; }
 static void cota_lineal(int ev, double x, double y, int forzar)   /* forzar: -1 auto, C_LIN_H, C_LIN_V, C_ALINEADA */
 {
     switch (c.paso) {
@@ -644,10 +656,9 @@ static double bonito(double v)
 }
 static void h_sombreado(int ev, double x, double y, int k, const char *t)
 {
-    (void)t;
     switch (c.paso) {
     case 0:
-        if (ev == V_INIT) { pide(ESP_PUNTO, "Punto dentro de un contorno cerrado", "Solido,Solid;Lineas,Lines;Angulo,Angle;Espaciado,Spacing"); return; }
+        if (ev == V_INIT) { pide(ESP_PUNTO, "Punto dentro de un contorno cerrado", "Solido,Solid;Lineas,Lines;Angulo,Angle;Espaciado,Spacing;Patron,Pattern"); return; }
         if (ev == V_PT) {
             int i = pm_contorno_en(x, y);
             if (i < 0) { i = pm_entidad_en(x, y, ap(), -1); }
@@ -659,12 +670,24 @@ static void h_sombreado(int ev, double x, double y, int k, const char *t)
             if (k == 0) { hat_sub = 1; msg("Sombreado sólido"); }
             else if (k == 1) { hat_sub = 0; msg("Sombreado de líneas"); }
             else if (k == 2) { c.paso = 1; pide(ESP_NUM, "Ángulo de las líneas", ""); num_ang = true; return; }
-            else { c.paso = 2; pide(ESP_NUM, "Espaciado entre líneas (0 = automático)", ""); return; }
+            else if (k == 3) { c.paso = 2; pide(ESP_NUM, "Espaciado o escala del patrón (0 = automático)", ""); return; }
+            else { c.paso = 3; pide(ESP_TEXTO, "Patrón (Lineas, Solido, Cruzado, Ladrillo, ANSI31-ANSI37, Degradado)", ""); return; }
         } else if (ev == V_ENT) { fin(); return; }
-        pide(ESP_PUNTO, "Punto dentro de un contorno cerrado", "Solido,Solid;Lineas,Lines;Angulo,Angle;Espaciado,Spacing");
+        pide(ESP_PUNTO, "Punto dentro de un contorno cerrado", "Solido,Solid;Lineas,Lines;Angulo,Angle;Espaciado,Spacing;Patron,Pattern");
         return;
-    case 1: if (ev == V_NUM) { hat_ang = x; c.paso = 0; pide(ESP_PUNTO, "Punto dentro de un contorno cerrado", "Solido,Solid;Lineas,Lines;Angulo,Angle;Espaciado,Spacing"); } return;
-    case 2: if (ev == V_NUM) { hat_esp = x > 0 ? x : 0; c.paso = 0; pide(ESP_PUNTO, "Punto dentro de un contorno cerrado", "Solido,Solid;Lineas,Lines;Angulo,Angle;Espaciado,Spacing"); } return;
+    case 1: if (ev == V_NUM) { hat_ang = x; c.paso = 0; pide(ESP_PUNTO, "Punto dentro de un contorno cerrado", "Solido,Solid;Lineas,Lines;Angulo,Angle;Espaciado,Spacing;Patron,Pattern"); } return;
+    case 3:
+        if (ev == V_TXT && t && t[0]) {
+            int sel = -1;
+            for (int i = 0; i < SH_N; i++) if (prefijo(t, pm_sh_nombre[i])) { sel = i; break; }
+            if (sel < 0) { err("Patrón desconocido"); return; }
+            hat_sub = sel;
+            if (sel >= SH_ANSI31 && sel <= SH_ANSI37) hat_ang = 45;
+            msg2("Patrón ", pm_sh_nombre[sel], "");
+        }
+        c.paso = 0; pide(ESP_PUNTO, "Punto dentro de un contorno cerrado", "Solido,Solid;Lineas,Lines;Angulo,Angle;Espaciado,Spacing;Patron,Pattern");
+        return;
+    case 2: if (ev == V_NUM) { hat_esp = x > 0 ? x : 0; c.paso = 0; pide(ESP_PUNTO, "Punto dentro de un contorno cerrado", "Solido,Solid;Lineas,Lines;Angulo,Angle;Espaciado,Spacing;Patron,Pattern"); } return;
     }
     (void)y;
 }
@@ -867,7 +890,9 @@ static void h_empalme(int ev, double x, double y, int k, const char *t)
         return;
     case 1:
         if (ev == V_OBJ) {
-            if (pm_empalme(c.i[0], c.pt[0][0], c.pt[0][1], k, x, y, fil_r) < 0) err(pm_erro);
+            bool ambas_lineas = c.i[0] >= 0 && c.i[0] < pm_n && k >= 0 && k < pm_n && pm_ent[c.i[0]].tipo == E_LINEA && pm_ent[k].tipo == E_LINEA;
+            int rr = ambas_lineas ? pm_empalme(c.i[0], c.pt[0][0], c.pt[0][1], k, x, y, fil_r) : pm_empalme_gen(c.i[0], c.pt[0][0], c.pt[0][1], k, x, y, fil_r);
+            if (rr < 0) err(pm_erro);
             else msg("Empalme creado");
             fin();
         } else if (ev == V_ENT) fin();
@@ -1001,19 +1026,41 @@ static void h_igualaprop(int ev, double x, double y, int k, const char *t)
 static void h_zoom(int ev, double x, double y, int k, const char *t)
 {
     (void)t;
-    const char *op = "Extension,Extents;Todo,All;Ventana,Window;Previo,Previous";
+    const char *op = "Extension,Extents;Todo,All;Ventana,Window;Previo,Previous;Centro,Center;Escala,Scale;Objeto,Object";
     if (ev == V_INIT) { pide(ESP_NUM, "Factor, o esquina de ventana", op); num_pt = true; return; }
     if (c.paso == 0) {
         if (ev == V_NUM) { pm_vista_guardar(); pm_zoom_factor(x, pm_vw / 2.0, pm_vh / 2.0); msg("Zoom"); fin(); }
         else if (ev == V_OPC) {
             if (k == 0 || k == 1) { pm_zoom_ext(); msg("Zoom extensión"); fin(); }
             else if (k == 2) { c.paso = 1; pide(ESP_PUNTO, "Primera esquina de la ventana", ""); }
-            else { pm_zoom_prev(); msg("Zoom previo"); fin(); }
+            else if (k == 3) { pm_zoom_prev(); msg("Zoom previo"); fin(); }
+            else if (k == 4) { c.paso = 5; pide(ESP_PUNTO, "Punto central", ""); }
+            else if (k == 5) { c.paso = 7; pide(ESP_NUM, "Factor de escala (2 = el doble, 0.5 = la mitad)", ""); }
+            else {
+                double a = 1e300, b2 = 1e300, c2 = -1e300, d = -1e300;
+                int n = 0;
+                for (int i = 0; i < pm_n; i++) { double x0, y0, x1, y1; if (!pm_ent[i].sel || !pm_ent_bbox(&pm_ent[i], &x0, &y0, &x1, &y1)) continue; n++; if (x0 < a) a = x0; if (y0 < b2) b2 = y0; if (x1 > c2) c2 = x1; if (y1 > d) d = y1; }
+                if (!n) { c.paso = 8; pide(ESP_SEL, "Designar objetos a los que se acerca la vista", ""); }
+                else { double mx = (c2 - a) * 0.1 + 0.5, my = (d - b2) * 0.1 + 0.5; pm_zoom_vent(a - mx, b2 - my, c2 + mx, d + my); msg("Zoom objeto"); fin(); }
+            }
         } else if (ev == V_PT) { c.pt[0][0] = x; c.pt[0][1] = y; sig_pt(x, y); c.paso = 2; pide(ESP_PUNTO, "Esquina opuesta", ""); }
         else if (ev == V_ENT) fin();
         return;
     }
     if (c.paso == 1 && ev == V_PT) { c.pt[0][0] = x; c.pt[0][1] = y; sig_pt(x, y); c.paso = 2; pide(ESP_PUNTO, "Esquina opuesta", ""); return; }
+    if (c.paso == 5 && ev == V_PT) { c.pt[0][0] = x; c.pt[0][1] = y; c.paso = 6; pide(ESP_NUM, "Altura de la vista", ""); return; }
+    if (c.paso == 6 && ev == V_NUM) {
+        if (x <= PM_EPS) { err("La altura debe ser positiva"); return; }
+        pm_vista_guardar(); pm_vcx = c.pt[0][0]; pm_vcy = c.pt[0][1]; pm_ve = pm_vh / x; msg("Zoom centro"); fin(); return;
+    }
+    if (c.paso == 7 && ev == V_NUM) { if (x <= 0) { err("El factor debe ser positivo"); return; } pm_vista_guardar(); pm_zoom_factor(x, pm_vw / 2.0, pm_vh / 2.0); msg("Zoom escala"); fin(); return; }
+    if (c.paso == 8 && ev == V_SEL) {
+        double a = 1e300, b2 = 1e300, c2 = -1e300, d = -1e300;
+        for (int i = 0; i < pm_n; i++) { double x0, y0, x1, y1; if (!pm_ent[i].sel || !pm_ent_bbox(&pm_ent[i], &x0, &y0, &x1, &y1)) continue; if (x0 < a) a = x0; if (y0 < b2) b2 = y0; if (x1 > c2) c2 = x1; if (y1 > d) d = y1; }
+        if (a > c2) { err("No hay objetos designados"); return; }
+        double mx = (c2 - a) * 0.1 + 0.5, my = (d - b2) * 0.1 + 0.5;
+        pm_zoom_vent(a - mx, b2 - my, c2 + mx, d + my); msg("Zoom objeto"); fin(); return;
+    }
     if (c.paso == 2 && ev == V_PT) {
         if (pm_dist(c.pt[0][0], c.pt[0][1], x, y) < PM_EPS) { err("Ventana vacía"); return; }
         pm_zoom_vent(c.pt[0][0], c.pt[0][1], x, y);
@@ -1037,7 +1084,9 @@ static void h_dist(int ev, double x, double y, int k, const char *t)
     if (ev == V_PT) {
         double dx = x - c.pt[0][0], dy = y - c.pt[0][1];
         char b[160], d[32], a[32], ex[32], ey[32];
-        pm_fmt(gm_hypot(dx, dy), 4, d, sizeof d); pm_fmt(pm_ang(dx, dy) * 180 / PM_PI, 2, a, sizeof a); pm_fmt(dx, 4, ex, sizeof ex); pm_fmt(dy, 4, ey, sizeof ey);
+        if (pm_uni_fmt) { pm_fmt_u(gm_hypot(dx, dy), d, sizeof d); pm_fmt_u(dx, ex, sizeof ex); pm_fmt_u(dy, ey, sizeof ey); }
+        else { pm_fmt(gm_hypot(dx, dy), 4, d, sizeof d); pm_fmt(dx, 4, ex, sizeof ex); pm_fmt(dy, 4, ey, sizeof ey); }
+        if (pm_ang_fmt) pm_fmt_ang(pm_ang(dx, dy), a, sizeof a); else pm_fmt(pm_ang(dx, dy) * 180 / PM_PI, 2, a, sizeof a);
         formatar_texto(b, sizeof b, "Distancia = %s, ángulo = %s, delta X = %s, delta Y = %s", d, a, ex, ey);
         msg(b);
         sig_pt(x, y);
@@ -1045,7 +1094,7 @@ static void h_dist(int ev, double x, double y, int k, const char *t)
     }
 }
 
-static const char *const NOMBRE_TIPO[] = { "", "PUNTO", "LINEA", "CIRCULO", "ARCO", "POLILINEA", "TEXTO", "COTA", "SOMBREADO" };
+static const char *const NOMBRE_TIPO[] = { "", "PUNTO", "LINEA", "CIRCULO", "ARCO", "POLILINEA", "TEXTO", "COTA", "SOMBREADO", "ELIPSE", "SPLINE", "INSERCION", "XLINEA", "DIRECTRIZ", "ARANDELA" };
 static void h_lista(int ev, double x, double y, int k, const char *t)
 {
     (void)x; (void)y; (void)k; (void)t;
@@ -1058,8 +1107,27 @@ static void h_lista(int ev, double x, double y, int k, const char *t)
         pm_fmt(e->p[0], 4, f[0], 32); pm_fmt(e->p[1], 4, f[1], 32); pm_fmt(e->p[2], 4, f[2], 32); pm_fmt(e->p[3], 4, f[3], 32); pm_fmt(e->r, 4, f[4], 32);
         if (e->tipo == E_LINEA) formatar_texto(b, sizeof b, "#%d LINEA capa %s: (%s,%s)-(%s,%s)", i, pm_capa[e->capa].nome, f[0], f[1], f[2], f[3]);
         else if (e->tipo == E_CIRCULO || e->tipo == E_ARCO) formatar_texto(b, sizeof b, "#%d %s capa %s: centro (%s,%s) radio %s", i, NOMBRE_TIPO[e->tipo], pm_capa[e->capa].nome, f[0], f[1], f[4]);
-        else formatar_texto(b, sizeof b, "#%d %s capa %s", i, NOMBRE_TIPO[e->tipo], pm_capa[e->capa].nome);
+        else if (e->tipo == E_ELIPSE) {
+            char m_[32], r_[32];
+            pm_fmt(gm_hypot(e->p[2], e->p[3]), 4, m_, 32); pm_fmt(e->r, 4, r_, 32);
+            formatar_texto(b, sizeof b, "#%d ELIPSE capa %s: centro (%s,%s) semieje mayor %s razón %s", i, pm_capa[e->capa].nome, f[0], f[1], m_, r_);
+        }
+        else if (e->tipo == E_INSERT) formatar_texto(b, sizeof b, "#%d INSERCION de %s capa %s: en (%s,%s) escala %s giro %s", i, e->txt, pm_capa[e->capa].nome, f[0], f[1], f[4], F(e->giro * 180 / PM_PI));
+        else if (e->tipo == E_SPLINE) formatar_texto(b, sizeof b, "#%d SPLINE capa %s: %d puntos de %s%s", i, pm_capa[e->capa].nome, e->nv, e->sub ? "control" : "ajuste", e->cerrada ? ", cerrada" : "");
+        else if (e->tipo == E_XLINEA) formatar_texto(b, sizeof b, "#%d %s capa %s: base (%s,%s) ángulo %s", i, e->sub ? "RAYO" : "XLINEA", pm_capa[e->capa].nome, f[0], f[1], F(pm_ang(e->p[2], e->p[3]) * 180 / PM_PI));
+        else if (e->tipo == E_ARANDELA) formatar_texto(b, sizeof b, "#%d ARANDELA capa %s: centro (%s,%s) radios %s y %s", i, pm_capa[e->capa].nome, f[0], f[1], F(e->a0), f[4]);
+        else if (e->tipo == E_SOMBRA) formatar_texto(b, sizeof b, "#%d SOMBREADO capa %s: patrón %s", i, pm_capa[e->capa].nome, e->sub < SH_N ? pm_sh_nombre[e->sub] : "?");
+        else formatar_texto(b, sizeof b, "#%d %s capa %s", i, e->tipo < sizeof NOMBRE_TIPO / sizeof NOMBRE_TIPO[0] ? NOMBRE_TIPO[e->tipo] : "?", pm_capa[e->capa].nome);
         log_(b);
+        double lg = pm_ent_largo(i), ar = pm_ent_area(i);
+        if (lg >= 0 || ar >= 0) {
+            char u[40], v[40];
+            u[0] = v[0] = 0;
+            if (lg >= 0) { if (pm_uni_fmt) pm_fmt_u(lg, u, sizeof u); else pm_fmt(lg, 4, u, sizeof u); }
+            if (ar >= 0) pm_fmt_area(ar, v, sizeof v);
+            formatar_texto(b, sizeof b, "      %s%s%s%s%s", lg >= 0 ? "longitud " : "", u, ar >= 0 ? (lg >= 0 ? ", área " : "área ") : "", v, "");
+            log_(b);
+        }
     }
     fin();
 }
@@ -1105,6 +1173,7 @@ static const struct { const char *n; int m; } REFNOM[] = {
     { "FIN", REF_FIN }, { "END", REF_FIN }, { "MEDIO", REF_MEDIO }, { "MID", REF_MEDIO }, { "CENTRO", REF_CENTRO }, { "CEN", REF_CENTRO },
     { "INTERSECCION", REF_INTER }, { "INT", REF_INTER }, { "PERPENDICULAR", REF_PERP }, { "PER", REF_PERP }, { "TANGENTE", REF_TANG }, { "TAN", REF_TANG },
     { "CUADRANTE", REF_CUAD }, { "QUA", REF_CUAD }, { "CERCANO", REF_CERCA }, { "NEA", REF_CERCA },
+    { "INSERCION", REF_INS }, { "INS", REF_INS }, { "NODO", REF_NODO }, { "NOD", REF_NODO }, { "EXTENSION", REF_EXT }, { "EXT", REF_EXT }, { "PARALELO", REF_PAR }, { "PAR", REF_PAR },
 };
 static void h_refent(int ev, double x, double y, int k, const char *t)
 {
@@ -1117,7 +1186,7 @@ static void h_refent(int ev, double x, double y, int k, const char *t)
         while (tok(&p, a, sizeof a)) {
             alguno = true;
             if (prefijo(a, "NINGUNO") || prefijo(a, "NONE")) { m = 0; continue; }
-            if (prefijo(a, "TODO") || prefijo(a, "ALL")) { m = 255; continue; }
+            if (prefijo(a, "TODO") || prefijo(a, "ALL")) { m = REF_TODO; continue; }
             for (unsigned q = 0; q < sizeof REFNOM / sizeof REFNOM[0]; q++) if (prefijo(a, REFNOM[q].n)) { m |= REFNOM[q].m; break; }
         }
         if (alguno && m) { pm_refmask = m; pm_refent = 1; msg("Referencia a objetos activada"); }
@@ -1146,12 +1215,26 @@ static void h_rehacer(int ev, double x, double y, int k, const char *t)
 }
 static void accion(int a, const char *arg) { pm_accion = a; copia_texto(pm_accion_arg, arg, sizeof pm_accion_arg); }
 static void h_regen(int ev, double x, double y, int k, const char *t) { (void)x; (void)y; (void)k; (void)t; if (ev == V_INIT) { accion(PMA_REDIBUJAR, ""); msg("Regenerado"); } fin(); }
+static bool ayuda_orden(const char *tk);
+static const cmddef_t *buscar_orden(const char *tk);
 static void h_ayuda(int ev, double x, double y, int k, const char *t)
 {
     (void)x; (void)y; (void)k; (void)t;
+    if (ev == V_INIT && sin_espacios(c.args)[0]) {
+        char o[40];
+        const char *p = c.args;
+        tok(&p, o, sizeof o);
+        if (!ayuda_orden(o)) err("No conozco esa orden");
+        fin();
+        return;
+    }
     if (ev == V_INIT) {
         accion(PMA_AYUDA, "");
         log_("Dibujo: LINEA(L) PLINEA(PL) RECTANG(REC) POLIGONO(POL) CIRCULO(C) ARCO(A) PUNTO(PO) TEXTO(T) SOMBREADO(H)");
+        log_("  ELIPSE SPLINE TEXTOM DIRECTRIZ NUBEREV ARANDELA XLINEA RAYO BLOQUE INSERTA BLOQUES BLOQUEEDIT");
+        log_("Modificar nuevas: ESTIRA PARTE PARTEP UNIR LONGITUD ALINEAR DIVIDE GRADUA INVERTIR ORDENAR SELECRAPIDA AISLAR");
+        log_("Cotas nuevas: COTACONT COTABASE COTACOORD COTALIBRE COTALIGA COTAASOC. Consulta: AREA ID MEDIRGEOM DIST LISTA");
+        log_("Vista: VISTA UNIDADES GROSOR LTESCALA RASTREO OPCIONES PLANTILLA. AYUDA orden explica una orden.");
         log_("Cotas: COTALIN COTAHOR COTAVER COTAALI COTARAD COTADIAM COTAANG COTAESTILO");
         log_("Modificar: MOVER(M) COPIAR(CO) GIRAR(RO) ESCALA(SC) SIMETRIA(MI) EQUIDIST(O) RECORTA(TR) ALARGA(EX) EMPALME(F)");
         log_("  CHAFLAN(CHA) BORRAR(E) EXPLOTA(X) MATRIZ(AR) IGUALAPROP(MA)");
@@ -1230,7 +1313,7 @@ static void h_capa(int ev, double x, double y, int k, const char *t)
             log_("Capas (* = actual):");
             for (int i = 0; i < pm_ncapa; i++) {
                 formatar_texto(b, sizeof b, " %s%s color %x tipo %s%s%s", i == pm_capa_act ? "*" : "", pm_capa[i].nome, (unsigned)pm_capa[i].color, pm_ltipo_nombre[pm_capa[i].ltipo],
-                               pm_capa[i].visible ? "" : " apagada", pm_capa[i].bloq ? " bloqueada" : "");
+                               pm_capa[i].visible ? "" : (pm_capa[i].congel ? " congelada" : " apagada"), pm_capa[i].bloq ? " bloqueada" : "");
                 log_(b);
             }
         } else {
@@ -1257,6 +1340,21 @@ static void h_capa(int ev, double x, double y, int k, const char *t)
                     if (i < 0) err("Esa capa no existe");
                     else if (prefijo(sub, "COLOR")) { int a = (int)pm_atof(val, NULL); if (a < 1 || a > 255) err("Color entre 1 y 255"); else { pm_capa[i].color = pm_aci_color(a); msg("Color de la capa cambiado"); } }
                     else { int lt = ltipo_de(val); if (lt < 0) err("Tipo de línea: Continua, Trazos, Puntos, TrazoPunto"); else { pm_capa[i].ltipo = (uint8_t)lt; msg("Tipo de línea de la capa cambiado"); } }
+                }
+            }
+            else if (prefijo(sub, "CONGELAR") || prefijo(sub, "FREEZE")) { int i = pm_capa_buscar(nombre); if (i < 0) err("Esa capa no existe"); else if (i == pm_capa_act) err("No se puede congelar la capa actual"); else { pm_capa[i].congel = 1; pm_capa[i].visible = 0; msg("Capa congelada"); } }
+            else if (prefijo(sub, "DESCONGELAR") || prefijo(sub, "THAW")) { int i = pm_capa_buscar(nombre); if (i < 0) err("Esa capa no existe"); else { pm_capa[i].congel = 0; pm_capa[i].visible = 1; msg("Capa descongelada"); } }
+            else if (prefijo(sub, "GROSOR") || prefijo(sub, "LWEIGHT")) {
+                char *u = nombre + tam_texto(nombre);
+                while (u > nombre && u[-1] != ' ') u--;
+                if (u == nombre) err("CAPA GROSOR nombre milímetros (0.05 ... 2.00)");
+                else {
+                    double v = pm_atof(u, NULL);
+                    u[-1] = 0;
+                    for (char *q = u - 1; q > nombre && q[-1] == ' '; q--) q[-1] = 0;
+                    int i = pm_capa_buscar(nombre), sel = -1;
+                    for (int q = 1; q < PM_LW_N; q++) if (gm_abs(pm_lw_tab[q] / 100.0 - v) < 0.006) sel = q;
+                    if (i < 0) err("Esa capa no existe"); else if (sel < 0) err("Grosores: 0.05 0.09 0.13 0.18 0.25 0.35 0.50 0.70 1.00 1.40 2.00"); else { pm_capa[i].lw = (uint8_t)sel; msg("Grosor de la capa cambiado"); }
                 }
             }
             else if (prefijo(sub, "LISTA") || prefijo(sub, "LIST")) accion(PMA_CAPAS, "");
@@ -1287,6 +1385,8 @@ static void h_tlinea(int ev, double x, double y, int k, const char *t)
     fin();
 }
 
+#include "pm_cmd2.inc"
+
 /* ============================================================ tabla de órdenes */
 
 #define CMD(n, f, fl) { n, f, fl }
@@ -1310,6 +1410,19 @@ static const cmddef_t TABLA[] = {
     CMD("GUARDAR,SAVE,QSAVE,Q", h_guardar, F_INM), CMD("ABRIR,OPEN", h_abrir, F_INM), CMD("NUEVO,NEW", h_nuevo, F_INM),
     CMD("EXPORTAR,EXPORT", h_exportar, F_INM), CMD("IMPORTAR,IMPORT", h_importar, F_INM), CMD("SALIR,QUIT,EXIT", h_salir, F_INM),
     CMD("PROPIEDADES,PROPERTIES,PR", h_props, F_SEL),
+    /* v8.5.9 (D570) */
+    CMD("ELIPSE,ELLIPSE,EL", h_elipse, 0), CMD("SPLINE,SPL", h_spline, 0), CMD("TEXTOM,MTEXT,MT", h_textom, 0), CMD("DIRECTRIZ,LEADER,LE", h_directriz, 0),
+    CMD("COTACONT,DIMCONTINUE,DCO", h_cotacont, 0), CMD("COTABASE,DIMBASELINE,DBA", h_cotabase, 0), CMD("COTACOORD,DIMORDINATE,DOR", h_cotacoord, 0),
+    CMD("NUBEREV,REVCLOUD", h_nuberev, 0), CMD("ARANDELA,DONUT,DO", h_arandela, 0), CMD("XLINEA,XLINE,XL", h_xlinea, 0), CMD("RAYO,RAY", h_rayo, 0),
+    CMD("BLOQUE,BLOCK,B", h_bloque, 0), CMD("INSERTA,INSERT,I", h_inserta, 0), CMD("BLOQUEEDIT,BEDIT", h_bloqueedit, 0), CMD("BLOQUES,BLOCKS", h_bloques, F_INM),
+    CMD("ESTIRA,STRETCH,S", h_estirar, 0), CMD("PARTE,BREAK,BR", h_parte, 0), CMD("PARTEP,BREAKATPOINT", h_partep, 0), CMD("UNIR,JOIN,J", h_unir, 0),
+    CMD("LONGITUD,LENGTHEN,LEN", h_longitud, 0), CMD("ALINEAR,ALIGN,AL", h_alinear, 0), CMD("INVERTIR,REVERSE,REV", h_invertir, 0), CMD("ORDENAR,DRAWORDER,DR", h_ordenar, 0),
+    CMD("DIVIDE,DIV", h_divide, 0), CMD("GRADUA,MEASURE,ME", h_gradua, 0),
+    CMD("SELECRAPIDA,QSELECT,SELRAP", h_selecrapida, 0), CMD("SELECCIONAR,SELECT,SEL", h_seleccionar, 0), CMD("AISLAR,LAYISO", h_aislar, 0), CMD("FINAISLAR,LAYUNISO", h_finaislar, F_INM),
+    CMD("AREA,AA", h_area, 0), CMD("ID,PUNTOID", h_id, 0), CMD("RADIOGEO,MEASURERADIUS", h_radiogeo, 0), CMD("ANGULOGEO,MEASUREANGLE", h_angulogeo, 0), CMD("MEDIRGEOM,MEASUREGEOM,MEDIR", h_medirgeom, 0),
+    CMD("VISTA,VIEW,V", h_vista, F_INM), CMD("GROSOR,LWEIGHT,LW", h_grosor, F_INM), CMD("LTESCALA,LTSCALE,LTS", h_ltescala, F_INM), CMD("UNIDADES,UNITS,UN", h_unidades, 0),
+    CMD("RASTREO,OTRACK", h_rastreo, F_INM), CMD("COTAASOC,DIMASSOC", h_cotaasoc, F_INM), CMD("COTALIBRE,DIMDISASSOCIATE", h_cotalibre, 0), CMD("COTALIGA,DIMREASSOCIATE", h_cotaliga, 0),
+    CMD("OPCIONES,OPTIONS,OP", h_opciones, F_INM), CMD("PLANTILLA,TEMPLATE", h_plantilla, F_INM),
 };
 #define NCMD ((int)(sizeof TABLA / sizeof TABLA[0]))
 
@@ -1465,6 +1578,7 @@ static void sel_punto(double x, double y)
     int i = pm_entidad_en(x, y, ap(), -1);
     if (i < 0) { err("Ningún objeto en ese punto"); return; }
     pm_ent[i].sel = pm_quitar ? 0 : 1;
+    vent_ok = false;
     char b[48];
     formatar_texto(b, sizeof b, "%d objetos designados", pm_sel_contar());
     msg(b);
@@ -1508,6 +1622,8 @@ void pm_ventana(double x0, double y0, double x1, double y1)
 {
     if (act && pm_esp != ESP_SEL) return;
     int n = pm_sel_ventana(x0, y0, x1, y1, x1 < x0, pm_quitar);
+    if (x1 < x0) { vent_ok = true; vent[0] = x0 < x1 ? x0 : x1; vent[1] = y0 < y1 ? y0 : y1; vent[2] = x0 > x1 ? x0 : x1; vent[3] = y0 > y1 ? y0 : y1; }
+    else vent_ok = false;
     char b[64];
     formatar_texto(b, sizeof b, "%d objetos designados (%s)", pm_sel_contar(), x1 < x0 ? "captura" : "ventana");
     (void)n;
@@ -1529,6 +1645,7 @@ void pm_enter(void)
 
 void pm_cancelar(void)
 {
+    sel_pend = 0;
     if (act) { err("*Cancelar*"); fin(); }
     else pm_sel_todo(false);
 }
@@ -1541,6 +1658,8 @@ static bool es_alfa(const char *tk)
     return (c_ >= 'a' && c_ <= 'z') || (c_ >= 'A' && c_ <= 'Z') || u >= 0xC0 || c_ == '?';
 }
 
+static int tipo_de_nombre(const char *s);
+static int color_de_nombre(const char *s, int32_t *rgb);
 static bool alimentar(const char *tk)
 {
     char b[260];
@@ -1554,6 +1673,36 @@ static bool alimentar(const char *tk)
         if (esp == ESP_SEL) { pm_ent[i].sel = pm_quitar ? 0 : 1; return true; }
         evento(V_OBJ, pm_ent[i].p[0], pm_ent[i].p[1], i, NULL);
         return true;
+    }
+    if (esp == ESP_PUNTO && tk[0] == '@' && !tk[1] && pm_tiene_ult) { punto_interno(pm_ult_x, pm_ult_y); return true; }
+    if (sel_pend) {          /* valor de un filtro de selección: CAPA nombre, TIPO nombre, COLOR n */
+        int tipo_f = sel_pend;
+        sel_pend = 0;
+        int n = 0;
+        if (tipo_f == 1) { int cp = pm_capa_buscar(tk); if (cp < 0) { err("Esa capa no existe"); return false; } n = pm_selec_rapida(-1, cp, 0, 0, true); }
+        else if (tipo_f == 2) { int tp = tipo_de_nombre(tk); if (tp < 0) { err("Tipo de objeto desconocido"); return false; } n = pm_selec_rapida(tp, -1, 0, 0, true); }
+        else { int32_t rgb; if (!color_de_nombre(tk, &rgb)) { err("Color no válido"); return false; } n = pm_selec_rapida(-1, -1, 1, rgb, true); }
+        formatar_texto(b, sizeof b, "%d objetos designados", pm_sel_contar());
+        msg(b); (void)n;
+        return true;
+    }
+    if (esp == ESP_SEL && es_alfa(tk) && op_match(tk) < 0) {          /* filtros de selección */
+        int f = 0;
+        if (nombre_igual("CAPA,LAYER,LA", tk)) f = 1;
+        else if (nombre_igual("TIPO,TYPE", tk)) f = 2;
+        else if (nombre_igual("COLOR,COLOUR", tk)) f = 3;
+        else if (nombre_igual("PREVIO,PREVIOUS,P", tk)) {
+            for (int i = 0; i < pm_n && i < sel_prev_n; i++) if (sel_prev[i] && pm_ent_editable(&pm_ent[i])) pm_ent[i].sel = 1;
+            formatar_texto(b, sizeof b, "%d objetos designados", pm_sel_contar());
+            msg(b);
+            return true;
+        } else if (nombre_igual("INVERTIR,INVERT", tk)) {
+            for (int i = 0; i < pm_n; i++) if (pm_ent_editable(&pm_ent[i])) pm_ent[i].sel = !pm_ent[i].sel;
+            formatar_texto(b, sizeof b, "%d objetos designados", pm_sel_contar());
+            msg(b);
+            return true;
+        }
+        if (f) { sel_pend = f; log_(f == 1 ? "Nombre de la capa:" : f == 2 ? "Tipo de objeto (LINEA, CIRCULO, ARCO, POLILINEA, TEXTO, COTA, ELIPSE...):" : "Color (1-255 o nombre):"); return true; }
     }
     if (es_alfa(tk)) {
         int o = op_match(tk);
@@ -1682,10 +1831,13 @@ bool pm_base_ghost(double *bx, double *by)
 {
     if (!act || !cur || !pm_tiene_ult || c.paso == 0) return false;
     if (pm_esp != ESP_PUNTO && !(pm_esp == ESP_NUM && (num_pt || num_ang || true))) return false;
-    if (cur->fn == h_equidist || cur->fn == h_sombreado || cur->fn == h_cotarad || cur->fn == h_cotadiam || cur->fn == h_igualaprop || cur->fn == h_zoom) return false;
+    if (cur->fn == h_equidist || cur->fn == h_sombreado || cur->fn == h_cotarad || cur->fn == h_cotadiam || cur->fn == h_igualaprop || cur->fn == h_zoom || cur->fn == h_elipse || cur->fn == h_xlinea || cur->fn == h_rayo || cur->fn == h_inserta || cur->fn == h_arandela || cur->fn == h_area || cur->fn == h_longitud) return false;
     *bx = pm_ult_x; *by = pm_ult_y;
     return true;
 }
+
+int pm_rastro_lineas(double (*out)[4]) { for (int i = 0; i < rastro_nl; i++) for (int k = 0; k < 4; k++) out[i][k] = rastro_l[i][k]; return rastro_nl; }
+int pm_rastro_puntos(double (*out)[2]) { for (int i = 0; i < rastro_n; i++) { out[i][0] = rastro_p[i][0]; out[i][1] = rastro_p[i][1]; } return rastro_n; }
 
 void pm_ref_cursor(double wx, double wy, double ap_, double *rx, double *ry, pm_ref_t *ref)
 {
@@ -1695,9 +1847,35 @@ void pm_ref_cursor(double wx, double wy, double ap_, double *rx, double *ry, pm_
     if (!pm_ref_siempre && (!act || (pm_esp != ESP_PUNTO && pm_esp != ESP_NUM))) return;
     double ux = 0, uy = 0;
     bool base = pm_base_ghost(&ux, &uy);
+    rastro_nl = 0;
     if (pm_refent && pm_refmask) {
         pm_ref_t r;
-        if (pm_ref_buscar(wx, wy, ap_, pm_refmask, base, ux, uy, &r)) { *rx = r.x; *ry = r.y; *ref = r; return; }
+        if (pm_ref_buscar(wx, wy, ap_, pm_refmask, base, ux, uy, &r)) {
+            *rx = r.x; *ry = r.y; *ref = r;
+            if (pm_rastreo && (r.tipo & (REF_FIN | REF_MEDIO | REF_CENTRO | REF_INTER | REF_CUAD | REF_INS | REF_NODO))) {      /* se adquiere para rastrear */
+                bool ya = false;
+                for (int i = 0; i < rastro_n; i++) if (gm_abs(rastro_p[i][0] - r.x) < 1e-9 && gm_abs(rastro_p[i][1] - r.y) < 1e-9) ya = true;
+                if (!ya) {
+                    if (rastro_n == 4) { memmove(rastro_p[0], rastro_p[1], sizeof rastro_p[0] * 3); rastro_n--; }
+                    rastro_p[rastro_n][0] = r.x; rastro_p[rastro_n][1] = r.y; rastro_n++;
+                }
+            }
+            return;
+        }
+    }
+    if (pm_rastreo && rastro_n > 0) {        /* alineaciones horizontales y verticales con los puntos adquiridos */
+        int hx = -1, vy = -1;
+        double ex = wx, ey = wy;
+        for (int i = 0; i < rastro_n; i++) {
+            if (gm_abs(wy - rastro_p[i][1]) < ap_ && gm_abs(wx - rastro_p[i][0]) > ap_ * 2) { hx = i; ey = rastro_p[i][1]; }
+            if (gm_abs(wx - rastro_p[i][0]) < ap_ && gm_abs(wy - rastro_p[i][1]) > ap_ * 2) { vy = i; ex = rastro_p[i][0]; }
+        }
+        if (hx >= 0 || vy >= 0) {
+            if (hx >= 0) { rastro_l[rastro_nl][0] = rastro_p[hx][0]; rastro_l[rastro_nl][1] = rastro_p[hx][1]; rastro_l[rastro_nl][2] = ex; rastro_l[rastro_nl][3] = ey; rastro_nl++; }
+            if (vy >= 0) { rastro_l[rastro_nl][0] = rastro_p[vy][0]; rastro_l[rastro_nl][1] = rastro_p[vy][1]; rastro_l[rastro_nl][2] = ex; rastro_l[rastro_nl][3] = ey; rastro_nl++; }
+            *rx = ex; *ry = ey; ref->tipo = REF_RASTRO; ref->x = ex; ref->y = ey;
+            return;
+        }
     }
     if (base && pm_orto) {
         double dx = wx - ux, dy = wy - uy;
@@ -1780,6 +1958,39 @@ int pm_fantasma(double x, double y, pm_ent_t *out, int max)
         if (cr > 0) { out[0].a0 = a1; out[0].a1 = a3; } else { out[0].a0 = a3; out[0].a1 = a1; }
         return 1;
     }
+    if ((f == h_spline || f == h_directriz || f == h_nuberev) && c.paso == 0 && c.tmp.nv >= 1) {
+        pm_ent_clonar(&out[0], &c.tmp);
+        pm_poli_vert(&out[0], x, y, 0);
+        if (f == h_nuberev) out[0].cerrada = 0;
+        if (f == h_directriz) out[0].txt[0] = 0;
+        return 1;
+    }
+    if (f == h_elipse && c.paso == 2) {
+        double cx = c.pt[0][0], cy = c.pt[0][1], mx = c.pt[1][0] - cx, my = c.pt[1][1] - cy, m = gm_hypot(mx, my);
+        if (m < PM_EPS || gm_hypot(x - cx, y - cy) < PM_EPS) return 0;
+        pm_ent_nueva(&out[0], E_ELIPSE);
+        double d = gm_abs((x - cx) * (-my / m) + (y - cy) * (mx / m));
+        if (d < 1e-9) return 0;
+        pm_el_desde_ejes(&out[0], cx, cy, c.pt[1][0], c.pt[1][1], cx - my / m * d, cy + mx / m * d);
+        return 1;
+    }
+    if (f == h_elipse && c.paso == 1) { pm_ent_nueva(&out[0], E_LINEA); out[0].p[0] = c.pt[0][0]; out[0].p[1] = c.pt[0][1]; out[0].p[2] = x; out[0].p[3] = y; return 1; }
+    if (f == h_inserta && c.paso == 1) {
+        pm_ent_nueva(&out[0], E_INSERT);
+        copia_texto(out[0].txt, c.args, sizeof out[0].txt);
+        out[0].p[0] = x; out[0].p[1] = y; out[0].r = ins_esc; out[0].giro = ins_giro * PM_PI / 180; out[0].sub = (uint8_t)(ins_ref & 1);
+        return 1;
+    }
+    if ((f == h_xlinea || f == h_rayo) && c.paso == 1) {
+        if (gm_hypot(x - c.pt[0][0], y - c.pt[0][1]) < PM_EPS) return 0;
+        pm_ent_nueva(&out[0], E_XLINEA);
+        out[0].sub = f == h_rayo;
+        out[0].p[0] = c.pt[0][0]; out[0].p[1] = c.pt[0][1];
+        double l = gm_hypot(x - c.pt[0][0], y - c.pt[0][1]);
+        out[0].p[2] = (x - c.pt[0][0]) / l; out[0].p[3] = (y - c.pt[0][1]) / l;
+        return 1;
+    }
+    if (f == h_arandela && c.paso == 2) { pm_ent_nueva(&out[0], E_ARANDELA); out[0].p[0] = x; out[0].p[1] = y; out[0].r = ar_de / 2; out[0].a0 = ar_di / 2; return 1; }
     if ((f == h_mover || f == h_copiar) && c.paso == 2) { pm_mat_traslacion(m, x - c.pt[0][0], y - c.pt[0][1]); return ghost_sel(m, out, max); }
     if (f == h_girar && c.paso == 2) { pm_mat_giro(m, c.pt[0][0], c.pt[0][1], pm_ang(x - c.pt[0][0], y - c.pt[0][1])); return ghost_sel(m, out, max); }
     if (f == h_escala && c.paso == 2) { double fa = pm_dist(c.pt[0][0], c.pt[0][1], x, y); if (fa < PM_EPS) return 0; pm_mat_escala(m, c.pt[0][0], c.pt[0][1], fa); return ghost_sel(m, out, max); }

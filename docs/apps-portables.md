@@ -62,7 +62,7 @@ PlanoMini y GebraMini usan la FPU x87 con ensamblador en línea (`gbm_mat.h`); e
 con los mismos resultados que en SaguiOS. Fuera de x86 no compilarían tal cual.
 
 Pruebas: `python3 tests/h459_apps_portables.py [--docs]` (Mico, Pluma, Macaco) y `python3 tests/h459b_apps_portables.py [--docs]`
-(Tucán, Paint, PlanoMini, GebraMini); Arara la prueba `tests/h465_arara.py` y Quati `tests/h496_quati.py` (parte portable, sin QEMU, y parte de SaguiOS).
+(Tucán, Paint, PlanoMini, GebraMini); Arara la prueba `tests/h465_arara.py` y Quati `tests/h496_quati.py`; la galería de formas e iconos (D538) usa además `make galeria_cli` y `tests/h538_galeria.py` (con `SAGUI_DATOS` apuntando a una carpeta que tenga `apps/galeria/`) (parte portable, sin QEMU, y parte de SaguiOS).
 
 ## VisualPythonS y el MicroPython de SaguiOS (`visualpythons`)
 

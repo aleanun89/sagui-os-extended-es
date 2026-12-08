@@ -94,7 +94,9 @@ def parte_licencia():
     # la llamada a la receta que genera e instala el paquete en input_share/apps (D375).
     mk = [l for l in open(os.path.join(RAIZ, "Makefile"), encoding="utf-8").read().lower().splitlines()
           if "openttd" in l.replace("sdk_externo", "")]
-    permitidas = ("openttd_paquete.sh", "openttd_repo", "openttd_url", "# d375", "@# d375", "@# aparte", "openttd (gpl-2.0")
+    permitidas = ("openttd_paquete.sh", "openttd_repo", "openttd_url", "# d375", "@# d375", "@# aparte", "openttd (gpl-2.0",
+                # D374/D379: solo lo saca del ramdisk con SGFS (rutas largas); no lo compila
+                "d374/d379: el sgfs", "for x in freeciv openttd")
     sobran = [l for l in mk if not any(p in l for p in permitidas)]
     verificar(not sobran, "el Makefile no compila OpenTTD (solo el SDK externo y la receta en priv_descargas)" + ("".join("\n    " + l for l in sobran)))
     verificar("OPENTTD_URL" in s, "la receta admite el repositorio público por OPENTTD_URL")

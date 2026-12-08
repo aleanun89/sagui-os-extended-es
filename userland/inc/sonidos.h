@@ -9,7 +9,8 @@
 #ifndef SAGUI_SONIDOS_H
 #define SAGUI_SONIDOS_H
 
-#define SON_EV_N 16                /* D484: 10 originales (D421, mismo orden) + 6 nuevos */
+#define SON_EV_N 17                /* D484: 10 originales (D421, mismo orden) + 6 nuevos; D542: «mensaje» (Abubilla) */
+#define SON_ARQ_MENSAJE SON_DIR_SIS "/abubilla/mensaje.wav"   /* D542: el sonido de serie de «mensaje» (canto de la abubilla, CC BY-SA 4.0) */
 #define SON_RUTA_MAX 112
 #define SON_DIR_PRESETS "/home/.config/sonidos"   /* D484: presets «<nombre>.sonidos» y sus audios propios en audio/ */
 #define SON_ARQ_CONF  "/home/.config/sonidos.conf"

@@ -111,6 +111,7 @@ bool     disco_pode_ser_arranque(disco_t *d);      /* D179: el de arranque, o un
 bool     disco_particao_protegida(disco_t *p);
 /* ¿Algún sector de [lba, lba+n) del disco entero cae dentro de una partición protegida? */
 disco_t *disco_toca_protegida(disco_t *d, uint32_t lba, uint32_t n);
+disco_t *disco_so_na_sagui(disco_t *d, uint32_t lba, uint32_t n);   /* D620 */
 /* ¿La tabla (MBR y cadena de EBR) que quedaría al escribir n sectores desde lba con el
  * contenido k conserva todas las particiones protegidas igual (inicio, tamaño y tipo)? */
 bool     disco_tabela_conserva(disco_t *d, uint32_t lba, uint32_t n, const uint8_t *k);

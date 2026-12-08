@@ -30,7 +30,7 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIR = os.path.join(RAIZ, "rootfs", "ayuda", "sistemas-operativos")
 BASE = "anexo-ensamblador"
 SUFIJOS = ["", "_EN", "_PT"]
-CABECERA_ES = "<!-- categoria: Conoce SaguiOS/Sistemas operativos; orden: 92; titulo: Anexo: ensamblador x86 -->"
+CABECERA_ES = "<!-- categoria: Conoce SaguiOS/Sistemas operativos; orden: 92; titulo: Anexo, ensamblador x86 -->"
 CABECERA = re.compile(r"^<!-- categoria: Conoce SaguiOS/Sistemas operativos; orden: 92; titulo: .+ -->$")
 OTROS_ALFABETOS = re.compile(
     "[Ͱ-ϿЀ-ӿ֐-׿؀-ۿऀ-ॿ"
@@ -74,30 +74,30 @@ ANCLAS = [
     ("boot/uefi/trampolim.asm", 57, "o64 retf"),
     ("boot/uefi/trampolim.asm", 68, "LME"),
     ("boot/uefi/trampolim.asm", 73, "entrada32:"),
-    ("kernel/arch/idt.c", 70, "0x8E"),
-    ("kernel/arch/idt.c", 72, "0xEE"),
-    ("kernel/arch/idt.c", 297, "tratar_interrupcao"),
+    ("kernel/arch/idt.c", 72, "0x8E"),
+    ("kernel/arch/idt.c", 74, "0xEE"),
+    ("kernel/arch/idt.c", 334, "tratar_interrupcao"),
     ("kernel/inc/cpu.h", 11, "SEL_UCODIGO"),
     ("kernel/inc/cpu.h", 27, "VETOR_SISTEMA 0x80"),
-    ("kernel/inc/cpu.h", 81, "sti"),
-    ("kernel/inc/cpu.h", 82, "cli"),
+    ("kernel/inc/cpu.h", 83, "sti"),
+    ("kernel/inc/cpu.h", 84, "cli"),
     ("kernel/inc/abi.h", 5, "int 0x80"),
     ("kernel/inc/portas.h", 15, "inb %1, %0"),
     ("kernel/nucleo/processos.c", 603, "espaco_ativar(prox->espaco)"),
-    ("kernel/nucleo/processos.c", 714, "processo_preparar_usuario"),
-    ("kernel/nucleo/processos.c", 723, "0x202"),
-    ("kernel/mem/paginacao.c", 492, "mov %0, %%cr3"),
-    ("kernel/arch/fpu.c", 107, "fxsave"),
-    ("kernel/arch/fpu.c", 295, "CR4_OSFXSR"),
+    ("kernel/nucleo/processos.c", 741, "processo_preparar_usuario"),
+    ("kernel/nucleo/processos.c", 750, "0x202"),
+    ("kernel/mem/paginacao.c", 499, "mov %0, %%cr3"),
+    ("kernel/arch/fpu.c", 114, "fxsave"),
+    ("kernel/arch/fpu.c", 324, "CR4_OSFXSR"),
     ("kernel/arch/fpu.c", 13, "512 bytes"),
     ("kernel/arch/fpu.c", 19, "-mgeneral-regs-only"),
     ("kernel/inc/sse2.h", 13, "sse2_copiar"),
     ("kernel/dispositivos/ata.c", 594, "sti; nop; nop; cli"),
     ("kernel/dispositivos/ahci.c", 167, "rdtsc"),
     ("kernel/dispositivos/sensores.c", 74, "cpuid"),
-    ("kernel/dispositivos/gpu3d_r600.c", 1193, "fpu_kernel_inicio"),
+    ("kernel/dispositivos/gpu3d_r600.c", 1200, "fpu_kernel_inicio"),
     ("kernel/arch/msr.c", 105, "cpuid"),
-    ("kernel/arch/excecoes.c", 34, "cli; hlt"),
+    ("kernel/arch/excecoes.c", 38, "cli; hlt"),
     ("userland/programas/simd.c", 19, "R_MMX"),
     ("userland/programas/simd.c", 42, "fsqrt"),
     ("userland/programas/simd.c", 52, "paddw"),
@@ -259,7 +259,11 @@ def comprobar_cpuid(texto):
     verificar(os.path.isfile(ruta), "ejemplo CPUID: existe rootfs/ejemplos/asm/cpuid.c")
     if os.path.isfile(ruta):
         with io.open(ruta, encoding="utf-8") as f:
-            verificar(f.read() == m.group(1), "ejemplo CPUID: el bloque del anexo es idéntico a rootfs/ejemplos/asm/cpuid.c")
+            fuente = f.read()
+        # la primera línea del fichero es la licencia SPDX (regla del proyecto); el anexo no la copia
+        if fuente.startswith("// SPDX-License-Identifier:"):
+            fuente = fuente.split("\n", 1)[1]
+        verificar(fuente == m.group(1), "ejemplo CPUID: el bloque del anexo es idéntico a rootfs/ejemplos/asm/cpuid.c (sin la línea SPDX)")
 
 
 def comprobar_nasm(texto):

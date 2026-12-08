@@ -20,19 +20,21 @@ HD 7600M (Evergreen) 📅, HD 4000 (Gen7) y Xe 📅 (en Xe, D500 deja primero gp
 | **Intel Gen6** HD 2000/3000 (Sandy Bridge) | ✅ | ✅ v7.2, blitter por BCS (D195) | 📅 v11 (111) | — | Lenovo G470 |
 | **Intel Gen7** HD 2500/4000 (Ivy Bridge), Gen7.5 HD 4200-5200 (Haswell) | ✅ (VESA/GOP) | 🟡 **v8.5.2**, blitter por el anillo BCS heredado, con VESA y con GOP (D359), sin probar en hardware | 📅 v11 (111) | 📅 v11, hasvk (64 bits) | **Toshiba L850** (HD 4000, `8086:0166`) |
 | **Intel Gen8** HD 5300-6300, Iris 6100 (Broadwell) | ✅ (VESA/GOP) | 🟡 **v8.5.2**, blitter por el anillo BCS heredado (D359), sin probar en hardware | 📅 v11 (111) | 📅 v11, ANV (64 bits) | (ninguna) |
-| **Intel Gen9-Gen12** Skylake…Alder Lake (HD/UHD 6xx, Iris Xe) | ✅ (GOP) | 🟡 v8.5.5.3: **2D por execlists** (D434; Skylake a Comet Lake, Ice Lake, Tiger/Rocket/Alder Lake con lista exacta), **sin probar en hardware**; si no arranca, la CPU con el motivo (antes, la CPU por D359); **v8.5.8 (D531): también con la pantalla y las BAR por encima de 4 GB (PAE, D510) y con el puntero del CSB de Gen11+ de la página de estado (el arreglo del 3D de D500); RP0 también en Gen12; para probar en el portátil i5-1135G7 `8086:9a49`** | ✅ **v8.5.5.3: 3D de Gen9** (D438, `gpu3d_intel9`: RCS por execlists, cauce sin VS, sombreadores de píxeles propios en la ISA de las EU; Skylake a Comet Lake), **probado en el Dell UHD 620 `8086:3ea0`** (8 de 8, `sgldemo -g` BIEN); **D448 (lotes, RAM con caché, RP0): 27069 puntos (antes 1951-2219), cubo de 320x240 4285 fps (antes 287; software 2857), paisaje 70-75 fps (antes 30; software 25), 4,46 M triángulos/s, 953 Mpx/s con mezcla, leer el cuadro 17 µs (antes 1,6 ms)**; el 2D gana 6,5 veces con la GPU en RP0 pero sigue por debajo de la CPU; **2D asíncrono (D434, 2026-11-22): RP0 también para el 2D (gobernador común `intel_rps.c`), vaciado solo entre órdenes dependientes, anillo en WC y solape resuelto por el blitter: 60 copias 48,7 → 4,9 ms (CPU 2,9), rellenos 2 veces más rápidos que la CPU; las copias siguen en la CPU y el motor queda para el volcado del búfer de atrás (probado en el Dell, igual que la CPU; a mano con `acel2d volcado encender`)**; **gpu3d v3 (D457, 2026-11-22): sombreador de vértices propio, autoprueba v3 BIEN (0 píxeles distintos en las 3 escenas), `es11demo` mundo 119 → 1666 fps, Brumacanto vista 64 en ventana 28,9 → 84,9 fps y a pantalla completa 13,8 → 30,6; revisado por `depurador-drivers` el 2026-11-22 (paquetes contra Mesa, mundo 1875 fps, Brumacanto 88,7 / 42,4 fps)**; **gpu3d v2 (D453): 17 de 18 capacidades pasan en el Dell (4 unidades con COMBINE y DOT3, esténcil, prueba alfa, tijera, máscaras, Z, mezcla ampliada/aparte/resta, lógica, niebla, espejo, NPOT y, desde la revisión del 2026-11-21, mipmaps: faltaba Vector Mask Enable en `3DSTATE_PS`); `es11demo` lightmap 3750 fps (software 74), partículas 2307-2500 (46), sombra 3333-3750 (194); NPOT con mipmaps sin prueba propia (por software); sin cubos, DXT ni destino en textura**; el resto de Gen9 sin probar; apagado hasta `gpu3d probar`; **v8.5.8: 3D de Gen12 (Tiger, Rocket y Alder Lake; D500) con el mismo driver, EXPERIMENTAL: gpu3d v1-v3 (instrucciones con SWSB, tanda y workarounds de Tiger Lake; `h500`), probado en el portátil i5-1135G7 Iris Xe `8086:9a49` (2026-11-28, BAR por encima de 4 GB con D510): autoprueba 8 de 8, 35 265 puntos, 4,58 M triángulos/s, `es11demo` lightmap 3333 / partículas 2727 / sombra 3750 / mundo 1500 fps; el resto de Gen12 sin probar; apagado hasta `gpu3d probar`**; Gen11 aún no arranca; modos de pantalla 📅 v11 (111) | 📅 v11, ANV (64 bits) | **mini PC i3-1220P** (Gen12, 0x46A6/0x46A8); **portátil UHD 620** (Gen9.5, `8086:3ea0`, UEFI); **portátil i5-1135G7** (Gen12, Iris Xe `8086:9a49`, BAR por encima de 4 GB) |
+| **Intel Gen9-Gen12** Skylake…Alder Lake (HD/UHD 6xx, Iris Xe) | ✅ (GOP) | 🟡 v8.5.5.3: **2D por execlists** (D434; Skylake a Comet Lake, Ice Lake, Tiger/Rocket/Alder Lake con lista exacta), **sin probar en hardware**; si no arranca, la CPU con el motivo (antes, la CPU por D359); **v8.5.8 (D531): también con la pantalla y las BAR por encima de 4 GB (PAE, D510) y con el puntero del CSB de Gen11+ de la página de estado (el arreglo del 3D de D500); RP0 también en Gen12; para probar en el portátil i5-1135G7 `8086:9a49`** | ✅ **v8.5.5.3: 3D de Gen9** (D438, `gpu3d_intel9`: RCS por execlists, cauce sin VS, sombreadores de píxeles propios en la ISA de las EU; Skylake a Comet Lake), **probado en el Dell UHD 620 `8086:3ea0`** (8 de 8, `sgldemo -g` BIEN); **D448 (lotes, RAM con caché, RP0): 27069 puntos (antes 1951-2219), cubo de 320x240 4285 fps (antes 287; software 2857), paisaje 70-75 fps (antes 30; software 25), 4,46 M triángulos/s, 953 Mpx/s con mezcla, leer el cuadro 17 µs (antes 1,6 ms)**; el 2D gana 6,5 veces con la GPU en RP0 pero sigue por debajo de la CPU; **2D asíncrono (D434, 2026-11-22): RP0 también para el 2D (gobernador común `intel_rps.c`), vaciado solo entre órdenes dependientes, anillo en WC y solape resuelto por el blitter: 60 copias 48,7 → 4,9 ms (CPU 2,9), rellenos 2 veces más rápidos que la CPU; las copias siguen en la CPU y el motor queda para el volcado del búfer de atrás (probado en el Dell, igual que la CPU; a mano con `acel2d volcado encender`)**; **gpu3d v3 (D457, 2026-11-22): sombreador de vértices propio, autoprueba v3 BIEN (0 píxeles distintos en las 3 escenas), `es11demo` mundo 119 → 1666 fps, Brumacanto vista 64 en ventana 28,9 → 84,9 fps y a pantalla completa 13,8 → 30,6; revisado por `depurador-drivers` el 2026-11-22 (paquetes contra Mesa, mundo 1875 fps, Brumacanto 88,7 / 42,4 fps)**; **gpu3d v2 (D453): 17 de 18 capacidades pasan en el Dell (4 unidades con COMBINE y DOT3, esténcil, prueba alfa, tijera, máscaras, Z, mezcla ampliada/aparte/resta, lógica, niebla, espejo, NPOT y, desde la revisión del 2026-11-21, mipmaps: faltaba Vector Mask Enable en `3DSTATE_PS`); `es11demo` lightmap 3750 fps (software 74), partículas 2307-2500 (46), sombra 3333-3750 (194); NPOT con mipmaps sin prueba propia (por software); sin cubos, DXT ni destino en textura**; el resto de Gen9 sin probar; apagado hasta `gpu3d probar` (**D630: la UHD 620 `8086:3ea0` y la Iris Xe `8086:9a49`, confirmadas, se encienden solas con el primer uso**); **v8.5.8: 3D de Gen12 (Tiger, Rocket y Alder Lake; D500) con el mismo driver, EXPERIMENTAL: gpu3d v1-v3 (instrucciones con SWSB, tanda y workarounds de Tiger Lake; `h500`), probado en el portátil i5-1135G7 Iris Xe `8086:9a49` (2026-11-28, BAR por encima de 4 GB con D510): autoprueba 8 de 8, 35 265 puntos, 4,58 M triángulos/s, `es11demo` lightmap 3333 / partículas 2727 / sombra 3750 / mundo 1500 fps; el resto de Gen12 sin probar; apagado hasta `gpu3d probar`**; Gen11 aún no arranca; modos de pantalla 📅 v11 (111) | 📅 v11, ANV (64 bits) | **mini PC i3-1220P** (Gen12, 0x46A6/0x46A8); **portátil UHD 620** (Gen9.5, `8086:3ea0`, UEFI); **portátil i5-1135G7** (Gen12, Iris Xe `8086:9a49`, BAR por encima de 4 GB) |
 | **Radeon R100/R200** Radeon 7000-9250, Mobility (RV100-RV280) | ✅ (VESA) | 🟡 motor 2D clásico por registros (`acel_radeon.c`, generación 0), **sin probar en hardware** | — (objetivo: solo 2D, mantenedor 2026-11-27) | — | (ninguna) |
 | **Radeon R300/R400** 9500-9800, X300-X850 (R300, RV350/RV370, RV410, R420/R423/R430) | ✅ (VESA) | 🟡 motor 2D clásico (`acel_radeon.c`, generación 1) con su caché de destino y la GART del puente PCIe, **sin probar en hardware** | 📅 objetivo (sin versión): ampliar el `gpu3d` de la R5xx (misma familia 3D que el `r300` de Mesa: el sombreador de vértices casi igual, el de píxeles más simple); ES 1.1 seguro, ES 2.0 si los sombreadores dan | — | quizá una del mantenedor |
 | **Radeon R5xx** X1300-X1950 (Mobility X1400) | ✅ | ✅ v7.2, **confirmado en el Amilo** (X1400, 2026-11-18: 176 órdenes iguales a la CPU, 34 veces más rápido; issue #3, D386) | ✅ **v8.3** (D287), **autoprueba superada en el Amilo** (X1400, 2026-11-18: 8 de 8, 348 mil triángulos/s, puntuación 2504) tras D386 (zona detrás de todas las superficies y el cero del programa de vértices); sigue apagado hasta `gpu3d encender`; diagnóstico por etapas (D357); 🟡 **gpu3d v2 (D426, v8.5.5.2)**: **en el Amilo (2026-11-20) colgaba el CP; corregido** (vaciar las cachés antes de esperar al cambiar el formato del vértice): la X1400 anuncia v2 con **una unidad**, prueba alfa, tijera, máscaras, Z, mezcla separada, lógica, espejo, anisótropo, DXT y destino textura; combinar con varias unidades, DOT3 y niebla fallan sus pruebas en la máquina, y esténcil/LIMPAR2 se quitaron (rayas en «sombra» de es11demo): van por software; sin NPOT con repetición, mipmaps ni cubos; 🔧 **OpenGL ES 2.0 por la GPU (D490, v8.5.7)**: gpu3d v4 con los sombreadores traducidos de la RI al PVS y al US (sin control de flujo en la máquina: bucles desenrollados e IF a selecciones), texturas con mipmaps y cubos, esténcil de dos caras, FBO; autoprueba escena a escena que manda a la CPU lo que no cuadre; validado con un simulador en el PC (90 de 95 programas de es20conf, es20demo, es20ext y glmark2), **sin probar en el Amilo** (`es20demo --informe`) | — | Fujitsu Amilo |
 | **Radeon R6xx/R7xx** HD 2000-4000 (HD 4530/4550) | ✅ | ✅ v7.4, motor DMA (D223, D246); **confirmado en el dv7** (D402); R6xx solo con `--acel2d=radeon` | ✅ **R7xx probado en el dv7** (D402, v8.5.5: 8 pruebas BIEN, 5 min de `sgldemo` sin fallos; traer el cuadro limita a ~50 fps en 320x240); sigue apagado hasta `gpu3d probar`/`gpu3d encender`; GART y vuelta del cuadro por CP_DMA (D406): **probada en el dv7** (945 fps frente a 50, 15.000 cuadros) y, desde la v8.5.5, **encendida sola** con el 3D en la RV710 `1002:9553` (`gpu3d encender sin-gtt` la evita); R6xx sin probar (D357); 🟡 **gpu3d v2 (D426, v8.5.5.2)**: 4 unidades con COMBINE/DOT3 (sombreador generado, caché en la VRAM), esténcil, prueba alfa, tijera, máscaras, mezcla separada, lógica, niebla, NPOT, espejo, anisótropo, DXT, destino textura; anuncia solo lo que pasa sus pruebas en la máquina; sin mipmaps ni cubos; ✅ **gpu3d v3 (D457, v8.5.5.3)**: la GPU guarda y transforma los vértices, probado en el dv7 (`es11demo` «mundo» ×10, Brumacanto ×2-4); 🔧 **OpenGL ES 2.0 por la GPU (gpu3d v4, D491, v8.5.7)**: traductor RI -> R600/R700 y v4 en el driver, 92 programas (es20conf, es20demo, es20ext, glmark2) iguales a la CPU en el simulador; **probado en el dv7** (RV710, 2026-11-26: es20conf 156/0 con 80 dibujos por la GPU, glmark2 482, `GL_RENDERER` «SaguiGL 2.0 (Radeon R7xx)»); R6xx sin probar; solo con `inicio 28ffc 40` | — | **HP dv7** |
 | **Radeon Evergreen/NI** HD 5000-6000 (Cedar…Hemlock, Barts, Turks, Caicos, Cayman; sin las APU) | ✅ (VESA/GOP) | 🟡 **v8.3**, motor DMA (D286); ✅ **HD 7600M Turks `1002:6840` confirmada en v8.5.5.1** (VRAM del MC por encima de 4 GB, D408): copias x7, rellenos x3,8; el resto sin probar en hardware | 🔧 **v8.5.5.2** (D427): driver `gpu3d_evergreen` (CP con microcódigo, sombreadores de Evergreen, VRAM del MC de 40 bits) para Cedar…Hemlock, Barts, Turks y Caicos (Cayman no: VLIW4); apagado hasta `gpu3d probar`/`gpu3d encender`; en prueba en la HD 7600M del Toshiba | — | Toshiba L635 (Mobility HD 5000, `1002:68e0`); Toshiba con HD 7600M (`1002:6840`) |
 | **Radeon GCN 1.0** HD 7700-7900, R7 240/250, R9 270/280 (Tahiti, Pitcairn, Cape Verde, Oland) | ✅ (VESA/GOP) | 🟡 **v8.5.2**, motor DMA sin microcódigo (D360), sin probar en hardware | 📅 v11 (110) | 📅 v11, RADV (64 bits) (108) | **Radeon R9 270X del mantenedor** (Pitcairn/Curacao) |
-| **Radeon GCN 1.1-5** HD 7790, R9 290/390, RX 400/500 (Polaris), Vega | ✅ (GOP) | 📅 v11 por SDMA (110); desde v8.5.2 el log dice la familia y por qué copia la CPU (D360) | 📅 v11 (110) | 📅 v11, RADV (64 bits) (108) | (por definir) |
+| **Radeon GCN 1.1-1.2** HD 7790, R7 260, R9 290/390 (Bonaire, Hawaii), R9 285/380, Fury (Tonga, Fiji) y las APU Kaveri, Kabini, Mullins, **Carrizo**, Stoney (Radeon R2-R7 integradas) | ✅ (VESA/GOP) | 🟡 **v8.5.9r2, 2D por SDMA, sin probar en hardware** (D608): SDMA v2/v3 con el microcódigo de linux-firmware cargado del ramdisk, apagado hasta pasar la autoprueba; `kconfig sdma_gcn=no` lo apaga. ✅ **v8.5.9r3a probado en el 745 G3** (D618): GART del contexto 0 para el volcado y la vuelta por el SDMA (`acel2d volcado encender`); 🟡 SCLK por el SMU (`kconfig smu_gcn=libre`, apagado de serie; `alto` calienta). 📅 Pantalla nativa por DCE 8/11 (más adelante) | 🔨 **v8.5.9r3c en curso** (D618): anillo GFX con su prueba (`kconfig gfx_gcn=anillo`, apagado de serie), ✅ **en marcha en el 745 G3** (D629, 2026-12-08); ✅ **primer triángulo dibujado por la GPU en el 745 G3** (autoprueba `kconfig gfx_gcn=triangulo`, D634, 2026-12-08: VS y PS propios, 2016 píxeles comprobados leyendo la memoria); ✅ **v8.5.9r5, probado en el 745 G3** (D638, 2026-12-08): 3D de base (vértices de un búfer, textura, Z, mezcla, alfa, niebla) y backend `gpu3d_gcn` para SaguiGL (gpu3d v1 y v2 con una unidad de textura), con `kconfig gfx_gcn=3d` (EXPERIMENTAL, apagado de serie): escena de la autoprueba y las 8 pruebas comunes bien, paisaje de sgldemo 7 → 37 fps, Cube 8 → 150-195 fps; SaguiGL 2.0 (v4), después | 📅 v11, RADV (64 bits) (108) | **HP EliteBook 745 G3** (AMD PRO A8-8600B, Carrizo, Radeon R6, `1002:9874`) |
+| **Radeon GCN 1.2-5** RX 400/500 (Polaris), Vega M, Vega | ✅ (GOP) | 📅 v11 por SDMA (110); desde v8.5.2 el log dice la familia y por qué copia la CPU (D360, D608) | 📅 v11 (110) | 📅 v11, RADV (64 bits) (108) | (por definir) |
 | **Radeon RDNA 1/2/3** RX 5000-7000 | ✅ (GOP) | 📅 v11 (110, tras GCN) | — (objetivo: solo 2D, mantenedor 2026-11-27) | — | (por definir) |
 | **NVIDIA GeForce 6/7**, nForce 6100-7050 | ✅ | 🟡 v7.4 (D226), sin probar en hardware | — | — | — |
 | **NVIDIA Tesla** (G80-GT200: GeForce 8000, 9000, GTX 200) | ✅ (VESA/GOP) | 📅 **v9.x** (mantenedor, 2026-11-26): canal de órdenes, memoria virtual y motor 2D según nouveau, sin firmware de NVIDIA | 📅 **v9.x**, tras el 2D: gpu3d (ES 1.1) y SaguiGL 2.0 (ES 2.0) con un backend NV50 (guía: nouveau/Mesa `nv50`, MIT, fragmentos cortos citados) | — | **GeForce 8600 GS (G84)** y **9400 GT (G96)**, de sobremesa |
 | **NVIDIA Fermi y Kepler** (GTX 400-700) | ✅ (VESA/GOP) | 📅 objetivo (sin versión): 2D con el mismo planteamiento que Tesla (firmware de contexto propio de nouveau) | — (objetivo: solo 2D, mantenedor 2026-11-27) | — | (ninguna) |
-| **NVIDIA Maxwell 2 y posteriores** (GTX 900 en adelante) | ✅ (VESA/GOP) | — (exigen firmware firmado de NVIDIA; Turing y posteriores, GSP) | — | — | — |
+| **NVIDIA Turing TU116/TU117** (GTX 1650, 1650 Ti, 1660, 1660 Ti y 1660 Super) | ✅ (VESA/GOP) | 📅 **tras la v10** (64 bits; mantenedor, 2026-12-05, D631): por el firmware GSP de NVIDIA (`linux-firmware`, redistribuible), con el protocolo de RPC de nouveau y de los módulos abiertos de NVIDIA (MIT) como guía; pantalla nativa y 2D primero | 📅 tras el 2D (D631): backend propio de SaguiGL (sin RT ni Tensor cores) | — | (por definir) |
+| **NVIDIA Maxwell 2 y posteriores** (GTX 900 y 1000, resto de Turing, Ampere, Ada, Blackwell) | ✅ (VESA/GOP) | — (exigen firmware firmado de NVIDIA; de Turing solo TU116/TU117, D631) | — | — | — |
 | **ARM Mali-G31 MP2** (Bifrost; Amlogic S905X3) | 💡 con ARM64, **después de la v10**: el framebuffer del UEFI de U-Boot y luego el controlador de pantalla del chip (VPU/HDMI de Meson), que no es la Mali | — (la CPU) | 💡 después de ARM64, con Panfrost (Mesa) como referencia; QEMU no emula ninguna Mali: solo en la placa | — | placa S905X3 (por definir) |
 | **3dfx Banshee/Voodoo3/4/5** (Banshee, Voodoo3 1000-3500, Velocity, Voodoo4/5 VSA-100) | ✅ (VESA) | 🟡 **v8.3.3** (D305), motor 2D por MMIO, también a 16 y 24 bits; probado solo en 86Box | — | — | 86Box (`p2-voodoo3`, `p2-450-voodoo3500`) |
 | **ATI Mach64 / Rage** GX, CT, VT, 3D Rage II/IIC, Rage Pro, LT Pro, XL, Mobility | ✅ (VESA) | 🟡 **v8.3.3** (D308), motor 2D por MMIO; en 24 bits con x3; probado solo en 86Box (VT2) | — | — | 86Box `p2-mach64` |
@@ -98,7 +100,7 @@ cuando toque. Cambiar este objetivo es decisión del mantenedor.
 | Fabricante | 2D y 3D por GPU | Solo 2D por GPU | Fuera |
 | --- | --- | --- | --- |
 | **AMD** | de **Vega hacia abajo**: R300/R400, R5xx, R6xx/R7xx, Evergreen/NI, APU Terascale, GCN 1.0, GCN 1.1-5 (Polaris, Vega) e iGPU Vega | **R100/R200** (Radeon 7000-9250); **RDNA 1, 2 y 3** (RX 5000-7000) | — |
-| **NVIDIA** | **Tesla** (GeForce 8000, 9000, GTX 200) | **GeForce 6/7 y nForce**; **Fermi y Kepler** (GTX 400-700) | Maxwell 2 en adelante (firmware firmado de NVIDIA; GSP desde Turing): solo VESA/GOP |
+| **NVIDIA** | **Tesla** (GeForce 8000, 9000, GTX 200) | **GeForce 6/7 y nForce**; **Fermi y Kepler** (GTX 400-700) | Maxwell 2 en adelante (firmware firmado de NVIDIA): solo VESA/GOP, **salvo Turing TU116/TU117** (GTX 1650/1660, por GSP tras la v10, D631) |
 | **Intel** | de **Gen4 a Xe-LP**: GM45/Ironlake, Sandy Bridge, Ivy Bridge/Haswell, Broadwell, Gen9-9.5, Ice Lake y Tiger/Alder/Raptor Lake | **Gen2** (i830/845/855/865); **Arc / Xe-HPG** (y Meteor Lake) y **Xe2** (Lunar Lake, Battlemage) | — |
 | Otras | Gen3, Voodoo, Mach64, S3 y VMware siguen como están | | PowerVR de los Atom (GMA 500/600/3600) |
 
@@ -217,7 +219,7 @@ Lo que sirvió para encontrar el fallo de la X1400 del Amilo (D386) vale ahora p
    `acel2d prioridad alta`, `bios` y `estres` mirando la pantalla. Registros de R5xx y R6xx/R7xx
    (`D1MODE_PRIORITY_A/B_CNT` 0x6548/0x654C, D2 0x6D48/0x6D4C) y de SI/CIK, y la función de Linux de cada familia: D424.
 
-## Qué probar en una Radeon GCN (D360)
+## Qué probar en una Radeon GCN (D360, D608)
 
 1. Arrancar normal y guardar el registro: `dmesg > /home/gcn.txt` (o una foto de las líneas `[ACEL2D]`), y `lspci`.
 2. **GCN 1.0** (HD 7700-7900, R7 240/250, R9 270/280): si pone `[ACEL2D] activo: Radeon … (Pitcairn) …`: `acel2d`,
@@ -226,9 +228,178 @@ Lo que sirvió para encontrar el fallo de la X1400 del Amilo (D386) vale ahora p
 3. Si pone `[ACEL2D] CPU: …`, el motivo dice qué comprobación no cuadró (BAR por encima de 4 GB: desactivar «Above 4G
    Decoding» y «Resizable BAR» en la BIOS; controlador de pantalla, memoria virtual, DMA ocupado, prueba del anillo…):
    enviar el registro entero.
-4. **GCN 1.1 en adelante** (R9 290/390, RX 460-590, Vega): no se toca la tarjeta; el registro dice la familia, los BAR
-   y por qué copia la CPU. Enviarlo igualmente: sirve para planificar la v11.
+4. **Polaris, Vega M y Vega** (RX 460-590, Vega 56/64): no se toca la tarjeta; el registro dice la familia, los BAR y por
+   qué copia la CPU. Enviarlo igualmente: sirve para planificar la v11.
 5. Ante cualquier problema de imagen: `acel2d apagar`, o arrancar con `--sin-acel2d`.
+
+### 3D de Carrizo (D638, rama `v8.5.9r5-gcn-3d`): HP EliteBook 745 G3
+
+EXPERIMENTAL y apagado de serie. Qué ejecutar (como administrador; cada paso deja su registro):
+
+1. `kconfig gfx_gcn=3d` (y, para que el reloj suba con el trabajo, `kconfig smu_gcn=libre` o `ahorro`) y reiniciar.
+2. `dmesg | grep "GPU3D" > /home/d638-arranque.txt`. Lo que importa: `[GPU3D] gcn: 3d: memoria en el BAR 0 … ventanas
+   listas`, `anillo GFX en marcha`, `3d: encendido: estado fijo de N palabras aceptado` y **`escena (al arrancar): BIEN`**
+   (o `FALLO: …` con cuántos píxeles difieren, por zonas — textura, liso, cuadrado con Z, mezcla, alfa, niebla — y el
+   mapa del destino). Después, `[GPU3D] gcn: Radeon GCN Carrizo …: 3D EXPERIMENTAL … se prueba con el primer uso`.
+3. Si la escena falló: `acel2d gcn escena-pasos; dmesg | grep "gcn: escena" > /home/d638-pasos.txt` (un dibujo por
+   entrega, con los contadores de la tubería: dice en qué etapa muere cada uno). Se puede cambiar un registro sin
+   recompilar con `/sistema/conf/gpu3d-gcn.conf` (`inicio REG VALOR` o `dibujo REG VALOR`, en hexadecimal y en bytes:
+   `0x28xxx` de contexto, `0xBxxx` de sombreadores) y repetir `acel2d gcn escena`.
+4. `gpu3d probar --detalle > /home/d638-probar.txt` (las ocho pruebas comunes) y `gpu3d` (estado y memoria).
+5. Un programa: `sgldemo -g`, y los juegos (Quake, Cube). `gpu3d` dice quién tiene el motor; si la GPU deja de
+   responder: `[GPU3D] gcn: 3d: … se apaga el 3D`, el anillo se para y todo sigue por software (el 2D no se entera).
+
+### Energía de Carrizo (D637, rama `v8.5.9r4-gcn-energia`): HP EliteBook 745 G3
+
+EXPERIMENTAL, apagado de serie. `kconfig smu_gcn=ahorro` (con `gfx_gcn=triangulo` o `anillo` para el «clock gating»):
+DPM de la SCLK libre con su gobernador, UVD y VCE apagados (si la BIOS no los dejó ya apagados) y los relojes del GFX con «gating» (MGCG, MGLS,
+CGTS, CGCG, CGLS). A mano y sin reiniciar, con `smu_gcn=libre gfx_gcn=triangulo` (como root):
+
+1. `acel2d gcn estado` y `acel2d gcn medir` (unos 6 s; con carga, piezas de 25 ms sin el tic): punto de partida.
+2. `acel2d gcn video-apagar`, `acel2d gcn relojes-si`, y otra vez `acel2d gcn medir`.
+3. `dmesg | grep -E "GCN-SMU|GPU3D" > /home/d637.txt`. Lo que importa: `«clock gating» del GFX ENCENDER: bien`, `el
+   anillo sigue vivo`, y las líneas `medida, reposo…`, `medida, triangulo en bucle…` (nivel de la SCLK en MHz, VDDGFX,
+   actividad, temperatura, dibujos/s) antes y después.
+4. Consumo: desenchufar el cargador y mirar `bateria` (descarga) un minuto con y sin `ahorro-si`.
+5. Volver: `acel2d gcn ahorro-no` (o reiniciar). Si el SMU dice `SIN RESPUESTA`: apagar del todo.
+
+Niveles de la SCLK del 745 G3 (BIOS de vídeo, tabla VFCT): 200, 288, 351, 450, 553, 654, 685 y 720 MHz (875 a 1200 mV);
+el SMU deja usar hasta el 5 (654 MHz). Falta el «power gating» del GFX (listas de guardar y reponer del RLC).
+
+### GCN 1.1-1.2 por el SDMA (D608, v8.5.9r2): HP EliteBook 745 G3 (PRO A8-8600B, Carrizo, Radeon R6)
+
+Vale igual para Kaveri, Kabini, Mullins, Stoney, Bonaire, Hawaii, Tonga y Fiji. El driver es `gcnsdma`: carga el
+microcódigo del SDMA desde `/lib/firmware/amdgpu/` y solo se usa si la autoprueba completa da lo mismo que la CPU.
+
+0. **Antes de arrancar**, en la BIOS del 745 G3 (F10): anotar la memoria de vídeo reservada («UMA Frame Buffer Size» o
+   similar) y si el arranque es UEFI o heredado (CSM). Por UEFI el driver usa `CONFIG_MEMSIZE` (sale la línea `sin
+   memoria del VBE (UEFI): se usa CONFIG_MEMSIZE…`); por BIOS, la memoria del VBE.
+1. **Arrancar la imagen de la r2** (UEFI, como siempre). Si la máquina se queda colgada o con la pantalla negra justo
+   después de la línea de la aceleración: apagar con el botón, arrancar con **Mayús** pulsada (modo seguro: la CPU hace
+   todo) y, como root, `kconfig sdma_gcn=no`; hacer una **foto** de las últimas líneas de la pantalla antes del cuelgue.
+2. En el escritorio, abrir un Terminal y guardar el registro: `dmesg > /home/gcn12-arranque.txt`, `lspci > /home/gcn12-lspci.txt`.
+   Lo importante son las líneas `[ACEL2D] gcnsdma:` (familia, microcódigo con su CRC-32, memoria, controladores, el SDMA
+   antes, la carga, el anillo y **las cuatro pruebas** escribir, valla, CONSTANT_FILL y COPY, cada una con su tiempo) y
+   las de la capa común (`autoprueba completa … IGUAL que la CPU` o `FALLO`, `velocidad: … GPU … us, CPU … us`,
+   `[ACEL2D] activo: …` o `[ACEL2D] CPU: …` con el motivo).
+3. Como root: `acel2d` y `acel2d probar --detalle` (otra autoprueba completa y las líneas `gcnsdma detalle`); después
+   `dmesg > /home/gcn12-detalle.txt` e `infopc --informe > /home/gcn12-infopc.txt`.
+4. Si quedó **activo**: mover ventanas despacio y deprisa, desplazar texto en el Terminal (`ls -l /bin`), abrir y cerrar
+   menús durante un par de minutos, y otro `dmesg > /home/gcn12-uso.txt` (si el vigilante lo apagó, sale
+   `[ACEL2D] apagado: …`).
+5. **Devolver** los cinco `.txt` de `/home` (o fotos si no hay manera de copiarlos) y decir qué se vio en la pantalla
+   (rayas, zonas sin pintar, parpadeos).
+   Cómo leer el registro (lo primero que hay que mirar):
+   - `no cabe el anillo…` o `la zona del SDMA … no cae en la VRAM`: memoria; mandar las líneas `CONFIG_MEMSIZE …` y
+     `MC_VM_FB_LOCATION …`.
+   - `prueba del anillo` con `el SDMA no lee el anillo (RPTR 0…)`: el F32 no arrancó con el microcódigo cargado sin el SMU
+     (el plan C de la D608) o el MC no le deja leer; con `lee el anillo … pero su escritura no se ve`: la TLB L1 (plan B).
+     En una APU con el bus maestro apagado se ve antes `se enciende (pci_set_master) y se repite`: decir si la segunda
+     vez pasó.
+   - `prueba 3, CONSTANT_FILL … NO da lo esperado`: no es un fallo (los rellenos van copiando una fila), pero conviene
+     mandar la línea con los cuatro valores.
+   - `autoprueba completa … FALLO` tras pasar las cuatro pruebas: el motor funciona pero la imagen no cuadra; mandar
+     también una foto de la pantalla.
+   - **Velocidad (revisión del 2026-12-03, primera prueba: GPU 896 us frente a CPU 339 us).** Mirar, en este orden:
+     `prueba 5, COPY_LINEAR_SUB_WINDOW: bien…` (si dice `NO da lo esperado`, mandar la línea entera: las copias siguen
+     fila a fila); `SDMA 0 en marcha (… anillo WC)` (si sale `se repite con el anillo sin cache (UC)`, el WC no vale
+     ahí); las dos líneas `gcnsdma: medida:` (ns por palabra del anillo, coste de leer el puntero y un registro, valla
+     sola, MB/s de una COPY y un CONSTANT_FILL de 1 MB, y 44 filas fila a fila, en una subventana y en franjas de 2
+     filas como la medida común, con el envío aparte del total; si sale `medida: se deja a medias en …`, mandarla); la línea `velocidad: …` de siempre; y `gcnsdma: cuentas (…)` (al apagar o con `--detalle`:
+     envío frente a espera de la valla y lecturas del puntero). Si `envio` es casi todo el total, el tiempo es de la
+     CPU; si la espera domina, es el motor o la memoria (relojes, D608 «SMU»).
+6. **Apagarlo o encenderlo:** al momento, `acel2d apagar` / `acel2d encender` (repite todo, también la carga del
+   microcódigo); para los siguientes arranques, Configuración > Sistema > Aceleración gráfica, casilla «2D por el SDMA de
+   esta Radeon GCN (al reiniciar)», o `kconfig sdma_gcn=no|si`; con una imagen nueva, `mkimagem.py --sin-sdma-gcn`. «2D por
+   la GPU: Desactivado», `--sin-acel2d` y Mayús al arrancar también lo dejan sin tocar.
+7. **r3 (D618, v8.5.9r3a/b): GART y SCLK.** Con la imagen de la r3, primero **sin tocar el SMU** (el valor de serie):
+   - `dmesg | grep -E "gcnsdma|GCN-SMU" > /home/r3-arranque.txt`. Mirar `gcnsdma: memoria robada: fisica a0000000 (MTRR …)`
+     (los MB/s por el BAR 0 sin caché, directa tras CLFLUSH y en caché, y si las vistas coinciden: con eso se decide si la
+     CPU lee la memoria robada directamente, criterio en la D618) y `[GCN-SMU] nivel de SCLK de la BIOS: N`.
+   - Como root, `acel2d volcado encender` y `acel2d vuelta encender`; después `acel2d probar --detalle` y
+     `dmesg > /home/r3-gart.txt`. Lo importante: `GART antes (BIOS)`, `GART encendida` (con `L1_TLB_CNTL 55b` y
+     `VM_CONTEXT0_CNTL fffed9`), **`GART: lectura de la RAM por la tabla: bien`** (si dice `FALLO`, mandar también las
+     líneas `fallo del contexto 0: estado … direccion …`: la GART se suelta sola y sigue la CPU), `GART: region N: …` y la
+     autoprueba y la velocidad del volcado de la capa común. Mover ventanas y abrir un juego 3D por software (el volcado
+     se nota ahí) y otro `dmesg > /home/r3-volcado.txt`. Con `acel2d volcado apagar` debe salir `GART soltada` con los
+     registros de la BIOS otra vez.
+   - **Solo si lo anterior fue bien**, la SCLK: `kconfig smu_gcn=alto`, reiniciar, y `dmesg | grep -E "GCN-SMU|medida|velocidad" > /home/r3-smu.txt`.
+     Debe salir `[GCN-SMU] SCLK: nivel A -> B (maximo M) en … us` y dos medidas del motor (`medida (relojes de la BIOS)` y
+     `medida (SCLK alta por el SMU)`); la línea `velocidad: … GPU … us, CPU … us` dice si la GPU gana ahora. Si sale
+     `EL SMU NO CONTESTA`, **apagar del todo** (no reiniciar), arrancar con Mayús y `kconfig smu_gcn=no`. Si `alto` no cambia
+     el nivel, probar `smu_gcn=dpm` del mismo modo. Vigilar la temperatura (ventilador) unos minutos con el escritorio.
+   - Devolver los `.txt` de `/home` y lo que se vio en pantalla.
+   - **SCLK (revisión del 2026-12-03, 75 °C con `alto`/`dpm`):** usar `kconfig smu_gcn=libre` (DPM encendido, el SMU sube y
+     baja solo). Mirar `[GCN-SMU] DPM de la SCLK encendido y libre…`, la medida `medida (DPM de la SCLK libre)` y
+     (D625) `CG_FREQ_TRAN_VOTING_0 3fffc000 -> 3fffc102`, **`carga sostenida (DPM libre): … nivel de SCLK 0 -> maximo N (sube
+     a los M ms) … en reposo 300 ms: nivel K`** (sube con el SDMA y baja en reposo, o `NO SUBE`) y `con el suelo al maximo
+     (lo del 3D): … nivel maximo N; suelo a 0 … nivel K` (así sube y baja el 3D aunque el SMU no suba solo). Vigilar la
+     temperatura en reposo (`sensores`): debe quedarse como sin tocar (~50-57 °C).
+   - **Números de las opciones** (si `kconfig` dice «fuera de rango» con un nombre, es que el sistema instalado es más viejo
+     que el kernel de prueba y no conoce los nombres; el número vale siempre): `smu_gcn` 1 no, 2 alto, 3 dpm, 4 libre;
+     `gfx_gcn` 1 no, 2 anillo; 0 o `auto`, automático.
+8. **r3c, anillo GFX (D618), solo tras el paso 7:** `kconfig gfx_gcn=anillo` (o la imagen con `mkimagem.py --gfx-gcn anillo`),
+   reiniciar, y `dmesg | grep -E "GPU3D|gcnsdma" > /home/r3c-anillo.txt`. Lo importante:
+   - `[GPU3D] gcn: antes (BIOS): CP_ME_CNTL …, RLC_CNTL …` (cómo deja la BIOS el CP y el RLC);
+   - `microcodigo del CP: PFP version 225 … CE 129 … ME 151`, `CP parado y microcodigo cargado`, `anillo GFX 0 de 64 KB`;
+   - (D625) `relojes como Linux antes del CP: MGCG_OVERRIDE … -> ffffffff, CGCG_CGLS_CTRL 733e891 -> 733e890, PG_CNTL a000739d -> 0`
+     y `RLC reiniciado, cargado y en marcha antes que el CP`;
+   - **`prueba 0, SCRATCH_REG0 … (solo el registro, sin el arranque …): bien`** (el CP lee el anillo) y **`prueba 1 … (tras el
+     arranque del GFX …): bien`**; si alguna dice `FALLO`, mandar también `tras la prueba N fallida`, **`CP por dentro`** y
+     **`ultima cabecera vista: PFP … (NOMBRE)`** (el paquete donde se queda) y `el CP estaba colgado al soltarlo … reiniciado`
+     (el estado final debe tener `CP_STAT 0`); `prueba 2, WRITE_DATA … bien`, `prueba 3, valla … bien`,
+     `medida: una valla con el anillo vacio, N us` y `anillo GFX en marcha`;
+   - después `acel2d probar --detalle` y otro `dmesg > /home/r3c-detalle.txt`; con `acel2d apagar` debe salir
+     `anillo GFX parado (al apagar el 2D)`.
+   Si la máquina se cuelga o la pantalla se queda negra: apagar con el botón, arrancar con Mayús y `kconfig gfx_gcn=no`.
+9. **D629 (tras la segunda prueba: el CP pide el anillo y no le llega, la SCLK no sube con el SDMA):** `kconfig smu_gcn=libre
+   gfx_gcn=anillo` en un arranque en frío y `dmesg | grep -E "GCN-SMU|GPU3D" > /home/d629.txt`. Lo nuevo:
+   - SMU: `tras EnableAllSmuFeatures: funciones … DPM de la SCLK ENCENDIDO` (o `SIGUE APAGADO`), `CG_FREQ_TRAN_VOTING_0..7`
+     con `se queda`/`NO SE QUEDA`, y **`actividad grafica que ve el SMU (…): en reposo A %, con el SDMA a tope media B %`**
+     dos veces (RLC parado como la BIOS y `con el RLC en marcha`), cada una tras su `carga sostenida`;
+   - GFX: `memoria del GFX (antes (BIOS))`, `memoria virtual del GFX`, `energia del GFX`, **`registros de oro de Carrizo: N de
+     M cambiados`**, `MEC parado` y `GMCON_DEBUG … -> …` si salen, `microcodigo leido de vuelta: PFP …/… iguales`,
+     `CP soltado y sin paquetes (1 ms): CP_STAT 0`, y la prueba 0; si falla, `colas del CP`, `mas del CP`, `memoria (prueba 0)`
+     y **`conclusion (prueba 0): …`** (dice si el anillo no llega de la memoria o si el PFP no lo toma).
+   - **Revisión tras la tercera prueba (D629, mismo `kconfig`, `> /home/d629b.txt`):** `gobernador del 2D en marcha` y, al mover
+     ventanas, `gobernador del 2D: suelo de la SCLK 5 (trabajo del SDMA…)` y `… 0 (reposo…)`; en `acel2d probar --detalle`, la
+     línea `gobernador del 2D (…): … subidas, … bajadas`. En el GFX: `el SMU ya no apaga VDDGFX … funciones A -> B`, `VDDGFX
+     A mV -> B mV`, `energia del GFX (tras pedirselo al SMU)`, `RLC cargado por registros: … cambian/NO CAMBIAN`,
+     `microcodigo leido de vuelta (…): … NO SIRVE` (esperado: la lectura no vale), la prueba 0 `microcodigo cargado por
+     registros`; si falla, **`carga por el SMU: tabla de 4 tareas`**, `carga del microcodigo por el SMU … firmware del SMU …`,
+     las respuestas de `DriverDramAddrHi/Lo`, `InitJobs`, `ExecuteJob`, **`UcodeLoadStatus … todo cargado`** (o `FALTA`),
+     `RLC reiniciado y en marcha otra vez (cargado por el SMU)`, `RLC cargado por el SMU: … cambian` y **la segunda prueba 0
+     (`microcodigo cargado por el SMU`)**. Al final `funciones del GFX como estaban` si falla, y el 2D igual. Si sale
+     `EL SMU NO CONTESTA`: apagar del todo, arrancar con Mayús y `kconfig smu_gcn=no gfx_gcn=no`.
+   - **Quinta revisión (D629, 2026-12-07):** la ventana del BAR 5 era de 128 KB y el RLC, `SCRATCH_REG*`, los CGTT y los
+     `UCODE_DATA` caían fuera (en memoria de otro): ahora 256 KB. Mismo `kconfig` y `> /home/d629d.txt`; lo esperado: `RLC por
+     dentro … avanza … contesta`, la prueba 0 bien ya con la carga por registros o con la del SMU.
+   - **Revisión tras la cuarta prueba (D629, mismo `kconfig`, `> /home/d629c.txt`):** tras cada `RLC … cambian/NO CAMBIAN`,
+     la línea **`RLC por dentro (…): reloj de la GPU A -> B en 100 us (avanza/QUIETO); modo seguro: contesta (su microcodigo
+     CORRE) / NO CONTESTA`**. Después, en cada prueba, seis líneas `prueba 0a` … `0f` (`SET_UCONFIG_REG a SCRATCH_REG0`,
+     `WRITE_DATA del ME a SCRATCH_REG1`, `WRITE_DATA del PFP a SCRATCH_REG2`, `WRITE_DATA del ME a la memoria`, `valla
+     EVENT_WRITE_EOP`, `COPY_DATA de SCRATCH_REG0`), cada una `bien` o `FALLO … : el CP lo consumio y no llego` / `EL CP NO
+     TERMINA ESTE PAQUETE`, y **`prueba 0 (sin el arranque): llegan … ; no llegan …`**; luego `prueba 1: arranque del GFX
+     (…): terminado / NO LO TERMINA` y lo mismo con `1a` … `1f` y `prueba 1 (tras el arranque del GFX): llegan …`. En el
+     diagnóstico, `CP_STALLED_STAT1 … (nombres); MEQ_STAT …: el ME leyo X de Y palabras`. Si todo llega en la 1: `anillo
+     GFX en marcha …; variantes que no llegaron en alguna prueba: …`.
+10. **D634 (el primer triángulo, con el anillo ya en marcha):** `kconfig gfx_gcn=triangulo` (con la herramienta `kconfig`
+    anterior a la D634, `kconfig gfx_gcn=3`), reiniciar y `dmesg | grep triangulo > /home/d634.txt`. Mirar, en orden:
+    - `triangulo, antes:` y `configuracion:` (`GB_TILE_MODE8 … -> 4`; `PA_SC_FIFO_SIZE` de la BIOS o el de Linux si estaba a 0);
+    - `memoria: … bien`; `A0, los registros de contexto a cero … terminado`, `A, el estado … terminado en N us`, `estado
+      leido de vuelta por MMIO` (los de contexto no coinciden nunca: por MMIO se lee otro contexto) y `segun el CP: …`
+      (estos sí tienen que valer lo mandado);
+    - `tuberia (contadores despues menos antes): IA 3 vertices y 1 primitivas, VS 3, recorte entran 1 y salen 1, PS 2016
+      pixeles` y su frase (dice en qué etapa se queda el dibujo);
+    - `B, el dibujo (DRAW_INDEX_AUTO de 3 vertices) …: terminado` (si pone `NO TERMINA`, debajo van `GRBM_STATUS*`, el CP por
+      dentro y `anillo GFX parado`: el 2D sigue y basta reiniciar);
+    - `leido tras la valla: N pixeles del color, N de fondo, N otros …` (bien = 2016 a 2080 del color y ninguno fuera de
+      sitio); si no salió, `C, SURFACE_SYNC del CB` y `leido tras SURFACE_SYNC`;
+    - el mapa de 16 filas (`#` color, `.` fondo, `?` otro: un triángulo con el ángulo recto arriba a la izquierda) y
+      **`triangulo: BIEN`** o **`triangulo: FALLO: …`** (`el destino sigue intacto` = la GPU no dibujó o no llegó a la
+      memoria; `escribe pero no el color esperado` = formato o sombreador de píxeles; `REFLEJADO` = la ventana).
+    - Si falla, debajo salen nueve `variante N (…): PS …, … pixeles …: SALEN PIXELES / nada`: la que dé píxeles dice qué le
+      falta al estado. **En el 745 G3 sale BIEN desde la imagen `sagui-20261208f`** (D634, registro `20261208-d634e.txt`).
 
 ## Qué probar en una 3dfx Voodoo3 (o Banshee, Voodoo4/5) real (D305)
 

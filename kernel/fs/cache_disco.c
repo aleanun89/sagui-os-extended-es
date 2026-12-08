@@ -289,8 +289,8 @@ static uint32_t ceder_memoria(uint32_t quer)
 {
     if (!ligada || !n_blocos || !processo_atual()) return 0;
     bool i = int_salva_desliga();
-    if (trava_cache.profundidade != 0) {
-        /* Ocupada: lo libera quien la tiene al terminar su operación (soltar()). Ahora la página
+    if (trava_cache.profundidade != 0 || trava_cache.vez_espera) {
+        /* Ocupada (o libre pero reservada a quien esperaba, D614: tomarla dormiría): lo libera quien la tiene al terminar su operación (soltar()). Ahora la página
          * sale de la baja, pero las siguientes vuelven a encontrar alta. */
         if (pedido_ceder < CEDER_TAREFA) pedido_ceder += quer;
         est.reclamos_ocupada++;
@@ -324,6 +324,15 @@ static void soltar(void)
 
 /* ------------------------------------------------------------ vaciado */
 
+static int vaciar_ate(disco_t *r, uint32_t lba, uint32_t n, uint32_t limite);
+static inline int vaciar(disco_t *r, uint32_t lba, uint32_t n) { return vaciar_ate(r, lba, n, 0); }
+
+/* D614: el vaciado por exceso de sucios (desde una escritura o desde la tarea) va en trozos de
+ * VACIAR_TROZO bloques (1 MB): grabar 16 MB de una vez, con trava_cache (y, desde una escritura,
+ * trava_fs) tomados, en un pendrive de 8 MB/s son dos segundos sin que nadie más lea un fichero. */
+#define VACIAR_TROZO 256u
+bool cache_trozos = true;   /* D614: «d614_trozos no» (trava.h) vuelve a vaciarlo todo de una vez */
+
 static int driver_escrever(disco_t *r, uint32_t lba, uint32_t n, const void *buf)
 {
     if (!r->escrever) return -1;
@@ -331,8 +340,9 @@ static int driver_escrever(disco_t *r, uint32_t lba, uint32_t n, const void *buf
 }
 
 /* Graba los bloques sucios de "r" (NULL = todos) cuyo rango de sectores solape [lba, lba+n)
- * (n = 0: sin filtro de rango), en el orden en que se escribieron. */
-static int vaciar(disco_t *r, uint32_t lba, uint32_t n)
+ * (n = 0: sin filtro de rango), en el orden en que se escribieron. D614: "limite" > 0 graba solo
+ * los "limite" más viejos (un prefijo de lo escrito, como pide el orden de arriba). */
+static int vaciar_ate(disco_t *r, uint32_t lba, uint32_t n, uint32_t limite)
 {
     if (!n_sujos) return 0;
     bloco_t **v = kmalloc((size_t)n_sujos * sizeof *v);
@@ -349,6 +359,7 @@ static int vaciar(disco_t *r, uint32_t lba, uint32_t n)
         while (k > 0 && v[k - 1]->seq > x->seq) { v[k] = v[k - 1]; k--; }
         v[k] = x;
     }
+    if (limite && q > limite) q = limite;
     int res = 0;
     for (uint32_t a = 0; a < q; ) {
         uint32_t c = 1;
@@ -387,6 +398,29 @@ void cache_disco_descartar(disco_t *r)
     for (bloco_t *b = lru_ini, *p; b; b = p) {
         p = b->prox;
         if (b->d == r) apagar(b);
+    }
+    for (int i = 0; i < MAX_SEQS; i++) if (seqs[i].d == r) seqs[i].d = NULL;
+    soltar();
+}
+
+/* D621: tras un TRIM, los bloques de la caché que caen ENTEROS dentro de [lba, lba+n) (sectores del
+ * disco entero) se olvidan, también los sucios: el llamador (trim_fs.c) ya sincronizó y tiene
+ * trava_fs, así que ahí no hay nada pendiente que importe. Lo que solo cae en parte se deja. */
+void cache_disco_invalidar(disco_t *r, uint32_t lba, uint32_t n)
+{
+    if (!iniciada || !ligada || !n) return;
+    trava_pegar(&trava_cache);
+    uint32_t b0 = (lba + BL_SETORES - 1) / BL_SETORES, b1 = (lba + n) / BL_SETORES;   /* [b0, b1) */
+    if (b1 > b0 && b1 - b0 <= n_blocos) {
+        for (uint32_t k = b0; k < b1; k++) {
+            bloco_t *b = achar(r, k);
+            if (b) apagar(b);
+        }
+    } else {
+        for (bloco_t *b = lru_ini, *p; b; b = p) {
+            p = b->prox;
+            if (b->d == r && b->num >= b0 && b->num < b1) apagar(b);
+        }
     }
     for (int i = 0; i < MAX_SEQS; i++) if (seqs[i].d == r) seqs[i].d = NULL;
     soltar();
@@ -432,9 +466,19 @@ static bloco_t *novo_bloco(disco_t *d, uint32_t num)
         for (int i = 0; v && v->sujo && i < 64; i++) v = v->ant;
         if (!v || v->sujo) {
             if (!lru_fim) return NULL;
-            vaciar(lru_fim->d, 0, 0);
-            v = lru_fim;
-            if (!v || v->sujo) return NULL;
+            /* D614: a trozos (los más viejos primero) hasta que el final del LRU tenga un limpio.
+             * Antes se vaciaba todo el disco: quien solo quería leer 4 KB pagaba la grabación de
+             * los 16 MB sucios de una copia (2 s en un disco de 8 MB/s). */
+            for (int k = 0; cache_trozos && k < 64 && n_sujos && (!v || v->sujo); k++) {
+                vaciar_ate(lru_fim->d, 0, 0, VACIAR_TROZO);
+                v = lru_fim;
+                for (int i = 0; v && v->sujo && i < 64; i++) v = v->ant;
+            }
+            if (!v || v->sujo) {
+                vaciar(lru_fim->d, 0, 0);
+                v = lru_fim;
+                if (!v || v->sujo) return NULL;
+            }
         }
         hash_tirar(v);
         lru_tirar(v);
@@ -603,13 +647,24 @@ int cache_disco_escrever(disco_t *r, uint32_t lba, uint32_t n, const void *buf, 
         dados_escrever(k, (ini - s0) * 512u, orig + (ini - lba) * 512u, (fim - ini) * 512u, false);
         marcar_sujo(k);
     }
-    if (res == 0 && n_sujos > max_sujos) vaciar(r, 0, 0);
+    /* D614: solo lo que sobra y un trozo más (antes, todo lo sucio del disco de una vez). */
+    if (res == 0 && n_sujos > max_sujos) vaciar_ate(r, 0, 0, cache_trozos ? n_sujos - max_sujos + VACIAR_TROZO : 0);
 fim:
     soltar();
     return res;
 }
 
 /* ------------------------------------------------------------ vaciado periódico y cifras */
+
+/* D614: ¿queda algún bloque sucio de más del doble del plazo de vaciado? Entonces la tarea no
+ * cede su turno a quien espera: lo escrito no puede quedarse sin grabar indefinidamente. */
+static bool sujo_muito_velho(void)
+{
+    uint32_t agora = relogio_tiques();
+    for (bloco_t *b = lru_ini; b; b = b->prox)
+        if (b->sujo && (int32_t)(agora - b->t_sujo) >= 2 * (int32_t)envelhece_tiques) return true;
+    return false;
+}
 
 static void tarefa_vaciar(void *arg)
 {
@@ -626,7 +681,20 @@ static void tarefa_vaciar(void *arg)
         bool velho = false;
         for (bloco_t *b = lru_ini; b; b = b->prox)
             if (b->sujo && (int32_t)(agora - b->t_sujo) >= (int32_t)envelhece_tiques) { velho = true; break; }
-        if (velho || n_sujos > max_sujos / 2) vaciar(NULL, 0, 0);
+        if (velho || n_sujos > max_sujos / 2) {
+            /* D614: a trozos de 1 MB, y si alguien espera la caché se deja el resto para la vuelta
+             * siguiente (dentro de un segundo). Quien escribe sin parar (una copia) ya vacía lo suyo
+             * al pasar de max_sujos; si la tarea siguiera, cada bloque de 4 KB de la copia esperaría
+             * un trozo entero de la tarea (el reparto justo de trava.c los alterna) con trava_fs
+             * tomado: dos segundos sin que nadie más abriera un fichero (h611, AHCI). */
+            uint32_t falta = n_sujos;
+            while (n_sujos && falta) {
+                uint32_t t = falta < VACIAR_TROZO || !cache_trozos ? falta : VACIAR_TROZO;
+                vaciar_ate(NULL, 0, 0, t);
+                falta -= t;
+                if (trava_cache.esperando && !sujo_muito_velho()) break;
+            }
+        }
         /* D350: si los programas comieron la reserva de la alta, se les devuelve. */
         if (com_alta && n_altos) {
             uint32_t livres = memfisica_livres_alta();

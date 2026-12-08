@@ -27,7 +27,7 @@ import time
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(RAIZ, "tests"))
-from qemu import Maquina, FalhaTeste, imagem_console, imagem_de_teste, verificar, APPS_RAIZ, SAIDA  # noqa: E402
+from qemu import Maquina, FalhaTeste, imagem_console, imagem_de_teste, verificar, APPS_RAIZ, SAIDA, tem_gl  # noqa: E402
 import h475_saguigl2 as h475  # noqa: E402
 import h480_saguigl2_virgl as h480  # noqa: E402
 import h161_acel2d as h161  # noqa: E402
@@ -99,6 +99,9 @@ def parse_gvc(out):
 
 
 def virgl():
+    if not tem_gl():
+        print("    OMITIDA: este QEMU no puede abrir una pantalla con GL (virtio-vga-gl, display sdl,gl=on)")
+        return
     img = imagem_de_teste("", ["--vesa", "--apps", APPS_RAIZ])
     try:
         with Maquina("h486g", "ide", imagem=img, extras=h480.GL) as m:

@@ -21,6 +21,7 @@ Sin xfsprogs (mkfs.xfs, xfs_db, xfs_repair) la prueba se marca «no aplica» y s
     bash tools/entorno-local.sh      (lo trae sin root; o sudo apt install xfsprogs)
 """
 import hashlib
+import glob
 import os
 import random
 import re
@@ -143,8 +144,8 @@ def anfitriao():
            "-I" + os.path.join(RAIZ, "kernel/inc"), "-o", saida]
     if os.path.isdir(gcc):
         cmd += ["-B" + gcc + "/", "-B" + os.path.join(r, "usr/lib32") + "/", "-L" + os.path.join(r, "usr/lib32"), "-L" + gcc]
-    cmd += [os.path.join(RAIZ, p) for p in ("tools/xfs_anfitriao.c", "kernel/fs/xfs.c", "kernel/lib/crc32c.c",
-                                              "kernel/lib/formatar.c")]
+    cmd += [os.path.join(RAIZ, p) for p in ("tools/xfs_anfitriao.c", "kernel/lib/crc32c.c", "kernel/lib/formatar.c")]
+    cmd += sorted(glob.glob(os.path.join(RAIZ, "kernel/fs/xfs*.c")))   # D623: xfs.c, xfs_diario.c, xfs_escrita.c
     r = subprocess.run(cmd, capture_output=True, text=True)
     verificar(r.returncode == 0, "el driver XFS se compila para el PC (tools/xfs_anfitriao.c)" +
               ("" if r.returncode == 0 else ": " + r.stderr[-800:]))
@@ -215,7 +216,8 @@ def main():
     no_pc(xa, vb, {"hola.txt": HOLA, "medio.bin": MEDIO, "largo": HOLA, "ñandú.txt": CANCION, "frag.bin": frag_b["frag.bin"]})
     no_pc(xa, vc, {"hola.txt": HOLA, "medio.bin": MEDIO, "largo": HOLA, "node/k1499": b""})
     r = subprocess.run([xa, vd, "cat", "hola.txt"], capture_output=True)
-    verificar(r.stdout == HOLA and b"diario no esta vacio" in r.stderr, "D (diario sucio): se monta con aviso en el PC")
+    # D623: el registro que deja diario_sucio no tiene transacciones: no hay nada que reproducir
+    verificar(r.stdout == HOLA and b"no hay nada que reproducir" in r.stderr, "D (diario sucio): se monta (nada que reproducir) en el PC")
     r = subprocess.run([xa, ve, "montar"], capture_output=True)
     verificar(r.returncode == 1 and b"funciones desconocidas 0x80000000" in r.stderr, "E (bit desconocido): no se monta en el PC")
     r = subprocess.run([xa, vf, "cat", "roto.txt"], capture_output=True)
@@ -239,7 +241,7 @@ def main():
         verificar("XFS: funciones desconocidas 0x80000000" in out, "discos: el XFS con un bit desconocido dice por qué no se lee")
         hd2 = "hdc" if re.search(r"hdc1\s", out) else "hdd"
         out = m.comando("mount hdb1 /xa")
-        verificar("(xfs, solo lectura) montado en /xa" in out, "mount de XFS v5: siempre solo lectura")
+        verificar("(xfs, solo lectura) montado en /xa" in out, "mount de XFS v5 sin -o rw: solo lectura")
         out = m.comando("mount")
         verificar("tipo xfs (solo lectura" in out, "mount lista «xfs (solo lectura)»")
         out = m.comando("df")
@@ -284,7 +286,7 @@ def main():
         verificar("solo lectura" in out, "mv: solo lectura")
         # ---- v4, 1 KB, diario sucio, bit desconocido, suma mal
         out = m.comando(f"mount -o rw {hd2}1 /xb")
-        verificar("(xfs, solo lectura) montado en /xb" in out and "solo sabe leer XFS" in out,
+        verificar("(xfs, solo lectura) montado en /xb" in out and "no sabe escribir este XFS" in out,
                   "XFS v4 con -o rw: se monta en solo lectura y se avisa")
         for nome, cont in (("medio.bin", MEDIO), ("frag.bin", frag_b["frag.bin"])):
             out = m.comando(f"sha256sum /xb/{nome}", 180)
@@ -305,7 +307,7 @@ def main():
         out = m.comando(f"mount {hd2}3 /xd")
         verificar("montado en /xd" in out, "XFS con el diario sucio: se monta")
         out = m.comando("dmesg diario")
-        verificar("el diario no esta vacio" in out, "diario sucio: el aviso queda en el registro")
+        verificar("nada que reproducir" in out, "diario sucio: el registro dice que no había nada que reproducir (D623)")
         out = m.comando("cat /xd/hola.txt")
         verificar("Canción del ñandú" in out, "diario sucio: se lee")
         out = m.comando(f"mount {hd2}4 /xe")

@@ -7,7 +7,7 @@
  *   redimensao crecer-fat32 <archivo>          (fs_crescer_fat32, de formatacao.c)
  *   redimensao reducir-fat32 <archivo> <sectores>   (D318)
  *   redimensao minimo-fat32 <archivo>                (D318)
- *   redimensao formatear-fat32|formatear-ext2 <archivo> <etiqueta>
+ *   redimensao formatear-fat32|formatear-ext2|formatear-ext3|formatear-ext4 <archivo> <etiqueta>
  * Escribe el mensaje y termina con 0 si fue bien, 1 si no. */
 #include "particoes.h"
 
@@ -78,6 +78,8 @@ int main(int argc, char **argv)
     else if (strcmp(argv[1], "minimo-fat32") == 0) { printf("%u\n", fs_fat32_minimo("vol")); return 0; }
     else if (strcmp(argv[1], "formatear-fat32") == 0 && argc > 3) r = fs_formatar_fat32("vol", argv[3], NULL, NULL, m, sizeof m);
     else if (strcmp(argv[1], "formatear-ext2") == 0 && argc > 3) r = fs_formatar_ext2("vol", argv[3], NULL, NULL, m, sizeof m);
+    else if (strcmp(argv[1], "formatear-ext3") == 0 && argc > 3) r = fs_formatar_ext3("vol", argv[3], NULL, NULL, m, sizeof m);
+    else if (strcmp(argv[1], "formatear-ext4") == 0 && argc > 3) r = fs_formatar_ext4("vol", argv[3], NULL, NULL, m, sizeof m);
     else return 2;
     fclose(f);
     printf("%s\n", m);

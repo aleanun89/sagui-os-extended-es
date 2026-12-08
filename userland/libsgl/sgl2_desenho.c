@@ -520,6 +520,7 @@ static void atrib_ler(const at_fonte_t *f, int i, float *o)
 {
     if (!f->ptr) { o[0] = f->atual[0]; o[1] = f->atual[1]; o[2] = f->atual[2]; o[3] = f->atual[3]; return; }
     o[0] = o[1] = o[2] = 0; o[3] = 1;
+    if (f->div > 0) i = f->inst / f->div;   /* D639: GL_EXT_instanced_arrays */
     const uint8_t *p = f->ptr + (size_t)i * (size_t)f->passo;
     int bytes = f->tipo == GL_FLOAT || f->tipo == GL_FIXED ? 4 : f->tipo == GL_SHORT || f->tipo == GL_UNSIGNED_SHORT ? 2 : 1;
     if (f->lim && (p < f->ptr || p + bytes * f->tam > f->lim)) return;
@@ -541,7 +542,7 @@ static int atrib_preparar(ds_t *d)
     for (int l = 0; l < S2_MAX_ATRIB; l++) {
         at_fonte_t *f = &d->at[l];
         s2_atrib_t *a = &c->at[l];
-        f->atual = c->atual[l]; f->ptr = NULL; f->lim = NULL;
+        f->atual = c->atual[l]; f->ptr = NULL; f->lim = NULL; f->div = c->at[l].div; f->inst = c->inst_atual;
         if (!a->ativo) continue;
         int bytes = a->tipo == GL_FLOAT || a->tipo == GL_FIXED ? 4 : a->tipo == GL_SHORT || a->tipo == GL_UNSIGNED_SHORT ? 2 : 1;
         f->tam = a->tam; f->tipo = a->tipo; f->norm = a->norm; f->passo = a->passo ? a->passo : a->tam * bytes;
@@ -647,7 +648,7 @@ void sgl2_desenhar(sgl2_ctx_t *c, GLenum modo, GLint primeiro, GLsizei n, GLenum
      * programa ya enlazado traduce su RI a TGSI (una vez), sube lo que haya cambiado y manda atributos, uniformes,
      * texturas y estado. Si no lo acepta (puntos y líneas, un programa que no se traduce, un destino que la GPU no
      * lleva, un error), sigue la CPU como siempre y antes lee lo que la GPU tuviera pendiente. */
-    if (n > 0 && sgl2_gpu_desenhar(c, modo, primeiro, n, tipo_idx, idx)) return;
+    if (n > 0 && !c->inst_usa && sgl2_gpu_desenhar(c, modo, primeiro, n, tipo_idx, idx)) return;   /* D639: la GPU no lleva divisores */
     if (n <= 0 || !preparar(&d, c)) return;
     /* índices */
     const void *ip = idx;

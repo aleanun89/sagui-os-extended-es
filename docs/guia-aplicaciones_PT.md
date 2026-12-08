@@ -47,6 +47,22 @@ decisão D109): seu código é GPL de terceiros e fica isolado. Ver [`terceros.m
 O menu Iniciar é definido na tabela `programas[]` de `kernel/gui/barra.c`. Há sete grupos.
 As tabelas desta seção saem dessa tabela: cada linha é uma entrada do menu, na mesma ordem.
 
+### 2.0 Menus "Duas colunas" e "Moderno" (D540)
+
+Com os estilos **Duas colunas** e **Moderno** (Configurações > Área de trabalho > Barra e menu Iniciar) o menu Iniciar faz mais:
+
+- **Fixar programas:** clique direito em um programa (na lista, em "Todos os programas" ou em um resultado da pesquisa) > "Fixar no Iniciar" ou "Remover do Iniciar". Os fixados
+  aparecem no alto em uma grade de ícones de 32 pixels; abaixo, os **mais usados** (contagem por programa; dá para escolher quantos aparecem, de 0 a 8). Fica salvo por conta em `~/.config/inicio.conf`.
+- **Pesquisar:** digite com o menu aberto. Encontra programas, **páginas de Configurações** (por nome e palavras-chave: "wallpaper" leva a Cores e fundo), **documentos recentes** e
+  **ações** (desligar, reiniciar, bloquear, encerrar sessão, captura de tela...), agrupados por tipo. Enter abre o primeiro; as setas se movem; Esc apaga a pesquisa e outro Esc fecha.
+- **Todos os programas:** alfabético com um cabeçalho por letra, ou por grupos (alterna na linha "Todos os programas"; o padrão se escolhe em Configurações).
+- **Coluna da direita:** Arquivos, as pastas da pessoa (Documentos, Imagens, Downloads, Música, Vídeos; criadas na pasta pessoal na primeira vez), unidades de rede, Impressoras, Configurações, Ajuda e o gerenciador de tarefas.
+- **Conta e desligar:** o botão da conta (com a sua imagem) abre "Contas de usuário", trocar de usuário, bloquear e encerrar sessão; o botão de desligar, desligar e reiniciar.
+- **Documentos recentes por programa:** o mouse parado sobre um programa com documentos (setinha à direita) ou a tecla Direita abre a lista. Os diálogos de abrir e salvar da biblioteca comum os anotam em `~/.config/recientes`.
+- **Clique direito:** abrir, fixar ou remover, criar (ou remover) um atalho na área de trabalho e abrir a pasta do programa. **F10** abre esse menu pelo teclado e **Del** remove um fixado.
+- **Teclado:** a tecla Windows abre e fecha o menu; Tab percorre a lista, os lugares, o desligar e a conta.
+- **Aparência:** animação de abertura de 120 ms (pode ser desligada em Configurações); as cores da seleção e dos cabeçalhos seguem o **destaque** do sistema (também o automático).
+
 ### 2.1 Acessórios
 
 | Nome no menu | Comando (caminho) | O que faz | Código | Decisão |

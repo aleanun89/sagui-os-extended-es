@@ -65,7 +65,7 @@ static info_sensores_t amostra;
 static uint32_t tique_amostra;
 static bool tem_amostra;
 static uint64_t aperf_ant, mperf_ant;
-static uint32_t tique_aperf;
+static uint32_t tique_aperf, cpu_aperf;
 static bool tem_aperf;
 static bool registrado;
 
@@ -132,22 +132,32 @@ static bool pci_dispositivo(uint8_t d, uint8_t f, uint16_t fabricante, pci_disp_
     return true;
 }
 
-/* El SMN de los Ryzen se lee por el par índice/dato 0x60/0x64 de la raíz (00:00.0).
- * La escritura del índice es la única del monitor: guarda el índice anterior y el
- * restaura, con las interrupciones desactivadas para que nadie se meta en medio
- * (ni en el 0xCF8 del mecanismo de configuración). */
-static bool smn_ler(uint32_t endereco, uint32_t *v)
+/* Un registro indirecto de la raíz (00:00.0): se escribe la dirección en el índice y se lee el dato en
+ * índice + 4. Los Ryzen usan el par 0x60/0x64 (SMN); los 15h modelos 60h-7Fh, el par 0xB8/0xBC (el índice
+ * del SMU, D0F0xB8/D0F0xBC del BKDG: así lo lee también k10temp, D613). La escritura del índice es la
+ * única del monitor: guarda el índice anterior y lo restaura, con las interrupciones desactivadas para
+ * que nadie se meta en medio (ni en el 0xCF8 del mecanismo de configuración). */
+static bool raiz_indireto_ler(uint8_t indice, uint32_t endereco, uint32_t *v)
 {
     pci_disp_t raiz;
     if (!pci_dispositivo(0, 0, 0x1022, &raiz)) return false;
     bool estavam = int_salva_desliga();
-    uint32_t antes = pci_le32(&raiz, 0x60);
-    pci_escreve32(&raiz, 0x60, endereco);
-    *v = pci_le32(&raiz, 0x64);
-    pci_escreve32(&raiz, 0x60, antes);
+    uint32_t antes = pci_le32(&raiz, indice);
+    pci_escreve32(&raiz, indice, endereco);
+    *v = pci_le32(&raiz, (uint8_t)(indice + 4));
+    pci_escreve32(&raiz, indice, antes);
     int_restaura(estavam);
     return true;
 }
+
+static bool smn_ler(uint32_t endereco, uint32_t *v) { return raiz_indireto_ler(0x60, endereco, v); }
+
+/* D613: 15h modelos 60h-7Fh (Carrizo, Bristol Ridge, Stoney): el sensor y el HTC ya no están en
+ * D18F3xA4/x64 sino detrás del índice del SMU. Antes se leían por el par 0x60/0x64 (el de los Ryzen),
+ * que en estas CPU es el índice de otros registros de la raíz: la lectura daba 0 °C. */
+#define F15M60_TEMP 0xD8200CA4u
+#define F15M60_HTC  0xD8200C64u
+static bool f15m60_ler(uint32_t endereco, uint32_t *v) { return raiz_indireto_ler(0xB8, endereco, v); }
 
 /* ------------------------------------------------------------ temperatura */
 
@@ -208,20 +218,39 @@ static void temp_amd(info_sensores_t *s)
 {
     pci_disp_t f3;
     uint32_t r;
-    if (cpu.fam == 0x17 || cpu.fam == 0x19 || (cpu.fam == 0x15 && cpu.mod >= 0x60 && cpu.mod < 0x80)) {
-        uint32_t end = cpu.fam == 0x15 ? 0xD8200CA4u : 0x00059800u;
+    if (cpu.fam == 0x15 && cpu.mod >= 0x60 && cpu.mod < 0x80) {
+        if (!f15m60_ler(F15M60_TEMP, &r) || r == 0xFFFFFFFFu) {
+            txt_copia_n(s->motivo, "no hay raíz PCI de AMD en 00:00.0 (¿máquina virtual?)", sizeof s->motivo);
+            return;
+        }
+        por_temp(s, "Tctl", sconv_amd_f15m60(r));
+        s->fonte = SENS_FONTE_AMD_ZEN;
+        snformatar(s->fonte_txt, sizeof s->fonte_txt, "SMU 0x%x (00:00.0, índice 0xB8)", F15M60_TEMP);
+        uint32_t htc;
+        if (f15m60_ler(F15M60_HTC, &htc) && htc != 0xFFFFFFFFu) {
+            int lim = sconv_amd_htc_limite(htc);
+            if (lim) {
+                s->max_mili_c = lim;
+                txt_copia_n(s->max_origem, "límite HTC (SMU 0xD8200C64)", sizeof s->max_origem);
+                s->throttling = SENS_THR_SABE | ((htc >> 4) & 1 ? SENS_THR_TERMICO : 0) | ((htc >> 5) & 1 ? SENS_THR_REGISTRO : 0);
+            }
+        }
+        return;
+    }
+    if (cpu.fam == 0x17 || cpu.fam == 0x19) {
+        uint32_t end = 0x00059800u;
         if (!smn_ler(end, &r) || r == 0xFFFFFFFFu) {
             txt_copia_n(s->motivo, "no hay raíz PCI de AMD en 00:00.0 (¿máquina virtual?)", sizeof s->motivo);
             return;
         }
-        int t = cpu.fam == 0x15 ? sconv_amd_k10(r) : sconv_amd_zen(r);
+        int t = sconv_amd_zen(r);
         por_temp(s, "Tctl", t);
-        int d = cpu.fam == 0x15 ? 0 : sconv_amd_zen_desvio(cpu.marca);
+        int d = sconv_amd_zen_desvio(cpu.marca);
         if (d) por_temp(s, "Tdie", t - d);
         s->fonte = SENS_FONTE_AMD_ZEN;
         snformatar(s->fonte_txt, sizeof s->fonte_txt, "SMN 0x%x (00:00.0, índice 0x60)", end);
-        s->max_mili_c = cpu.fam == 0x15 ? 0 : 95000;
-        txt_copia_n(s->max_origem, cpu.fam == 0x15 ? "" : "Tctl máx. típico", sizeof s->max_origem);
+        s->max_mili_c = 95000;
+        txt_copia_n(s->max_origem, "Tctl máx. típico", sizeof s->max_origem);
         return;
     }
     if (cpu.fam < 0x0F || cpu.fam > 0x16 || !pci_dispositivo(0x18, 3, 0x1022, &f3)) {
@@ -260,7 +289,8 @@ static void freq_real(info_sensores_t *s)
     uint64_t a, m;
     if (!msr(MSR_APERF, &a) || !msr(MSR_MPERF, &m)) return;
     uint32_t agora = relogio_tiques(), dt = agora - tique_aperf;
-    if (!tem_aperf || dt < TIQUES_POR_SEGUNDO / 10 || dt > 10 * TIQUES_POR_SEGUNDO) {
+    /* APERF y MPERF son de cada CPU: la muestra anterior solo vale si es de esta misma (D613). */
+    if (!tem_aperf || cpu_aperf != cpu_atual() || dt < TIQUES_POR_SEGUNDO / 10 || dt > 10 * TIQUES_POR_SEGUNDO) {
         /* Sin una muestra anterior razonable: un intervalo corto (10 ms
          * contados por el TSC, que no depende de las interrupciones). */
         uint64_t ini = ler_tsc(), fim = ini + (uint64_t)s->tsc_khz * 10;
@@ -274,6 +304,7 @@ static void freq_real(info_sensores_t *s)
     s->real_khz = sconv_freq_real_khz(s->tsc_khz, a - aperf_ant, m - mperf_ant);
     aperf_ant = a; mperf_ant = m;
     tique_aperf = relogio_tiques();
+    cpu_aperf = cpu_atual();
     tem_aperf = true;
 }
 
@@ -314,16 +345,26 @@ static void freq_amd(info_sensores_t *s)
     if (cpu.fam >= 0x10 && ((cpu.x7d >> 7) & 1)) {   /* 80000007H:EDX[7] = HwPstate */
         uint32_t lim = 8;
         if (msr(MSR_AMD_PSTATE_LIM, &v)) lim = (uint32_t)((v >> 4) & 7) + 1;
-        for (uint32_t i = 0; i < lim && i < SENS_MAX_PSTATES; i++) {
-            if (!msr(MSR_AMD_PSTATE0 + i, &v)) break;
+        /* D613: con CPB, los estados de boost van delante en la tabla y PStateStatus numera a partir
+         * del primero sin boost (el P0 de software): sin el desfase, el HP 745 G3 enseñaba los
+         * estados de boost (3000/2800/2500 MHz) como P0-P2. */
+        uint32_t hab = 0;
+        for (uint32_t i = 0; i < 8; i++) {
+            if (!msr(MSR_AMD_PSTATE0 + i, &v) || !(v >> 63)) break;
+            hab++;
+        }
+        uint32_t boost = sconv_amd_estados_boost(cpu.fam, cpu.x7d, hab, lim - 1);
+        for (uint32_t i = 0; i < lim && i < SENS_MAX_PSTATES && i + boost < 8; i++) {
+            if (!msr(MSR_AMD_PSTATE0 + boost + i, &v)) break;
             uint32_t khz = sconv_amd_pstate_khz(cpu.fam, v);
             if (!khz) break;
             s->pstate_khz[s->qtd_pstates++] = khz;
         }
+        if (boost && msr(MSR_AMD_PSTATE0, &v)) s->mult_turbo_x10 = sconv_amd_pstate_khz(cpu.fam, v) / 10000;
         if (s->qtd_pstates && msr(MSR_AMD_PSTATE_ST, &v)) {
             uint32_t p = (uint32_t)(v & 7);
             s->pstate = (int)p;
-            if (p < s->qtd_pstates && msr(MSR_AMD_PSTATE0 + p, &v)) {
+            if (p < s->qtd_pstates && msr(MSR_AMD_PSTATE0 + boost + p, &v)) {
                 s->mult_x10 = sconv_amd_pstate_khz(cpu.fam, v) / 10000;
                 s->vid_mv = sconv_amd_vid_mv(cpu.fam, v);
             }

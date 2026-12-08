@@ -81,6 +81,10 @@ typedef struct {
     /* Depuración en hardware real (opcional; NULL si no): «acel2d volcado paso N», la puesta en marcha de la
      * GART solo hasta el paso N (registros al log) y deshecha después. false + motivo si falla. */
     bool (*paso)(int n, char *motivo, int nm);
+    /* D618 (opcional; false en los demás): «retornar» acepta orígenes de la VRAM con direcciones del MC de 40 bits
+     * y sin las alineaciones del motor 2D de las Radeon R6xx (1 KB, paso múltiplo de 64): las comprueba el driver
+     * (GCN: la VRAM de Carrizo está en el MC f4:00000000). */
+    bool origem_mc40;
 } acel_volcado_t;
 
 /* Un acelerador. Las coordenadas son píxeles del framebuffer, con el mismo pitch
@@ -124,6 +128,7 @@ bool acel_prazo_esgotado(acel_prazo_t *p);
 /* Capa común */
 void        acel2d_iniciar(void);            /* tras video_iniciar: detecta, prueba y activa */
 bool        acel2d_ativo(void);
+bool        acel2d_modo_mixto(void);         /* D608: rellenos por la GPU, copias por la CPU (acel2d_ativo() = false) */
 /* D285: tarjeta de la pantalla y su acelerador, aunque el 2D esté en la CPU (false: ninguna de la tabla). */
 bool        acel2d_placa(pci_disp_t *d, int *geracao, const acel_driver_t **driver, acel_tela_t *t, bool *suspeito);
 const char *acel2d_nome(void);               /* "vmware", "intel", "radeon", "tdfx", "mach64", "s3"... o "cpu" */
@@ -188,6 +193,7 @@ extern const acel_driver_t acel_intel_exec;   /* D434: Gen9-Gen12 por execlists 
 extern const acel_driver_t acel_radeon;
 extern const acel_driver_t acel_r600;      /* R6xx/R7xx por el motor DMA (D223) */
 extern const acel_driver_t acel_gcn;       /* Radeon GCN 1.0 por el motor DMA (D360) */
+extern const acel_driver_t acel_gcn_sdma;  /* Radeon GCN 1.1-1.2 por el SDMA con su microcódigo (D608) */
 extern const acel_driver_t acel_nv;
 extern const acel_driver_t acel_tdfx;      /* 3dfx Banshee/Voodoo3/Voodoo4/5 (D305) */
 extern const acel_driver_t acel_mach64;   /* ATI Mach64/Rage (D308) */

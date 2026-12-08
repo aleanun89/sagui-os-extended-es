@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* ssh - cliente SSH (D317): entrar desde SaguiOS en otra máquina.
  *
- *   ssh [-p PUERTO] [-i CLAVE] [-l USUARIO] [-t|-T] [-n] [-q] [-o OPCIÓN] [usuario@]máquina [orden...]
+ *   ssh [-p PUERTO] [-i CLAVE] [-l USUARIO] [-t|-T] [-n] [-N] [-q] [-v] [-o OPCIÓN]
+ *       [-R [dir:]puerto:destino:puerto] [-L [dir:]puerto:destino:puerto] [usuario@]máquina [orden...]
  *
  * Sin orden, una sesión interactiva con terminal remoto (pty-req con el TERM y
  * el tamaño del Terminal; window-change cuando cambia). Con orden, la ejecuta
@@ -24,6 +25,15 @@
  *   - todo lo que llega del servidor se lee con límites, y los textos que se
  *     enseñan (motivos, avisos) se limpian de secuencias de control.
  *
+ * Redirecciones (D603, RFC 4254 sección 7): -R pide al servidor que escuche
+ * (tcpip-forward) y cada conexión que reciba llega como un canal
+ * forwarded-tcpip que aquí se une a un socket con el destino (normalmente
+ * 127.0.0.1:22, el sshd de esta máquina: así un portátil fuera de casa «llama
+ * a casa», ver /bin/tunel); -L escucha aquí (solo 127.0.0.1) y abre un canal
+ * direct-tcpip por cada conexión. Los datos se mueven en los dos sentidos con
+ * la ventana de cada canal y sin que una escritura espere (ssh_tunel.h, lo
+ * mismo que el sshd). -N: solo las redirecciones, sin sesión.
+ *
  * Teclas en la sesión interactiva: Ctrl+C y Ctrl+D van al otro lado;
  * «~.» al principio de una línea corta la conexión; «~?» la ayuda. */
 #include "sagui.h"
@@ -33,6 +43,7 @@
 #include "sshd_logica.h"
 #include "ssh_transporte.h"
 #include "ssh_cliente_logica.h"
+#include "ssh_tunel.h"
 
 #define VERSAO_SSH     "SSH-2.0-SaguiOS_ssh_1.0"
 #define PKT_MAX        35000u
@@ -47,6 +58,12 @@
 #define DIR_SSH        "/home/.ssh"
 #define KNOWN_HOSTS    DIR_SSH "/known_hosts"
 #define CHAVE_PADRAO   DIR_SSH "/id_ed25519"
+
+/* Redirecciones (D603) */
+#define MAX_TUNEIS     8                  /* canales de redirección a la vez (cada uno gasta 1-2 conexiones TCP del kernel) */
+#define MAX_REDIR      4                  /* -R y -L de cada clase */
+#define JANELA_TUNEL   (64u * 1024u)      /* ventana (y memoria) de cada túnel en el sentido servidor -> destino */
+#define TUNEL_CON_MS   3000u              /* plazo para conectar con el destino de un -R */
 
 /* Mensajes */
 #define M_DESCONECTAR   1
@@ -94,7 +111,8 @@
 #define ALG_COMP   "none"
 
 static const char *AYUDA =
-    "uso: ssh [-p PUERTO] [-i CLAVE] [-l USUARIO] [-t|-T] [-n] [-q] [-o OPCIÓN] [usuario@]máquina [orden...]\n"
+    "uso: ssh [-p PUERTO] [-i CLAVE] [-l USUARIO] [-t|-T] [-n] [-N] [-q] [-v] [-o OPCIÓN]\n"
+    "         [-R [dir:]puerto:destino:puerto] [-L [dir:]puerto:destino:puerto] [usuario@]máquina [orden...]\n"
     "Entra en otra máquina por SSH (D317). Sin orden, una sesión con terminal; con orden, la ejecuta\n"
     "y termina con su código de salida.\n"
     "  -p PUERTO   puerto del servidor (22)\n"
@@ -102,12 +120,23 @@ static const char *AYUDA =
     "  -l USUARIO  usuario remoto (o usuario@máquina; si no, el de esta cuenta)\n"
     "  -t / -T     pedir / no pedir terminal remoto\n"
     "  -n          no leer la entrada (para lanzarlo desde otro programa)\n"
+    "  -N          sin sesión ni orden: solo las redirecciones (-R, -L)\n"
     "  -q          sin avisos\n"
+    "  -v          anotar cada túnel abierto, rechazado y cerrado\n"
+    "  -R [dir:]puerto:destino:puerto   redirección remota: el servidor escucha en dir:puerto (127.0.0.1 si\n"
+    "              no se da) y cada conexión llega aquí a destino:puerto (p. ej. -R 2222:127.0.0.1:22)\n"
+    "  -L [dir:]puerto:destino:puerto   redirección local: se escucha aquí (solo 127.0.0.1) y cada\n"
+    "              conexión se abre en el servidor hacia destino:puerto\n"
+    "              (destino: localhost o una dirección IPv4; hasta 4 de cada y 8 túneles a la vez)\n"
     "  -o StrictHostKeyChecking=ask|accept-new|yes   qué hacer con una máquina desconocida\n"
     "  -o BatchMode=yes   no preguntar nada (ni contraseñas ni huellas)\n"
+    "  -o UserKnownHostsFile=ARCHIVO   otro archivo de máquinas conocidas\n"
+    "  -o ServerAliveInterval=S  -o ServerAliveCountMax=N   «¿sigues ahí?» cada S s sin noticias; corta tras N\n"
+    "  -o ExitOnForwardFailure=yes   terminar si el servidor rechaza una redirección\n"
     "Las máquinas conocidas están en " KNOWN_HOSTS ". Si la clave de una cambia, la conexión se\n"
     "rechaza: hay que borrar su línea a mano (o con ssh-keygen -R máquina) si el cambio es legítimo.\n"
-    "En la sesión: «~.» al principio de una línea corta la conexión; «~?» la ayuda.\n";
+    "En la sesión: «~.» al principio de una línea corta la conexión; «~?» la ayuda.\n"
+    "Llamar a casa (acceso remoto de pruebas): ver «tunel --ayuda».\n";
 
 /* ------------------------------------------------------------ estado */
 
@@ -134,6 +163,13 @@ static int   quer_pty = -1;              /* -1 = según haya orden y terminal */
 static bool  sem_entrada, quieto, lote;
 static int   politica = 0;               /* 0 ask, 1 accept-new, 2 yes (solo las conocidas) */
 static char  ordem[2048];
+static const char *known_hosts = KNOWN_HOSTS;
+static bool  so_redir;                   /* -N */
+static bool  detalhar;                   /* -v */
+static bool  sair_se_falhar;             /* ExitOnForwardFailure=yes */
+static unsigned vivo_intervalo, vivo_max = 3;   /* ServerAliveInterval (s) y ServerAliveCountMax */
+static const char *arq_estado;           /* --estado ARCHIVO (lo usa /bin/tunel) */
+static unsigned ultimo_rx, vivo_falhas;  /* tempo_ms() del último paquete; avisos sin respuesta */
 
 /* el terminal local; los datos del canal van por fd_ent y fd_sai (la entrada
  * y la salida, o los archivos de --entrada-de/--salida-a, que usa scp para que
@@ -283,6 +319,8 @@ static int pacote_tentar(const uint8_t **pl, unsigned *pn)
     if (r == SSH_PKT_RELLENO) desconectar(D_PROTOCOLO, "relleno de paquete no válido");
     rx_ini += total;
     seq_rx++;
+    ultimo_rx = tempo_ms();   /* cualquier cosa del servidor dice que sigue ahí */
+    vivo_falhas = 0;
     if (++pacotes_chave >= PACOTES_MAX) desconectar(D_KEX, "demasiados paquetes con las mismas claves");
     return 1;
 }
@@ -349,7 +387,7 @@ static void verificar_maquina(const uint8_t pub[32])
     ssh_huella(pub, huella, sizeof huella);
     ssh_kh_t v;
     ssh_kh_iniciar(&v);
-    int fd = abrir(KNOWN_HOSTS, ABRIR_LER);
+    int fd = abrir(known_hosts, ABRIR_LER);
     if (fd >= 0) {
         static leitor_linhas_t l;
         static char linha[2048];
@@ -362,7 +400,7 @@ static void verificar_maquina(const uint8_t pub[32])
         escrever_texto(ERROS, "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n"
                               "@  ATENCIÓN: LA CLAVE DE ESTA MÁQUINA ESTÁ REVOCADA         @\n"
                               "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n");
-        imprimir_em(ERROS, "La clave ED25519 de %s (%s) está marcada como @revoked en %s.\n", nome, huella, KNOWN_HOSTS);
+        imprimir_em(ERROS, "La clave ED25519 de %s (%s) está marcada como @revoked en %s.\n", nome, huella, known_hosts);
         desconectar(D_HOST_CHAVE, "clave del servidor revocada");
     }
     if (v.estado == SSH_KH_MUDOU) {
@@ -374,7 +412,7 @@ static void verificar_maquina(const uint8_t pub[32])
         imprimir_em(ERROS, "Alguien podría estar haciéndose pasar por %s (un ataque de intermediario),\n"
                            "o puede que la máquina haya cambiado de clave (reinstalada, otra máquina con su IP).\n", nome);
         imprimir_em(ERROS, "La huella de la clave ED25519 que presenta ahora es:\n  %s\n", huella);
-        imprimir_em(ERROS, "La clave guardada está en %s, línea %d.\n", KNOWN_HOSTS, v.linha_mudou);
+        imprimir_em(ERROS, "La clave guardada está en %s, línea %d.\n", known_hosts, v.linha_mudou);
         imprimir_em(ERROS, "La conexión se rechaza. Si el cambio es legítimo, borra esa línea a mano\n"
                            "(o con «ssh-keygen -R %s») y vuelve a conectar.\n", nome);
         desconectar(D_HOST_CHAVE, "la clave del servidor no es la guardada");
@@ -382,21 +420,21 @@ static void verificar_maquina(const uint8_t pub[32])
     /* desconocida */
     if (politica == 2) {
         imprimir_em(ERROS, "ssh: la máquina %s no está en %s (StrictHostKeyChecking=yes); su huella ED25519 es %s\n",
-                    nome, KNOWN_HOSTS, huella);
+                    nome, known_hosts, huella);
         desconectar(D_HOST_CHAVE, "máquina desconocida");
     }
     if (politica == 0) {
         if (lote || !term_local) {
             imprimir_em(ERROS, "ssh: la máquina %s no está en %s y no se puede preguntar (sin terminal);\n"
                                "     su huella ED25519 es %s. Conecta una vez a mano para aceptarla.\n",
-                        nome, KNOWN_HOSTS, huella);
+                        nome, known_hosts, huella);
             desconectar(D_HOST_CHAVE, "máquina desconocida");
         }
         imprimir_em(ERROS, "No se puede comprobar la identidad de la máquina «%s».\n"
                            "La huella de su clave ED25519 es %s.\n", nome, huella);
         if (v.outro_tipo)
             imprimir_em(ERROS, "Aviso: %s tiene guardada una clave de otro tipo (RSA, ECDSA...), que este cliente no usa.\n",
-                        KNOWN_HOSTS);
+                        known_hosts);
         char r[16];
         for (;;) {
             int n = pergunta("¿Seguro que quieres conectar? (sí/no): ", r, sizeof r);
@@ -415,8 +453,8 @@ static void verificar_maquina(const uint8_t pub[32])
     formatar_texto(linha, sizeof linha, "%s %s\n", nome, pubtxt);
     bool salto = false;
     info_arquivo_t ia;
-    if (info_arquivo(KNOWN_HOSTS, &ia) == 0 && ia.tamanho > 0) {
-        fd = abrir(KNOWN_HOSTS, ABRIR_LER);
+    if (info_arquivo(known_hosts, &ia) == 0 && ia.tamanho > 0) {
+        fd = abrir(known_hosts, ABRIR_LER);
         if (fd >= 0) {
             char c = '\n';
             posicionar(fd, (int)ia.tamanho - 1, POS_INICIO);
@@ -425,10 +463,10 @@ static void verificar_maquina(const uint8_t pub[32])
             salto = c != '\n';
         }
     }
-    fd = abrir(KNOWN_HOSTS, ABRIR_ESCREVER | ABRIR_CRIAR | ABRIR_ACRESCENTAR);
+    fd = abrir(known_hosts, ABRIR_ESCREVER | ABRIR_CRIAR | ABRIR_ACRESCENTAR);
     if (fd < 0 || (salto && escrever_tudo(fd, "\n", 1) != 1) || escrever_tudo(fd, linha, (unsigned)tam_texto(linha)) < 0) {
         if (fd >= 0) fechar(fd);
-        aviso("no se pudo guardar la máquina en %s: se volverá a preguntar", KNOWN_HOSTS);
+        aviso("no se pudo guardar la máquina en %s: se volverá a preguntar", known_hosts);
         return;
     }
     sincronizar(fd);
@@ -854,6 +892,9 @@ static void canal_pedido(const char *tipo, bool resposta)
 
 /* Mientras se espera una respuesta: atiende lo que no es esa respuesta. */
 static void despachar(const uint8_t *pl, unsigned pn);
+static bool canal_de_tunel(const uint8_t *pl, unsigned pn);
+static bool tuneis_tique(void);
+static int  tuneis_abertos(void);
 
 static bool esperar_resposta_canal(void)
 {
@@ -861,6 +902,7 @@ static bool esperar_resposta_canal(void)
         const uint8_t *pl;
         unsigned pn;
         unsigned t = proximo(&pl, &pn, 60000);
+        if (canal_de_tunel(pl, pn)) { despachar(pl, pn); continue; }
         if (t == M_CANAL_OK || t == M_CANAL_FALHA) {
             ssh_leitor_t l;
             sl_iniciar(&l, pl + 1, pn - 1);
@@ -906,7 +948,10 @@ static void abrir_canal(void)
             texto_limpo(s, l.erro ? 0 : n, b, sizeof b, false);
             fatal("el servidor no abrió la sesión (%u): %s", (unsigned)cod, b);
         }
-        if (t == M_GLOBAL) { despachar(pl, pn); continue; }
+        if (t == M_GLOBAL || t == M_GLOBAL_OK || t == M_GLOBAL_FALHA || t == M_CANAL_ABRIR || canal_de_tunel(pl, pn)) {
+            despachar(pl, pn);
+            continue;
+        }
         desconectar(D_PROTOCOLO, "mensaje inesperado al abrir la sesión");
     }
 }
@@ -963,14 +1008,547 @@ static void mostrar(int fd, ssh_utf8_t *u, const uint8_t *d, unsigned n)
     }
 }
 
+/* ------------------------------------------------------------ redirecciones: ssh -R y ssh -L (RFC 4254, 7; D603) */
+
+/* Un túnel: un canal forwarded-tcpip (-R) o direct-tcpip (-L) unido a un
+ * socket TCP de esta máquina. Su número de canal local es su índice + 1 (el 0
+ * es el de la sesión). */
+typedef struct {
+    bool     usado, aberto;           /* aberto: el otro lado confirmó el canal (los -L esperan la confirmación) */
+    bool     eof_remoto, eof_entregue, out_fim, sk_morto, fechar_enviado;
+    bool     fecho_remoto;            /* el servidor ya cerró el canal: se cierra al vaciar lo que falta por entregar */
+    uint32_t remoto, jan_remota, max_remoto, jan_local, consumido;
+    int      fd;
+    uint32_t ip;                      /* el otro extremo del socket, para ssh_sk_livre */
+    unsigned porta, porta_local;
+    uint8_t *ent;                     /* lo que mandó el servidor y aún no ha cabido en el socket */
+    unsigned ent_ini, ent_n;
+    unsigned ida, volta;              /* bytes servidor -> socket y socket -> servidor */
+    char     rotulo[64];
+} tunel_t;
+
+static tunel_t  tuneis[MAX_TUNEIS];
+static ssh_redir_t redir_r[MAX_REDIR], redir_l[MAX_REDIR];
+static int      n_redir_r, n_redir_l;
+static bool     r_aceita[MAX_REDIR];
+static unsigned r_porta[MAX_REDIR];   /* el puerto en el servidor (el pedido, o el que asignó si se pidió 0) */
+static int      l_escuta[MAX_REDIR] = { -1, -1, -1, -1 };
+static int      globais_pendentes;    /* «keepalive» sin contestar */
+static unsigned ultimo_vivo;
+static int      tuneis_publicados = -1;
+
+static void detalhe(const char *fmt, ...)
+{
+    if (!detalhar || quieto) return;
+    char t[300];
+    va_list ap;
+    va_start(ap, fmt);
+    formatar_lista(t, sizeof t, fmt, ap);
+    va_end(ap);
+    aviso("%s", t);
+}
+
+static int tuneis_abertos(void)
+{
+    int n = 0;
+    for (int i = 0; i < MAX_TUNEIS; i++) n += tuneis[i].usado;
+    return n;
+}
+
+/* El estado para /bin/tunel y Configuración (--estado ARCHIVO): «clave=valor»,
+ * escrito con otro nombre y renombrado (quien lee nunca ve uno a medias). */
+static void publicar_estado(void)
+{
+    if (!arq_estado) return;
+    int n = tuneis_abertos();
+    if (n == tuneis_publicados) return;
+    tuneis_publicados = n;
+    static char t[1024], tmp[160];
+    unsigned k = (unsigned)formatar_texto(t, sizeof t, "estado=conectado\nservidor=%s:%d\ndesde=%u\ncanales=%d\nredirecciones=",
+                                          host, porta, (unsigned)tempo_ms(), n);
+    for (int i = 0; i < n_redir_r && k < sizeof t - 100; i++)
+        if (r_aceita[i])
+            k += (unsigned)formatar_texto(t + k, sizeof t - k, "%s-R %s:%u:%s:%u", k && t[k - 1] != '=' ? " " : "",
+                                          redir_r[i].escuta, r_porta[i], redir_r[i].destino, redir_r[i].porta_destino);
+    for (int i = 0; i < n_redir_l && k < sizeof t - 100; i++)
+        if (l_escuta[i] >= 0)
+            k += (unsigned)formatar_texto(t + k, sizeof t - k, "%s-L 127.0.0.1:%u:%s:%u", k && t[k - 1] != '=' ? " " : "",
+                                          redir_l[i].porta_escuta, redir_l[i].destino, redir_l[i].porta_destino);
+    if (k < sizeof t - 1) t[k++] = '\n';
+    formatar_texto(tmp, sizeof tmp, "%s.tmp", arq_estado);
+    int fd = abrir(tmp, ABRIR_ESCREVER | ABRIR_CRIAR | ABRIR_TRUNCAR);
+    if (fd < 0) return;
+    escrever_tudo(fd, t, k);
+    fechar(fd);
+    apagar(arq_estado);
+    renomear(tmp, arq_estado);
+}
+
+static tunel_t *tunel_novo(void)
+{
+    for (int i = 0; i < MAX_TUNEIS; i++) {
+        tunel_t *t = &tuneis[i];
+        if (t->usado) continue;
+        uint8_t *ent = t->ent;
+        if (!ent) ent = aloca(JANELA_TUNEL);
+        if (!ent) return NULL;
+        memset(t, 0, sizeof *t);
+        t->ent = ent;
+        t->fd = -1;
+        t->usado = true;
+        t->jan_local = JANELA_TUNEL;
+        return t;
+    }
+    return NULL;
+}
+
+static uint32_t tunel_id(const tunel_t *t) { return (uint32_t)(t - tuneis) + 1; }
+
+static void tunel_soltar(tunel_t *t)
+{
+    if (t->fd >= 0) { fechar(t->fd); t->fd = -1; }
+    t->usado = false;
+    publicar_estado();
+}
+
+/* Se cierra por nuestro lado: CLOSE y el socket fuera; el sitio se libera al
+ * llegar el CLOSE del servidor. */
+static void tunel_fechar(tunel_t *t)
+{
+    if (t->fd >= 0) { fechar(t->fd); t->fd = -1; }
+    if (!t->fechar_enviado) {
+        m_iniciar(M_CANAL_FECHAR);
+        se_u32(&m, t->remoto);
+        m_enviar();
+        t->fechar_enviado = true;
+        detalhe("túnel %s cerrado (%u bytes de ida, %u de vuelta)", t->rotulo, t->ida, t->volta);
+    }
+}
+
+static void tunel_consumiu(tunel_t *t, unsigned n)
+{
+    t->ent_ini += n;
+    t->ent_n -= n;
+    if (!t->ent_n) t->ent_ini = 0;
+    t->consumido += n;
+    if (t->consumido >= JANELA_TUNEL / 4 && !t->fechar_enviado) {
+        m_iniciar(M_CANAL_JANELA);
+        se_u32(&m, t->remoto);
+        se_u32(&m, t->consumido);
+        m_enviar();
+        t->jan_local += t->consumido;
+        t->consumido = 0;
+    }
+}
+
+static void recusar_canal(uint32_t remoto_, uint32_t codigo, const char *motivo)
+{
+    m_iniciar(M_CANAL_RECUSA);
+    se_u32(&m, remoto_);
+    se_u32(&m, codigo);
+    se_cstr(&m, motivo);
+    se_cstr(&m, "es");
+    m_enviar();
+}
+
+/* SSH_MSG_CHANNEL_OPEN del servidor: solo forwarded-tcpip de un -R que se
+ * pidió (y aceptó); el destino es el de esa redirección, nunca uno que diga el
+ * servidor. */
+static void tunel_abertura(const uint8_t *pl, unsigned pn)
+{
+    ssh_leitor_t l;
+    unsigned nt, na, no;
+    sl_iniciar(&l, pl + 1, pn - 1);
+    const uint8_t *tipo = sl_texto(&l, &nt);
+    uint32_t rem = sl_u32(&l), jan = sl_u32(&l), maxp = sl_u32(&l);
+    if (l.erro) desconectar(D_PROTOCOLO, "apertura de canal mal formada");
+    if (!sl_igual(tipo, nt, "forwarded-tcpip")) {
+        recusar_canal(rem, 3, "este cliente solo admite forwarded-tcpip (ssh -R)");   /* UNKNOWN_CHANNEL_TYPE */
+        detalhe("canal de un tipo no admitido rechazado");
+        return;
+    }
+    const uint8_t *a = sl_texto(&l, &na);
+    uint32_t pa = sl_u32(&l);
+    const uint8_t *o = sl_texto(&l, &no);
+    uint32_t po = sl_u32(&l);
+    if (l.erro) desconectar(D_PROTOCOLO, "apertura de canal mal formada");
+    char orig[48];
+    texto_limpo(o, no < 40 ? no : 40, orig, sizeof orig, false);
+    (void)a;
+    (void)na;
+    int k = -1;
+    for (int i = 0; i < n_redir_r; i++)
+        if (r_aceita[i] && r_porta[i] == pa) { k = i; break; }
+    if (k < 0) {
+        recusar_canal(rem, 1, "no se pidió esa redirección");   /* ADMINISTRATIVELY_PROHIBITED */
+        if (!quieto) aviso("el servidor abrió un canal para el puerto %u, que no se pidió: rechazado", (unsigned)pa);
+        return;
+    }
+    if (maxp < 64) { recusar_canal(rem, 1, "paquetes demasiado pequeños"); return; }
+    tunel_t *t = tunel_novo();
+    if (!t) {
+        recusar_canal(rem, 4, "demasiados túneles a la vez");   /* RESOURCE_SHORTAGE */
+        if (!quieto) aviso("conexión por -R %u desde %s:%u rechazada: ya hay %d túneles (el máximo)", (unsigned)pa, orig,
+                           (unsigned)po, MAX_TUNEIS);
+        return;
+    }
+    const ssh_redir_t *r = &redir_r[k];
+    char ipt[16];
+    formatar_texto(t->rotulo, sizeof t->rotulo, "-R %u -> %s:%u", (unsigned)pa, ip_para_texto(r->ip_destino, ipt), r->porta_destino);
+    int fd = criar_socket(SOCK_TCP);
+    int e = fd;
+    if (fd >= 0) {
+        tempo_limite(fd, TUNEL_CON_MS);
+        e = conectar(fd, r->ip_destino, (int)r->porta_destino);
+    }
+    if (e < 0) {
+        if (fd >= 0) fechar(fd);
+        char mot[96];
+        formatar_texto(mot, sizeof mot, "no se pudo conectar con %s:%u: %s", ipt, r->porta_destino, nome_erro(e));
+        recusar_canal(rem, 2, mot);   /* CONNECT_FAILED */
+        if (!quieto) aviso("túnel %s (desde %s:%u): %s", t->rotulo, orig, (unsigned)po, mot);
+        t->usado = false;
+        return;
+    }
+    tempo_limite(fd, 20);   /* solo se lee con datos esperando y se escribe con sitio: por si acaso, nada espera más */
+    enderecos_socket_t en;
+    memset(&en, 0, sizeof en);
+    opcao_socket(fd, OPC_ENDERECOS, (unsigned)&en);
+    t->fd = fd;
+    t->ip = r->ip_destino;
+    t->porta = r->porta_destino;
+    t->porta_local = en.porta_local;
+    t->remoto = rem;
+    t->jan_remota = jan;
+    t->max_remoto = maxp > DADOS_MAX ? DADOS_MAX : maxp;
+    t->aberto = true;
+    m_iniciar(M_CANAL_ABERTO);
+    se_u32(&m, rem);
+    se_u32(&m, tunel_id(t));
+    se_u32(&m, JANELA_TUNEL);
+    se_u32(&m, DADOS_MAX);
+    m_enviar();
+    detalhe("túnel %s abierto (desde %s:%u)", t->rotulo, orig, (unsigned)po);
+    publicar_estado();
+}
+
+/* ¿Es un mensaje de canal (91-100) para uno de los túneles? */
+static bool canal_de_tunel(const uint8_t *pl, unsigned pn)
+{
+    if (pn < 5 || pl[0] < M_CANAL_ABERTO || pl[0] > M_CANAL_FALHA) return false;
+    uint32_t id = (uint32_t)pl[1] << 24 | (uint32_t)pl[2] << 16 | (uint32_t)pl[3] << 8 | pl[4];
+    return id != 0;
+}
+
+static void tunel_mensagem(const uint8_t *pl, unsigned pn)
+{
+    ssh_leitor_t l;
+    unsigned tipo = pl[0];
+    sl_iniciar(&l, pl + 1, pn - 1);
+    uint32_t id = sl_u32(&l);
+    if (id < 1 || id > MAX_TUNEIS || !tuneis[id - 1].usado) desconectar(D_PROTOCOLO, "mensaje para un canal desconocido");
+    tunel_t *t = &tuneis[id - 1];
+    if (!t->aberto && tipo != M_CANAL_ABERTO && tipo != M_CANAL_RECUSA) desconectar(D_PROTOCOLO, "mensaje para un canal sin abrir");
+    switch (tipo) {
+    case M_CANAL_ABERTO: {
+        uint32_t rem = sl_u32(&l), jan = sl_u32(&l), maxp = sl_u32(&l);
+        if (l.erro || t->aberto) desconectar(D_PROTOCOLO, "confirmación de canal no válida");
+        if (maxp < 64) { t->remoto = rem; t->aberto = true; tunel_fechar(t); return; }
+        t->remoto = rem;
+        t->jan_remota = jan;
+        t->max_remoto = maxp > DADOS_MAX ? DADOS_MAX : maxp;
+        t->aberto = true;
+        detalhe("túnel %s abierto", t->rotulo);
+        return;
+    }
+    case M_CANAL_RECUSA: {
+        uint32_t cod = sl_u32(&l);
+        unsigned n;
+        const uint8_t *s = sl_texto(&l, &n);
+        if (t->aberto) desconectar(D_PROTOCOLO, "rechazo de un canal ya abierto");
+        char b[160];
+        texto_limpo(s, l.erro ? 0 : n, b, sizeof b, false);
+        if (!quieto) aviso("el servidor rechazó el túnel %s (%u): %s", t->rotulo, (unsigned)cod, b[0] ? b : "sin motivo");
+        tunel_soltar(t);
+        return;
+    }
+    case M_CANAL_JANELA: {
+        uint32_t mais = sl_u32(&l);
+        if (l.erro || mais > 0xFFFFFFFFu - t->jan_remota) desconectar(D_PROTOCOLO, "ajuste de ventana no válido");
+        t->jan_remota += mais;
+        return;
+    }
+    case M_CANAL_DADOS:
+    case M_CANAL_EXTRA: {
+        if (tipo == M_CANAL_EXTRA) sl_u32(&l);
+        unsigned n;
+        const uint8_t *d = sl_texto(&l, &n);
+        if (l.erro) desconectar(D_PROTOCOLO, "datos de canal mal formados");
+        if (n > t->jan_local || n > DADOS_MAX) desconectar(D_PROTOCOLO, "datos de canal fuera de la ventana");
+        t->jan_local -= n;
+        if (tipo == M_CANAL_EXTRA || t->fd < 0 || t->sk_morto || t->eof_remoto) {   /* no hay a quién dárselo */
+            t->consumido += n;
+            if (t->consumido >= JANELA_TUNEL / 4 && !t->fechar_enviado) tunel_consumiu(t, 0);
+            return;
+        }
+        if (t->ent_ini + t->ent_n + n > JANELA_TUNEL) {
+            memmove(t->ent, t->ent + t->ent_ini, t->ent_n);
+            t->ent_ini = 0;
+        }
+        memcpy(t->ent + t->ent_ini + t->ent_n, d, n);   /* cabe: ent_n + jan_local <= JANELA_TUNEL siempre */
+        t->ent_n += n;
+        return;
+    }
+    case M_CANAL_EOF:
+        t->eof_remoto = true;
+        return;
+    case M_CANAL_FECHAR:
+        /* sshd manda EOF y CLOSE seguidos: lo que aún no ha cabido en el socket se entrega antes de cerrar */
+        if (t->ent_n && t->fd >= 0 && !t->sk_morto) { t->eof_remoto = true; t->fecho_remoto = true; return; }
+        tunel_fechar(t);
+        tunel_soltar(t);
+        return;
+    case M_CANAL_PEDIDO: {
+        unsigned n;
+        sl_texto(&l, &n);
+        bool resp = sl_u8(&l) != 0;
+        if (l.erro) desconectar(D_PROTOCOLO, "petición de canal mal formada");
+        if (resp) { m_iniciar(M_CANAL_FALHA); se_u32(&m, t->remoto); m_enviar(); }
+        return;
+    }
+    default:   /* CHANNEL_SUCCESS / FAILURE: nunca se piden */
+        return;
+    }
+}
+
+/* Mueve los datos de un túnel en los dos sentidos (como bombear_tunel del
+ * sshd, D253). true = hizo algo. */
+static bool tunel_bombear(tunel_t *t)
+{
+    static uint8_t bruto[DADOS_MAX];
+    bool fez = false;
+    if (!t->aberto || t->fechar_enviado) return false;
+    /* del servidor al socket, solo lo que cabe en su cola; el EOF es el fin de envío (FIN) */
+    if (t->ent_n) {
+        unsigned k = t->sk_morto ? t->ent_n : ssh_sk_livre(t->ip, t->porta, t->porta_local);
+        if (k > t->ent_n) k = t->ent_n;
+        if (k && !t->sk_morto) {
+            int r = escrever(t->fd, t->ent + t->ent_ini, k);
+            if (r > 0) { t->ida += (unsigned)r; tunel_consumiu(t, (unsigned)r); fez = true; }
+            else if (r != ERRO_TEMPO && r != 0) { t->sk_morto = true; tunel_consumiu(t, t->ent_n); fez = true; }
+        } else if (k) { tunel_consumiu(t, t->ent_n); fez = true; }
+    }
+    if (t->fecho_remoto && (!t->ent_n || t->sk_morto)) {
+        tunel_fechar(t);
+        tunel_soltar(t);
+        return true;
+    }
+    if (t->eof_remoto && !t->ent_n && !t->eof_entregue) {
+        t->eof_entregue = true;
+        if (!t->sk_morto) opcao_socket(t->fd, OPC_FECHAR_ENVIO, 0);
+        fez = true;
+    }
+    /* del socket al servidor, solo lo que quepa en su ventana */
+    if (!t->out_fim) {
+        int d = disponivel(t->fd);
+        if (d > 0) {
+            unsigned cabe = t->jan_remota;
+            if (cabe > t->max_remoto) cabe = t->max_remoto;
+            if (cabe > sizeof bruto) cabe = sizeof bruto;
+            if (cabe) {
+                int n = ler(t->fd, bruto, (unsigned)d < cabe ? (unsigned)d : cabe);
+                if (n > 0) {
+                    m_iniciar(M_CANAL_DADOS);
+                    se_u32(&m, t->remoto);
+                    se_texto(&m, bruto, (unsigned)n);
+                    m_enviar();
+                    t->jan_remota -= (unsigned)n;
+                    t->volta += (unsigned)n;
+                    fez = true;
+                } else if (n != ERRO_TEMPO) d = -1;
+            }
+        }
+        if (d < 0) {   /* el destino cerró su envío (FIN) o cortó */
+            t->out_fim = true;
+            if (opcao_socket(t->fd, OPC_ESTADO, 0) == CON_FECHADA) t->sk_morto = true;
+            m_iniciar(M_CANAL_EOF);
+            se_u32(&m, t->remoto);
+            m_enviar();
+            fez = true;
+        }
+    }
+    if (t->sk_morto && !t->out_fim) { t->out_fim = true; fez = true; }
+    if (t->out_fim && (t->eof_entregue || t->sk_morto)) { tunel_fechar(t); fez = true; }
+    return fez;
+}
+
+/* Una conexión a un puerto de -L: canal direct-tcpip hacia su destino. Solo
+ * desde esta máquina (el kernel escucha en todas las direcciones). */
+static bool aceitar_local(int k)
+{
+    int fd = l_escuta[k];
+    if (fd < 0 || disponivel(fd) <= 0) return false;
+    endereco_rede_t de;
+    int s = aceitar_conexao(fd, &de);
+    if (s < 0) return false;
+    char ipt[16];
+    ip_para_texto(de.ip, ipt);
+    if ((de.ip >> 24) != 127) {
+        fechar(s);
+        if (!quieto) aviso("-L %u: conexión desde %s rechazada (solo se admiten las de esta máquina)", redir_l[k].porta_escuta, ipt);
+        return true;
+    }
+    tunel_t *t = tunel_novo();
+    if (!t) {
+        fechar(s);
+        if (!quieto) aviso("-L %u: conexión rechazada: ya hay %d túneles (el máximo)", redir_l[k].porta_escuta, MAX_TUNEIS);
+        return true;
+    }
+    tempo_limite(s, 20);
+    const ssh_redir_t *r = &redir_l[k];
+    t->fd = s;
+    t->ip = de.ip;
+    t->porta = de.porta;
+    t->porta_local = r->porta_escuta;
+    formatar_texto(t->rotulo, sizeof t->rotulo, "-L %u -> %s:%u", r->porta_escuta, r->destino, r->porta_destino);
+    m_iniciar(M_CANAL_ABRIR);
+    se_cstr(&m, "direct-tcpip");
+    se_u32(&m, tunel_id(t));
+    se_u32(&m, JANELA_TUNEL);
+    se_u32(&m, DADOS_MAX);
+    se_cstr(&m, r->destino);
+    se_u32(&m, r->porta_destino);
+    se_cstr(&m, ipt);
+    se_u32(&m, de.porta);
+    m_enviar();
+    publicar_estado();
+    return true;
+}
+
+/* «¿Sigues ahí?» (ServerAliveInterval): tras S s sin nada del servidor, una
+ * petición global que exige respuesta; tras ServerAliveCountMax sin noticias,
+ * se corta (así /bin/tunel vuelve a llamar). */
+static void vivo_tique(void)
+{
+    if (!vivo_intervalo) return;
+    unsigned ahora = tempo_ms(), p = vivo_intervalo * 1000u;
+    if ((int)(ahora - ultimo_rx) < (int)p || (int)(ahora - ultimo_vivo) < (int)p) return;
+    if (vivo_falhas >= vivo_max) fatal("el servidor no responde (%u avisos sin respuesta): conexión cortada", vivo_falhas);
+    m_iniciar(M_GLOBAL);
+    se_cstr(&m, "keepalive@openssh.com");
+    se_u8(&m, 1);
+    m_enviar();
+    globais_pendentes++;
+    vivo_falhas++;
+    ultimo_vivo = ahora;
+}
+
+/* Lo que hay que hacer con los túneles en cada vuelta del bucle. true = algo. */
+static bool tuneis_tique(void)
+{
+    bool fez = false;
+    for (int i = 0; i < MAX_TUNEIS; i++)
+        if (tuneis[i].usado) fez |= tunel_bombear(&tuneis[i]);
+    for (int k = 0; k < n_redir_l; k++) fez |= aceitar_local(k);
+    vivo_tique();
+    return fez;
+}
+
+/* Después de autenticar: las escuchas de -L y las peticiones tcpip-forward de
+ * -R, con su respuesta (en orden, RFC 4254 4). */
+static void redirecoes_iniciar(void)
+{
+    int ok = 0;
+    for (int k = 0; k < n_redir_l; k++) {
+        ssh_redir_t *r = &redir_l[k];
+        int fd = criar_socket(SOCK_TCP);
+        int e = fd < 0 ? fd : escutar(fd, (int)r->porta_escuta, 4);
+        if (e < 0) {
+            if (fd >= 0) fechar(fd);
+            if (sair_se_falhar) fatal("-L %u: no se puede escuchar en ese puerto: %s", r->porta_escuta, nome_erro(e));
+            if (!quieto) aviso("-L %u: no se puede escuchar en ese puerto: %s", r->porta_escuta, nome_erro(e));
+            continue;
+        }
+        l_escuta[k] = fd;
+        ok++;
+        detalhe("escuchando en 127.0.0.1:%u para %s:%u", r->porta_escuta, r->destino, r->porta_destino);
+    }
+    for (int k = 0; k < n_redir_r; k++) {
+        ssh_redir_t *r = &redir_r[k];
+        m_iniciar(M_GLOBAL);
+        se_cstr(&m, "tcpip-forward");
+        se_u8(&m, 1);
+        se_cstr(&m, r->escuta);
+        se_u32(&m, r->porta_escuta);
+        m_enviar();
+    }
+    for (int k = 0; k < n_redir_r;) {
+        const uint8_t *pl;
+        unsigned pn;
+        unsigned t = proximo(&pl, &pn, 60000);
+        if (t != M_GLOBAL_OK && t != M_GLOBAL_FALHA) { despachar(pl, pn); continue; }
+        ssh_redir_t *r = &redir_r[k];
+        if (t == M_GLOBAL_OK) {
+            r_aceita[k] = true;
+            r_porta[k] = r->porta_escuta;
+            if (!r->porta_escuta) {   /* se pidió el 0: la respuesta trae el puerto (RFC 4254, 7.1) */
+                ssh_leitor_t l;
+                sl_iniciar(&l, pl + 1, pn - 1);
+                uint32_t p = sl_u32(&l);
+                if (l.erro || !p || p > 65535) desconectar(D_PROTOCOLO, "respuesta de tcpip-forward sin puerto");
+                r_porta[k] = p;
+                if (!quieto) aviso("puerto asignado en el servidor para -R: %u", (unsigned)p);
+            }
+            ok++;
+            detalhe("redirección remota %s:%u -> %s:%u aceptada por el servidor", r->escuta, r_porta[k], r->destino, r->porta_destino);
+        } else {
+            if (sair_se_falhar || (so_redir && n_redir_r == 1 && !n_redir_l))
+                fatal("el servidor rechazó la redirección remota %s:%u (puerto no permitido para esta cuenta, o ya ocupado)",
+                      r->escuta, r->porta_escuta);
+            if (!quieto) aviso("el servidor rechazó la redirección remota %s:%u (puerto no permitido para esta cuenta, o ya ocupado)",
+                               r->escuta, r->porta_escuta);
+        }
+        k++;
+    }
+    if (so_redir && !ok) fatal("ninguna redirección en marcha: nada que hacer");
+    tuneis_publicados = -1;
+    publicar_estado();
+}
+
+/* ssh -N: solo las redirecciones, hasta que se corte la conexión. */
+static void so_redirecoes(void)
+{
+    unsigned visto = (unsigned)esperar_rede(0, 0);
+    for (;;) {
+        bool fez = false;
+        for (int k = 0; k < 16; k++) {
+            const uint8_t *pl;
+            unsigned pn;
+            if (pacote_tentar(&pl, &pn)) { despachar(pl, pn); fez = true; continue; }
+            int e = rx_encher(0);
+            if (e < 0) fatal("el servidor cerró la conexión");
+            if (e == 0) break;
+            fez = true;
+        }
+        fez |= tuneis_tique();
+        if (!fez) visto = (unsigned)esperar_rede(visto, tuneis_abertos() ? 20 : 200);
+    }
+}
+
 static void despachar(const uint8_t *pl, unsigned pn)
 {
     ssh_leitor_t l;
     unsigned tipo = pl[0];
     sl_iniciar(&l, pl + 1, pn - 1);
+    if (canal_de_tunel(pl, pn)) { tunel_mensagem(pl, pn); return; }   /* D603: los canales 1.. son los túneles */
     switch (tipo) {
     case M_IGNORAR: case M_DEPURAR: case M_NAO_IMPLEM: case M_EXT_INFO:
-    case M_GLOBAL_OK: case M_GLOBAL_FALHA:
+        return;
+    case M_GLOBAL_OK: case M_GLOBAL_FALHA:   /* respuestas a los «¿sigues ahí?» */
+        if (globais_pendentes > 0) globais_pendentes--;
+        return;
+    case M_CANAL_ABRIR:                      /* forwarded-tcpip de un -R (y nada más) */
+        tunel_abertura(pl, pn);
         return;
     case M_DESCONECTAR:
         desconectado(pl, pn);
@@ -1227,7 +1805,8 @@ static void sessao(void)
             }
         }
         if (com_pty && tamanho_terminal && (int)(tempo_ms() - ultima_pergunta_tam) >= 1000) pedir_tamanho();
-        if (!fez) visto = (unsigned)esperar_rede(visto, (!eof_local) ? 20 : 500);
+        if (!fechado) fez |= tuneis_tique();   /* D603: -R y -L en la misma conexión */
+        if (!fez) visto = (unsigned)esperar_rede(visto, (!eof_local || tuneis_abertos()) ? 20 : 500);
     }
     /* una pregunta de tamaño sin contestar: su respuesta no debe llegar al shell local */
     if (pergunta_pendente) {
@@ -1306,6 +1885,10 @@ static void opcao_o(const char *o)
     else if (compara_texto(k, "Port") == 0) porta = texto_para_int(v);
     else if (compara_texto(k, "User") == 0) usuario = v;
     else if (compara_texto(k, "IdentityFile") == 0) arq_chave = v;
+    else if (compara_texto(k, "UserKnownHostsFile") == 0) known_hosts = v;
+    else if (compara_texto(k, "ServerAliveInterval") == 0) vivo_intervalo = texto_para_int(v) > 0 ? (unsigned)texto_para_int(v) : 0;
+    else if (compara_texto(k, "ServerAliveCountMax") == 0) vivo_max = texto_para_int(v) > 0 ? (unsigned)texto_para_int(v) : 1;
+    else if (compara_texto(k, "ExitOnForwardFailure") == 0) sair_se_falhar = compara_texto(v, "yes") == 0;
     else {
         imprimir_em(ERROS, "ssh: opción -o %s no admitida\n", k);
         sair(SAIR_ERRO);
@@ -1334,10 +1917,29 @@ int principal(int argc, char **argv)
             continue;
         }
         /* opciones con valor, juntas («-p2222») o separadas */
+        if (compara_texto(a, "--estado") == 0 && i + 1 < argc) { arq_estado = argv[++i]; continue; }
         char op = a[1];
-        if (op == 'p' || op == 'i' || op == 'l' || op == 'o') {
+        if (op == 'p' || op == 'i' || op == 'l' || op == 'o' || op == 'R' || op == 'L') {
             const char *v = a[2] ? a + 2 : (i + 1 < argc ? argv[++i] : NULL);
             if (!v) uso();
+            if (op == 'R' || op == 'L') {
+                bool rr = op == 'R';
+                int *n = rr ? &n_redir_r : &n_redir_l;
+                ssh_redir_t *r = rr ? &redir_r[*n] : &redir_l[*n];
+                if (*n >= MAX_REDIR) { imprimir_em(ERROS, "ssh: como mucho %d -%c\n", MAX_REDIR, op); return SAIR_ERRO; }
+                if (!ssh_redir_ler(v, r)) {
+                    imprimir_em(ERROS, "ssh: -%c %s: se esperaba [dirección:]puerto:destino:puerto, con destino localhost "
+                                       "o una dirección IPv4\n", op, v);
+                    return SAIR_ERRO;
+                }
+                if (rr && !r->escuta[0]) copia_texto(r->escuta, "127.0.0.1", sizeof r->escuta);   /* lo que espera permitlisten */
+                if (!rr && (!ssh_redir_escuta_local(r->escuta) || !r->porta_escuta)) {
+                    imprimir_em(ERROS, "ssh: -L %s: aquí solo se escucha en 127.0.0.1 y en un puerto concreto\n", v);
+                    return SAIR_ERRO;
+                }
+                (*n)++;
+                continue;
+            }
             if (op == 'p') porta = texto_para_int(v);
             else if (op == 'i') arq_chave = v;
             else if (op == 'l') usuario = v;
@@ -1349,7 +1951,8 @@ int principal(int argc, char **argv)
             else if (*p == 'T') quer_pty = 0;
             else if (*p == 'n') sem_entrada = true;
             else if (*p == 'q') quieto = true;
-            else if (*p == 'v') { /* sin registro detallado: se acepta y se ignora */ }
+            else if (*p == 'N') so_redir = true;
+            else if (*p == 'v') detalhar = true;   /* los túneles abiertos y cerrados (D603) */
             else uso();
         }
     }
@@ -1372,6 +1975,12 @@ int principal(int argc, char **argv)
         if (tam_texto(ordem) + tam_texto(argv[i]) + 2 >= sizeof ordem) { imprimir_em(ERROS, "ssh: orden demasiado larga\n"); return SAIR_ERRO; }
         junta_texto(ordem, argv[i], sizeof ordem);
     }
+    if (so_redir) {
+        if (ordem[0]) { imprimir_em(ERROS, "ssh: -N no admite orden\n"); return SAIR_ERRO; }
+        if (!n_redir_r && !n_redir_l) { imprimir_em(ERROS, "ssh: -N sin -R ni -L no hace nada\n"); return SAIR_ERRO; }
+        sem_entrada = true;
+        quer_pty = 0;
+    }
     term_local = tipo_descritor(ENTRADA) == TIPO_TERMINAL;
     entrada_term = !sem_entrada && tipo_descritor(fd_ent) == TIPO_TERMINAL;
     saida_term = tipo_descritor(fd_sai) == TIPO_TERMINAL;
@@ -1390,6 +1999,9 @@ int principal(int argc, char **argv)
     ler_versao();
     trocar_chaves(NULL, 0);
     autenticar();
+    ultimo_rx = ultimo_vivo = tempo_ms();
+    if (n_redir_r || n_redir_l) redirecoes_iniciar();
+    if (so_redir) so_redirecoes();   /* no vuelve: termina cuando se corta la conexión */
     abrir_canal();
 
     if (com_pty) {

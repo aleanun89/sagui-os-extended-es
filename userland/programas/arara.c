@@ -19,8 +19,14 @@
 #include "icones.h"
 #include "imagem.h"
 #include "pdf_escribir.h"
+#include "galeria.h"
+#include "compressao.h"
+#define buf_t arara_buf_t        /* compressao.h ya trae un buf_t distinto */
 #include "arara_modelo.h"
 #include "arara_dibujo.h"
+#include "arara_organizar.h"
+#include "arara_drawio.h"
+#include "arara_mosaico.h"
 
 #define VENT_L 960
 #define VENT_A 640
@@ -40,25 +46,39 @@ enum {
     A_FRENTE, A_ATRAS, A_AL_IZQ, A_AL_CEN, A_AL_DER, A_AL_ARR, A_AL_MED, A_AL_ABA, A_DIS_H, A_DIS_V,
     A_H_SEL, A_H_RECTO, A_H_ANGULO, A_FLECHA_INI, A_FLECHA_FIN, A_INVERTIR,
     A_ZOOM_MAS, A_ZOOM_MENOS, A_ZOOM_100, A_AJUSTAR, A_REJILLA, A_IMAN,
-    A_PAG_NUEVA, A_PAG_BORRAR, A_PAG_NOMBRE, A_ACERCA
+    A_PAG_NUEVA, A_PAG_BORRAR, A_PAG_NOMBRE, A_ACERCA,
+    A_IMP_DRAWIO, A_IMP_VSDX, A_EXP_DRAWIO, A_EXP_DRAWIO_Z, A_MOS_A4, A_MOS_A3, A_MOS_CARTA,
+    A_LAY_ARBOL, A_LAY_ARBOL_H, A_LAY_FLUJO, A_LAY_FLUJO_H, A_LAY_CIRCULO, A_GUIAS,
+    A_AGRUPAR, A_DESAGRUPAR, A_BLOQUEAR, A_DESBLOQUEAR, A_CAPA_NUEVA, A_CAPA_NOMBRE, A_CAPA_BORRAR, A_CAPA_SIG, A_CAPA_SUBIR, A_CAPA_BAJAR, A_A_CAPA,
+    A_ETIQUETA, A_GANTT_LISTA,
+    A_PLANTILLA = 200,               /* + PL_xxx */
+    A_TEMA = 220                     /* + índice del tema */
 };
 
-static const char *const MENU_NOMBRES[7] = { N_("Archivo"), N_("Edición"), N_("Organizar"), N_("Conector"), N_("Ver"), N_("Página"), N_("Ayuda") };
-static char txt_conector[200];
-static const char *const MENU_TEXTOS[7] = {
-    N_("Nuevo\tCtrl+N\nAbrir...\tCtrl+O\nGuardar\tCtrl+S\nGuardar como...\n-\nExportar a PNG...\nExportar a SVG...\nExportar a PDF...\n-\nSalir"),
+#define N_MENUS 10
+static const char *const MENU_NOMBRES[N_MENUS] = { N_("Archivo"), N_("Edición"), N_("Organizar"), N_("Capas"), N_("Conector"), N_("Plantillas"), N_("Tema"), N_("Ver"), N_("Página"), N_("Ayuda") };
+static char txt_conector[200], txt_plantillas[400], txt_temas[300];
+static const char *const MENU_TEXTOS[N_MENUS] = {
+    N_("Nuevo\tCtrl+N\nAbrir...\tCtrl+O\nGuardar\tCtrl+S\nGuardar como...\n-\nExportar a PNG...\nExportar a SVG...\nExportar a PDF...\nExportar a PDF en hojas A4...\nExportar a PDF en hojas A3...\nExportar a PDF en hojas Carta...\n-\nImportar de draw.io...\nImportar de Visio (.vsdx)...\nExportar a draw.io...\nExportar a draw.io comprimido...\n-\nSalir"),
     N_("Deshacer\tCtrl+Z\nRehacer\tCtrl+Y\n-\nCortar\tCtrl+X\nCopiar\tCtrl+C\nPegar\tCtrl+V\nDuplicar\tCtrl+D\nBorrar\tSupr\n-\nSeleccionar todo\tCtrl+A"),
-    N_("Traer al frente\nEnviar atrás\n-\nAlinear a la izquierda\nAlinear al centro\nAlinear a la derecha\nAlinear arriba\nAlinear al medio\nAlinear abajo\n-\nDistribuir en horizontal\nDistribuir en vertical"),
+    N_("Traer al frente\nEnviar atrás\n-\nAlinear a la izquierda\nAlinear al centro\nAlinear a la derecha\nAlinear arriba\nAlinear al medio\nAlinear abajo\n-\nDistribuir en horizontal\nDistribuir en vertical\n-\nOrganizar como árbol (de arriba abajo)\nOrganizar como árbol (de izquierda a derecha)\nOrganizar como flujo (de arriba abajo)\nOrganizar como flujo (de izquierda a derecha)\nOrganizar en círculo\n-\nGuías inteligentes al mover"),
+    N_("Agrupar\tCtrl+G\nDesagrupar\nBloquear la selección\tCtrl+L\nDesbloquear todo\n-\nCapa nueva...\nCambiar el nombre de la capa activa...\nEliminar la capa activa\nSiguiente capa activa\nSubir la capa activa\nBajar la capa activa\nMover la selección a la capa activa"),
     "",   /* se rehace con el estado de las flechas (txt_conector) */
+    "",   /* las plantillas (txt_plantillas) */
+    "",   /* los temas (txt_temas) */
     N_("Acercar\t+\nAlejar\t-\nZoom 100 %\nAjustar a la ventana\n-\nMostrar u ocultar la rejilla\nAjuste a la rejilla"),
     N_("Página nueva\nEliminar página\nCambiar el nombre..."),
     N_("Acerca de Arara")
 };
-static const int MENU_ACCIONES[7][12] = {
-    { A_NUEVO, A_ABRIR, A_GUARDAR, A_GUARDAR_COMO, 0, A_PNG, A_SVG, A_PDF, 0, A_SALIR },
+#define MENU_FILAS 24
+static const int MENU_ACCIONES[N_MENUS][MENU_FILAS] = {
+    { A_NUEVO, A_ABRIR, A_GUARDAR, A_GUARDAR_COMO, 0, A_PNG, A_SVG, A_PDF, A_MOS_A4, A_MOS_A3, A_MOS_CARTA, 0, A_IMP_DRAWIO, A_IMP_VSDX, A_EXP_DRAWIO, A_EXP_DRAWIO_Z, 0, A_SALIR },
     { A_DESHACER, A_REHACER, 0, A_CORTAR, A_COPIAR, A_PEGAR, A_DUPLICAR, A_BORRAR, 0, A_SELTODO },
-    { A_FRENTE, A_ATRAS, 0, A_AL_IZQ, A_AL_CEN, A_AL_DER, A_AL_ARR, A_AL_MED, A_AL_ABA, 0, A_DIS_H, A_DIS_V },
-    { A_H_SEL, A_H_RECTO, A_H_ANGULO, 0, A_FLECHA_INI, A_FLECHA_FIN, A_INVERTIR },
+    { A_FRENTE, A_ATRAS, 0, A_AL_IZQ, A_AL_CEN, A_AL_DER, A_AL_ARR, A_AL_MED, A_AL_ABA, 0, A_DIS_H, A_DIS_V, 0, A_LAY_ARBOL, A_LAY_ARBOL_H, A_LAY_FLUJO, A_LAY_FLUJO_H, A_LAY_CIRCULO, 0, A_GUIAS },
+    { A_AGRUPAR, A_DESAGRUPAR, A_BLOQUEAR, A_DESBLOQUEAR, 0, A_CAPA_NUEVA, A_CAPA_NOMBRE, A_CAPA_BORRAR, A_CAPA_SIG, A_CAPA_SUBIR, A_CAPA_BAJAR, A_A_CAPA },
+    { A_H_SEL, A_H_RECTO, A_H_ANGULO, 0, A_FLECHA_INI, A_FLECHA_FIN, A_INVERTIR, 0, A_ETIQUETA },
+    { A_PLANTILLA + PL_FLUJO, A_PLANTILLA + PL_ORGANIGRAMA, A_PLANTILLA + PL_RED, A_PLANTILLA + PL_PLANO, A_PLANTILLA + PL_MAPA, A_PLANTILLA + PL_CRONOGRAMA, A_PLANTILLA + PL_GANTT, A_GANTT_LISTA },
+    { A_TEMA, A_TEMA + 1, A_TEMA + 2, A_TEMA + 3, A_TEMA + 4, A_TEMA + 5, A_TEMA + 6 },
     { A_ZOOM_MAS, A_ZOOM_MENOS, A_ZOOM_100, A_AJUSTAR, 0, A_REJILLA, A_IMAN },
     { A_PAG_NUEVA, A_PAG_BORRAR, A_PAG_NOMBRE },
     { A_ACERCA }
@@ -76,11 +96,11 @@ static mbotao_t tb[B_N];
 static abas_t abas;
 static edvista_t vs;
 static inspetor_t ins;
-static ins_prop_t props[12];
-static int prop_id[12];
+static ins_prop_t props[40];
+static int prop_id[40];
 static barra_estado_t est;
 static combo_t cb_cat;
-static const char *cat_lista[CAT_N];
+static const char *cat_lista[CAT_N + GAL_BIB_MAX + 1];
 static pilha_desfazer_t pilha;
 static snap_t *ult;                    /* el estado después de la última orden registrada */
 static int herr = H_SEL;
@@ -97,6 +117,7 @@ static fig_t clip_fig[MAX_FIG];
 static con_t clip_con[MAX_CON];
 static int clip_nf, clip_nc, clip_veces;
 static bool salir_pedido;
+static int ult_avisos = -1;             /* avisos de la última importación de draw.io o Visio (-1 = no fue una importación) */
 
 /* gesto de mover / escalar */
 static bool g_activa, g_cambio;
@@ -112,6 +133,7 @@ static void redibujar(void);
 static void log_conectores(void);
 static void sync_sel(void);
 static void cargar_inspetor(void);
+#include "arara_galeria.h"       /* las paletas de la galería (D538) */
 
 static void dizer(const char *t) { copia_texto(aviso, t, sizeof aviso); }
 
@@ -248,6 +270,7 @@ static void borrar_sel(void)
     m = 0;
     for (int i = 0; i < p->ncon; i++) if (!p->con[i].sel) p->con[m++] = p->con[i];
     p->ncon = m;
+    grupos_limpiar(p);
     sel_cambio();
     commit(_("Borrar"));
 }
@@ -375,6 +398,22 @@ static void nueva_figura(int tipo, int wx, int wy)
     registrar("arara: figura %d %s en %d %d %d %d\n", p->fig[i].id, TIPOS[tipo].clave, p->fig[i].x, p->fig[i].y, p->fig[i].l, p->fig[i].a);
 }
 
+static void nueva_figura_gal(const char *id, int wx, int wy)
+{
+    const gal_item_t *it = gal_por_id(id);
+    if (!it) { dizer(_("Ese elemento de la galería no existe")); return; }
+    pag_t *p = P();
+    int i = fig_nueva_gal(p, it, 0, 0);
+    if (i < 0) { dizer(_("La página está llena")); return; }
+    fig_t *f = &p->fig[i];
+    f->x = mundo(edvista_iman(&vs, wx - f->l / 2)); f->y = mundo(edvista_iman(&vs, wy - f->a / 2));
+    sel_limpiar();
+    f->sel = true;
+    sel_cambio();
+    commit(_("Insertar figura"));
+    registrar("arara: figura %d %s en %d %d %d %d\n", f->id, f->gal, f->x, f->y, f->l, f->a);
+}
+
 /* ------------------------------------------------------------ vista: zoom */
 
 static void vista_guardar(void) { P()->vzoom = vs.zoom; P()->vox = vs.ox; P()->voy = vs.oy; }
@@ -457,11 +496,19 @@ static bool abrir_en(const char *c)
     int n;
     char *t = leer_texto(c, &n);
     if (!t) return false;
-    int rc = arara_cargar(t);
+    bool zip = n >= 4 && t[0] == 'P' && t[1] == 'K';                 /* un .vsdx (ZIP de Visio) */
+    const char *q = t;
+    while (*q == ' ' || *q == '\n' || *q == '\r' || *q == '\t' || (unsigned char)*q == 0xEF || (unsigned char)*q == 0xBB || (unsigned char)*q == 0xBF) q++;
+    bool dio = zip || *q == '<';                                    /* un .drawio (XML) o un .vsdx en vez de un .arara (JSON) */
+    int avisos = 0;
+    ult_avisos = -1;
+    int rc = zip ? arara_importar_vsdx((const uint8_t *)t, n, &avisos) : dio ? arara_importar_drawio(q, &avisos) : arara_cargar(t);
     libera(t);
     if (rc != 0) return false;
-    copia_texto(ruta_arch, c, sizeof ruta_arch);
-    sucio = false; edit_fig = 0; cg_activo = false;
+    if (dio) { ruta_arch[0] = 0; sucio = true; ult_avisos = avisos; registrar("arara: importado %s con %d avisos\n", c, avisos); }
+    else copia_texto(ruta_arch, c, sizeof ruta_arch);
+    if (!dio) sucio = false;
+    edit_fig = 0; cg_activo = false;
     for (int i = 0; i < npag; i++) { pag[i].vzoom = 1000; pag[i].vox = 40; pag[i].voy = 40; }
     int nf = 0, nc = 0;
     for (int i = 0; i < npag; i++) { nf += pag[i].nfig; nc += pag[i].ncon; }
@@ -530,6 +577,47 @@ static int exportar_pdf(const char *c)
     return ok ? 0 : -1;
 }
 
+/* --- hojas en mosaico, draw.io (D539) --- */
+static int exportar_mosaico(const char *c, int papel)
+{
+    uint8_t *d = NULL;
+    int n = 0, hojas = 0;
+    if (!mosaico_pdf(papel, &d, &n, &hojas)) return -1;
+    bool ok = escribir_bytes(c, d, n);
+    libera(d);
+    if (ok) registrar("arara: mosaico %s %s %d bytes %d hojas\n", c, PAPEL_CLAVES[papel], n, hojas);
+    return ok ? 0 : -1;
+}
+static int exportar_drawio(const char *c, bool comprimido)
+{
+    buf_t b;
+    memset(&b, 0, sizeof b);
+    drawio_exportar(&b, comprimido);
+    bool ok = !b.err && escribir_bytes(c, b.p, b.n);
+    int n = b.n;
+    libera(b.p);
+    if (ok) registrar("arara: drawio %s %d bytes%s\n", c, n, comprimido ? " comprimido" : "");
+    return ok ? 0 : -1;
+}
+static void exportar_a(int accion)
+{
+    char c[256];
+    const char *ext = accion == A_EXP_DRAWIO || accion == A_EXP_DRAWIO_Z ? ".drawio" : ".pdf";
+    if (ruta_arch[0]) {
+        copia_texto(c, ruta_arch, sizeof c);
+        char *pto = acha_ultimo_char(c, '.');
+        if (pto && !acha_char(pto, '/')) *pto = 0;
+        if (accion != A_EXP_DRAWIO && accion != A_EXP_DRAWIO_Z) junta_texto(c, "-hojas", sizeof c);
+        junta_texto(c, ext, sizeof c);
+    } else formatar_texto(c, sizeof c, "/home/diagrama%s", ext);
+    const char *flt = ext[1] == 'd' ? _("Diagrama de draw.io (*.drawio)|*.drawio") : _("Documento PDF (*.pdf)|*.pdf");
+    if (!dialogo_guardar(_("Exportar"), flt, c, c, sizeof c) || !c[0]) return;
+    int rc = accion == A_EXP_DRAWIO ? exportar_drawio(c, false) : accion == A_EXP_DRAWIO_Z ? exportar_drawio(c, true) :
+             exportar_mosaico(c, accion == A_MOS_A3 ? PAPEL_A3 : accion == A_MOS_CARTA ? PAPEL_CARTA : PAPEL_A4);
+    if (rc != 0) mensagem("Arara", _("No se ha podido exportar el diagrama."));
+    else { char t[160]; formatar_texto(t, sizeof t, "%s: %s", _("Exportado"), c); dizer(t); }
+}
+
 static void exportar(int accion)
 {
     char c[256];
@@ -551,8 +639,23 @@ static void exportar(int accion)
 
 enum { PR_PAG_SEC, PR_PAG_NOMBRE, PR_PAG_REJ, PR_PAG_IMAN,
        PR_FIG_SEC, PR_TEXTO, PR_X, PR_Y, PR_L, PR_A, PR_EST_SEC, PR_RELLENO, PR_LINEA, PR_GROSOR,
-       PR_CON_SEC, PR_CTIPO, PR_CFINI, PR_CFFIN, PR_CCOLOR, PR_CGROSOR };
+       PR_CON_SEC, PR_CTIPO, PR_CFINI, PR_CFFIN, PR_CCOLOR, PR_CGROSOR, PR_CETQ, PR_CETQ_POS,
+       PR_GRU_SEC, PR_GRU_NOMBRE, PR_GRU_MARCO, PR_GRU_REL, PR_GRU_LIN, PR_CAPAS_SEC, PR_CAPA_BASE = 100 };
 static const char *const CON_TIPOS[2] = { N_("Recto"), N_("En ángulo recto") };
+static const char *const CAPA_ESTADOS[3] = { N_("Visible"), N_("Oculta"), N_("Bloqueada") };
+static char capa_rot[MAX_CAPA][40];
+
+/* El grupo de las figuras elegidas, si todas son del mismo (índice en pag->gru), o -1. */
+static int sel_grupo_unico(void)
+{
+    int g = 0;
+    for (int i = 0; i < P()->nfig; i++) {
+        if (!P()->fig[i].sel) continue;
+        if (!P()->fig[i].grupo || (g && P()->fig[i].grupo != g)) return -1;
+        g = P()->fig[i].grupo;
+    }
+    return g ? grupo_idx(P(), g) : -1;
+}
 
 static void cargar_inspetor(void)
 {
@@ -567,6 +670,12 @@ static void cargar_inspetor(void)
         prop_id[n] = PR_PAG_NOMBRE; inspetor_texto(&props[n++], N_("Nombre"), P()->nombre);
         prop_id[n] = PR_PAG_REJ; inspetor_int(&props[n++], N_("Rejilla"), vs.grade, 0, 128, 4);
         prop_id[n] = PR_PAG_IMAN; inspetor_bool(&props[n++], N_("Ajuste"), vs.iman);
+        prop_id[n] = PR_CAPAS_SEC; inspetor_secao(&props[n++], N_("Capas"), true);
+        for (int k = 0; k < P()->ncapa; k++) {
+            formatar_texto(capa_rot[k], sizeof capa_rot[k], "%s%s", k == P()->capa_act ? "> " : "", P()->capa[k].nombre);
+            prop_id[n] = PR_CAPA_BASE + k;
+            inspetor_enum(&props[n++], capa_rot[k], P()->capa[k].bloq ? 2 : P()->capa[k].vis ? 0 : 1, CAPA_ESTADOS, 3);
+        }
     } else {
         if (nf > 0) {
             prop_id[n] = PR_FIG_SEC; inspetor_secao(&props[n++], N_("Figura"), true);
@@ -581,6 +690,15 @@ static void cargar_inspetor(void)
             prop_id[n] = PR_RELLENO; inspetor_cor(&props[n++], N_("Relleno"), f1->relleno, true);
             prop_id[n] = PR_LINEA; inspetor_cor(&props[n++], N_("Línea"), f1->linea, true);
             prop_id[n] = PR_GROSOR; inspetor_int(&props[n++], N_("Grosor"), f1->grosor, 1, 12, 1);
+            int gi = sel_grupo_unico();
+            if (gi >= 0) {
+                const grupo_t *g = &P()->gru[gi];
+                prop_id[n] = PR_GRU_SEC; inspetor_secao(&props[n++], N_("Grupo"), true);
+                prop_id[n] = PR_GRU_NOMBRE; inspetor_texto(&props[n++], N_("Nombre"), g->nombre);
+                prop_id[n] = PR_GRU_MARCO; inspetor_bool(&props[n++], N_("Marco"), g->marco);
+                prop_id[n] = PR_GRU_REL; inspetor_cor(&props[n++], N_("Relleno"), g->relleno, true);
+                prop_id[n] = PR_GRU_LIN; inspetor_cor(&props[n++], N_("Línea"), g->linea, true);
+            }
         } else {
             prop_id[n] = PR_CON_SEC; inspetor_secao(&props[n++], N_("Conector"), true);
             prop_id[n] = PR_CTIPO; inspetor_enum(&props[n++], N_("Tipo"), c1->tipo, CON_TIPOS, 2);
@@ -588,6 +706,10 @@ static void cargar_inspetor(void)
             prop_id[n] = PR_CFFIN; inspetor_bool(&props[n++], N_("Flecha final"), c1->flecha_fin);
             prop_id[n] = PR_CCOLOR; inspetor_cor(&props[n++], N_("Color"), c1->linea, true);
             prop_id[n] = PR_CGROSOR; inspetor_int(&props[n++], N_("Grosor"), c1->grosor, 1, 12, 1);
+            if (nc == 1) {
+                prop_id[n] = PR_CETQ; inspetor_texto(&props[n++], N_("Etiqueta"), c1->etq);
+                prop_id[n] = PR_CETQ_POS; inspetor_int(&props[n++], N_("Posición de la etiqueta"), 50 + c1->etq_des, 0, 100, 5);
+            }
         }
     }
     ins.p = props; ins.n = n;
@@ -611,6 +733,19 @@ static void ins_mudou(void *ctx, inspetor_t *s, int i)
     case PR_CFFIN: for (int k = 0; k < p->ncon; k++) if (p->con[k].sel) p->con[k].flecha_fin = q->valor != 0; nombre = _("Flechas"); break;
     case PR_CCOLOR: for (int k = 0; k < p->ncon; k++) if (p->con[k].sel) p->con[k].linea = (uint32_t)q->valor; nombre = _("Color"); break;
     case PR_CGROSOR: for (int k = 0; k < p->ncon; k++) if (p->con[k].sel) p->con[k].grosor = q->valor; nombre = _("Grosor"); break;
+    case PR_CETQ: for (int k = 0; k < p->ncon; k++) if (p->con[k].sel) copia_texto(p->con[k].etq, q->texto, sizeof p->con[k].etq); nombre = _("Etiqueta del conector"); break;
+    case PR_CETQ_POS: for (int k = 0; k < p->ncon; k++) if (p->con[k].sel) p->con[k].etq_des = q->valor - 50; nombre = _("Etiqueta del conector"); break;
+    case PR_GRU_NOMBRE: case PR_GRU_MARCO: case PR_GRU_REL: case PR_GRU_LIN: {
+        int gi = sel_grupo_unico();
+        if (gi < 0) return;
+        grupo_t *g = &p->gru[gi];
+        if (prop_id[i] == PR_GRU_NOMBRE) copia_texto(g->nombre, q->texto, sizeof g->nombre);
+        else if (prop_id[i] == PR_GRU_MARCO) g->marco = q->valor != 0;
+        else if (prop_id[i] == PR_GRU_REL) { g->relleno = (uint32_t)q->valor; grupo_aplicar_estilo(p, gi); }
+        else { g->linea = (uint32_t)q->valor; grupo_aplicar_estilo(p, gi); }
+        nombre = _("Estilo del grupo");
+        break;
+    }
     case PR_TEXTO: for (int k = 0; k < p->nfig; k++) if (p->fig[k].sel) copia_texto(p->fig[k].texto, q->texto, sizeof p->fig[k].texto); nombre = _("Editar texto"); break;
     case PR_X: case PR_Y: case PR_L: case PR_A:
         for (int k = 0; k < p->nfig; k++) {
@@ -631,7 +766,15 @@ static void ins_mudou(void *ctx, inspetor_t *s, int i)
         for (int k = 0; k < p->nfig; k++) if (p->fig[k].sel) p->fig[k].grosor = q->valor;
         nombre = _("Grosor");
         break;
-    default: return;
+    default:
+        if (prop_id[i] >= PR_CAPA_BASE && prop_id[i] < PR_CAPA_BASE + p->ncapa) {         /* estado de una capa: visible, oculta o bloqueada */
+            capa_t *cp = &p->capa[prop_id[i] - PR_CAPA_BASE];
+            cp->vis = q->valor != 1; cp->bloq = q->valor == 2;
+            if (!cp->vis || cp->bloq) { for (int k = 0; k < p->nfig; k++) if (capa_de(p, p->fig[k].capa) == prop_id[i] - PR_CAPA_BASE) p->fig[k].sel = false; sel_cambio(); }
+            nombre = _("Estado de la capa");
+            break;
+        }
+        return;
     }
     registrar("arara: propiedad %d valor %d\n", prop_id[i], q->valor);
     commit(nombre);
@@ -650,23 +793,29 @@ static void cb_desenhar(void *ctx, jan_t *j, edvista_t *v)
     if (r.cx1 > j->larg) r.cx1 = j->larg;
     if (r.cy1 > j->alt) r.cy1 = j->alt;
     sink_t s = rd_sink(&r);
-    for (int i = 0; i < p->nfig; i++) {
-        const fig_t *f = &p->fig[i];
-        if (f->id == edit_fig) {
-            fig_t t = *f;
-            junta_texto(t.texto, "|", sizeof t.texto);
-            dib_fig(&s, &t);
-        } else dib_fig(&s, f);
-    }
-    for (int i = 0; i < p->ncon; i++) {
-        const con_t *c = &p->con[i];
-        if (c->sel) {                                                   /* halo del conector elegido */
-            int pts[RUTA_MAX][2], xy[2 * RUTA_MAX];
-            int n = con_ruta(p, c, pts);
-            for (int k = 0; k < n; k++) { xy[2 * k] = pts[k][0]; xy[2 * k + 1] = pts[k][1]; }
-            s.abierta(s.ctx, xy, n, 0x80000000u | (mod_tema.acento & 0xFFFFFF), c->grosor + 5);
+    dib_grupos(&s, p);
+    for (int k = 0; k < p->ncapa; k++) {                                 /* capa por capa, de la del fondo hacia arriba */
+        if (!p->capa[k].vis) continue;
+        for (int i = 0; i < p->nfig; i++) {
+            const fig_t *f = &p->fig[i];
+            if (capa_de(p, f->capa) != k) continue;
+            if (f->id == edit_fig) {
+                fig_t t = *f;
+                junta_texto(t.texto, "|", sizeof t.texto);
+                dib_fig(&s, &t);
+            } else dib_fig(&s, f);
         }
-        dib_con(&s, p, c);
+        for (int i = 0; i < p->ncon; i++) {
+            const con_t *c = &p->con[i];
+            if (capa_de(p, c->capa) != k) continue;
+            if (c->sel) {                                                   /* halo del conector elegido */
+                int pts[RUTA_MAX][2], xy[2 * RUTA_MAX];
+                int n = con_ruta(p, c, pts);
+                for (int q = 0; q < n; q++) { xy[2 * q] = pts[q][0]; xy[2 * q + 1] = pts[q][1]; }
+                s.abierta(s.ctx, xy, n, 0x80000000u | (mod_tema.acento & 0xFFFFFF), c->grosor + 5);
+            }
+            dib_con(&s, p, c);
+        }
     }
     for (int i = 0; i < p->nfig; i++) {                                 /* contorno de las figuras elegidas */
         const fig_t *f = &p->fig[i];
@@ -679,6 +828,7 @@ static void cb_desenhar(void *ctx, jan_t *j, edvista_t *v)
         for (int i = 0; i < p->nfig; i++)
             for (int k = 0; k < 4; k++) {
                 int x, y;
+                if (!fig_visible(p, &p->fig[i])) break;
                 fig_punto(&p->fig[i], k, &x, &y, NULL);
                 bool h = hov_fig == p->fig[i].id && hov_pto == k;
                 rd_disco(&r, rd_x(&r, x), rd_y(&r, y), h ? 6 : 4, h ? 6 : 4, h ? 0xFFE0731A : 0xFF2F7FD0);
@@ -698,6 +848,10 @@ static void cb_desenhar(void *ctx, jan_t *j, edvista_t *v)
             dib_con(&s, p, &t);
         }
     }
+    if (g_activa && nguias) {                                           /* guías inteligentes mientras se arrastra */
+        for (int i = 0; i < nguias; i++)
+            rd_trazo(&r, rd_x(&r, guias[i].x0), rd_y(&r, guias[i].y0), rd_x(&r, guias[i].x1), rd_y(&r, guias[i].y1), 1, 0xFFE0307A);
+    }
 }
 
 static int cb_acertar(void *ctx, int wx, int wy)
@@ -706,8 +860,8 @@ static int cb_acertar(void *ctx, int wx, int wy)
     pag_t *p = P();
     int tope = 5000 / vs.zoom;
     if (tope < 3) tope = 3;
-    for (int i = p->ncon - 1; i >= 0; i--) if (con_acierta(p, &p->con[i], wx, wy, tope + p->con[i].grosor / 2)) return CON_BASE + p->con[i].id;
-    for (int i = p->nfig - 1; i >= 0; i--) if (fig_acierta(&p->fig[i], wx, wy)) return p->fig[i].id;
+    for (int i = p->ncon - 1; i >= 0; i--) if (con_visible(p, &p->con[i]) && !p->capa[capa_de(p, p->con[i].capa)].bloq && con_acierta(p, &p->con[i], wx, wy, tope + p->con[i].grosor / 2)) return CON_BASE + p->con[i].id;
+    for (int i = p->nfig - 1; i >= 0; i--) if (fig_visible(p, &p->fig[i]) && !fig_fija(p, &p->fig[i]) && fig_acierta(&p->fig[i], wx, wy)) return p->fig[i].id;
     return -1;
 }
 
@@ -736,6 +890,7 @@ static void cb_aviso(void *ctx, int ev, int a, int b, int c, int d, bool fim)
                 else if (!p->fig[i].sel) { sel_limpiar(); p->fig[i].sel = true; }
             }
         } else if (!mayus) sel_limpiar();
+        sel_grupos(p);
         sel_cambio();
         break;
     }
@@ -743,10 +898,12 @@ static void cb_aviso(void *ctx, int ev, int a, int b, int c, int d, bool fim)
         if (!fim) break;
         for (int i = 0; i < p->nfig; i++) {
             const fig_t *f = &p->fig[i];
-            if (f->x >= a && f->y >= b && f->x + f->l <= c && f->y + f->a <= d) p->fig[i].sel = true;
+            if (f->x >= a && f->y >= b && f->x + f->l <= c && f->y + f->a <= d && fig_visible(p, f) && !fig_fija(p, f)) p->fig[i].sel = true;
         }
+        sel_grupos(p);
         for (int i = 0; i < p->ncon; i++) {
             int pts[RUTA_MAX][2];
+            if (!con_visible(p, &p->con[i])) continue;
             int n = con_ruta(p, &p->con[i], pts);
             bool dentro = true;
             for (int k = 0; k < n; k++) if (pts[k][0] < a || pts[k][0] > c || pts[k][1] < b || pts[k][1] > d) dentro = false;
@@ -758,6 +915,14 @@ static void cb_aviso(void *ctx, int ev, int a, int b, int c, int d, bool fim)
     case EDVISTA_E_MOVER: {
         if (!g_activa) gesto_empezar();
         int dx = a - vs.s0x, dy = b - vs.s0y;
+        {                                                                 /* guías: alinear con bordes y centros de las demás y igualar separaciones */
+            int gx, gy, umbral = 6000 / (vs.zoom > 0 ? vs.zoom : 1000);
+            if (umbral < 2) umbral = 2;
+            guias_calcular(p, a, b, vs.s0l, vs.s0a, umbral, &gx, &gy);
+            dx += gx; dy += gy;
+            vs.sx += gx; vs.sy += gy;                                     /* el recuadro de selección también va a la posición ajustada */
+            if (fim) { registrar("arara: guias %d ajuste %d %d\n", nguias, gx, gy); nguias = 0; }
+        }
         for (int i = 0; i < p->nfig; i++) if (p->fig[i].sel) { p->fig[i].x = mundo(g_x[i] + dx); p->fig[i].y = mundo(g_y[i] + dy); }
         if (dx || dy) g_cambio = true;
         if (fim) {
@@ -819,6 +984,7 @@ static void dibujar_paleta(void)
     g_retangulo(jn, 0, MENU_A + TB_A, PAL_L, jn->alt - MENU_A - TB_A - EST_A, mod_tema.barra);
     g_retangulo(jn, PAL_L - 1, MENU_A + TB_A, 1, jn->alt - MENU_A - TB_A - EST_A, mod_tema.borde);
     combo_desenhar(jn, &cb_cat);
+    if (gal_modo()) { gal_dibujar_paleta(); return; }
     for (int k = 0; k < 8; k++) {
         int t = tipo_de_celda(k);
         if (t < 0) break;
@@ -866,7 +1032,8 @@ static void estado_texto(void)
     char t[96];
     formatar_texto(t, sizeof t, "%s %d %%", _("Zoom"), (vs.zoom + 5) / 10);
     barra_estado_texto(&est, 0, t);
-    formatar_texto(t, sizeof t, "%s %d/%d", _("Página"), cur + 1, npag);
+    if (P()->ncapa > 1) formatar_texto(t, sizeof t, "%s %d/%d - %s", _("Página"), cur + 1, npag, P()->capa[P()->capa_act].nombre);
+    else formatar_texto(t, sizeof t, "%s %d/%d", _("Página"), cur + 1, npag);
     barra_estado_texto(&est, 1, t);
     formatar_texto(t, sizeof t, "%d %s, %d %s", P()->nfig, _("figuras"), P()->ncon, _("conectores"));
     barra_estado_texto(&est, 2, t);
@@ -890,10 +1057,10 @@ static void layout(void)
     edvista_mover(&vs, PAL_L, top + ABAS_ALTURA, W - PAL_L - INS_L, H - EST_A - top - ABAS_ALTURA);
     inspetor_iniciar(&ins, W - INS_L, top, INS_L, H - EST_A - top, props, ins.n);
     ins.mudou = ins_mudou; ins.col_nome = 108;
-    combo_iniciar(&cb_cat, 4, top + 6, PAL_L - 8, cat_lista, CAT_N, false, 7461);
+    combo_iniciar(&cb_cat, 4, top + 6, PAL_L - 8, cat_lista, cat_total(), false, 7461);
     cb_cat.sel = cat_sel;
     combo_definir(&cb_cat, cat_lista[cat_sel]);
-    int larg[4] = { 90, 90, 190, 0 };
+    int larg[4] = { 90, 160, 190, 0 };
     barra_estado_iniciar(&est, 0, H - EST_A, W, 4, larg);
 }
 
@@ -924,11 +1091,22 @@ static void redibujar_lienzo(void)
 
 static void menu_conector_rehacer(void)
 {
-    formatar_texto(txt_conector, sizeof txt_conector, "%s\n%s\n%s\n-\n%s: %s\n%s: %s\n%s",
+    formatar_texto(txt_conector, sizeof txt_conector, "%s\n%s\n%s\n-\n%s: %s\n%s: %s\n%s\n-\n%s",
                    _("Puntero"), _("Conector recto"), _("Conector en ángulo recto"),
                    _("Flecha al inicio"), nuevo_flecha_ini ? _("sí") : _("no"), _("Flecha al final"), nuevo_flecha_fin ? _("sí") : _("no"),
-                   _("Invertir los conectores elegidos"));
-    menu.itens[3] = txt_conector;
+                   _("Invertir los conectores elegidos"), _("Etiqueta del conector"));
+    menu.itens[4] = txt_conector;
+}
+
+static void menus_plantillas_y_temas(void)
+{
+    txt_plantillas[0] = 0;
+    for (int i = 0; i < PL_N; i++) { junta_texto(txt_plantillas, _(PL_NOMBRES[i]), sizeof txt_plantillas); junta_texto(txt_plantillas, "\n", sizeof txt_plantillas); }
+    junta_texto(txt_plantillas, _("Gantt a partir de una lista..."), sizeof txt_plantillas);
+    menu.itens[5] = txt_plantillas;
+    txt_temas[0] = 0;
+    for (int i = 0; i < TEMA_N; i++) { junta_texto(txt_temas, _(TEMAS[i].nombre), sizeof txt_temas); if (i + 1 < TEMA_N) junta_texto(txt_temas, "\n", sizeof txt_temas); }
+    menu.itens[6] = txt_temas;
 }
 
 static void log_posiciones(void)
@@ -1110,6 +1288,7 @@ static bool tratar_conector(const evento_t *e)
                 c->x0 = x0; c->y0 = y0; c->x1 = x1; c->y1 = y1;
                 c->flecha_ini = nuevo_flecha_ini; c->flecha_fin = nuevo_flecha_fin;
                 c->linea = 0xFF2F4F6F; c->grosor = 2;
+                { int fa = c->de ? fig_idx(p, c->de) : -1; c->capa = fa >= 0 ? p->fig[fa].capa : p->capa_act; }
                 sel_limpiar();
                 c->sel = true;
                 sel_cambio();
@@ -1158,6 +1337,110 @@ static void nuevo_doc(void)
     registrar("arara: documento nuevo\n");
 }
 
+/* Abre un archivo y deja la ventana lista (vista, pestañas, historial). */
+static void abrir_y_mostrar(const char *c)
+{
+    if (abrir_en(c)) {
+        vs.zoom = 1000; vs.ox = 40; vs.oy = 40;
+        abas_sinc(); sel_limpiar(); sync_sel(); cargar_inspetor(); historial_reiniciar();
+        ajustar_vista(); vista_guardar();
+    } else mensagem("Arara", _("No se ha podido abrir el archivo."));
+}
+
+static void tras_cambio_global(const char *nombre)
+{
+    sync_sel(); cargar_inspetor();
+    commit(nombre);
+}
+
+static void organizar_accion(int modo)
+{
+    int n = organizar(P(), modo, true);
+    if (n == 0) { dizer(_("No hay nada que mover")); return; }
+    registrar("arara: organizar %s %d\n", LAY_CLAVES[modo], n);
+    tras_cambio_global(_("Organizar"));
+}
+
+static void plantilla_accion(int k)
+{
+    if (P()->nfig || P()->ncon) {
+        if (npag < MAX_PAG) pagina_nueva();
+        else if (!confirmar("Arara", _("¿Reemplazar el contenido de esta página por la plantilla?"))) return;
+    }
+    plantilla_aplicar(P(), k);
+    abas_sinc(); sel_limpiar();
+    ajustar_vista(); vista_guardar();
+    registrar("arara: plantilla %s %d figuras %d conectores\n", PL_CLAVES[k], P()->nfig, P()->ncon);
+    tras_cambio_global(_("Plantilla"));
+}
+
+static void gantt_lista(void)
+{
+    char t[300];
+    copia_texto(t, _("Diseño;2026-12-01;2026-12-12|Obra;2026-12-10;2027-01-09|Entrega;2027-01-05;2027-01-15"), sizeof t);
+    if (!pedir_texto(_("Gantt a partir de una lista"), _("Tareas «nombre;inicio;fin» separadas por | (fechas AAAA-MM-DD):"), t, sizeof t) || !t[0]) return;
+    static char nombres[16][48];
+    int ini[16], fin[16];
+    int n = gantt_leer(t, nombres, ini, fin, 16);
+    if (n == 0) { mensagem("Arara", _("No se ha entendido la lista de tareas.")); return; }
+    if (P()->nfig || P()->ncon) { if (npag < MAX_PAG) pagina_nueva(); else if (!confirmar("Arara", _("¿Reemplazar el contenido de esta página por la plantilla?"))) return; }
+    P()->nfig = P()->ncon = 0;
+    const char *np[16];
+    for (int i = 0; i < n; i++) np[i] = nombres[i];
+    gantt_generar(P(), np, ini, fin, n);
+    copia_texto(P()->nombre, _("Gantt sencillo"), sizeof P()->nombre);
+    abas_sinc(); sel_limpiar(); ajustar_vista(); vista_guardar();
+    registrar("arara: gantt %d tareas\n", n);
+    tras_cambio_global(_("Plantilla"));
+}
+
+static void etiqueta_accion(void)
+{
+    con_t *c = NULL;
+    if (n_sel_con() != 1) { dizer(_("Elige un conector")); return; }
+    for (int i = 0; i < P()->ncon; i++) if (P()->con[i].sel) c = &P()->con[i];
+    char t[ETQ_LONG];
+    copia_texto(t, c->etq, sizeof t);
+    if (!pedir_texto(_("Etiqueta del conector"), _("Texto que acompaña a la línea:"), t, sizeof t)) return;
+    copia_texto(c->etq, t, sizeof c->etq);
+    tras_cambio_global(_("Etiqueta del conector"));
+}
+
+static void capa_accion(int a)
+{
+    pag_t *p = P();
+    char n[24];
+    switch (a) {
+    case A_CAPA_NUEVA: {
+        formatar_texto(n, sizeof n, "%s %d", _("Capa"), p->ncapa + 1);
+        if (!pedir_texto(_("Capa nueva"), _("Nombre de la capa:"), n, sizeof n) || !n[0]) return;
+        int k = capa_nueva(p, n);
+        if (k < 0) { dizer(_("No caben más capas")); return; }
+        p->capa_act = k;
+        break;
+    }
+    case A_CAPA_NOMBRE:
+        copia_texto(n, p->capa[p->capa_act].nombre, sizeof n);
+        if (!pedir_texto(_("Cambiar el nombre"), _("Nombre de la capa:"), n, sizeof n) || !n[0]) return;
+        copia_texto(p->capa[p->capa_act].nombre, n, sizeof p->capa[0].nombre);
+        break;
+    case A_CAPA_BORRAR:
+        if (p->ncapa <= 1) { dizer(_("Debe quedar al menos una capa")); return; }
+        if (!confirmar("Arara", _("¿Eliminar la capa? Sus figuras pasan a la capa anterior."))) return;
+        capa_borrar(p, p->capa_act);
+        break;
+    case A_CAPA_SIG: p->capa_act = (p->capa_act + 1) % p->ncapa; cargar_inspetor(); estado_texto(); return;
+    case A_CAPA_SUBIR: if (!capa_intercambiar(p, p->capa_act, p->capa_act + 1)) return; break;
+    case A_CAPA_BAJAR: if (!capa_intercambiar(p, p->capa_act, p->capa_act - 1)) return; break;
+    default:
+        for (int i = 0; i < p->nfig; i++) if (p->fig[i].sel) p->fig[i].capa = p->capa_act;
+        for (int i = 0; i < p->ncon; i++) if (p->con[i].sel) p->con[i].capa = p->capa_act;
+        break;
+    }
+    registrar("arara: capa %d capas %d activa %d\n", a, p->ncapa, p->capa_act);
+    tras_cambio_global(_("Capas"));
+}
+
 static void accion(int a)
 {
     switch (a) {
@@ -1166,18 +1449,40 @@ static void accion(int a)
         if (!pregunta_cambios()) break;
         char c[256];
         copia_texto(c, ruta_arch[0] ? ruta_arch : "/home/", sizeof c);
-        if (dialogo_abrir(_("Abrir"), _("Diagramas de Arara (*.arara)|*.arara|Todos los archivos (*.*)|*"), c, c, sizeof c) && c[0]) {
-            if (abrir_en(c)) {
-                vs.zoom = 1000; vs.ox = 40; vs.oy = 40;
-                abas_sinc(); sel_limpiar(); sync_sel(); cargar_inspetor(); historial_reiniciar();
-                ajustar_vista(); vista_guardar();
-            } else mensagem("Arara", _("No se ha podido abrir el archivo."));
-        }
+        if (dialogo_abrir(_("Abrir"), _("Diagramas de Arara (*.arara)|*.arara|Todos los archivos (*.*)|*"), c, c, sizeof c) && c[0]) abrir_y_mostrar(c);
         break;
     }
     case A_GUARDAR: guardar(); break;
     case A_GUARDAR_COMO: guardar_como(); break;
     case A_PNG: case A_SVG: case A_PDF: exportar(a); break;
+    case A_MOS_A4: case A_MOS_A3: case A_MOS_CARTA: case A_EXP_DRAWIO: case A_EXP_DRAWIO_Z: exportar_a(a); break;
+    case A_IMP_DRAWIO: {
+        if (!pregunta_cambios()) break;
+        char c[256];
+        copia_texto(c, "/home/", sizeof c);
+        if (dialogo_abrir(_("Importar"), _("Diagrama de draw.io (*.drawio)|*.drawio|Todos los archivos (*.*)|*"), c, c, sizeof c) && c[0]) abrir_y_mostrar(c);
+        break;
+    }
+    case A_IMP_VSDX: {
+        if (!pregunta_cambios()) break;
+        char c[256];
+        copia_texto(c, "/home/", sizeof c);
+        if (dialogo_abrir(_("Importar"), _("Diagrama de Visio (*.vsdx)|*.vsdx|Todos los archivos (*.*)|*"), c, c, sizeof c) && c[0]) abrir_y_mostrar(c);
+        break;
+    }
+    case A_LAY_ARBOL: organizar_accion(LAY_ARBOL); break;
+    case A_LAY_ARBOL_H: organizar_accion(LAY_ARBOL_H); break;
+    case A_LAY_FLUJO: organizar_accion(LAY_FLUJO); break;
+    case A_LAY_FLUJO_H: organizar_accion(LAY_FLUJO_H); break;
+    case A_LAY_CIRCULO: organizar_accion(LAY_CIRCULO); break;
+    case A_GUIAS: guias_activas = !guias_activas; dizer(guias_activas ? _("Guías inteligentes activadas") : _("Guías inteligentes desactivadas")); break;
+    case A_AGRUPAR: if (agrupar_sel(P())) { cargar_inspetor(); commit(_("Agrupar")); } else dizer(_("Elige al menos dos figuras")); break;
+    case A_DESAGRUPAR: if (desagrupar_sel(P())) { cargar_inspetor(); commit(_("Desagrupar")); } break;
+    case A_BLOQUEAR: if (bloquear_sel(P(), true)) { sel_cambio(); commit(_("Bloquear")); } break;
+    case A_DESBLOQUEAR: desbloquear_todo(P()); cargar_inspetor(); commit(_("Desbloquear")); break;
+    case A_CAPA_NUEVA: case A_CAPA_NOMBRE: case A_CAPA_BORRAR: case A_CAPA_SIG: case A_CAPA_SUBIR: case A_CAPA_BAJAR: case A_A_CAPA: capa_accion(a); break;
+    case A_ETIQUETA: etiqueta_accion(); break;
+    case A_GANTT_LISTA: gantt_lista(); break;
     case A_SALIR: if (pregunta_cambios()) salir_pedido = true; break;
     case A_DESHACER: if (ed_desfazer(&pilha)) registrar("arara: deshacer (%d figuras %d conectores)\n", P()->nfig, P()->ncon); break;
     case A_REHACER: if (ed_refazer(&pilha)) registrar("arara: rehacer (%d figuras %d conectores)\n", P()->nfig, P()->ncon); break;
@@ -1187,8 +1492,8 @@ static void accion(int a)
     case A_DUPLICAR: copiar_sel(); pegar_clip(); break;
     case A_BORRAR: borrar_sel(); break;
     case A_SELTODO:
-        for (int i = 0; i < P()->nfig; i++) P()->fig[i].sel = true;
-        for (int i = 0; i < P()->ncon; i++) P()->con[i].sel = true;
+        for (int i = 0; i < P()->nfig; i++) P()->fig[i].sel = fig_visible(P(), &P()->fig[i]) && !fig_fija(P(), &P()->fig[i]);
+        for (int i = 0; i < P()->ncon; i++) P()->con[i].sel = con_visible(P(), &P()->con[i]) && !P()->capa[capa_de(P(), P()->con[i].capa)].bloq;
         sel_cambio();
         break;
     case A_FRENTE: orden_z(true); break;
@@ -1212,7 +1517,10 @@ static void accion(int a)
     case A_PAG_BORRAR: pagina_borrar(cur); break;
     case A_PAG_NOMBRE: pagina_nombre(); break;
     case A_ACERCA: mensagem("Arara", _("Arara: diagramas sencillos al estilo de Visio.\nFiguras, conectores, páginas y exportación a PNG, SVG y PDF.\nSoftware libre, licencia GPL v3.")); break;
-    default: break;
+    default:
+        if (a >= A_PLANTILLA && a < A_PLANTILLA + PL_N) plantilla_accion(a - A_PLANTILLA);
+        else if (a >= A_TEMA && a < A_TEMA + TEMA_N) { int n = tema_aplicar(a - A_TEMA, true); registrar("arara: tema %d %d figuras\n", a - A_TEMA, n); tras_cambio_global(_("Tema de color")); }
+        break;
     }
     if (a >= A_ZOOM_MAS && a <= A_AJUSTAR) { vista_guardar(); log_vista(); }
     registrar("arara: accion %d\n", a);
@@ -1244,6 +1552,8 @@ static bool tecla_global(const evento_t *e)
         case 22: accion(A_PEGAR); return true;
         case 4: accion(A_DUPLICAR); return true;
         case 1: accion(A_SELTODO); return true;
+        case 7: accion((e->modificadores & 1) ? A_DESAGRUPAR : A_AGRUPAR); return true;
+        case 12: accion(A_BLOQUEAR); return true;
         default: break;
         }
     }
@@ -1266,7 +1576,14 @@ static bool alvo_lienzo(void *ctx, int fase, const arrsol_item_t *it, int x, int
     (void)ctx;
     if (fase != ARRSOL_SOLTA) return true;
     int t = it->dados[0], wx, wy;
-    if (t < 0 || t >= T_N) return false;
+    if (it->tipo == 2) {                                   /* un elemento de la galería: dados = «biblioteca:id» */
+        edvista_para_mundo(&vs, x, y, &wx, &wy);
+        registrar("arara: soltar galeria %s en %d %d\n", (const char *)it->dados, wx, wy);
+        nueva_figura_gal((const char *)it->dados, wx, wy);
+        armada = -1;
+        return true;
+    }
+    if (t < 0 || t >= T_N || t == T_GAL) return false;
     edvista_para_mundo(&vs, x, y, &wx, &wy);
     registrar("arara: soltar figura %s en %d %d\n", TIPOS[t].clave, wx, wy);
     nueva_figura(t, wx, wy);
@@ -1281,32 +1598,279 @@ static void registrar_alvos(void)
 
 /* ------------------------------------------------------------ modo sin ventana */
 
+static void say(const char *fmt, ...)
+{
+    char t[512];
+    va_list ap;
+    va_start(ap, fmt);
+    formatar_lista(t, sizeof t, fmt, ap);
+    va_end(ap);
+    escrever_texto(SAIDA, t);
+}
+
+static char *cmd_tok(char **s)
+{
+    while (**s == ' ') (*s)++;
+    if (!**s) return NULL;
+    char *t = *s;
+    while (**s && **s != ' ') (*s)++;
+    if (**s) { **s = 0; (*s)++; }
+    return t;
+}
+static int cmd_int(char **s) { char *t = cmd_tok(s); return t ? texto_para_int(t) : 0; }
+static int cmd_indice(const char *const *claves, int n, const char *t)
+{
+    if (!t) return -1;
+    for (int i = 0; i < n; i++) if (compara_texto(claves[i], t) == 0) return i;
+    return (t[0] >= '0' && t[0] <= '9' && texto_para_int(t) < n) ? texto_para_int(t) : -1;
+}
+
+/* Lo que se puede hacer sin ventana, una orden por --cmd (las pruebas lo usan: arara --abrir f --cmd "organizar arbol" --guardar g). */
+static void cmd_info(void)
+{
+    for (int k = 0; k < npag; k++) {
+        pag_t *p = &pag[k];
+        say("arara: pagina %d \"%s\" capas %d grupos %d\n", k, p->nombre, p->ncapa, p->ngru);
+        for (int i = 0; i < p->ncapa; i++) say("arara: capa %d \"%s\" visible %d bloqueada %d\n", i, p->capa[i].nombre, p->capa[i].vis, p->capa[i].bloq);
+        for (int i = 0; i < p->ngru; i++) say("arara: grupo %d \"%s\" marco %d relleno %08x linea %08x\n", p->gru[i].id, p->gru[i].nombre, p->gru[i].marco, p->gru[i].relleno, p->gru[i].linea);
+        for (int i = 0; i < p->nfig; i++) {
+            const fig_t *f = &p->fig[i];
+            char t[TXT_FIG];
+            copia_texto(t, f->texto, sizeof t);
+            for (char *q = t; *q; q++) if (*q == '\n') *q = '|';
+            say("arara: fig %d %s %d %d %d %d capa %d grupo %d bloq %d relleno %08x linea %08x texto \"%s\"\n", f->id, TIPOS[f->tipo].clave, f->x, f->y, f->l, f->a, f->capa, f->grupo, f->bloq, f->relleno, f->linea, t);
+        }
+        for (int i = 0; i < p->ncon; i++) {
+            const con_t *c = &p->con[i];
+            int pts[RUTA_MAX][2], xy[2 * POLI_MAX], saltos = 0;
+            int n = con_ruta(p, c, pts);
+            con_con_saltos(p, c, xy, &saltos);
+            char t[ETQ_LONG * 2];
+            copia_texto(t, c->etq, sizeof t);
+            say("arara: con %d %s de %d/%d a %d/%d capa %d grosor %d linea %08x saltos %d etiqueta \"%s\" ruta", c->id, c->tipo == C_ANGULO ? "angulo" : "recto", c->de, c->pde, c->a, c->pa, c->capa, c->grosor, c->linea, saltos, t);
+            for (int q = 0; q < n; q++) say(" %d,%d", pts[q][0], pts[q][1]);
+            say("\n");
+        }
+    }
+}
+
+/* Sumidero de comprobación: recibe los rectángulos de texto de dib_fig y mira cómo se reparte el texto. */
+typedef struct { int lineas, partidas, fuera; } ti_t;
+static void ti_poli(void *c, const int *xy, int n, uint32_t a, uint32_t b, int g) { (void)c; (void)xy; (void)n; (void)a; (void)b; (void)g; }
+static void ti_abierta(void *c, const int *xy, int n, uint32_t a, int g) { (void)c; (void)xy; (void)n; (void)a; (void)g; }
+static void ti_elipse(void *c, int cx, int cy, int rx, int ry, uint32_t a, uint32_t b, int g) { (void)c; (void)cx; (void)cy; (void)rx; (void)ry; (void)a; (void)b; (void)g; }
+static void ti_texto(void *ctx, int x, int y, int l, int a, const char *t, uint32_t col, bool izq)
+{
+    ti_t *ti = ctx;
+    (void)x; (void)y; (void)col; (void)izq;
+    int cpl = l / 8;
+    char lin[LIN_MAX][LIN_LONG];
+    int nl = texto_lineas(t, cpl, lin);
+    ti->lineas = nl;
+    if (nl * 16 > a) ti->fuera = 1;
+    for (int i = 0; i < nl; i++) if ((int)tam_texto(lin[i]) > cpl) ti->fuera = 1;
+    /* cada palabra del texto debe aparecer entera en alguna línea si cabe en una línea sola */
+    const char *p = t;
+    while (*p) {
+        while (*p == ' ' || *p == '\n') p++;
+        const char *q = p;
+        while (*q && *q != ' ' && *q != '\n') q++;
+        int n = (int)(q - p);
+        if (n > 0 && n <= cpl) {
+            bool entera = false;
+            for (int i = 0; i < nl && !entera; i++) {
+                int ll = (int)tam_texto(lin[i]);
+                for (int s = 0; s + n <= ll; s++)
+                    if (memcmp(lin[i] + s, p, (size_t)n) == 0 && (s == 0 || lin[i][s - 1] == ' ') && (s + n == ll || lin[i][s + n] == ' ')) { entera = true; break; }
+            }
+            if (!entera) ti->partidas++;
+        }
+        p = q;
+    }
+}
+
+static bool cmd_ejecutar(char *linea)
+{
+    char *s = linea;
+    char *c = cmd_tok(&s);
+    pag_t *p = P();
+    if (!c) return true;
+    if (compara_texto(c, "info") == 0) { cmd_info(); return true; }
+    if (compara_texto(c, "textoinfo") == 0) {                              /* por figura: líneas, palabras partidas sin necesidad y si el texto se sale de la caja */
+        for (int i = 0; i < p->nfig; i++) {
+            ti_t ti;
+            memset(&ti, 0, sizeof ti);
+            sink_t sk = { &ti, ti_poli, ti_abierta, ti_elipse, ti_texto, NULL };
+            dib_fig(&sk, &p->fig[i]);
+            say("arara: texto %d lineas %d partidas %d fuera %d\n", p->fig[i].id, ti.lineas, ti.partidas, ti.fuera);
+        }
+        return true;
+    }
+    if (compara_texto(c, "sel") == 0) {                                    /* sel id id ... (sin ids: nada) */
+        sel_limpiar();
+        for (char *t; (t = cmd_tok(&s));) { int i = fig_idx(p, texto_para_int(t)); if (i >= 0) p->fig[i].sel = true; }
+        return true;
+    }
+    if (compara_texto(c, "organizar") == 0) {
+        int m = cmd_indice(LAY_CLAVES, LAY_N, cmd_tok(&s));
+        char *t = cmd_tok(&s);
+        if (m < 0) return false;
+        int n = organizar(p, m, t && compara_texto(t, "sel") == 0);
+        say("arara: organizar %s %d\n", LAY_CLAVES[m], n);
+        return true;
+    }
+    if (compara_texto(c, "tema") == 0) {
+        int t = cmd_int(&s);
+        say("arara: tema %d %d figuras\n", t, tema_aplicar(t, true));
+        return true;
+    }
+    if (compara_texto(c, "plantilla") == 0) {
+        int k = cmd_indice(PL_CLAVES, PL_N, cmd_tok(&s));
+        if (k < 0) return false;
+        plantilla_aplicar(p, k);
+        say("arara: plantilla %s %d figuras %d conectores\n", PL_CLAVES[k], p->nfig, p->ncon);
+        return true;
+    }
+    if (compara_texto(c, "gantt") == 0) {
+        static char nombres[24][48];
+        int ini[24], fin[24];
+        int n = gantt_leer(s, nombres, ini, fin, 24);
+        const char *np[24];
+        for (int i = 0; i < n; i++) np[i] = nombres[i];
+        p->nfig = p->ncon = 0;
+        gantt_generar(p, np, ini, fin, n);
+        say("arara: gantt %d tareas\n", n);
+        return n > 0;
+    }
+    if (compara_texto(c, "capa+") == 0) { say("arara: capa nueva %d\n", capa_nueva(p, s)); return true; }
+    if (compara_texto(c, "capa-vis") == 0) { int k = cmd_int(&s), v = cmd_int(&s); if (k < 0 || k >= p->ncapa) return false; p->capa[k].vis = v != 0; return true; }
+    if (compara_texto(c, "capa-bloq") == 0) { int k = cmd_int(&s), v = cmd_int(&s); if (k < 0 || k >= p->ncapa) return false; p->capa[k].bloq = v != 0; return true; }
+    if (compara_texto(c, "capa-act") == 0) { int k = cmd_int(&s); if (k < 0 || k >= p->ncapa) return false; p->capa_act = k; return true; }
+    if (compara_texto(c, "capa-de") == 0) {
+        int id = cmd_int(&s), k = cmd_int(&s), i = fig_idx(p, id);
+        if (i < 0 || k < 0 || k >= p->ncapa) return false;
+        p->fig[i].capa = k;
+        return true;
+    }
+    if (compara_texto(c, "capa-subir") == 0) { return capa_intercambiar(p, cmd_int(&s), cmd_int(&s)); }
+    if (compara_texto(c, "capa-borrar") == 0) { return capa_borrar(p, cmd_int(&s)); }
+    if (compara_texto(c, "bloquear") == 0) { int i = fig_idx(p, cmd_int(&s)); if (i < 0) return false; p->fig[i].bloq = true; return true; }
+    if (compara_texto(c, "desbloquear") == 0) { desbloquear_todo(p); return true; }
+    if (compara_texto(c, "agrupar") == 0) {
+        sel_limpiar();
+        for (char *t; (t = cmd_tok(&s));) { int i = fig_idx(p, texto_para_int(t)); if (i >= 0) p->fig[i].sel = true; }
+        int g = agrupar_sel(p);
+        sel_limpiar();
+        say("arara: grupo %d\n", g);
+        return g > 0;
+    }
+    if (compara_texto(c, "desagrupar") == 0) {
+        sel_limpiar();
+        int i = fig_idx(p, cmd_int(&s));
+        if (i >= 0) p->fig[i].sel = true;
+        int n = desagrupar_sel(p);
+        sel_limpiar();
+        say("arara: desagrupadas %d\n", n);
+        return true;
+    }
+    if (compara_texto(c, "grupo-estilo") == 0) {                           /* grupo-estilo id relleno linea (hex AARRGGBB) */
+        int g = grupo_idx(p, cmd_int(&s));
+        char *a = cmd_tok(&s), *b = cmd_tok(&s);
+        if (g < 0 || !a || !b) return false;
+        uint32_t ra = 0, rb = 0;
+        for (; *a; a++) ra = ra * 16 + (uint32_t)(j_hex(*a) < 0 ? 0 : j_hex(*a));
+        for (; *b; b++) rb = rb * 16 + (uint32_t)(j_hex(*b) < 0 ? 0 : j_hex(*b));
+        p->gru[g].relleno = ra; p->gru[g].linea = rb;
+        grupo_aplicar_estilo(p, g);
+        return true;
+    }
+    if (compara_texto(c, "etiqueta") == 0) {
+        int i = con_idx(p, cmd_int(&s));
+        if (i < 0) return false;
+        while (*s == ' ') s++;
+        copia_texto(p->con[i].etq, s, sizeof p->con[i].etq);
+        return true;
+    }
+    if (compara_texto(c, "mover") == 0) {                                  /* mover id dx dy: como arrastrando, con las guías inteligentes */
+        int id = cmd_int(&s), dx = cmd_int(&s), dy = cmd_int(&s), i = fig_idx(p, id);
+        if (i < 0) return false;
+        sel_limpiar();
+        p->fig[i].sel = true;
+        int gx, gy;
+        guias_calcular(p, p->fig[i].x + dx, p->fig[i].y + dy, p->fig[i].l, p->fig[i].a, 8, &gx, &gy);
+        p->fig[i].x += dx + gx; p->fig[i].y += dy + gy;
+        say("arara: mover %d ajuste %d %d guias %d en %d %d\n", id, gx, gy, nguias, p->fig[i].x, p->fig[i].y);
+        for (int k = 0; k < nguias; k++) say("arara: guia %d,%d %d,%d\n", guias[k].x0, guias[k].y0, guias[k].x1, guias[k].y1);
+        nguias = 0;
+        sel_limpiar();
+        return true;
+    }
+    if (compara_texto(c, "agregar") == 0) {                                /* agregar tipo x y [l a] [texto...] -> imprime el id */
+        char *tn = cmd_tok(&s);
+        int t = tipo_por_clave(tn ? tn : "");
+        int x = cmd_int(&s), y = cmd_int(&s), l = cmd_int(&s), a = cmd_int(&s);
+        if (t < 0 || t == T_GAL) return false;
+        int i = fig_nueva(p, t, x, y);
+        if (i < 0) return false;
+        if (l > 0) p->fig[i].l = l;
+        if (a > 0) p->fig[i].a = a;
+        while (*s == ' ') s++;
+        copia_texto(p->fig[i].texto, s, sizeof p->fig[i].texto);
+        say("arara: agregada %d\n", p->fig[i].id);
+        return true;
+    }
+    if (compara_texto(c, "conectar") == 0) {                               /* conectar de pto a pto recto|angulo */
+        int de = cmd_int(&s), pde = cmd_int(&s), a = cmd_int(&s), pa = cmd_int(&s);
+        char *tp = cmd_tok(&s);
+        if (p->ncon >= MAX_CON) return false;
+        con_t *k = &p->con[p->ncon++];
+        memset(k, 0, sizeof *k);
+        k->id = p->sig_id++;
+        k->tipo = tp && compara_texto(tp, "recto") == 0 ? C_RECTO : C_ANGULO;
+        k->de = de; k->pde = pde & 3; k->a = a; k->pa = pa & 3;
+        k->flecha_fin = true; k->linea = 0xFF2F4F6F; k->grosor = 2;
+        say("arara: conectada %d\n", k->id);
+        return true;
+    }
+    return false;
+}
+
 static int modo_sin_ventana(int argc, char **argv)
 {
-    const char *abrir_f = NULL, *png = NULL, *svg = NULL, *pdf = NULL, *gua = NULL;
-    bool info = false;
-    for (int i = 1; i < argc; i++) {
-        if (compara_texto(argv[i], "--abrir") == 0 && i + 1 < argc) abrir_f = argv[++i];
-        else if (compara_texto(argv[i], "--png") == 0 && i + 1 < argc) png = argv[++i];
-        else if (compara_texto(argv[i], "--svg") == 0 && i + 1 < argc) svg = argv[++i];
-        else if (compara_texto(argv[i], "--pdf") == 0 && i + 1 < argc) pdf = argv[++i];
-        else if (compara_texto(argv[i], "--guardar") == 0 && i + 1 < argc) gua = argv[++i];
-        else if (compara_texto(argv[i], "--info") == 0) info = true;
-    }
+    bool info = false, abierto = false;
+    int papel = PAPEL_A4, rc = 0;
+    for (int i = 1; i + 1 < argc; i++)
+        if (compara_texto(argv[i], "--hoja") == 0) { int k = cmd_indice(PAPEL_CLAVES, PAPEL_N, argv[i + 1]); if (k >= 0) papel = k; }
     if (!doc_nuevo()) return 1;
-    int rc = 0;
-    if (abrir_f && !abrir_en(abrir_f)) { escrever_texto(SAIDA, "arara: no se pudo abrir el archivo\n"); return 1; }
-    if (png && exportar_png(png, EXPORT_PX_MAX) != 0) { escrever_texto(SAIDA, "arara: no se pudo exportar el PNG\n"); rc = 1; }
-    if (svg && exportar_svg(svg) != 0) { escrever_texto(SAIDA, "arara: no se pudo exportar el SVG\n"); rc = 1; }
-    if (pdf && exportar_pdf(pdf) != 0) { escrever_texto(SAIDA, "arara: no se pudo exportar el PDF\n"); rc = 1; }
-    if (gua && !guardar_en(gua)) rc = 1;
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i];
+        bool arg = i + 1 < argc;
+        if (compara_texto(a, "--abrir") == 0 && arg) {
+            if (!abrir_en(argv[++i])) { escrever_texto(SAIDA, "arara: no se pudo abrir el archivo\n"); return 1; }
+            abierto = true;
+            if (ult_avisos >= 0) say("arara: avisos %d\n", ult_avisos);
+        } else if (compara_texto(a, "--png") == 0 && arg) { if (exportar_png(argv[++i], EXPORT_PX_MAX) != 0) { escrever_texto(SAIDA, "arara: no se pudo exportar el PNG\n"); rc = 1; } }
+        else if (compara_texto(a, "--svg") == 0 && arg) { if (exportar_svg(argv[++i]) != 0) { escrever_texto(SAIDA, "arara: no se pudo exportar el SVG\n"); rc = 1; } }
+        else if (compara_texto(a, "--pdf") == 0 && arg) { if (exportar_pdf(argv[++i]) != 0) { escrever_texto(SAIDA, "arara: no se pudo exportar el PDF\n"); rc = 1; } }
+        else if (compara_texto(a, "--guardar") == 0 && arg) { if (!guardar_en(argv[++i])) rc = 1; }
+        else if (compara_texto(a, "--drawio") == 0 && arg) { if (exportar_drawio(argv[++i], false) != 0) { escrever_texto(SAIDA, "arara: no se pudo exportar el drawio\n"); rc = 1; } }
+        else if (compara_texto(a, "--drawio-z") == 0 && arg) { if (exportar_drawio(argv[++i], true) != 0) { escrever_texto(SAIDA, "arara: no se pudo exportar el drawio\n"); rc = 1; } }
+        else if (compara_texto(a, "--mosaico") == 0 && arg) {
+            mosaico_t m;
+            bool hay = mosaico_planear(P(), papel, -1, &m);
+            if (exportar_mosaico(argv[++i], papel) != 0) { escrever_texto(SAIDA, "arara: no se pudo exportar el mosaico\n"); rc = 1; }
+            else if (hay) say("arara: mosaico %s %d columnas %d filas %d hojas\n", PAPEL_CLAVES[papel], m.cols, m.filas, m.cols * m.filas);
+        }
+        else if (compara_texto(a, "--cmd") == 0 && arg) {
+            char l[600];
+            copia_texto(l, argv[++i], sizeof l);
+            if (!cmd_ejecutar(l)) { say("arara: orden fallida: %s\n", argv[i]); rc = 1; }
+        }
+        else if (compara_texto(a, "--info") == 0) info = true;
+    }
     int nf = 0, nc = 0;
     for (int i = 0; i < npag; i++) { nf += pag[i].nfig; nc += pag[i].ncon; }
-    if (info || abrir_f) {
-        char s[160];
-        formatar_texto(s, sizeof s, "arara: %d paginas, %d figuras, %d conectores\n", npag, nf, nc);
-        escrever_texto(SAIDA, s);
-    }
+    if (info || abierto) say("arara: %d paginas, %d figuras, %d conectores\n", npag, nf, nc);
     dormir(300);
     return rc;
 }
@@ -1330,6 +1894,7 @@ static void iniciar_botones(void)
 
 int principal(int argc, char **argv)
 {
+    galeria_iniciar();
     if (argc >= 2 && argv[1][0] == '-' && argv[1][1] == '-') return modo_sin_ventana(argc, argv);
 
     jn = jan_abrir(_("Arara"), VENT_L, VENT_A);
@@ -1340,9 +1905,12 @@ int principal(int argc, char **argv)
     ult = snap_tomar();
 
     for (int i = 0; i < CAT_N; i++) cat_lista[i] = _(CATEGORIAS[i]);
-    for (int i = 0; i < 7; i++) { menu.nomes[i] = _(MENU_NOMBRES[i]); menu.itens[i] = _(MENU_TEXTOS[i]); }
-    menu.n = 7;
+    for (int i = 0; i < gal_n_bibliotecas(); i++) cat_lista[CAT_N + i] = gal_biblioteca(i)->nombre;
+    if (gal_n_bibliotecas()) cat_lista[CAT_N + gal_n_bibliotecas()] = _("Buscar en todas las galerías");
+    for (int i = 0; i < N_MENUS; i++) { menu.nomes[i] = _(MENU_NOMBRES[i]); menu.itens[i] = _(MENU_TEXTOS[i]); }
+    menu.n = N_MENUS;
     menu_conector_rehacer();
+    menus_plantillas_y_temas();
     iniciar_botones();
     edvista_iniciar(&vs, 0, 0, 100, 100);
     vs.zoom = 1000; vs.ox = 40; vs.oy = 40; vs.grade = 16; vs.iman = true;
@@ -1386,7 +1954,7 @@ int principal(int argc, char **argv)
             int m = barra_menu_tratar(jn, &menu, &e);
             if (m >= 0) { int a = MENU_ACCIONES[m / 100][m % 100]; if (a) accion(a); continue; }
             int r = combo_tratar(jn, &cb_cat, &e);
-            if (r == COMBO_SELECIONOU) { cat_sel = cb_cat.sel; armada = -1; redibujar(); continue; }
+            if (r == COMBO_SELECIONOU) { cat_sel = cb_cat.sel; gal_cambio_cat(); armada = -1; redibujar(); continue; }
             r = inspetor_tratar(jn, &ins, &e);
             if (r == INSPETOR_MUDOU) { redibujar(); }
             continue;
@@ -1406,9 +1974,13 @@ int principal(int argc, char **argv)
             if (e.tipo == EV_CLIQUE) { editar_fin(true); sync_sel(); redibujar(); }
         }
 
+        /* paleta de la galería (D538) */
+        if (combo_tratar(jn, &cb_cat, &e) == COMBO_SELECIONOU) { cat_sel = cb_cat.sel; gal_cambio_cat(); armada = -1; redibujar(); continue; }
+        if (gal_evento(&e)) continue;
+
         /* paleta */
         if (e.tipo == EV_CLIQUE && (e.botoes & 1) && e.x < PAL_L && e.y >= MENU_A + TB_A) {
-            if (combo_tratar(jn, &cb_cat, &e) == COMBO_SELECIONOU) { cat_sel = cb_cat.sel; redibujar(); continue; }
+            if (combo_tratar(jn, &cb_cat, &e) == COMBO_SELECIONOU) { cat_sel = cb_cat.sel; gal_cambio_cat(); redibujar(); continue; }
             int t = celda_en(e.x, e.y);
             if (t >= 0) {
                 armada = t; herr = H_SEL;
@@ -1422,7 +1994,7 @@ int principal(int argc, char **argv)
             }
             continue;
         }
-        if (combo_tratar(jn, &cb_cat, &e) == COMBO_SELECIONOU) { cat_sel = cb_cat.sel; redibujar(); continue; }
+        if (combo_tratar(jn, &cb_cat, &e) == COMBO_SELECIONOU) { cat_sel = cb_cat.sel; gal_cambio_cat(); redibujar(); continue; }
 
         /* pestañas de las páginas */
         if (e.tipo == EV_CLIQUE || e.tipo == EV_MOVER || e.tipo == EV_SOLTOU) {
@@ -1470,7 +2042,7 @@ int principal(int argc, char **argv)
             if (armada >= 0 && e.tipo == EV_CLIQUE && (e.botoes & 1) && en) {
                 int wx, wy;
                 edvista_para_mundo(&vs, e.x, e.y, &wx, &wy);
-                nueva_figura(armada, wx, wy);
+                if (armada == T_GAL) nueva_figura_gal(armada_gal, wx, wy); else nueva_figura(armada, wx, wy);
                 armada = -1;
                 redibujar();
                 continue;

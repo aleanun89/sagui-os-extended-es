@@ -584,4 +584,83 @@ static inline unsigned ssh_tamanho_resposta(uint8_t *b, unsigned n, int *lins, i
     return n;
 }
 
+/* ------------------------------------------------------------ redirecciones -R y -L (D603) */
+
+/* «[dirección:]puerto:destino:puerto» de ssh -R y ssh -L. La dirección de
+ * escucha puede faltar (queda vacía: quien llama pone 127.0.0.1); el destino
+ * tiene que ser localhost o una dirección IPv4 en decimal (los nombres no se
+ * resuelven: lo que se conecta es lo que se ha escrito, y resolver pararía la
+ * conexión). Sin IPv6 ni corchetes. */
+typedef struct {
+    char     escuta[64];       /* dirección de escucha ("" = la de serie) */
+    unsigned porta_escuta;     /* 0 = que la elija el servidor (solo -R) */
+    char     destino[64];
+    uint32_t ip_destino;
+    unsigned porta_destino;
+} ssh_redir_t;
+
+static inline bool ssh_redir_porta(const char *s, unsigned n, unsigned *v)
+{
+    unsigned x = 0;
+    if (!n || n > 5) return false;
+    for (unsigned i = 0; i < n; i++) {
+        if (s[i] < '0' || s[i] > '9') return false;
+        x = x * 10 + (unsigned)(s[i] - '0');
+    }
+    if (x > 65535) return false;
+    *v = x;
+    return true;
+}
+
+/* true = válida. */
+static inline bool ssh_redir_ler(const char *s, ssh_redir_t *r)
+{
+    const char *campo[4];
+    unsigned tam[4], n = 0;
+    const char *p = s;
+    memset(r, 0, sizeof *r);
+    for (;;) {
+        if (n == 4) return false;
+        campo[n] = p;
+        while (*p && *p != ':') p++;
+        tam[n] = (unsigned)(p - campo[n]);
+        n++;
+        if (!*p) break;
+        p++;
+    }
+    if (n != 3 && n != 4) return false;
+    unsigned k = 0;
+    if (n == 4) {
+        if (tam[0] >= sizeof r->escuta) return false;
+        for (unsigned i = 0; i < tam[0]; i++)
+            if ((unsigned char)campo[0][i] <= 0x20 || (unsigned char)campo[0][i] >= 0x7F) return false;
+        memcpy(r->escuta, campo[0], tam[0]);
+        r->escuta[tam[0]] = 0;
+        k = 1;
+    }
+    if (!ssh_redir_porta(campo[k], tam[k], &r->porta_escuta)) return false;
+    if (!tam[k + 1] || tam[k + 1] >= sizeof r->destino) return false;
+    memcpy(r->destino, campo[k + 1], tam[k + 1]);
+    r->destino[tam[k + 1]] = 0;
+    if (!ssh_redir_porta(campo[k + 2], tam[k + 2], &r->porta_destino) || !r->porta_destino) return false;
+    static const char local[] = "localhost";
+    unsigned i = 0;
+    while (local[i] && ssh_minuscula((unsigned char)r->destino[i]) == local[i]) i++;
+    if (!local[i] && !r->destino[i]) r->ip_destino = 0x7F000001u;
+    else if (!ssh_ip_texto(r->destino, &r->ip_destino)) return false;
+    return r->ip_destino != 0;
+}
+
+/* ¿Es una dirección de escucha de esta máquina? ("", localhost, 127.0.0.1) */
+static inline bool ssh_redir_escuta_local(const char *e)
+{
+    static const char local[] = "localhost";
+    unsigned i = 0;
+    if (!e[0]) return true;
+    while (local[i] && ssh_minuscula((unsigned char)e[i]) == local[i]) i++;
+    if (!local[i] && !e[i]) return true;
+    uint32_t ip;
+    return ssh_ip_texto(e, &ip) && ip == 0x7F000001u;
+}
+
 #endif

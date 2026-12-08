@@ -26,6 +26,7 @@
 #include "telas.h"
 #include "bloqueo.h"
 #include "permisos.h"
+#include "relogio.h"
 
 /* D401: SIS_SINAL_VOLTAR necesita el cuadro y no escribe EAX (restaura uno entero): la atiende
  * tratar_sistema antes de la tabla. Aquí solo ocupa su sitio (sistema_tem_chamada, permisos). */
@@ -71,8 +72,11 @@ static const chamada_t tabela[SIS_MAX] = {
     [SIS_FUNDO] = sis_fundo, [SIS_ACENTO] = sis_acento,   /* D112 */
     [SIS_ESQUEMA] = sis_esquema,   /* D428 */
     [SIS_CURSOR] = sis_cursor,     /* D482 */
+    [SIS_BANDEJA_APP] = sis_bandeja_app,   /* D542 */
     [SIS_PONTE] = sis_ponte,       /* D485: unidades de red */
     [SIS_CHAVEIRO] = sis_chaveiro, /* D485: el llavero de la cuenta */
+    [SIS_TV_TAMANHO] = sis_tv_tamanho,   /* D627 */
+    [SIS_ARRASTRE] = sis_arrastre, /* D590: arrastrar y soltar entre ventanas */
     [SIS_MENU_CONTEXTUAL] = sis_menu_contextual,
     [SIS_MODOS_VIDEO] = sis_modos_video, [SIS_MUDAR_MODO] = sis_mudar_modo,
     [SIS_GRUPO] = sis_grupo,             [SIS_INTERRUPCOES] = sis_interrupcoes,
@@ -227,6 +231,60 @@ static quadro_t *tratar_sistema(quadro_t *q)
         return escalonar(q);
     return q;
 }
+
+/* D633: llamadas sin el cerrojo general. Es el primer paso para sacar trabajo del cerrojo (D165): con
+ * varias CPU, un programa que pregunta la hora a menudo (SDL_GetTicks, clock_gettime, los bucles de los
+ * juegos) ya no espera a la CPU que esté dentro del kernel ni la hace esperar a ella. Solo entran aquí las
+ * que cumplen todo esto:
+ *   - no tocan memoria del programa (el resultado va en EAX: ni usuario_ok ni la puerta de la D351);
+ *   - leen datos del propio proceso, que solo cambian con él parado, o una palabra que otra CPU escribe de
+ *     una vez (el contador de tics): sin estados a medias;
+ *   - no bloquean, no despiertan a nadie y no planifican;
+ *   - son libres para cualquier usuario (permisos.c, L).
+ * Se atienden con las interrupciones apagadas (la puerta 0x80 es de interrupción), así que el tic no puede
+ * entrar en medio, y solo desde un proceso que corre normal: si la llamada anterior se estaba repitiendo
+ * (D010, D401) o el proceso ya no está en marcha, va por el camino de siempre. Las señales pendientes se
+ * entregan en la siguiente entrada con el cerrojo (llamada normal o tic), como si la señal hubiera llegado
+ * un instante después. Para comparar: el kernel con -DSIN_RAPIDAS no tiene este camino. */
+static struct {
+    uint32_t n;
+} __attribute__((aligned(CPU_LINHA_CACHE))) rapidas[CPU_MAX];
+
+bool sistema_rapida(quadro_t *q)
+{
+#ifdef SIN_RAPIDAS
+    (void)q;
+    return false;
+#else
+    processo_t *eu = processo_atual();
+    if (!eu || eu->pid == 0 || eu->repetindo || eu->estado != P_EXECUTANDO) return false;
+    uint32_t r;
+    switch (q->eax) {
+    case SIS_TEMPO:   r = relogio_tiques() * (1000 / TIQUES_POR_SEGUNDO); break;
+    case SIS_PID:     r = (uint32_t)processo_recursos()->pid; break;
+    case SIS_HILO_ID: r = (uint32_t)eu->pid; break;
+    case SIS_CEDER:
+        /* Ceder sin nadie que espere CPU es no hacer nada: el planificador volvería a elegir a este.
+         * Así esperan el runtime de Go (futex por vueltas), sgldemo, el terminal, sshd y vncd: sin
+         * esto, cada vuelta tomaba el cerrojo general y hacía esperar a las demás CPU. Si hay alguien
+         * listo (o el planificador pidió cambiar), por el camino de siempre. Mirar sin el cerrojo
+         * puede fallar por poco: si no se ve a uno que acaba de quedar listo, esta CPU cede en la
+         * vuelta siguiente o al acabar la rebanada, y la IPI de quien lo despertó lo lleva a una
+         * CPU ociosa (ceder es solo una sugerencia). */
+        if (planificador_troca_pendente(cpu_atual()) || processo_algum_pronto_livre()) return false;
+        r = 0;
+        break;
+    default: return false;
+    }
+    eu->chamada_repetida = false;
+    q->eax = r;
+    uint32_t cpu = cpu_atual();
+    if (cpu < CPU_MAX) rapidas[cpu].n++;
+    return true;
+#endif
+}
+
+uint32_t sistema_rapidas(uint32_t cpu) { return cpu < CPU_MAX ? rapidas[cpu].n : 0; }
 
 void sistema_iniciar(void)
 {

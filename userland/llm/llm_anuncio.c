@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /* llm_anuncio.c - `llm --anunciar` (D380): si la IA local puede funcionar en este equipo
- * (más de 1,8 GB de RAM y un modelo que el motor sabe ejecutar en /home/compartido/modelos
+ * (más de 1,5 GB de RAM y un modelo que el motor sabe ejecutar en /home/compartido/modelos
  * o ~/modelos), pone el logo «IA Powered»
  * abajo a la izquierda del escritorio (SIS_FUNDO, FUNDO_MARCA_IA); si no, lo quita y dice
  * por qué. Lo lanza el servicio «llm» al arrancar (/etc/servicios/llm.conf): si el

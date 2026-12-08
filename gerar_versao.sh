@@ -23,6 +23,8 @@
 #                      y, con --ext2/--fat32, también las persistentes multinúcleo
 #   --uacpi            incluye las imágenes con el intérprete de AML (uACPI, D192: batería):
 #                      saguios-uacpi.img y, con --smp y --ext2, saguios-persistente-smp-uacpi.img
+#   --solo-portatil    solo la imagen de los portátiles (persistente ext2 + SMP + uACPI) y la básica:
+#                      sin la VDI ni las variantes intermedias (más rápido; la usa make debug_variantes)
 #   --completo         saguios-completo.img (D324: todo el sistema y las aplicaciones en el ramdisk de
 #                      siempre, en la RAM; D379: el formato de compatibilidad para los PC cuyo disco de
 #                      arranque el núcleo no ve)
@@ -53,7 +55,7 @@
 #   PART_FS         sistema de ficheros de esas particiones (fat32; o ext2)
 #   PART_EXT        «--primarias»: el formato de antes de la v7.3 (por defecto, todas las de datos como lógicas en una extendida, D213)
 #   JOGOS_MB        partición de juegos SAGUI-JOGOS de las persistentes y la de
-#                   particiones (800; 0 = el justo para los datos, D228)
+#                   particiones (2253; 0 = el justo para los datos, D228)
 #   JOGOS_IMG_MB    la de saguios.img y saguios-smp.img, que van a git (0 = el justo)
 #   JOGOS=0         todas las imágenes sin la partición de juegos
 #   INPUT_SHARE     por defecto vacío: lo de input_share/ (juegos completos de quien
@@ -95,13 +97,14 @@ QUERER_SMP=0
 QUERER_UACPI=0
 QUERER_PART=0
 QUERER_COMPLETO=0
+SOLO_PORTATIL=0
 VARIANTE=gpl
 SIN_PYTHON=0
 OTIMIZACAO="-O2"
 FAT32_MB="${DATOS_FAT32_MB:-2048}"
 EXT2_MB="${DATOS_MB:-64}"
 export HOME_MB="${HOME_MB:-2048}" TMP_MB="${TMP_MB:-256}" LOGS_MB="${LOGS_MB:-128}"
-export PART_FS="${PART_FS:-fat32}" PART_EXT="${PART_EXT:-}" JOGOS_MB="${JOGOS_MB:-800}" JOGOS="${JOGOS:-1}"
+export PART_FS="${PART_FS:-fat32}" PART_EXT="${PART_EXT:-}" JOGOS_MB="${JOGOS_MB:-2253}" JOGOS="${JOGOS:-1}"
 export JOGOS_IMG_MB="${JOGOS_IMG_MB:-0}"
 # D228: lo que quien compila pone en input_share/ (un juego completo comprado...) y el
 # shareware de Jazz Jackrabbit no se pueden publicar: la entrega se hace sin ellos.
@@ -142,6 +145,7 @@ while [ $# -gt 0 ]; do
         --uacpi) QUERER_UACPI=1 ;;
         --particiones) QUERER_PART=1 ;;
         --completo) QUERER_COMPLETO=1 ;;
+        --solo-portatil) SOLO_PORTATIL=1; QUERER_EXT2=1; QUERER_SMP=1; QUERER_UACPI=1 ;;
         --todas) QUERER_ISO=1; QUERER_FAT32=1; QUERER_EXT2=1; QUERER_SINGPL=1; QUERER_SMP=1; QUERER_UACPI=1; QUERER_PART=1; QUERER_COMPLETO=1 ;;
         --variante) VARIANTE="${2:?falta la variante}"; shift ;;
         --sin-python) SIN_PYTHON=1 ;;
@@ -232,6 +236,11 @@ if [ "$COMPILAR" = 1 ]; then
     fi
     echo "Compilando ($VARIANTE, $OTIMIZACAO, $JOBS trabajos)..."
     make "${MAKE_VAR[@]}" B="$B" -j"$JOBS" all
+fi
+if [ "$COMPILAR" = 1 ] && [ "$SOLO_PORTATIL" = 1 ]; then
+    # Solo la de los portátiles: no depende de las demás variantes (mismo kernel, ramdisk y particiones).
+    make "${MAKE_VAR[@]}" B="$B" -j"$JOBS" $B/saguios-persistente-smp-uacpi.img DATOS_MB="$EXT2_MB"
+elif [ "$COMPILAR" = 1 ]; then
     make "${MAKE_VAR[@]}" B="$B" -j"$JOBS" vdi
     [ "$QUERER_ISO" = 1 ] && make "${MAKE_VAR[@]}" B="$B" -j"$JOBS" iso
     if [ "$QUERER_FAT32" = 1 ]; then
@@ -271,6 +280,26 @@ fi
 IMAGEN="$B/saguios.img"
 [ -f "$IMAGEN" ] || error "no se encuentra la imagen $IMAGEN (¿falta --sin-compilar?)"
 
+# ---------- firmware (D605, h605) ----------
+# Una imagen sin el firmware (p. ej. el del pincho RTL8188EU o el del AIC8800 y el Intel en las privadas) no se
+# entrega: falla aquí en vez de salir una imagen rota. La privada lleva todo; la pública, lo de git; sem-firmware, nada.
+if [ "$VARIANTE" != sem-firmware ]; then
+    OPC_FW=(--publica)
+    if [ "$CON_INPUT_SHARE" = 1 ]; then
+        OPC_FW=()
+        [ -d "${INPUT_SHARE:-input_share}/firmware/aic8800D80" ] || \
+            error "--con-input-share sin firmware en ${INPUT_SHARE:-input_share}/firmware (make priv_descargas)"
+    fi
+    echo "Comprobando el firmware (h605)..."
+    python3 tests/h605_firmware.py imagen "$B/ramdisk.sgfs" ${OPC_FW[@]+"${OPC_FW[@]}"} || error "falta firmware en $B/ramdisk.sgfs (h605): no se entrega"
+    for img in "$B"/saguios*.img; do
+        [ -f "$img" ] || continue
+        # saguios-opciones.img es la de run_in_qemu.sh (--smp, --uacpi...): no se entrega y puede ser vieja
+        case "$img" in */saguios-opciones.img) continue ;; esac
+        python3 tests/h605_firmware.py imagen "$img" ${OPC_FW[@]+"${OPC_FW[@]}"} || error "falta firmware en $img (h605): no se entrega"
+    done
+fi
+
 # ---------- copia a la carpeta de entrega ----------
 case "$DESTINO" in
     ""|"/"|"$RAIZ") error "destino no válido: $DESTINO" ;;
@@ -281,7 +310,7 @@ rm -f "$DESTINO"/saguios*.img "$DESTINO"/saguios*.vdi "$DESTINO"/saguios*.iso \
 
 echo "Copiando la entrega a $DESTINO"
 cp "$IMAGEN" "$DESTINO/saguios.img"
-[ -f "$B/saguios.vdi" ] && cp "$B/saguios.vdi" "$DESTINO/saguios.vdi"
+[ "$SOLO_PORTATIL" = 0 ] && [ -f "$B/saguios.vdi" ] && cp "$B/saguios.vdi" "$DESTINO/saguios.vdi"
 [ "$QUERER_ISO" = 1 ] && [ -f "$B/saguios.iso" ] && cp "$B/saguios.iso" "$DESTINO/saguios.iso"
 if [ "$QUERER_FAT32" = 1 ] && [ -f "$B/saguios-persistente-fat32.img" ]; then
     if command -v xz >/dev/null; then
@@ -291,20 +320,20 @@ if [ "$QUERER_FAT32" = 1 ] && [ -f "$B/saguios-persistente-fat32.img" ]; then
         cp "$B/saguios-persistente-fat32.img" "$DESTINO/saguios-persistente-fat32.img"
     fi
 fi
-if [ "$QUERER_EXT2" = 1 ] && [ -f "$B/saguios-persistente.img" ]; then
+if [ "$SOLO_PORTATIL" = 0 ] && [ "$QUERER_EXT2" = 1 ] && [ -f "$B/saguios-persistente.img" ]; then
     cp "$B/saguios-persistente.img" "$DESTINO/saguios-persistente.img"
 fi
-if [ "$QUERER_SMP" = 1 ] && [ -f "$B/saguios-smp.img" ]; then
+if [ "$SOLO_PORTATIL" = 0 ] && [ "$QUERER_SMP" = 1 ] && [ -f "$B/saguios-smp.img" ]; then
     cp "$B/saguios-smp.img" "$DESTINO/saguios-smp.img"
 fi
-if [ -f "$B/saguios-persistente-smp.img" ] && [ "$QUERER_SMP" = 1 ] && [ "$QUERER_EXT2" = 1 ]; then
+if [ "$SOLO_PORTATIL" = 0 ] && [ -f "$B/saguios-persistente-smp.img" ] && [ "$QUERER_SMP" = 1 ] && [ "$QUERER_EXT2" = 1 ]; then
     cp "$B/saguios-persistente-smp.img" "$DESTINO/saguios-persistente-smp.img"
 fi
 if [ -f "$B/saguios-persistente-fat32-smp.img" ] && [ "$QUERER_SMP" = 1 ] && [ "$QUERER_FAT32" = 1 ]; then
     cp "$B/saguios-persistente-fat32-smp.img" "$DESTINO/saguios-persistente-fat32-smp.img"
     if command -v xz >/dev/null; then ( cd "$DESTINO" && xz -9 -f saguios-persistente-fat32-smp.img ); fi
 fi
-if [ "$QUERER_UACPI" = 1 ] && [ -f "$B/saguios-uacpi.img" ]; then
+if [ "$SOLO_PORTATIL" = 0 ] && [ "$QUERER_UACPI" = 1 ] && [ -f "$B/saguios-uacpi.img" ]; then
     cp "$B/saguios-uacpi.img" "$DESTINO/saguios-uacpi.img"
 fi
 if [ -f "$B/saguios-persistente-smp-uacpi.img" ] && [ "$QUERER_UACPI" = 1 ] && [ "$QUERER_SMP" = 1 ] && [ "$QUERER_EXT2" = 1 ]; then

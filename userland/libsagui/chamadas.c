@@ -34,6 +34,12 @@ int  sincronizar(int fd) { return chamar(SIS_SINCRONIZAR, (unsigned)fd, 0, 0); }
 int  renomear(const char *o, const char *d) { return chamar(SIS_RENOMEAR, (unsigned)o, (unsigned)d, 0); }
 int  criar_pipe(int fds[2])           { return chamar(SIS_PIPE, (unsigned)fds, 0, 0); }
 int  abrir_tv(int fds[2])             { return chamar(SIS_ABRIR_TV, (unsigned)fds, 0, 0); }
+int  tv_tamanho(int op, int fd, int lin, int col)
+{
+    int r;
+    __asm__ volatile("int $0x80" : "=a"(r) : "a"(SIS_TV_TAMANHO), "b"(op), "c"(fd), "d"(lin), "S"(col) : "memory");
+    return r;
+}
 int  primeiro_plano(int grupo)        { return chamar(SIS_PRIMEIRO_PLANO, (unsigned)grupo, 0, 0); }
 int  definir_grupo(int pid, int grupo) { return chamar(SIS_GRUPO, (unsigned)pid, (unsigned)grupo, 0); }
 int  interrupcoes(void)               { return chamar(SIS_INTERRUPCOES, 0, 0, 0); }
@@ -100,6 +106,8 @@ int  bip(int freq, int ms)
 int  teclas_seguradas(unsigned char mapa[32]) { return chamar(SIS_TECLAS_SEGURADAS, (unsigned)mapa, 0, 0); }
 int  teclado_layout(int layout)        { return chamar(SIS_TECLADO, (unsigned)layout, 0, 0); }
 int  acento_cor(int rgb)               { return chamar(SIS_ACENTO, (unsigned)rgb, 0, 0); }
+int  bandeja_app(unsigned no_leidos) { return chamar(SIS_BANDEJA_APP, 0, no_leidos, 0); }   /* D542 */
+int  bandeja_lince(unsigned abiertos, unsigned semaforo) { return chamar(SIS_BANDEJA_APP, BANDEJA_APP_LINCE, abiertos, semaforo); }   /* D575 */
 int  cursor_op(unsigned op, unsigned tema, unsigned tamano) { return chamar(SIS_CURSOR, op, tema, tamano); }   /* D482 */
 int  esquema_op(unsigned op, void *ptr, unsigned n) { return chamar(SIS_ESQUEMA, op, (unsigned)ptr, n); }   /* D428 */
 void silenciar(void)                  { chamar(SIS_BIP, 0, 0, 0); }
@@ -153,6 +161,10 @@ int esq_recargar(void);   /* gui_moderno.c */
 /* D428: EV_TEMA recarga el esquema de apariencia antes de entregarse al programa; si el programa registró cómo repintarse
  * (tema_ao_mudar), se repinta aquí mismo, y el evento le llega igualmente por si quiere hacer algo más. */
 static void (*tema_repintar)(void);
+/* D590: tipos de arrastre entre ventanas que el programa acepta como destino (bit 1 << ARR_TIPO_*); con ellos, la libsagui
+ * contesta sola al ARRF_ENTRAR (así el aviso junto al cursor cambia sin esperar al bucle del programa). */
+static unsigned arr_aceptados;
+void arrastre_destino(unsigned tipos) { arr_aceptados = tipos; }
 void tema_ao_mudar(void (*repintar)(void)) { tema_repintar = repintar; }
 static int tras_evento(int r, evento_t *e)
 {
@@ -160,6 +172,8 @@ static int tras_evento(int r, evento_t *e)
         esq_recargar();
         if (tema_repintar) tema_repintar();
     }
+    if (r > 0 && e->tipo == EV_ARRASTRE && e->tecla == ARRF_ENTRAR && (arr_aceptados >> e->cliques & 1) && e->cliques < 32)
+        chamar4(SIS_ARRASTRE, ARR_OP_ACEPTAR, (unsigned)e->janela, 1, 0);
     return r;
 }
 int  proximo_evento(int id, evento_t *e, bool esperar) { return tras_evento(chamar(SIS_PROXIMO_EVENTO, (unsigned)id, (unsigned)e, esperar), e); }
@@ -245,3 +259,36 @@ int ponte_op(int op, unsigned a, unsigned b, unsigned c, unsigned d)
     return r;
 }
 int chaveiro_op(int op, unsigned a, const void *b) { return chamar(SIS_CHAVEIRO, (unsigned)op, a, (unsigned)b); }
+
+/* D590: arrastrar y soltar entre ventanas (SIS_ARRASTRE). */
+int arrastre_op(int op, int janela, unsigned a, unsigned b) { return chamar4(SIS_ARRASTRE, (unsigned)op, (unsigned)janela, a, b); }
+
+/* Empieza un arrastre desde la ventana (en EV_MOVER con el botón izquierdo pulsado). dados: rutas absolutas separadas por
+ * salto de línea (ARR_TIPO_URIS) o texto (ARR_TIPO_TEXTO); n bytes, como mucho ARR_MAX_DATOS. 0 = en marcha. */
+int arrastre_iniciar(int janela, int tipo, const void *dados, int n)
+{
+    if (n <= 0 || n > ARR_MAX_DATOS) return ERRO_INVALIDO;
+    return arrastre_op(ARR_OP_INICIAR, janela, (unsigned)dados, (unsigned)n | (unsigned)tipo << 24);
+}
+
+/* Tras ARRF_SOLTAR: copia los datos a buf (con un cero al final) y devuelve su longitud (cortada a max - 1) o un error. */
+int arrastre_datos(int janela, char *buf, int max)
+{
+    if (max < 2) return ERRO_INVALIDO;
+    int r = arrastre_op(ARR_OP_DATOS, janela, (unsigned)buf, (unsigned)max - 1);
+    if (r < 0) return r;
+    if (r > max - 1) r = max - 1;
+    buf[r] = 0;
+    return r;
+}
+
+/* Recorre una lista de rutas: devuelve la siguiente en ruta (cortada a max - 1) y avanza *pos; 0 al terminar. */
+int arrastre_ruta(const char *lista, int *pos, char *ruta, int max)
+{
+    while (lista[*pos] == '\n') (*pos)++;
+    if (!lista[*pos]) return 0;
+    int n = 0;
+    while (lista[*pos] && lista[*pos] != '\n') { if (n < max - 1) ruta[n++] = lista[*pos]; (*pos)++; }
+    ruta[n] = 0;
+    return 1;
+}

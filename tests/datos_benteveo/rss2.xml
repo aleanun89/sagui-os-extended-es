@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:atom="http://www.w3.org/2005/Atom">
+<channel>
+  <title>Noticias de Prueba &amp; Más</title>
+  <link>http://ejemplo.invalid/</link>
+  <atom:link href="http://ejemplo.invalid/feed.xml" rel="self" type="application/rss+xml"/>
+  <description>Un feed sintético</description>
+  <image><title>Logo no es el título</title><url>http://ejemplo.invalid/logo.png</url><link>http://ejemplo.invalid/logo</link></image>
+  <item>
+    <title>Primer artículo: ¡Hola, mundo!</title>
+    <link>http://ejemplo.invalid/a/1</link>
+    <guid isPermaLink="false">id-0001</guid>
+    <pubDate>Tue, 10 Jun 2025 04:00:00 +0200</pubDate>
+    <description><![CDATA[<p>Primer párrafo con <b>negrita</b> y un <a href="http://x.invalid/">enlace</a>.</p><p>Segundo&nbsp;párrafo &amp; más &#8217;comillas&#8217; y &eacute;xito.</p><ul><li>uno</li><li>dos</li></ul><script>var x = "no debe salir";</script>]]></description>
+    <content:encoded><![CDATA[<p>Contenido completo largo</p>]]></content:encoded>
+    <enclosure url="http://ejemplo.invalid/a.mp3" length="1" type="audio/mpeg"/>
+  </item>
+  <item>
+    <title><![CDATA[Segundo & <i>formato</i>]]></title>
+    <link>
+      http://ejemplo.invalid/a/2
+    </link>
+    <dc:date>2025-06-09T18:30:02Z</dc:date>
+    <description>Texto &lt;b&gt;escapado&lt;/b&gt; con 3 &lt; 5 y &quot;comillas&quot;</description>
+  </item>
+  <item>
+    <title>Sin descripción ni fecha</title>
+    <link>http://ejemplo.invalid/a/3</link>
+  </item>
+  <item>
+    <description>Solo descripción, sin título: este texto debe servir de título y además es bastante largo para que se corte en algún sitio razonable del texto.</description>
+    <guid>g-4</guid>
+    <pubDate>Mon, 09 Jun 25 12:00 GMT</pubDate>
+  </item>
+</channel>
+</rss>

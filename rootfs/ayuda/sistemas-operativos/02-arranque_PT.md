@@ -99,6 +99,9 @@ Alguns detalhes verificáveis:
   INIT-SIPI de `kernel/nucleo/smp.c` e o trampolim `kernel/arch/ap_trampolim.asm`: cada um começa em modo real e repete em
   miniatura a passagem ao modo protegido (anexo de assembly).
 - Os serviços em segundo plano são geridos pelo supervisor `kernel/nucleo/supervisor.c` (decisão D216).
+- **Testar um kernel sem arriscar o disco** (decisões **D392** e **D439**). `arranque probar KERNEL` copia um kernel para um
+  espaço livre do disco e o marca como "iniciar uma única vez"; a etapa 2 (ou o carregador UEFI) **apaga a marca antes de
+  carregá-lo**. Se o kernel novo travar, a próxima reinicialização volta ao normal. É a ideia do `grub-reboot`.
 
 ![Cadeia de inicialização do SaguiOS: firmware, etapa 1, etapa 2, núcleo, ramdisk e raiz](img/arranque.png)
 
@@ -121,6 +124,8 @@ Alguns detalhes verificáveis:
 2. No terminal, digite `dmesg -n 30` para ver as últimas linhas do registro do núcleo. Procure `ramdisk` ou `raiz`.
 3. Digite `df` para ver quais sistemas de arquivos estão montados e onde. A raiz `/` deve ser `ext2` em `SAGUI-RAIZ` se você iniciou pelo disco.
 4. Digite `servicios` para ver os serviços que o supervisor iniciou.
+5. Como administrador, digite `arranque estado`: mostra o kernel e o ramdisk do disco, o espaço de teste (D392) e com qual
+   kernel o sistema iniciou desta vez.
 
 ![Visor de registros com as etapas de inicialização do núcleo](img/cap-visorlogs.png)
 
@@ -143,7 +148,8 @@ e em qual os processos recebem o seu quantum de 20 ms.
 ## 5. Respostas
 
 1. Porque `0x7C00` é o endereço que o firmware usa por convenção: o firmware não conhece o sistema de arquivos e só sabe copiar um setor.
-   O código do setor é que sabe ler mais.
+   O código do setor é que sabe ler mais. Além disso, a CPU só executa instruções que estão na memória: o disco não é memória,
+   então o firmware precisa antes trazer o setor para a RAM.
 2. No modo real, o bit 20 do endereço é forçado a zero por compatibilidade com o 8086, então os endereços acima de 1 MB "dão a volta".
    Sem A20, o núcleo não consegue ocupar a memória alta.
 3. Porque 512 bytes não bastam para entender um sistema de arquivos. O cabeçalho (LBA 1) diz onde está cada parte, e a etapa 2 (maior) faz o resto.

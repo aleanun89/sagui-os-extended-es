@@ -1,0 +1,55 @@
+" SPDX-License-Identifier: GPL-3.0-only
+" /apps/vim/vimrc - configuración de sistema de Vim en SaguiOS (D627, docs/vim.md).
+" Cada usuario puede cambiarla con ~/.vimrc (o ~/.vim/vimrc).
+
+" Dentro, Vim trabaja en UTF-8; la terminal de SaguiOS (el Terminal, el sshd, la consola) es Latin-1: Vim
+" convierte al leer y al escribir en pantalla, y los ficheros se leen y se guardan en UTF-8.
+set nocompatible
+set encoding=utf-8
+set termencoding=latin1
+set fileencodings=ucs-bom,utf-8,latin1
+set fileencoding=utf-8
+
+" Vim viene sin biblioteca de termcap: solo conoce los termcaps incorporados (xterm, ansi...). Los emuladores parecidos
+" (tmux, screen, rxvt...) se tratan como xterm-256color, que es lo que el Terminal de SaguiOS (D320) y el sshd entienden.
+if &term =~# '^\(screen\|tmux\|rxvt\|alacritty\|foot\|kitty\|st\)'
+  set term=xterm-256color
+endif
+
+if &term =~# '^xterm'
+  " lo que el xterm incorporado no trae: 256 colores, pantalla alternativa y el ratón por las opciones de siempre
+  set t_Co=256
+  let &t_AF = "\<Esc>[38;5;%dm"
+  let &t_AB = "\<Esc>[48;5;%dm"
+  let &t_ti = "\<Esc>[?1049h"
+  let &t_te = "\<Esc>[?1049l"
+  set t_XM=
+  set t_RV=
+  set mouse=a
+  set ttymouse=sgr
+  " El Terminal de ventana manda las teclas «a la xterm» (F1-F12, cursor con Ctrl, ratón...) solo en su modo xterm
+  " (CSI ? 7700, D320). Vim lo enciende al abrir la pantalla alternativa y lo apaga al salir. Por el sshd de SaguiOS
+  " (SSH_CLIENT) ya lo está o no hace falta.
+  if empty($SSH_CLIENT)
+    let &t_ti = "\<Esc>[?7700h" . &t_ti
+    let &t_te = &t_te . "\<Esc>[?7700l"
+  endif
+endif
+
+" Lo de siempre: resaltado, tipos de fichero, sangrado, ratón y teclas con tiempo (defaults.vim del runtime)
+source $VIMRUNTIME/defaults.vim
+
+" Números de línea apagados, sin pitidos ni parpadeos, ficheros de recuperación en /tmp
+set nonumber
+set belloff=all
+set directory=/tmp//
+set nobackup
+set nowritebackup
+set backspace=indent,eol,start
+set hidden
+set ruler
+set showcmd
+set laststatus=1
+
+syntax on
+filetype plugin indent on

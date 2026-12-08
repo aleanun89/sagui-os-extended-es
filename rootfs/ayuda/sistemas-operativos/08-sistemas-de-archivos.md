@@ -91,8 +91,8 @@ de 32 bits: el máximo es 2³² - 1 bytes, unos 4 GiB, con independencia del tam
 | *Extents* | Tramos (inicio, longitud) en vez de un puntero por bloque | Un archivo grande cabe en pocos tramos | Más complejo de mantener |
 
 El tamaño del **bloque** es un compromiso: uno grande lee más datos por acceso, pero desperdicia más en el último bloque de
-cada archivo. Con archivos de 2 KB de media y bloques de 4 KB se pierde la mitad del espacio; con bloques de 1 KB, solo un
-cuarto.
+cada archivo. Con archivos de 2 KB de media y bloques de 4 KB se pierde la mitad del espacio; con bloques de 1 KB, alrededor de una
+quinta parte.
 
 Cálculo de la FAT: un disco de 32 GiB con *clusters* de 4 KiB tiene 32 GiB / 4 KiB = 8 388 608 clusters. Con 4 bytes por
 entrada, la FAT ocupa **32 MiB**. Cuanto mayor es el disco, más cuesta tener la FAT en memoria, y por eso FAT no se usa en
@@ -132,8 +132,8 @@ sugiere el contenido; su **tipo** puede ser normal, directorio o especial (un di
 un teclado o un disco también «son» archivos). El **acceso** puede ser secuencial (de principio a fin) o aleatorio (con una posición, como
 `seek`). Sus **atributos** son el tamaño, el dueño, los permisos y las fechas. Las operaciones básicas son crear, borrar, abrir, cerrar,
 leer, escribir y posicionarse. Un **archivo mapeado en memoria** se pone en el espacio de direcciones del proceso: leer y escribir son
-accesos a memoria y el fallo de página trae el contenido del disco; SaguiOS no lo ofrece en su libc (los programas usan `open`, `read`,
-`write` y `lseek`, con la caché de bloques por debajo).
+accesos a memoria y el fallo de página trae el contenido del disco; SaguiOS lo emula en su libc (`mmap`, decisión D209): mapea una copia privada del
+archivo leída al mapear, así que no comparte páginas con la caché de bloques y no admite `MAP_SHARED` con escritura.
 
 ## 2. Así lo hace SaguiOS
 
@@ -147,9 +147,16 @@ accesos a memoria y el fallo de página trae el contenido del disco; SaguiOS no 
 - **Discos y particiones.** `kernel/fs/discos.c` y `kernel/fs/blocos.c` dan acceso a los sectores y gestionan la tabla de
   particiones (decisiones D040 y D179).
 - **Caché de bloques.** `kernel/fs/cache_disco.c` tiene lectura anticipada y escritura diferida (decisión D281). El
-  DMA del IDE se describe en el capítulo 9.
+  DMA del IDE se describe en el capítulo 9. Trabaja con bloques de 4 KB y un único cerrojo (`trava_cache`, siempre tomado
+  después del cerrojo del sistema de archivos: el orden de cerrojos evita interbloqueos, capítulo 7). Cuando una lectura
+  sigue a la anterior, trae por adelantado hasta 8 bloques y duplica la ventana hasta 32. Los bloques sucios se graban por
+  orden de modificación, para que un corte de luz deje un prefijo coherente de lo escrito, y los datos de la caché viven en
+  memoria alta si la hay (decisión D350) y se ceden a los programas cuando falta memoria.
 - **ext2, ext3 y ext4.** `kernel/fs/ext2.c` y `kernel/fs/jbd2.c`. Al montar se reproduce el diario JBD2 (decisión D326).
-  La escritura con diario está escrita pero desactivada, según esa decisión. La raíz `SAGUI-RAIZ` es ext2 (decisión D379).
+  La escritura con diario está activa desde la decisión D337, que la validó cortando la
+  luz virtualmente tras cada escritura y comprobando el resultado con `e2fsck` de Linux. La raíz `SAGUI-RAIZ` es ext2 (decisión D379).
+  Desde la decisión D622 SaguiOS también **formatea** ext3 (ext2 más diario) y ext4 (extents, `flex_bg`, sumas `metadata_csum`, diario)
+  con `particiones formatear <partición> ext3|ext4` o desde Discos, y mantiene el índice htree de las carpetas grandes al añadir y quitar entradas.
 - **FAT32, exFAT, CD y DVD.** `kernel/fs/fat32.c`, `kernel/fs/exfat.c`, `kernel/fs/iso9660.c`, `kernel/fs/udf.c` (decisión
   D233, UDF en solo lectura) y `kernel/fs/cdda.c` para CD de audio.
 - **SGFS (ramdisk).** `kernel/fs/sgfs.c` lee el formato del ramdisk: una tabla de entradas con rutas completas, ordenada,
@@ -172,8 +179,9 @@ accesos a memoria y el fallo de página trae el contenido del disco; SaguiOS no 
   en ext2/ext4. La decisión **D179** gestiona las particiones y un instalador.
 - **Decisión: caché de bloques con lectura anticipada y escritura diferida.** La decisión **D281** añade el DMA del IDE y
   la caché que cuesta menos que leer el disco cada vez.
-- **Decisión: el diario se reproduce al montar.** La decisión **D326** reproduce el diario JBD2 de ext3/ext4. La escritura
-  con diario está escrita pero **desactivada**: en esta versión el sistema de archivos escribe sin diario.
+- **Decisión: el diario se reproduce al montar.** La decisión **D326** reproduce el diario JBD2 de ext3/ext4. La **D337**
+  activó la escritura con diario, tras probar un corte de luz en cada escritura de una carga de trabajo y comprobar cada
+  estado con `e2fsck`. Los discos internos solo se escriben con `mount -o rw` (D040).
 - **Decisión: raíz en ext2 y medio de solo lectura con capa escribible.** La decisión **D379** (`SAGUI-RAIZ` y
   `kernel/fs/sobreposicao.c`).
 - **Límite: permisos `rwx` sin listas de control de acceso.** La decisión **D282** da dueño, grupo y `rwx`, no ACL.

@@ -106,7 +106,7 @@ The kernel is in the folder `kernel/`. Each subfolder is a **block** with one re
 
 | Folder | What it is for | Files that are read first |
 | --- | --- | --- |
-| `kernel/arch/` | What depends on the processor: GDT and IDT tables, interrupts, APIC, SMP | `idt.c`, `gdt.c`, `pic.c`, `lapic.c`, `ioapic.c` |
+| `kernel/arch/` | What depends on the processor: GDT and IDT tables, interrupts (8259, APIC, IOAPIC, MSI), IOMMU, SMP | `idt.c`, `gdt.c`, `pic.c`, `lapic.c`, `ioapic.c`, `msi.c`, `iommu.c` |
 | `kernel/mem/` | Memory: physical pages, paging, PAE, compressed swap, copy on write | `fisica.c`, `paginacao.c`, `heap.c`, `copia_escrita.c`, `troca.c` |
 | `kernel/nucleo/` | Processes, threads, scheduler, signals, system calls, users and permissions | `processos.c`, `sistema.c`, `bifurcar.c`, `carregador.c`, `principal.c` |
 | `kernel/fs/` | File system: VFS, ext2/3/4, FAT32, exFAT, ISO 9660, UDF, cache, root | `vfs.c`, `arquivos.c`, `ext2.c`, `cache_disco.c`, `raiz.c` |
@@ -140,15 +140,20 @@ The kernel is in the folder `kernel/`. Each subfolder is a **block** with one re
   controller), the **local APIC** of each CPU and the **IOAPIC**, which distributes the device lines
   (decision D166). `irq_rotas.c` decides on which line each PCI IRQ arrives (with the ACPI `_PRT`
   table, decision D211).
+- **Message interrupts** (`msi.c`): MSI and MSI-X write to the local APIC of CPU 0, on vectors 0x40-0x4F, with no pin line.
+  The xHCI and the HDA sound use them with a self-test (decision D519).
+- **IOMMU** (`iommu.c`): reports the DMA unit of Intel (VT-d) or AMD (AMD-Vi) and, in watch mode, checks the DMA of the
+  devices (decision D632).
 - **Error screen** (`excecoes.c`): when a program fails in a serious way, the state of the processor
   is shown instead of hanging the system.
 - **FPU, MMX and SSE** (`fpu.c`): saves and restores the floating-point state of each process.
 - **MSR** (`msr.c`): reading of the special registers of the processor that does not bring the
   kernel down if the MSR does not exist (decision D092).
 - **SMP**: the start of the secondary processors is in `kernel/nucleo/smp.c`. It is optional
-  (decision D164): it is only switched on with the `--smp` image. The kernel code keeps running on
-  CPU 0 (master and slave model); the other CPUs run processes and serve system calls
-  (decisions D157 and D165).
+  (decision D164): it is only switched on with the `--smp` image. Every CPU serves system calls, but
+  enters the kernel one at a time under the kernel-wide lock, which hands out turns in arrival order
+  (decisions D165 and D169). The tasks of the kernel and the tick stay on CPU 0. The calls that do not
+  need the lock are served without it (decision D633, see section 5.1).
 
 ### 4.2 `kernel/mem/`: memory
 
@@ -179,12 +184,13 @@ The kernel is in the folder `kernel/`. Each subfolder is a **block** with one re
 - **Threads** (`hilos.c`): threads inside a process, with waiting on an address (*futex*, D167).
 - **Locks** (`trava.c`, `trava_geral.c`, `spinlock.c`, `atomicas.c`): mutual exclusion. With SMP,
   the kernel has a general lock (D165) and atomic primitives (D150).
+  Four calls are served without it (D633, in `sistema.c`).
 - **Program loading** (`carregador.c`): reads an **ELF32** executable and creates the process with
   its code, its data and its stack.
 - **`fork` and `exec`** (`bifurcar.c`): `fork` creates a copy of the process (with copy on write) and
   `exec` replaces it with another program. It is the Unix model; the shell uses them for each command.
 - **Signals** (`sinais.c`): notices between processes (decision D401).
-- **System calls** (`sistema.c`): the entry gate `int 0x80`. See section 5.
+- **System calls** (`sistema.c`): the entry gate `int 0x80` and the fast path without the lock (`sistema_rapida`, D633). See section 5.
 - **Users and permissions** (`usuarios.c`, `permisos.c`): who each process is (its uid and gid) and
   which calls each one may make (decisions D255 and D282).
 - **Time** (`hora.c`) and **power** (`energia.c`): the system clock, the time zone (D080),
@@ -383,6 +389,11 @@ terminal.
    The kernel restores the registers of the program and returns (`iret`). The libc receives the value
    and `write` returns it.
 
+**Fast path (D633).** In step 3, `tratar_interrupcao()` (`kernel/arch/idt.c`) checks before taking the kernel-wide lock
+whether the call is `SIS_TEMPO`, `SIS_PID`, `SIS_HILO_ID` or `SIS_CEDER` (the last one only if nobody waits for a CPU). If it
+is, `sistema_rapida()` (`kernel/nucleo/sistema.c`) answers without the lock and returns to the program. `write` does not take
+that path: it follows the steps above under the lock.
+
 > **To practise:** search for `SIS_ESCREVER` in the code. You will see the constant in `abi.h`, its
 > use in `chamadas.c`, the table in `sistema.c` and the permission in `permisos.c`. It is the complete
 > route of any other call, changing only the name.
@@ -404,10 +415,12 @@ the project. The path is relative to the folder of the table.
 | `excecoes.c` | the SaguiOS error screen |
 | `fpu.c` | x87 FPU, MMX and SSE for the programs |
 | `gdt.c` | kernel segment table and the TSS (D157: one per CPU) |
-| `idt.c` | interrupt table and the dispatcher |
+| `idt.c` | interrupt table and the dispatcher; the fast path of the calls (D633) and the MSI vectors 0x40-0x4F (D519) |
 | `ioapic.c` | the IOAPIC: the device IRQs without the 8259 (D166) |
+| `iommu.c` | the IOMMU of Intel (VT-d) and AMD (AMD-Vi): report and watch mode of the DMA (D632) |
 | `irq_rotas.c` | the path of each PCI IRQ: self-test at boot, _PRT with uACPI and fallback to the 8259 by line (D211) |
 | `lapic.c` | the local APIC of each processor (D157) |
+| `msi.c` | MSI and MSI-X to the local APIC of CPU 0, with self-test (D519) |
 | `msr.c` | MSR reading that does not bring the kernel down (D092) |
 | `pic.c` | the two 8259 interrupt controllers (master and slave) |
 
@@ -453,12 +466,12 @@ the project. The path is relative to the folder of the table.
 | `processos.c` | process table and preemptive round-robin scheduler |
 | `rastro.c` | marks that survive a warm reboot (see rastro.h) |
 | `sinais.c` | POSIX signals (D401) |
-| `sistema.c` | entry gate of the system calls (int 0x80) |
+| `sistema.c` | entry gate of the system calls (int 0x80) and its fast path without the lock (D633) |
 | `smp.c` | the start of the secondary processors (D157, D164) |
 | `spinlock.c` | kernel busy-wait locks (D150) |
 | `supervisor.c` | the service manager seen from the kernel (D216) |
 | `trava.c` | mutual exclusion between processes and kernel tasks (D095) |
-| `trava_geral.c` | the general kernel lock (D165) |
+| `trava_geral.c` | the general kernel lock (D165), by turns (D169) |
 | `usuarios.c` | SIS_USUARIO: the identity of the processes (D255, improvement 098, phase 1) |
 
 
@@ -663,6 +676,7 @@ the project. The path is relative to the folder of the table.
 | `gpu_energia.c` | GPU power: the common layer (D399) |
 | `idioma.c` | language of the kernel interface and SIS_IDIOMA (D313, improvement 118) |
 | `inicio.c` | the column Start menus: "Two columns" and "Modern" (D361) |
+| `inicio_datos.c` | what the Start menu remembers per account: pinned programs, usage counts, recent documents and desktop shortcuts (D540) |
 | `janelas.c` | the window manager (H21) |
 | `menu.c` | context menu of the right button (D051) and submenus (D064) |
 | `ocio.c` | power and screen: screensaver, lock and screen switch-off on inactivity, battery notice |

@@ -76,8 +76,10 @@ static const uint8_t classe[SIS_MAX] = {
     [SIS_MODOS_VIDEO] = L, [SIS_MUDAR_MODO] = L,      /* la resolución: preferencia del usuario */
     [SIS_PORTATIL] = O,                    /* D403: estado, brillo y acciones; los avisos simulados y las tablas, root */
     [SIS_TELAS] = O,                       /* D290: varias pantallas; D371: guardarlas es de la máquina */
-    [SIS_FUNDO] = L, [SIS_ACENTO] = L, [SIS_ESQUEMA] = L, [SIS_CURSOR] = L,
+    [SIS_FUNDO] = L, [SIS_ACENTO] = L, [SIS_ESQUEMA] = L, [SIS_CURSOR] = L, [SIS_BANDEJA_APP] = L,   /* D542: el indicador de Abubilla */
     [SIS_PONTE] = L,                       /* D485: cada cuenta sus unidades de red; quién puede qué se mira dentro */
+    [SIS_TV_TAMANHO] = L,                  /* D627: solo sobre descriptores propios de terminal virtual */
+    [SIS_ARRASTRE] = L,                    /* D590: entre ventanas de la sesión; el gestor comprueba que la ventana es del proceso */
     [SIS_CHAVEIRO] = L,                    /* D485: la clave del llavero de la propia cuenta (root, la de cualquiera) */
     [SIS_ALEATORIO] = L, [SIS_INFO_ALEATORIO] = L,
     /* Sonido */
@@ -223,7 +225,7 @@ static bool operacao_livre(uint32_t n, uint32_t a, uint32_t b, const processo_t 
     case SIS_WIFI:
         /* D354: conectar y desconectar el Wi-Fi, como apagar: la sesión local sí (sin ser root);
          * un servicio o una sesión SSH que no es de root, no. */
-        return a == WIFI_ESTADO || a == WIFI_REDES || a == WIFI_BUSCAR ||
+        return a == WIFI_ESTADO || a == WIFI_REDES || a == WIFI_BUSCAR || a == WIFI_ADAPTADORES ||   /* D604: la lista, libre */
                ((a == WIFI_CONECTAR || a == WIFI_DESCONECTAR) && !eu->de_servico);
     case SIS_BLUETOOTH:
         return a == BT_ESTADO || a == BT_DISPOSITIVOS || a == BT_BUSCAR || a == BT_ADAPTADORES;   /* D516: la lista, libre */
@@ -308,8 +310,9 @@ static bool comeca(const char *c, const char *pre)
  * /home FAT32 todo es de sagui y no se pueden expresar con permisos, y así una
  * escritura atómica a medias ("sombra.tmp") o un archivo creado con una máscara
  * equivocada tampoco se leen.
- *   - no se leen: la sombra (contraseñas), la clave privada del sshd y la
- *     contraseña del VNC (en /etc o, sin SAGUI-CONF, en /home);
+ *   - no se leen: la sombra (contraseñas), la clave privada del sshd, la del
+ *     túnel «llamar a casa» (D603) y la contraseña del VNC (en /etc o, sin
+ *     SAGUI-CONF, en /home);
  *   - no se escriben: las órdenes al gestor de servicios (/tmp/.servicios/pedidos),
  *     que pueden estar en un /tmp FAT32 donde todos escriben. */
 int permisos_ruta(const char *caminho, int acao)
@@ -318,6 +321,7 @@ int permisos_ruta(const char *caminho, int acao)
     if (!eu || eu->uid == 0 || !eu->usuario || !acao) return 0;   /* ver sus datos (stat) sí */
     if (comeca(caminho, CONTAS_ARQ_SOMBRA) || dentro(caminho, "/home/.ssh/ssh_host_ed25519_key") ||
         dentro(caminho, "/etc/ssh/ssh_host_ed25519_key") || dentro(caminho, "/etc/vnc/vncd.passwd") ||
+        dentro(caminho, "/etc/ssh/tunel_ed25519") ||   /* D603: la clave del túnel «llamar a casa» */
         dentro(caminho, "/home/.config/vncd.passwd"))
         goto nega;
     if ((acao & PERM_ESCREVER) && dentro(caminho, "/tmp/.servicios/pedidos"))

@@ -1,0 +1,518 @@
+# Traducción de SaguiOS: catálogo «planomini», idioma pt_BR (D313).
+# Los msgid son los textos en español del código: no se cambian a mano.
+msgid ""
+msgstr ""
+"Project-Id-Version: SaguiOS-Extended\n"
+"Language: pt_BR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: userland/programas/planomini.c:762
+msgid "Archivo"
+msgstr "Arquivo"
+
+#: userland/programas/planomini.c:762
+msgid "Edición"
+msgstr "Editar"
+
+#: userland/programas/planomini.c:762
+msgid "Ver"
+msgstr "Exibir"
+
+#: userland/programas/planomini.c:762
+msgid "Dibujo"
+msgstr "Desenho"
+
+#: userland/programas/planomini.c:762
+msgid "Cotas"
+msgstr "Cotas"
+
+#: userland/programas/planomini.c:762
+msgid "Modificar"
+msgstr "Modificar"
+
+#: userland/programas/planomini.c:762
+msgid "Consulta"
+msgstr "Consulta"
+
+#: userland/programas/planomini.c:762
+msgid "Ayuda"
+msgstr "Ajuda"
+
+#: userland/programas/planomini.c:779
+msgid "Nuevo\tCtrl+N"
+msgstr "Novo\tCtrl+N"
+
+#: userland/programas/planomini.c:779
+msgid "Abrir...\tCtrl+O"
+msgstr "Abrir...\tCtrl+O"
+
+#: userland/programas/planomini.c:780
+msgid "Guardar\tCtrl+S"
+msgstr "Salvar\tCtrl+S"
+
+#: userland/programas/planomini.c:780
+msgid "Guardar como..."
+msgstr "Salvar como..."
+
+#: userland/programas/planomini.c:781
+msgid "Abrir DXF..."
+msgstr "Abrir DXF..."
+
+#: userland/programas/planomini.c:781
+msgid "Guardar como DXF..."
+msgstr "Salvar como DXF..."
+
+#: userland/programas/planomini.c:782
+msgid "Exportar a PDF...\tCtrl+P"
+msgstr "Exportar para PDF...\tCtrl+P"
+
+#: userland/programas/planomini.c:782
+msgid "Exportar a PNG..."
+msgstr "Exportar para PNG..."
+
+#: userland/programas/planomini.c:783
+msgid "Nuevo con plantilla A4"
+msgstr "Novo com modelo A4"
+
+#: userland/programas/planomini.c:783
+msgid "Nuevo con plantilla A3"
+msgstr "Novo com modelo A3"
+
+#: userland/programas/planomini.c:793
+msgid "Ejemplo: habitación con cotas"
+msgstr "Exemplo: sala com cotas"
+
+#: userland/programas/planomini.c:793
+msgid "Ejemplo: pieza con empalmes"
+msgstr "Exemplo: peça com concordâncias"
+
+#: userland/programas/planomini.c:793
+msgid "Ejemplo: plano en DXF"
+msgstr "Exemplo: planta em DXF"
+
+#: userland/programas/planomini.c:793
+msgid "Ejemplo: bloques, elipses y splines"
+msgstr "Exemplo: blocos, elipses e splines"
+
+#: userland/programas/planomini.c:793
+msgid "Ejemplo: hoja A4 con cajetín"
+msgstr "Exemplo: folha A4 com legenda"
+
+#: userland/programas/planomini.c:794
+msgid "Opciones..."
+msgstr "Opções..."
+
+#: userland/programas/planomini.c:794
+msgid "Salir"
+msgstr "Sair"
+
+#: userland/programas/planomini.c:795
+msgid "Deshacer\tCtrl+Z"
+msgstr "Desfazer\tCtrl+Z"
+
+#: userland/programas/planomini.c:795
+msgid "Rehacer\tCtrl+Y"
+msgstr "Refazer\tCtrl+Y"
+
+#: userland/programas/planomini.c:796
+msgid "Seleccionar todo\tCtrl+A"
+msgstr "Selecionar tudo\tCtrl+A"
+
+#: userland/programas/planomini.c:796
+msgid "Selección rápida..."
+msgstr "Seleção rápida..."
+
+#: userland/programas/planomini.c:796
+msgid "Borrar selección\tSupr"
+msgstr "Apagar seleção\tDel"
+
+#: userland/programas/planomini.c:796
+msgid "Propiedades..."
+msgstr "Propriedades..."
+
+#: userland/programas/planomini.c:797
+msgid "Zoom extensión"
+msgstr "Zoom extensão"
+
+#: userland/programas/planomini.c:797
+msgid "Zoom ventana"
+msgstr "Zoom janela"
+
+#: userland/programas/planomini.c:797
+msgid "Zoom previo"
+msgstr "Zoom anterior"
+
+#: userland/programas/planomini.c:797
+msgid "Zoom a los objetos"
+msgstr "Zoom nos objetos"
+
+#: userland/programas/planomini.c:798
+msgid "Acercar"
+msgstr "Aproximar"
+
+#: userland/programas/planomini.c:798
+msgid "Alejar"
+msgstr "Afastar"
+
+#: userland/programas/planomini.c:798
+msgid "Regenerar"
+msgstr "Regenerar"
+
+#: userland/programas/planomini.c:799
+msgid "Guardar vista..."
+msgstr "Salvar vista..."
+
+#: userland/programas/planomini.c:799
+msgid "Restaurar vista..."
+msgstr "Restaurar vista..."
+
+#: userland/programas/planomini.c:800
+msgid "Fondo oscuro"
+msgstr "Fundo escuro"
+
+#: userland/programas/planomini.c:800
+msgid "Fondo claro"
+msgstr "Fundo claro"
+
+#: userland/programas/planomini.c:801
+msgid "Rejilla\tF7"
+msgstr "Grade\tF7"
+
+#: userland/programas/planomini.c:801
+msgid "Orto\tF8"
+msgstr "Orto\tF8"
+
+#: userland/programas/planomini.c:801
+msgid "Forzcursor\tF9"
+msgstr "Snap\tF9"
+
+#: userland/programas/planomini.c:801
+msgid "Rastreo polar\tF10"
+msgstr "Rastreamento polar\tF10"
+
+#: userland/programas/planomini.c:802
+msgid "Referencia a objetos\tF3"
+msgstr "Snap a objetos\tF3"
+
+#: userland/programas/planomini.c:802
+msgid "Rastreo de referencia"
+msgstr "Rastreamento de referência"
+
+#: userland/programas/planomini.c:802
+msgid "Mostrar grosor de línea"
+msgstr "Mostrar espessura de linha"
+
+#: userland/programas/planomini.c:802
+msgid "Unidades..."
+msgstr "Unidades..."
+
+#: userland/programas/planomini.c:803
+msgid "Línea"
+msgstr "Linha"
+
+#: userland/programas/planomini.c:803
+msgid "Polilínea"
+msgstr "Polilinha"
+
+#: userland/programas/planomini.c:803
+msgid "Rectángulo"
+msgstr "Retângulo"
+
+#: userland/programas/planomini.c:803
+msgid "Polígono"
+msgstr "Polígono"
+
+#: userland/programas/planomini.c:804
+msgid "Círculo"
+msgstr "Círculo"
+
+#: userland/programas/planomini.c:804
+msgid "Arco"
+msgstr "Arco"
+
+#: userland/programas/planomini.c:804
+msgid "Elipse"
+msgstr "Elipse"
+
+#: userland/programas/planomini.c:804
+msgid "Spline"
+msgstr "Spline"
+
+#: userland/programas/planomini.c:804
+msgid "Arandela"
+msgstr "Anel"
+
+#: userland/programas/planomini.c:805
+msgid "Punto"
+msgstr "Ponto"
+
+#: userland/programas/planomini.c:805
+msgid "Texto"
+msgstr "Texto"
+
+#: userland/programas/planomini.c:805
+msgid "Texto de varias líneas"
+msgstr "Texto de várias linhas"
+
+#: userland/programas/planomini.c:805
+msgid "Directriz"
+msgstr "Linha de chamada"
+
+#: userland/programas/planomini.c:806
+msgid "Sombreado"
+msgstr "Hachura"
+
+#: userland/programas/planomini.c:806
+msgid "Nube de revisión"
+msgstr "Nuvem de revisão"
+
+#: userland/programas/planomini.c:806
+msgid "Recta infinita"
+msgstr "Reta infinita"
+
+#: userland/programas/planomini.c:806
+msgid "Rayo"
+msgstr "Raio"
+
+#: userland/programas/planomini.c:807
+msgid "Crear bloque..."
+msgstr "Criar bloco..."
+
+#: userland/programas/planomini.c:807
+msgid "Insertar bloque..."
+msgstr "Inserir bloco..."
+
+#: userland/programas/planomini.c:808
+msgid "Cota lineal"
+msgstr "Cota linear"
+
+#: userland/programas/planomini.c:808
+msgid "Cota alineada"
+msgstr "Cota alinhada"
+
+#: userland/programas/planomini.c:808
+msgid "Cota de radio"
+msgstr "Cota de raio"
+
+#: userland/programas/planomini.c:808
+msgid "Cota de diámetro"
+msgstr "Cota de diâmetro"
+
+#: userland/programas/planomini.c:808
+msgid "Cota angular"
+msgstr "Cota angular"
+
+#: userland/programas/planomini.c:809
+msgid "Cota continua"
+msgstr "Cota contínua"
+
+#: userland/programas/planomini.c:809
+msgid "Cota en línea base"
+msgstr "Cota em linha de base"
+
+#: userland/programas/planomini.c:809
+msgid "Cota de coordenadas"
+msgstr "Cota de coordenadas"
+
+#: userland/programas/planomini.c:810
+msgid "Estilo de cotas..."
+msgstr "Estilo de cotas..."
+
+#: userland/programas/planomini.c:810
+msgid "Desasociar cotas"
+msgstr "Desassociar cotas"
+
+#: userland/programas/planomini.c:810
+msgid "Asociar cotas"
+msgstr "Associar cotas"
+
+#: userland/programas/planomini.c:811
+msgid "Borrar"
+msgstr "Apagar"
+
+#: userland/programas/planomini.c:811
+msgid "Mover"
+msgstr "Mover"
+
+#: userland/programas/planomini.c:811
+msgid "Copiar"
+msgstr "Copiar"
+
+#: userland/programas/planomini.c:811
+msgid "Girar"
+msgstr "Girar"
+
+#: userland/programas/planomini.c:811
+msgid "Escala"
+msgstr "Escala"
+
+#: userland/programas/planomini.c:811
+msgid "Simetría"
+msgstr "Espelhar"
+
+#: userland/programas/planomini.c:811
+msgid "Alinear"
+msgstr "Alinhar"
+
+#: userland/programas/planomini.c:812
+msgid "Equidistancia"
+msgstr "Deslocar"
+
+#: userland/programas/planomini.c:812
+msgid "Recortar"
+msgstr "Aparar"
+
+#: userland/programas/planomini.c:812
+msgid "Alargar"
+msgstr "Estender"
+
+#: userland/programas/planomini.c:812
+msgid "Estirar"
+msgstr "Esticar"
+
+#: userland/programas/planomini.c:812
+msgid "Longitud"
+msgstr "Comprimento"
+
+#: userland/programas/planomini.c:812
+msgid "Partir"
+msgstr "Partir"
+
+#: userland/programas/planomini.c:812
+msgid "Unir"
+msgstr "Unir"
+
+#: userland/programas/planomini.c:813
+msgid "Empalme"
+msgstr "Concordância"
+
+#: userland/programas/planomini.c:813
+msgid "Chaflán"
+msgstr "Chanfro"
+
+#: userland/programas/planomini.c:813
+msgid "Explotar"
+msgstr "Explodir"
+
+#: userland/programas/planomini.c:813
+msgid "Matriz"
+msgstr "Matriz"
+
+#: userland/programas/planomini.c:814
+msgid "Dividir"
+msgstr "Dividir"
+
+#: userland/programas/planomini.c:814
+msgid "Graduar"
+msgstr "Graduar"
+
+#: userland/programas/planomini.c:814
+msgid "Invertir"
+msgstr "Inverter"
+
+#: userland/programas/planomini.c:814
+msgid "Orden de dibujo"
+msgstr "Ordem de desenho"
+
+#: userland/programas/planomini.c:814
+msgid "Igualar propiedades"
+msgstr "Igualar propriedades"
+
+#: userland/programas/planomini.c:815
+msgid "Aislar capas"
+msgstr "Isolar camadas"
+
+#: userland/programas/planomini.c:815
+msgid "Administrador de capas..."
+msgstr "Gerenciador de camadas..."
+
+#: userland/programas/planomini.c:816
+msgid "Distancia"
+msgstr "Distância"
+
+#: userland/programas/planomini.c:816
+msgid "Área"
+msgstr "Área"
+
+#: userland/programas/planomini.c:816
+msgid "Identificar punto"
+msgstr "Identificar ponto"
+
+#: userland/programas/planomini.c:816
+msgid "Radio de un arco o círculo"
+msgstr "Raio de um arco ou círculo"
+
+#: userland/programas/planomini.c:816
+msgid "Ángulo entre dos líneas"
+msgstr "Ângulo entre duas linhas"
+
+#: userland/programas/planomini.c:817
+msgid "Listar propiedades"
+msgstr "Listar propriedades"
+
+#: userland/programas/planomini.c:817
+msgid "Medir geometría"
+msgstr "Medir geometria"
+
+#: userland/programas/planomini.c:818
+msgid "Órdenes disponibles"
+msgstr "Comandos disponíveis"
+
+#: userland/programas/planomini.c:818
+msgid "Acerca de PlanoMini"
+msgstr "Sobre o PlanoMini"
+
+#: userland/programas/planomini.c:1288
+msgid "Capa:"
+msgstr "Camada:"
+
+#: userland/programas/planomini.c:1288
+msgid "Color:"
+msgstr "Cor:"
+
+#: userland/programas/planomini.c:1288
+msgid "Tipo de línea:"
+msgstr "Tipo de linha:"
+
+#: userland/programas/planomini.c:1289
+msgid "Grosor:"
+msgstr "Espessura:"
+
+#: userland/programas/planomini.c:1535
+msgid "Color del área (fondo oscuro):"
+msgstr "Cor da área (fundo escuro):"
+
+#: userland/programas/planomini.c:1535
+msgid "Color del área (fondo claro):"
+msgstr "Cor da área (fundo claro):"
+
+#: userland/programas/planomini.c:1537
+msgid "Plantilla al iniciar:"
+msgstr "Modelo ao iniciar:"
+
+#: userland/programas/planomini.c:1539
+msgid "Las preferencias se guardan en /home/.config/planomini"
+msgstr "As preferências ficam em /home/.config/planomini"
+
+#: userland/programas/planomini.c:1648
+msgid "Papel:"
+msgstr "Papel:"
+
+#: userland/programas/planomini.c:1648
+msgid "Escala:"
+msgstr "Escala:"
+
+#: userland/programas/planomini.c:1648
+msgid "Título:"
+msgstr "Título:"
+
+#: userland/programas/planomini.c:1649
+msgid "El cajetín lleva el título, la escala y la hoja."
+msgstr "A legenda leva o título, a escala e a folha."
+
+#: userland/programas/planomini.c:1650
+msgid "Las unidades del dibujo son milímetros."
+msgstr "As unidades do desenho são milímetros."
+

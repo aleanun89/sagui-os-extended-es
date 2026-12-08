@@ -68,6 +68,7 @@
 #define ADM_IDENTIFY   0x06
 #define ES_FLUSH       0x00
 #define ES_ESCREVER    0x01
+#define ES_DSM         0x09   /* Dataset Management (TRIM, D621) */
 #define ES_LER         0x02
 
 typedef struct {
@@ -90,6 +91,7 @@ typedef struct nvme_ctl {
     uint8_t *rebote;           /* 128 KB para los datos */
     uint8_t *lista;            /* página de lista PRP */
     uint32_t max_bytes;        /* tamaño máximo por orden (MDTS y el rebote) */
+    bool     dsm;              /* D621: ONCS bit 2: admite Dataset Management (TRIM) */
     bool     morto;            /* dejó de contestar: se apagó */
     bool     ok;
 } nvme_ctl_t;
@@ -309,6 +311,38 @@ static int escrever_setores(disco_t *k, uint32_t lba, uint32_t n, const void *bu
     return ejecutar(d->ctl, &d->ctl->es, o, ESPERA_FLUSH_MS, NULL) == 0 ? 0 : -1;
 }
 
+/* D621: TRIM con Dataset Management (opcode 0x09, atributo AD = desasignar). Los rangos son de 16
+ * bytes (atributos de contexto, bloques, LBA de 64 bits), hasta 256 por orden (CDW10 = nº - 1); la
+ * lista va en el búfer de rebote (una página, a cero). Los sectores de 512 de la capa de discos se
+ * traducen a bloques del namespace y el rango se encoge hacia dentro: nunca se desasigna un bloque
+ * que solo en parte pertenezca al tramo pedido. */
+static int descartar_setores(disco_t *k, uint32_t lba, uint32_t n)
+{
+    nvme_disco_t *d = k->dono;
+    nvme_ctl_t *c = d->ctl;
+    if (!c->dsm) return -1;
+    uint32_t por = d->tam_bloco / 512;
+    uint64_t b0 = ((uint64_t)lba + por - 1) / por, b1 = ((uint64_t)lba + n) / por;   /* [b0, b1) */
+    while (b0 < b1) {
+        memset(c->rebote, 0, PAG);
+        volatile uint32_t *r = (volatile uint32_t *)c->rebote;
+        uint32_t q = 0;
+        while (q < 256 && b0 < b1) {
+            uint64_t t = b1 - b0;
+            if (t > 0x7FFFFFFFull) t = 0x7FFFFFFFull;   /* un rango no pasa de 2^31 bloques: sobra con el límite de 32 bits */
+            r[q * 4 + 0] = 0;
+            r[q * 4 + 1] = (uint32_t)t;
+            r[q * 4 + 2] = (uint32_t)b0;
+            r[q * 4 + 3] = (uint32_t)(b0 >> 32);
+            b0 += t;
+            q++;
+        }
+        uint32_t o[16] = { ES_DSM, d->nsid, 0, 0, 0, 0, (uint32_t)c->rebote, 0, 0, 0, q - 1, 1u << 2, 0, 0, 0, 0 };
+        if (ejecutar(c, &c->es, o, ESPERA_FLUSH_MS, NULL) != 0) return -1;
+    }
+    return 0;
+}
+
 /* ------------------------------------------------------------- arranque */
 
 static void texto_nvme(char *dest, const uint8_t *s, int n, int max)
@@ -348,6 +382,7 @@ static bool registrar_namespace(nvme_ctl_t *c, uint32_t nsid, const char *modelo
     klog("[NVME] namespace %u: \"%s\", %u bloques de %u bytes\n", nsid, modelo, (uint32_t)nsze, tam);
     disco_t *k = disco_registrar_nvme(modelo, (uint32_t)setores, (uint16_t)tam, d, ler_setores, escrever_setores);
     if (!k) { kfree(d); return false; }
+    if (c->dsm) { k->descartar = descartar_setores; k->trim = TRIM_SIM; }   /* D621: solo si el controlador lo anuncia */
     qtd_discos++;
     return true;
 }
@@ -412,6 +447,7 @@ static bool iniciar_controlador(nvme_ctl_t *c)
     texto_nvme(modelo, c->rebote + 24, 40, sizeof modelo);   /* MN; el número de serie (SN) no se muestra */
     uint32_t nn = *(const uint32_t *)(c->rebote + 516);
     uint8_t mdts = c->rebote[77];
+    c->dsm = (c->rebote[520] & 0x04) != 0;   /* ONCS (bytes 520-521), bit 2: Dataset Management */
     c->max_bytes = TAM_REBOTE;
     if (mdts && mdts < 16 && (PAG << mdts) < c->max_bytes) c->max_bytes = PAG << mdts;
     if (!modelo[0]) txt_copia_n(modelo, "NVMe", sizeof modelo);

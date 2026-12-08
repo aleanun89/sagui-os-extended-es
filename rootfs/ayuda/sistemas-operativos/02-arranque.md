@@ -103,6 +103,9 @@ Algunos detalles verificables:
   secuencia INIT-SIPI de `kernel/nucleo/smp.c` y el trampolín `kernel/arch/ap_trampolim.asm`: cada uno arranca en modo
   real y repite en pequeño el paso a modo protegido (anexo de ensamblador).
 - Los servicios en segundo plano los gestiona el supervisor `kernel/nucleo/supervisor.c` (decisión D216).
+- **Probar un kernel sin arriesgar el disco** (decisiones **D392** y **D439**). `arranque probar KERNEL` copia un kernel a
+  una ranura libre del disco y lo marca como «arrancar una sola vez»; la etapa 2 (o el cargador UEFI) **borra la marca
+  antes de cargarlo**. Si el kernel nuevo se cuelga, el siguiente reinicio vuelve al normal. Es la idea de `grub-reboot`.
 
 ![Cadena de arranque de SaguiOS: firmware, etapa 1, etapa 2, kernel, ramdisk y raíz](img/arranque.png)
 
@@ -127,6 +130,8 @@ Algunos detalles verificables:
 3. Escribe `df` para ver qué sistemas de archivos están montados y dónde. La raíz `/` debería ser `ext2` en `SAGUI-RAIZ`
    si se arrancó desde disco.
 4. Escribe `servicios` para ver los servicios que ha arrancado el supervisor.
+5. Como administrador, escribe `arranque estado`: muestra el kernel y el ramdisk del disco, la ranura de prueba (D392) y con
+   qué kernel se ha arrancado esta vez.
 
 ![Visor de registros con las etapas de arranque del kernel](img/cap-visorlogs.png)
 
@@ -152,7 +157,8 @@ encendería el reloj a 100 Hz y en cuál se activarían los procesos con su quan
 ## 5. Soluciones
 
 1. Porque `0x7C00` es la dirección que el firmware usa por convención: el firmware no conoce el sistema de archivos y
-   solo sabe copiar un sector. El código del sector es el que sabe leer más.
+   solo sabe copiar un sector. El código del sector es el que sabe leer más. Además, la CPU solo ejecuta instrucciones
+   que están en memoria: el disco no es memoria, así que el firmware tiene que traer antes el sector a la RAM.
 2. En modo real, el bit 20 de la dirección está fijado a cero para compatibilidad con el 8086, así que las direcciones
    por encima de 1 MB se «envuelven». Sin A20, el kernel no puede ocupar memoria alta.
 3. Porque 512 bytes no caben para entender un sistema de archivos. La cabecera (LBA 1) dice dónde está cada parte, y la

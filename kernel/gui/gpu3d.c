@@ -571,6 +571,23 @@ static const gpu3d_v4_driver_t *v4_validado(const gpu3d_driver_t *d)
 
 /* ------------------------------------------------------------ encender */
 
+/* D630: tarjetas Intel con el 3D (gpu3d_intel9) ya probado en hardware: se encienden solas con el primer
+ * uso, como las R7xx con la GART confirmada (gart_confirmadas de gpu3d_r600.c). La autoprueba sigue decidiendo:
+ * si falla, el 3D se apaga y SaguiGL sigue por software. --gpu3d=no o el modo seguro lo evitan.
+ *   8086:9a49  Iris Xe (Tiger Lake, Gen12) del Fujitsu U7411: gpu3d probar 8/8 (2026-11-28 y 2026-12-03)
+ *   8086:3ea0  UHD 620 (Whiskey Lake, Gen9) del Dell: autoprueba 8/8 (D438) */
+static const struct { uint16_t fab, modelo; } intel3d_confirmadas[] = {
+    { 0x8086, 0x9a49 },
+    { 0x8086, 0x3ea0 },
+};
+
+static bool intel3d_confirmada(const pci_disp_t *d)
+{
+    for (unsigned k = 0; k < sizeof intel3d_confirmadas / sizeof intel3d_confirmadas[0]; k++)
+        if (intel3d_confirmadas[k].fab == d->fabricante && intel3d_confirmadas[k].modelo == d->modelo) return true;
+    return false;
+}
+
 void gpu3d_iniciar(void)
 {
     cab = cabecalho_boot[CAB_GPU3D];
@@ -615,6 +632,9 @@ void gpu3d_iniciar(void)
             if (pedido == GPU3D_CAB_INTEL) {
                 estado = GPU3D_SIN_PROBAR;
                 snformatar(motivo, sizeof motivo, "%s: 3D sin probar todavia (--gpu3d=intel: se prueba con el primer uso)", placa_nome);
+            } else if (intel3d_confirmada(&disp)) {
+                estado = GPU3D_SIN_PROBAR;   /* D630 */
+                snformatar(motivo, sizeof motivo, "%s: tarjeta confirmada (D630): 3D sin probar todavia (se prueba con el primer uso)", placa_nome);
             } else {
                 estado = GPU3D_APAGADO;
                 snformatar(motivo, sizeof motivo, "%s: 3D apagado; no se enciende solo («gpu3d probar» lo comprueba y lo activa; --gpu3d=intel al grabar)", placa_nome);
@@ -627,6 +647,9 @@ void gpu3d_iniciar(void)
             if (pedido == GPU3D_CAB_INTEL) {
                 estado = GPU3D_SIN_PROBAR;
                 snformatar(motivo, sizeof motivo, "%s: 3D EXPERIMENTAL sin probar todavia (--gpu3d=intel: se prueba con el primer uso)", placa_nome);
+            } else if (intel3d_confirmada(&disp)) {
+                estado = GPU3D_SIN_PROBAR;   /* D630: probada en el U7411 */
+                snformatar(motivo, sizeof motivo, "%s: tarjeta confirmada (D630): 3D sin probar todavia (se prueba con el primer uso)", placa_nome);
             } else {
                 estado = GPU3D_APAGADO;
                 snformatar(motivo, sizeof motivo, "%s: 3D EXPERIMENTAL (D500) apagado; no se enciende solo («gpu3d probar --detalle» lo comprueba y lo activa)", placa_nome);
@@ -672,6 +695,21 @@ void gpu3d_iniciar(void)
             } else {
                 estado = GPU3D_APAGADO;
                 snformatar(motivo, sizeof motivo, "%s: 3D apagado; no se enciende solo («gpu3d probar» lo comprueba y lo activa; --gpu3d=radeon al grabar)", placa_nome);
+            }
+        } else if (d2 == &acel_gcn_sdma && disp.fabricante == 0x1002 && disp.modelo == 0x9874 && gpu3d_gcn_disponible()) {
+            /* D638: la APU Carrizo del HP EliteBook 745 G3 por el anillo GFX. EXPERIMENTAL: solo con «kconfig gfx_gcn=3d»
+             * (sin él, esta rama no se toma y todo sigue como antes). El anillo y la escena de la autoprueba corren al
+             * arrancar el 2D (acel_gcn_sdma.c); si salieron, el 3D se prueba con el primer uso; si no, queda apagado. */
+            int g = gpu3d_gcn_disponible();
+            drv = &gpu3d_gcn;
+            snformatar(placa_nome, sizeof placa_nome, "Radeon GCN Carrizo %04x:%04x", disp.fabricante, disp.modelo);
+            if (g == 3) {
+                estado = GPU3D_SIN_PROBAR;
+                snformatar(motivo, sizeof motivo, "%s: 3D EXPERIMENTAL (D638, kconfig gfx_gcn=3d): se prueba con el primer uso", placa_nome);
+            } else {
+                estado = GPU3D_APAGADO;
+                snformatar(motivo, sizeof motivo, "%s: 3D EXPERIMENTAL (D638) apagado: %s («gpu3d probar --detalle» lo intenta)", placa_nome,
+                           g == 1 ? "el anillo GFX no arranco" : "la escena de la autoprueba del arranque fallo");
             }
         } else if (d2)
             snformatar(motivo, sizeof motivo, "la tarjeta %04x:%04x no tiene driver 3D: SaguiGL por software", disp.fabricante, disp.modelo);

@@ -14,6 +14,7 @@
 #include "disco.h"
 #include "trava.h"
 #include "vfs.h"
+#include "trim_fs.h"
 
 #define MAX_MONTAGENS 20   /* D379: la raíz en disco ocupa una; D485: /red y las unidades de red, hasta 7 */
 
@@ -44,6 +45,10 @@ typedef struct sistema_arquivos {
     /* D341: fija las fechas de modificación y de acceso (UTC; 0 = no cambia). NULL = no las guarda
      * (ISO 9660, UDF). El driver pone también la del cambio del inodo (ext2) a la hora actual. */
     int  (*fixar_datas)(void *priv, const char *rel, uint32_t modificado, uint32_t acessado);
+    /* D621: TRIM del espacio libre, un trozo cada vez (un grupo de bloques, un tramo de la FAT), con
+     * trava_fs tomado. *cursor empieza en 0 y lo avanza la función. Devuelve 1 si queda más, 0 si
+     * terminó, o un ERRO_*. NULL = este sistema de archivos no se recorre (solo ext2 sin diario y FAT32). */
+    int  (*trim)(void *priv, uint32_t *cursor, trim_est_t *est);
 } sistema_arquivos_t;
 
 

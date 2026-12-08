@@ -89,7 +89,7 @@ actual. Lo dibujado y las entidades «PorCapa» toman su color y tipo.
 - **PDF** vectorial a escala (1:1, 1:2... o «Ajustar») en A4 o A3 apaisado con cajetín; la unidad del dibujo es el milímetro.
 - **PNG** de toda la extensión del dibujo.
 
-Ejemplos en `/ejemplos/planomini/` (menú Ejemplos): `habitacion.pmini`, `pieza.pmini` y `plano.dxf`.
+Ejemplos en `/ejemplos/planomini/` (menú Archivo): `habitacion.pmini`, `pieza.pmini`, `plano.dxf`, `bloques-y-curvas.pmini` y `hoja-a4.pmini`.
 
 ![Pieza con empalmes](capturas/H312-11-ejemplo-pieza.png)
 
@@ -98,7 +98,20 @@ Ejemplos en `/ejemplos/planomini/` (menú Ejemplos): `habitacion.pmini`, `pieza.
 órdenes, `F2` línea, `F3` REFENT, `F4` rectángulo, `F7` rejilla, `F8` orto, `F9` forzc, `F10` polar, rueda = zoom hacia el cursor,
 botón derecho arrastrando = desplazar (un clic derecho = Intro).
 
+## Novedades de la v8.5.9 (D570)
+Más órdenes y opciones; la lista completa por grupos está en la ayuda del sistema (`ayuda planomini`) y en la decisión D570. En resumen:
+- **Entidades:** `ELIPSE` (centro, `Eje`, `Arco`), `SPLINE` (ajuste o control), `TEXTOM`, `DIRECTRIZ`, `NUBEREV`, `ARANDELA`, `XLINEA`, `RAYO`.
+- **Bloques:** `BLOQUE`, `INSERTA`, `BLOQUEEDIT`, `BLOQUES`; `EXPLOTA` descompone una inserción; DXF `BLOCK`/`INSERT`.
+- **Cotas:** `COTACONT`, `COTABASE`, `COTACOORD` y **asociatividad** (siguen al objeto al mover, girar, escalar, estirar o arrastrar pinzamientos; `COTALIBRE`, `COTALIGA`, `COTAASOC`).
+- **Modificar:** `ESTIRA`, `PARTE`, `PARTEP`, `UNIR`, `LONGITUD`, `ALINEAR`, `DIVIDE`, `GRADUA`, `INVERTIR`, `ORDENAR`, `EMPALME` de línea con arco o círculo, filtros de selección (`Capa`, `Tipo`, `Color`, `Previo`), `SELECRAPIDA`, `AISLAR`.
+- **Consulta:** `AREA`, `ID`, `MEDIRGEOM`, `LISTA` ampliada. **Vista:** `ZOOM Centro|Escala|Objeto`, `VISTA`, `RASTREO`, `REFENT` con inserción, nodo, extensión y paralelo, `UNIDADES`, `GROSOR`, `LTESCALA`, capas congeladas.
+- **Sombreado:** `Patron` (Lineas, Solido, Cruzado, Ladrillo, ANSI31-37, Degradado) con ángulo y escala.
+- **Programa:** tercera barra de iconos, menús por grupos (Consulta es nuevo), **Opciones** (color del área, cruz, mira, pinzamientos, autoguardado, plantilla, paso de rejilla; se guardan en `/home/.config/planomini`), plantillas A4/A3, archivos recientes, `AYUDA orden`.
+- **Formatos:** `.pmini` v3 (abre v1 y v2); DXF R12 con `BLOCK`/`INSERT` y lectura de `ELLIPSE`, `SPLINE`, `XLINE`, `RAY`, `LEADER`; PDF con grosores y tipos de línea escalados.
+
+![Órdenes nuevas](capturas/H570-1-ordenes-nuevas.png)
+
 ## Estructura y pruebas
-`userland/planomini/` (motor: `pm_geo.c`, `pm_mod.c`, `pm_cmd.c`, `pm_io.c`), `userland/programas/planomini.c`,
-`tests/planomini_unidad.c` (más de 500 comprobaciones en el anfitrión) y `tests/h312_planomini.py`. Modos sin ventana:
+`userland/planomini/` (motor: `pm_geo.c`, `pm_mod.c`, `pm_cmd.c` con `pm_cmd2.inc`, `pm_io.c`, `pm_curv.c`, `pm_blq.c`, `pm_ext.c`), `userland/programas/planomini.c`,
+`tests/planomini_unidad.c` (más de 1300 comprobaciones en el anfitrión) y `tests/h312_planomini.py`. Modos sin ventana:
 `planomini --abrir f [--orden "o1" "o2"] [--guardar f] [--dxf f] [--pdf f --escala N --papel A3] [--png f] [--listar]`.

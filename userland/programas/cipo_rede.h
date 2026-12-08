@@ -181,6 +181,7 @@ static void cipo_ws_obs(int id, int ev, const uint8_t *d, int n, int tipo)
 
 /* ------------------------------------------------------------ el gestor de una pestaña */
 
+#define GE_SCRIPTS_MAX 12                 /* <script src> que se adelantan por página (D635) */
 #define GE_MAX 48                         /* pedidos a la vez en la cola de una navegación */
 #define GE_ESPERA_MAX (12 * 1024 * 1024)  /* bytes listos sin entregar: por encima, los hijos esperan */
 #define GE_LER_MS 30000                   /* un servidor que se calla corta a los 30 s */
@@ -233,12 +234,41 @@ static void baixar_ctx(char *url, const rede_pedido_t *q, bool pagina, baixa_t *
 
 /* El siguiente pedido para un hijo: el de menor (prio, seq). Con la pestaña oculta, solo el documento
  * y sus hojas de estilo. Con el cerrojo tomado. */
+#define GE_POR_SERVIDOR 6   /* conexiones simultáneas a un mismo servidor, como los navegadores (D635) */
+
+/* El servidor de una URL («esquema://host:puerto»), para el límite por servidor. */
+static void ges_servidor(const char *url, char *b, int max)
+{
+    int i = 0, barras = 0;
+    for (const char *p = url; *p && i < max - 1; p++) {
+        if (*p == '/' && ++barras == 3) break;
+        b[i++] = *p;
+    }
+    b[i] = 0;
+}
+
+/* Cuántas descargas en curso van a ese servidor. Con el cerrojo tomado. */
+static int ges_no_servidor(gestor_t *g, const char *srv)
+{
+    int n = 0;
+    char o[URL_MAX];
+    for (int i = 0; i < GE_MAX; i++) {
+        if (g->e[i].estado != GE_BAIXANDO) continue;
+        ges_servidor(g->e[i].url, o, sizeof o);
+        if (!compara_texto(o, srv)) n++;
+    }
+    return n;
+}
+
 static int ges_escolher(gestor_t *g)
 {
     int k = -1;
+    char srv[URL_MAX];
     for (int i = 0; i < GE_MAX; i++) {
         gent_t *e = &g->e[i];
         if (e->estado != GE_PEDIDO) continue;
+        ges_servidor(e->url, srv, sizeof srv);
+        if (ges_no_servidor(g, srv) >= GE_POR_SERVIDOR) continue;   /* ese servidor ya está lleno: otro pedido */
         if (!g->ativo && e->prio > 1) continue;
         if (e->prio > 1 && g->bytes_espera >= GE_ESPERA_MAX) continue;
         if (k < 0 || e->prio < g->e[k].prio || (e->prio == g->e[k].prio && e->seq < g->e[k].seq)) k = i;
@@ -345,21 +375,36 @@ static void *ges_filho(void *arg)
     return NULL;
 }
 
-/* Las hojas de estilo del documento, pedidas en cuanto llega (las bloqueantes del pintado). */
+static bool ges_inserir(gestor_t *g, const char *url, int tipo, int prio);
+
+/* Las hojas de estilo y los scripts del documento, pedidos en cuanto llega (las bloqueantes del pintado). */
 static void ges_especular(gestor_t *g)
 {
     const char *h = g->doc_b.corpo;
     int n = g->doc_b.tam, pedidas = 0;
     if (!h || n <= 0 || !g->doc_b.html) return;
     char base[URL_MAX], rel[URL_MAX], href[URL_MAX], abs[URL_MAX], media[64];
+    bool cuerpo = false;
+    int scripts = 0;
     copia_texto(base, g->doc_url, sizeof base);
     for (int i = 0; i + 6 < n && i < 512 * 1024; i++) {
         if (h[i] != '<') continue;
         bool link = igual_sem_caixa(h + i + 1, "link", 4) && (h[i + 5] == ' ' || h[i + 5] == '\t' || h[i + 5] == '\n' || h[i + 5] == '\r');
         bool bas = igual_sem_caixa(h + i + 1, "base", 4) && (h[i + 5] == ' ' || h[i + 5] == '\t' || h[i + 5] == '\n');
-        if (!link && !bas) { if (igual_sem_caixa(h + i + 1, "body", 4)) break; continue; }
+        bool scr = conf.js && igual_sem_caixa(h + i + 1, "script", 6) && (h[i + 7] == ' ' || h[i + 7] == '\t' || h[i + 7] == '\n' || h[i + 7] == '\r');
+        if (!link && !bas && !scr) { if (igual_sem_caixa(h + i + 1, "body", 4)) cuerpo = true; continue; }
+        if (!scr && cuerpo) continue;   /* las hojas de estilo del cuerpo las pide el motor */
         int f = i;
         while (f < n && h[f] != '>') f++;
+        if (scr) {   /* <script src>: se pide ya, en paralelo; el motor los toma en el orden del documento */
+            char tp[48];
+            if (scripts >= GE_SCRIPTS_MAX || !atributo_valor(h + i + 7, f - i - 7, "src", href, sizeof href)) { i = f; continue; }
+            if (atributo_valor(h + i + 7, f - i - 7, "type", tp, sizeof tp) && tp[0] && !contem_sem_caixa(tp, "javascript") && !contem_sem_caixa(tp, "ecmascript")) { i = f; continue; }
+            for (char *p = href; *p; p++) if (p[0] == '&' && igual_sem_caixa(p + 1, "amp;", 4)) memmove(p + 1, p + 5, tam_texto(p + 5) + 1);
+            motor_juntar_url(base, href, abs, sizeof abs);
+            if (ges_inserir(g, abs, RT_JS, 2)) scripts++;
+            i = f; continue;
+        }
         if (bas) {
             if (atributo_valor(h + i + 5, f - i - 5, "href", href, sizeof href)) { motor_juntar_url(g->doc_url, href, abs, sizeof abs); copia_texto(base, abs, sizeof base); }
             i = f; continue;
@@ -388,6 +433,7 @@ static void ges_especular(gestor_t *g)
         i = f;
     }
     if (pedidas) registrar("cipo: hojas de estilo pedidas antes de maquetar: %d\n", pedidas);
+    if (scripts) registrar("cipo: scripts pedidos en paralelo: %d\n", scripts);
 }
 
 static int ges_pendentes(gestor_t *g)   /* con el cerrojo tomado */
@@ -513,8 +559,8 @@ static void ges_recolher(void)
     }
 }
 
-/* Pide una dirección; true si es nueva en la cola. */
-static bool ges_pedir(gestor_t *g, const char *url, int tipo, int prio)
+/* Mete una dirección en la cola (sin despertar al gestor: lo usa el propio gestor); true si es nueva. */
+static bool ges_inserir(gestor_t *g, const char *url, int tipo, int prio)
 {
     bool novo = false;
     mutex_tomar(&g->trava);
@@ -531,6 +577,13 @@ static bool ges_pedir(gestor_t *g, const char *url, int tipo, int prio)
             break;
         }
     mutex_largar(&g->trava);
+    return novo;
+}
+
+/* Pide una dirección; true si es nueva en la cola. */
+static bool ges_pedir(gestor_t *g, const char *url, int tipo, int prio)
+{
+    bool novo = ges_inserir(g, url, tipo, prio);
     if (novo) ges_garantir_hilo(g);
     return novo;
 }
@@ -594,7 +647,7 @@ static bool ges_colher(gestor_t *g, char *url, uint8_t **d, unsigned *n, uint32_
     mutex_tomar(&g->trava);
     for (int i = 0; i < GE_MAX; i++) {
         gent_t *e = &g->e[i];
-        if (e->estado != GE_LISTO || e->tipo == RT_DOC || e->tipo == RT_FAV) continue;
+        if (e->estado != GE_LISTO || e->tipo == RT_DOC || e->tipo == RT_FAV || e->tipo == RT_JS) continue;   /* los scripts los toma motor_baixar, en orden */
         copia_texto(url, e->url, URL_MAX);
         *d = e->dados; *n = e->n; *px = e->px; *l = e->l; *a = e->a; *falhou = e->falhou;
         g->bytes_espera -= e->px ? (uint32_t)e->l * (uint32_t)e->a * 4u : e->n;
@@ -612,7 +665,7 @@ static bool ges_ocupado(gestor_t *g)
 {
     bool r = false;
     mutex_tomar(&g->trava);
-    for (int i = 0; i < GE_MAX && !r; i++) if (g->e[i].estado != GE_LIVRE && g->e[i].tipo != RT_DOC && g->e[i].tipo != RT_FAV) r = true;
+    for (int i = 0; i < GE_MAX && !r; i++) if (g->e[i].estado != GE_LIVRE && g->e[i].tipo != RT_DOC && g->e[i].tipo != RT_FAV && !(g->e[i].tipo == RT_JS && g->e[i].estado == GE_LISTO)) r = true;
     mutex_largar(&g->trava);
     return r;
 }

@@ -1049,3 +1049,12 @@ msgstr "No connection to the server: it reconnects by itself when it is back"
 #, c-format
 msgid "unidad de red %s"
 msgstr "network drive %s"
+
+#: D590
+msgid "Aquí no se pueden soltar archivos"
+msgstr "Files cannot be dropped here"
+
+#: D590
+#, c-format
+msgid "%d elementos copiados a %s"
+msgstr "%d items copied to %s"

@@ -305,7 +305,7 @@ void g_flecha(jan_t *j, int x, int y, int dir, uint32_t cor);        /* triángu
 /* ---- barra de menús (con menús desplegables del sistema) ----
  * itens[i] es el texto de su menú (líneas separadas por '\n', "-" = separador, "~x" = desactivada,
  * "Texto\tAtajo"). barra_menu_tratar devuelve BARRA_MENU_ITEM(menu, línea) al elegir, o -1. */
-#define BARRA_MENU_MAX 8
+#define BARRA_MENU_MAX 10
 #define BARRA_MENU_ITEM(m, k) ((m) * 100 + (k))
 typedef struct {
     int x, y, l, a;

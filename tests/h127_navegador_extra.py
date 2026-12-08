@@ -329,7 +329,7 @@ def main():
 
             # ---- escolher "Abrir en pestaña nueva" abre a aba ----
             desde = len(m.serial())
-            m.clique(*linha_do_menu(menu, menu[4] - 1))
+            m.clique(*linha_do_menu(menu, linhas.split("|").index("Abrir en pestaña nueva")))   # ya no es la última (hay «Descargar enlace»)
             esperar(m, r"cipo: link noutra aba (\d+) \((.*?)\)", 25, desde=desde)
             s = m.serial()[desde:].replace("\r", "")
             abrir = re.findall(r"cipo: link noutra aba (\d+) \((.*?)\)", s)
@@ -415,6 +415,12 @@ def main():
         with Maquina("h127b", "ide", imagem=imagem, extras=["-nic", "user,model=e1000"],
                      snapshot=False) as m:
             m.esperar_serial("cipo: pronto", 90)
+            # «posicao reposta» sale justo después de «pronto»: leer la serie en el mismo instante
+            # a veces llega antes que esa línea (falló así en el servidor, 2026-11-29).
+            try:
+                esperar(m, r"cipo: posicao reposta \((\d+) px\) em (\S+)", 15)
+            except AssertionError:
+                pass
             s = m.serial().replace("\r", "")
             repostas = re.findall(r"cipo: posicao reposta \((\d+) px\) em (\S+)", s)
             verificar(bool(repostas), "no arranque seguinte a posição repõe-se logo")

@@ -9,5 +9,7 @@
 int32_t radios_info(uint32_t ptr, uint32_t n);    /* INFO_RADIOS */
 int32_t radios_mudar(uint32_t valor);             /* INFO_RADIOS_MUDAR: radio | ligar << 8 */
 int32_t acpi_tabela_ler(uint32_t ptr, uint32_t n);   /* INFO_ACPI_TABELA (info_hardware.c) */
+/* D637: copia de una tabla ACPI por su firma a un búfer del kernel (kfree); NULL si no está o pasa de «max». */
+uint8_t *acpi_tabela_copia(const char *assinatura, uint32_t max, uint32_t *tam);
 
 #endif

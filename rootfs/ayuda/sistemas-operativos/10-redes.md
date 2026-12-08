@@ -115,8 +115,8 @@ Cuando el servicio está en otra máquina, el paso de mensajes (capítulo 7) cru
 - **TCP y sockets.** `kernel/rede/tcp.c` y `kernel/rede/socket.c`. La interfaz de programa está en `kernel/inc/abi.h`,
   con las llamadas de red del sistema.
 - **Drivers de tarjetas.** `e1000.c`, `r8169.c`, `rtl8139.c`, `ne2000.c` y `alc.c` en `kernel/rede/`. El driver recibe
-  y envía tramas de Ethernet; la pila hace el resto. Los Wi-Fi son `wifi.c` (cliente 802.11), `rtl8188eu.c`, `rt2870.c`
-  y `ar9485.c`, con WPA2 y WPA3 en `kernel/lib/wpa.c` y `kernel/lib/sae.c`. El Ethernet USB de Realtek (RTL8152, RTL8153 y
+  y envía tramas de Ethernet; la pila hace el resto. Los Wi-Fi son `wifi.c` (cliente 802.11), `rtl8188eu.c`, `rt2870.c`,
+  `ar9485.c`, `wifi_iwlwifi.c` (Intel) y `aic8800.c` (pincho USB), con WPA2 y WPA3 en `kernel/lib/wpa.c` y `kernel/lib/sae.c`. El Ethernet USB de Realtek (RTL8152, RTL8153 y
   RTL8156) es `ure.c` (decisión **D433**, con la secuencia de arranque de OpenBSD y una tarea del núcleo propia).
 - **Túnel y VPN.** `kernel/rede/tunel.c` es la interfaz `wg0` de WireGuard (`docs/wireguard.md`).
 - **Bloqueo de publicidad por DNS.** `kernel/rede/bloqueo.c` filtra las consultas DNS que van a dominios de publicidad
@@ -170,7 +170,7 @@ descargar más rápido exige una ventana mayor, no un enlace más rápido.
 4. ¿Qué tarea hace el socket `accept` que no hace `connect`?
 
 5. Una red de 10 Mbit/s y una ventana de 64 KB con RTT de 10 ms: ¿qué limita la velocidad? ¿Y con RTT de 200 ms?
-6. Calcula la eficiencia de una trama Ethernet con 500 bytes de datos (sin MSS, sin TCP), con la misma cuenta de cabeceras.
+6. Calcula la eficiencia de una trama Ethernet con 500 bytes de datos, contando las mismas cabeceras (Ethernet, IP y TCP).
 7. ¿Por qué la pila de red de MINIX 3 es más segura frente a fallos pero más lenta que la de Linux?
 8. Con `eth0` (192.168.1.10/24, métrica 100) y `wlan0` (10.0.0.7/24, métrica 600), ¿por dónde sale un paquete a 10.0.0.20? ¿Y uno
    a 1.1.1.1? ¿Y si se desenchufa el cable de `eth0`?

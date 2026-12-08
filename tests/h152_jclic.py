@@ -8,9 +8,9 @@ Criterio:
     agujero, asociación simple y compleja, memoria, explorar, identificar, sopa de letras y crucigrama), cuenta
     bien un gesto equivocado y salta la actividad de texto avisando; 0 fallos;
   - `jclicbajar` contra un servidor falso (10.0.2.2) que imita el repositorio: lista el índice (con acentos y
-    UTF-8), filtra por idioma y por texto, baja un proyecto a /tmp/jclic (no hay /home persistente) con su .txt
+    UTF-8), filtra por idioma y por texto, baja un proyecto a /home/jclic (con la raíz en disco /home existe) con su .txt
     de atribución, rechaza lo que no es un .jclic.zip y un camino que no existe;
-  - lo bajado se juega (`--autoprueba` sobre /tmp/jclic/...);
+  - lo bajado se juega (`--autoprueba` sobre /home/jclic/...);
   - Inicio > Educación > Actividades JClic abre la lista (el proyecto incluido y el bajado, marcado con +); un doble
     clic abre el proyecto; el contador cuenta aciertos e intentos;
   - con el ratón: se resuelve el puzle doble (clic en la pieza y en su hueco), se arrastra una pieza del
@@ -169,20 +169,20 @@ def principal():
         out = m.comando(f"jclicbajar --lista --idioma todos --buscar weather --url {base}", 60)
         verificar("1 proyectos" in out and "pruebas" not in out and "tres" in out, "--idioma todos --buscar weather: 1 resultado")
         out = m.comando(f"jclicbajar --bajar pruebas/uno --url {base}", 90)
-        verificar("Bajado:" in out and "/tmp/jclic/pruebas-uno.jclic.zip" in out, "bajar: guarda en /tmp/jclic con el camino como nombre")
-        out = m.comando("cat /tmp/jclic/pruebas-uno.txt", 30)
+        verificar("Bajado:" in out and "/home/jclic/pruebas-uno.jclic.zip" in out, "bajar: guarda en /home/jclic con el camino como nombre")
+        out = m.comando("cat /home/jclic/pruebas-uno.txt", 30)
         verificar("Autor: Ana" in out and "Licencia: la de cada proyecto" in out and "projects/pruebas/uno/jclic/uno.jclic.zip" in out,
                   "el .txt guarda el titulo, el autor y el origen y avisa de la licencia")
         out = m.comando(f"jclicbajar --bajar tres --url {base}", 60)
         verificar("no es un .jclic.zip valido" in out, "lo que no es un ZIP con .jclic se rechaza")
-        out = m.comando("ls /tmp/jclic", 30)
+        out = m.comando("ls /home/jclic", 30)
         verificar("tres" not in out and "pruebas-uno.jclic.zip" in out, "y no deja nada guardado")
         out = m.comando(f"jclicbajar --bajar nada/nada --url {base}", 60)
         verificar("no hay ningun proyecto con el camino" in out, "un camino que no existe da error")
-        out = m.comando("sha256sum /tmp/jclic/pruebas-uno.jclic.zip /jogos/jclic/ejemplo.jclic.zip", 30)
+        out = m.comando("sha256sum /home/jclic/pruebas-uno.jclic.zip /jogos/jclic/ejemplo.jclic.zip", 30)
         h = re.findall(r"^([0-9a-f]{64})", out, re.M)
         verificar(len(h) == 2 and h[0] == h[1], "lo bajado es idéntico a lo que sirve el servidor (SHA-256)")
-        m.digitar("jclic --autoprueba /tmp/jclic/pruebas-uno.jclic.zip\n", 0.03)
+        m.digitar("jclic --autoprueba /home/jclic/pruebas-uno.jclic.zip\n", 0.03)
         m.esperar_serial("jclic: autoprueba ok", 120)
         verificar(True, "el proyecto bajado se abre y se juega (--autoprueba ok)")
         m.esperar_serial("sagui:/$", 30)
@@ -206,7 +206,7 @@ def principal():
         j = janela(m.serial(), "Actividades JClic")
         m.captura("H152-2-lista")
         # la lista: el proyecto incluido y el bajado (con +, y su título del .txt)
-        # (los dos elementos: ejemplo.jclic.zip de /jogos/jclic y el bajado de /tmp/jclic)
+        # (los dos elementos: ejemplo.jclic.zip de /jogos/jclic y el bajado de /home/jclic)
         marca = len(m.serial())
         m.clique(j["x"] + 120, j["y"] + 70, duplo=True)   # el primero (el que viene con el sistema)
         m.esperar_serial("jclic: proyecto \"Aprende jugando", 30)
@@ -410,12 +410,12 @@ def principal():
         lw = jb["l"] * 56 // 100
         bx, by = 8 + lw + 12 + 55, jb["a"] - 68 + 14
         m.clique(jb["x"] + 8 + 120, jb["y"] + 44 + 2 + 8)          # el primer resultado
-        antes = m.serial().count("jclicbajar: bajado /tmp/jclic/pruebas-uno.jclic.zip")
+        antes = m.serial().count("jclicbajar: bajado /home/jclic/pruebas-uno.jclic.zip")
         m.clique(jb["x"] + bx, jb["y"] + by)                       # Bajar
         time.sleep(3.0)
         m.captura("H152-15-descargador-bajado")
         # ya estaba bajado desde la parte de texto: el estado dice "Bajado" y la lista lo marca con +
-        verificar(m.serial().count("jclicbajar: bajado /tmp/jclic/pruebas-uno.jclic.zip") == antes + 1, "el botón Bajar baja el proyecto elegido")
+        verificar(m.serial().count("jclicbajar: bajado /home/jclic/pruebas-uno.jclic.zip") == antes + 1, "el botón Bajar baja el proyecto elegido")
         m.tecla("esc", 0.3)
         time.sleep(1.0)
 
@@ -437,7 +437,7 @@ def principal():
         time.sleep(0.5)
         s = m.comando("jclicbajar --bajar traba2", 150)
         if "Bajado:" in s:
-            out = m.comando("jclic --autoprueba /tmp/jclic/traba2.jclic.zip", 120)
+            out = m.comando("jclic --autoprueba /home/jclic/traba2.jclic.zip", 120)
             m.esperar_serial("jclic: autoprueba", 60)
             verificar("autoprueba ok" in m.serial()[-3000:] or "jclic: autoprueba ok" in out,
                       "un proyecto real del repositorio (traba2, bajado por HTTPS) se abre y se juega")

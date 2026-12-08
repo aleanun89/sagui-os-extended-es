@@ -28,6 +28,9 @@ static const texto_op_t textos[] = {
     { "volcado_gpu", N_("Volcado a pantalla por la GPU"), N_("La tarjeta copia el escritorio de la RAM a la pantalla (Radeon X1000). Solo se usa si su autoprueba pasa; con «no», lo copia la CPU.") },
     { "gpu_energia", N_("Energía de la GPU al arrancar"), N_("BIOS (no tocar los relojes), bajo, alto o dinámico (bajo en reposo y alto con el 3D o el volcado trabajando). Automático: dinámico en tarjetas confirmadas, BIOS en las demás (Radeon X1000).") },
     { "vuelta_gpu", N_("Cuadro 3D a la RAM por la GPU"), N_("La tarjeta trae cada cuadro del 3D a la ventana del programa sin que la CPU lea la memoria de vídeo (Radeon X1000). Solo se usa si su autoprueba pasa; con «no», lo lee la CPU.") },
+    { "sdma_gcn", N_("2D por el SDMA de las Radeon GCN 1.1-1.2"), N_("Carrizo, Kaveri, Kabini, Bonaire, Hawaii, Tonga, Fiji...: la tarjeta copia y rellena con su SDMA y el microcódigo de linux-firmware. Solo se usa si su autoprueba pasa; con «no», la tarjeta no se toca y copia la CPU.") },
+    { "smu_gcn", N_("Reloj de la GPU de Carrizo/Stoney (SMU)"), N_("EXPERIMENTAL: «alto» sube la SCLK al nivel más alto mientras el 2D usa la GPU (y la deja como estaba al apagarlo); «dpm» además enciende el DPM de la SCLK; «libre» solo enciende el DPM y deja que el SMU suba y baje el reloj (menos calor); «ahorro» es «libre» y además apaga el decodificador y el codificador de vídeo (UVD y VCE) y deja que la GPU pare sus relojes en reposo. Automático o «no»: el reloj se queda como lo dejó la BIOS. Un fallo del SMU solo se arregla apagando el equipo.") },
+    { "gfx_gcn", N_("Anillo GFX de Carrizo (3D, en pruebas)"), N_("EXPERIMENTAL: «anillo» carga el microcódigo del procesador de órdenes (CP) al encender el 2D y prueba el anillo GFX; si algo falla, se para y todo sigue como antes; «triangulo» además dibuja un triángulo de prueba con la GPU y lo comprueba (el resultado, en dmesg); «3d» pone en marcha el anillo, dibuja una escena de prueba y deja que SaguiGL dibuje por la GPU (si falla, sigue por software). Automático o «no»: el CP no se toca.") },
     { "msi", N_("Interrupciones por mensaje (MSI)"), N_("El USB 3.0 y el sonido avisan con un mensaje al procesador, sin línea de interrupción (los portátiles UEFI recientes no les dan una). Cada uno solo lo usa si su autoprueba pasa; con «no», todo como antes (línea o sondeo).") },
 };
 
@@ -81,6 +84,8 @@ static bool termina_em(const char *s, const char *fim)
 
 static const char *const gobernadores[] = { "rendimiento", "ahorro", "demanda" };
 static const char *const modos_gpu[] = { "bios", "bajo", "alto", "dinamico" };   /* D399: gpu_energia 1-4 */
+static const char *const modos_smu[] = { "no", "alto", "dpm", "libre", "ahorro" };   /* D618: smu_gcn 1-4; D637: 5 */
+static const char *const modos_gfx[] = { "no", "anillo", "triangulo", "3d" };   /* D618: gfx_gcn 1-2; D634: 3; D638: 4 */
 
 void kconf_texto_valor(const info_kconf_t *o, unsigned v, char *buf, size_t n)
 {
@@ -90,6 +95,10 @@ void kconf_texto_valor(const info_kconf_t *o, unsigned v, char *buf, size_t n)
         copia_texto(buf, v == 1 ? _("rendimiento") : v == 2 ? _("ahorro") : _("a demanda"), n);
     else if (o->tipo == KCONF_LISTA && compara_texto(o->nome, "gpu_energia") == 0 && v >= 1 && v <= 4)
         copia_texto(buf, v == 1 ? _("BIOS (sin tocar)") : v == 2 ? _("bajo") : v == 3 ? _("alto") : _("dinámico"), n);
+    else if (o->tipo == KCONF_LISTA && compara_texto(o->nome, "smu_gcn") == 0 && v >= 1 && v <= 5)
+        copia_texto(buf, modos_smu[v - 1], n);
+    else if (o->tipo == KCONF_LISTA && compara_texto(o->nome, "gfx_gcn") == 0 && v >= 1 && v <= 4)
+        copia_texto(buf, modos_gfx[v - 1], n);
     else if (o->tipo == KCONF_LISTA && compara_texto(o->nome, "raiz_modo") == 0 && v >= 1 && v <= 4)
         copia_texto(buf, v == 1 ? _("rescate") : v == 2 ? _("instalado") : v == 3 ? _("live") : _("toram"), n);
     else if (termina_em(o->nome, "_pct")) formatar_texto(buf, n, "%u %%", v);
@@ -116,6 +125,14 @@ int kconf_interpretar(const info_kconf_t *o, const char *t, unsigned *v)
         for (unsigned i = 0; i < 4; i++)
             if (compara_texto(t, modos_gpu[i]) == 0) { *v = i + 1; return 0; }
         if (compara_texto(t, "dinámico") == 0) { *v = 4; return 0; }
+    }
+    if (o->tipo == KCONF_LISTA && compara_texto(o->nome, "smu_gcn") == 0) {
+        for (unsigned i = 0; i < 5; i++)
+            if (compara_texto(t, modos_smu[i]) == 0) { *v = i + 1; return 0; }
+    }
+    if (o->tipo == KCONF_LISTA && compara_texto(o->nome, "gfx_gcn") == 0) {
+        for (unsigned i = 0; i < 4; i++)
+            if (compara_texto(t, modos_gfx[i]) == 0) { *v = i + 1; return 0; }
     }
     if (o->tipo == KCONF_LISTA && compara_texto(o->nome, "raiz_modo") == 0) {
         if (compara_texto(t, "live") == 0) { *v = 3; return 0; }

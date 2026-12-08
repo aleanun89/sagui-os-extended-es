@@ -8,35 +8,47 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: userland/programas/arara.c:46
+#: userland/programas/arara.c:59
 msgid "Archivo"
 msgstr ""
 
-#: userland/programas/arara.c:46
+#: userland/programas/arara.c:59
 msgid "Edición"
 msgstr ""
 
-#: userland/programas/arara.c:46
+#: userland/programas/arara.c:59 userland/programas/arara.c:1361
 msgid "Organizar"
 msgstr ""
 
-#: userland/programas/arara.c:46 userland/programas/arara.c:584
+#: userland/programas/arara.c:59 userland/programas/arara.c:673 userland/programas/arara.c:1441
+msgid "Capas"
+msgstr ""
+
+#: userland/programas/arara.c:59 userland/programas/arara.c:703
 msgid "Conector"
 msgstr ""
 
-#: userland/programas/arara.c:46
+#: userland/programas/arara.c:59
+msgid "Plantillas"
+msgstr ""
+
+#: userland/programas/arara.c:59
+msgid "Tema"
+msgstr ""
+
+#: userland/programas/arara.c:59
 msgid "Ver"
 msgstr ""
 
-#: userland/programas/arara.c:46 userland/programas/arara.c:565 userland/programas/arara.c:868 userland/programas/arara.c:980
+#: userland/programas/arara.c:59 userland/programas/arara.c:669 userland/programas/arara.c:1035 userland/programas/arara.c:1036
 msgid "Página"
 msgstr ""
 
-#: userland/programas/arara.c:46
+#: userland/programas/arara.c:59
 msgid "Ayuda"
 msgstr ""
 
-#: userland/programas/arara.c:49
+#: userland/programas/arara.c:62
 msgid ""
 "Nuevo\tCtrl+N\n"
 "Abrir...\tCtrl+O\n"
@@ -46,11 +58,19 @@ msgid ""
 "Exportar a PNG...\n"
 "Exportar a SVG...\n"
 "Exportar a PDF...\n"
+"Exportar a PDF en hojas A4...\n"
+"Exportar a PDF en hojas A3...\n"
+"Exportar a PDF en hojas Carta...\n"
+"-\n"
+"Importar de draw.io...\n"
+"Importar de Visio (.vsdx)...\n"
+"Exportar a draw.io...\n"
+"Exportar a draw.io comprimido...\n"
 "-\n"
 "Salir"
 msgstr ""
 
-#: userland/programas/arara.c:50
+#: userland/programas/arara.c:63
 msgid ""
 "Deshacer\tCtrl+Z\n"
 "Rehacer\tCtrl+Y\n"
@@ -64,7 +84,7 @@ msgid ""
 "Seleccionar todo\tCtrl+A"
 msgstr ""
 
-#: userland/programas/arara.c:51
+#: userland/programas/arara.c:64
 msgid ""
 "Traer al frente\n"
 "Enviar atrás\n"
@@ -77,10 +97,34 @@ msgid ""
 "Alinear abajo\n"
 "-\n"
 "Distribuir en horizontal\n"
-"Distribuir en vertical"
+"Distribuir en vertical\n"
+"-\n"
+"Organizar como árbol (de arriba abajo)\n"
+"Organizar como árbol (de izquierda a derecha)\n"
+"Organizar como flujo (de arriba abajo)\n"
+"Organizar como flujo (de izquierda a derecha)\n"
+"Organizar en círculo\n"
+"-\n"
+"Guías inteligentes al mover"
 msgstr ""
 
-#: userland/programas/arara.c:53
+#: userland/programas/arara.c:65
+msgid ""
+"Agrupar\tCtrl+G\n"
+"Desagrupar\n"
+"Bloquear la selección\tCtrl+L\n"
+"Desbloquear todo\n"
+"-\n"
+"Capa nueva...\n"
+"Cambiar el nombre de la capa activa...\n"
+"Eliminar la capa activa\n"
+"Siguiente capa activa\n"
+"Subir la capa activa\n"
+"Bajar la capa activa\n"
+"Mover la selección a la capa activa"
+msgstr ""
+
+#: userland/programas/arara.c:69
 msgid ""
 "Acercar\t+\n"
 "Alejar\t-\n"
@@ -91,439 +135,855 @@ msgid ""
 "Ajuste a la rejilla"
 msgstr ""
 
-#: userland/programas/arara.c:54
+#: userland/programas/arara.c:70
 msgid ""
 "Página nueva\n"
 "Eliminar página\n"
 "Cambiar el nombre..."
 msgstr ""
 
-#: userland/programas/arara.c:55
+#: userland/programas/arara.c:71
 msgid "Acerca de Arara"
 msgstr ""
 
-#: userland/programas/arara.c:196
+#: userland/programas/arara.c:219
 msgid "Sin memoria para deshacer"
 msgstr ""
 
-#: userland/programas/arara.c:251
+#: userland/programas/arara.c:275
 msgid "Borrar"
 msgstr ""
 
-#: userland/programas/arara.c:276 userland/programas/arara.c:369 userland/programas/arara.c:1102
+#: userland/programas/arara.c:300 userland/programas/arara.c:393 userland/programas/arara.c:407 userland/programas/arara.c:1281
 msgid "La página está llena"
 msgstr ""
 
-#: userland/programas/arara.c:300
+#: userland/programas/arara.c:324
 msgid "Pegar"
 msgstr ""
 
-#: userland/programas/arara.c:307
+#: userland/programas/arara.c:331 userland/programas/arara.c:1479
 msgid "Elige al menos dos figuras"
 msgstr ""
 
-#: userland/programas/arara.c:322
+#: userland/programas/arara.c:346
 msgid "Alinear"
 msgstr ""
 
-#: userland/programas/arara.c:330
+#: userland/programas/arara.c:354
 msgid "Elige al menos tres figuras"
 msgstr ""
 
-#: userland/programas/arara.c:346
+#: userland/programas/arara.c:370
 msgid "Distribuir"
 msgstr ""
 
-#: userland/programas/arara.c:361
+#: userland/programas/arara.c:385
 msgid "Traer al frente"
 msgstr ""
 
-#: userland/programas/arara.c:361
+#: userland/programas/arara.c:385
 msgid "Enviar atrás"
 msgstr ""
 
-#: userland/programas/arara.c:373
+#: userland/programas/arara.c:397 userland/programas/arara.c:413
 msgid "Insertar figura"
 msgstr ""
 
-#: userland/programas/arara.c:422
+#: userland/programas/arara.c:404
+msgid "Ese elemento de la galería no existe"
+msgstr ""
+
+#: userland/programas/arara.c:462
 msgid "Sin título"
 msgstr ""
 
-#: userland/programas/arara.c:434
+#: userland/programas/arara.c:474
 msgid "No se ha podido guardar el archivo."
 msgstr ""
 
-#: userland/programas/arara.c:441
+#: userland/programas/arara.c:481
 msgid "Guardado"
 msgstr ""
 
-#: userland/programas/arara.c:449
+#: userland/programas/arara.c:489
 msgid "Guardar como"
 msgstr ""
 
-#: userland/programas/arara.c:449 userland/programas/arara.c:1168
+#: userland/programas/arara.c:489 userland/programas/arara.c:1452
 msgid "Diagramas de Arara (*.arara)|*.arara|Todos los archivos (*.*)|*"
 msgstr ""
 
-#: userland/programas/arara.c:474
+#: userland/programas/arara.c:522
 msgid ""
 "El diagrama tiene cambios sin guardar.\n"
 "¿Guardar antes?"
 msgstr ""
 
-#: userland/programas/arara.c:536
-msgid "Imagen PNG (*.png)|*.png"
+#: userland/programas/arara.c:613
+msgid "Diagrama de draw.io (*.drawio)|*.drawio"
 msgstr ""
 
-#: userland/programas/arara.c:536
-msgid "Imagen SVG (*.svg)|*.svg"
-msgstr ""
-
-#: userland/programas/arara.c:536
+#: userland/programas/arara.c:613 userland/programas/arara.c:625
 msgid "Documento PDF (*.pdf)|*.pdf"
 msgstr ""
 
-#: userland/programas/arara.c:543
+#: userland/programas/arara.c:614 userland/programas/arara.c:632
 msgid "Exportar"
 msgstr ""
 
-#: userland/programas/arara.c:545
+#: userland/programas/arara.c:617 userland/programas/arara.c:634
 msgid "No se ha podido exportar el diagrama."
 msgstr ""
 
-#: userland/programas/arara.c:546
+#: userland/programas/arara.c:618 userland/programas/arara.c:635
 msgid "Exportado"
 msgstr ""
 
-#: userland/programas/arara.c:554 userland/programas/arara.c:1318
+#: userland/programas/arara.c:625
+msgid "Imagen PNG (*.png)|*.png"
+msgstr ""
+
+#: userland/programas/arara.c:625
+msgid "Imagen SVG (*.svg)|*.svg"
+msgstr ""
+
+#: userland/programas/arara.c:644 userland/programas/arara.c:1838
 msgid "Recto"
 msgstr ""
 
-#: userland/programas/arara.c:554
+#: userland/programas/arara.c:644
 msgid "En ángulo recto"
 msgstr ""
 
-#: userland/programas/arara.c:566
+#: userland/programas/arara.c:645
+msgid "Visible"
+msgstr ""
+
+#: userland/programas/arara.c:645
+msgid "Oculta"
+msgstr ""
+
+#: userland/programas/arara.c:645
+msgid "Bloqueada"
+msgstr ""
+
+#: userland/programas/arara.c:670 userland/programas/arara.c:697
 msgid "Nombre"
 msgstr ""
 
-#: userland/programas/arara.c:567 userland/programas/arara.c:606 userland/programas/arara.c:1318
+#: userland/programas/arara.c:671 userland/programas/arara.c:729 userland/programas/arara.c:1838
 msgid "Rejilla"
 msgstr ""
 
-#: userland/programas/arara.c:568 userland/programas/arara.c:1318
+#: userland/programas/arara.c:672 userland/programas/arara.c:1838
 msgid "Ajuste"
 msgstr ""
 
-#: userland/programas/arara.c:571
+#: userland/programas/arara.c:681
 msgid "Figura"
 msgstr ""
 
-#: userland/programas/arara.c:573 userland/programas/arara_modelo.h:41
+#: userland/programas/arara.c:683 userland/programas/arara_modelo.h:46
 msgid "Texto"
 msgstr ""
 
-#: userland/programas/arara.c:574
+#: userland/programas/arara.c:684
 msgid "Posición X"
 msgstr ""
 
-#: userland/programas/arara.c:575
+#: userland/programas/arara.c:685
 msgid "Posición Y"
 msgstr ""
 
-#: userland/programas/arara.c:576
+#: userland/programas/arara.c:686
 msgid "Ancho"
 msgstr ""
 
-#: userland/programas/arara.c:577
+#: userland/programas/arara.c:687
 msgid "Alto"
 msgstr ""
 
-#: userland/programas/arara.c:579
+#: userland/programas/arara.c:689
 msgid "Estilo"
 msgstr ""
 
-#: userland/programas/arara.c:580
+#: userland/programas/arara.c:690 userland/programas/arara.c:699
 msgid "Relleno"
 msgstr ""
 
-#: userland/programas/arara.c:581
+#: userland/programas/arara.c:691 userland/programas/arara.c:700
 msgid "Línea"
 msgstr ""
 
-#: userland/programas/arara.c:582 userland/programas/arara.c:589 userland/programas/arara.c:612 userland/programas/arara.c:631
+#: userland/programas/arara.c:692 userland/programas/arara.c:708 userland/programas/arara.c:735 userland/programas/arara.c:767
 msgid "Grosor"
 msgstr ""
 
-#: userland/programas/arara.c:585
+#: userland/programas/arara.c:696 userland/programas/arara_drawio.h:649 userland/programas/arara_organizar.h:80
+msgid "Grupo"
+msgstr ""
+
+#: userland/programas/arara.c:698
+msgid "Marco"
+msgstr ""
+
+#: userland/programas/arara.c:704
 msgid "Tipo"
 msgstr ""
 
-#: userland/programas/arara.c:586
+#: userland/programas/arara.c:705
 msgid "Flecha inicial"
 msgstr ""
 
-#: userland/programas/arara.c:587
+#: userland/programas/arara.c:706
 msgid "Flecha final"
 msgstr ""
 
-#: userland/programas/arara.c:588 userland/programas/arara.c:611
+#: userland/programas/arara.c:707 userland/programas/arara.c:734
 msgid "Color"
 msgstr ""
 
-#: userland/programas/arara.c:603
+#: userland/programas/arara.c:710
+msgid "Etiqueta"
+msgstr ""
+
+#: userland/programas/arara.c:711
+msgid "Posición de la etiqueta"
+msgstr ""
+
+#: userland/programas/arara.c:726
 msgid "Propiedad"
 msgstr ""
 
-#: userland/programas/arara.c:605 userland/programas/arara.c:1011
+#: userland/programas/arara.c:728 userland/programas/arara.c:1190
 msgid "Cambiar el nombre de la página"
 msgstr ""
 
-#: userland/programas/arara.c:608
+#: userland/programas/arara.c:731
 msgid "Tipo de conector"
 msgstr ""
 
-#: userland/programas/arara.c:609 userland/programas/arara.c:610
+#: userland/programas/arara.c:732 userland/programas/arara.c:733
 msgid "Flechas"
 msgstr ""
 
-#: userland/programas/arara.c:613 userland/programas/arara.c:1035
+#: userland/programas/arara.c:736 userland/programas/arara.c:737 userland/programas/arara.c:1404 userland/programas/arara.c:1406
+msgid "Etiqueta del conector"
+msgstr ""
+
+#: userland/programas/arara.c:746
+msgid "Estilo del grupo"
+msgstr ""
+
+#: userland/programas/arara.c:749 userland/programas/arara.c:1214
 msgid "Editar texto"
 msgstr ""
 
-#: userland/programas/arara.c:622 userland/programas/arara.c:765 userland/programas/arara.c:1227
+#: userland/programas/arara.c:758 userland/programas/arara.c:931 userland/programas/arara.c:1536
 msgid "Mover"
 msgstr ""
 
-#: userland/programas/arara.c:624
+#: userland/programas/arara.c:760
 msgid "Color de relleno"
 msgstr ""
 
-#: userland/programas/arara.c:627
+#: userland/programas/arara.c:763
 msgid "Color de línea"
 msgstr ""
 
-#: userland/programas/arara.c:781
+#: userland/programas/arara.c:774
+msgid "Estado de la capa"
+msgstr ""
+
+#: userland/programas/arara.c:947
 msgid "Cambiar tamaño"
 msgstr ""
 
-#: userland/programas/arara.c:845
+#: userland/programas/arara.c:1012
 msgid "Arrastra una figura al lienzo o elígela y haz clic donde la quieras."
 msgstr ""
 
-#: userland/programas/arara.c:866
+#: userland/programas/arara.c:1033
 msgid "Zoom"
 msgstr ""
 
-#: userland/programas/arara.c:870
+#: userland/programas/arara.c:1038
 msgid "figuras"
 msgstr ""
 
-#: userland/programas/arara.c:870
+#: userland/programas/arara.c:1038
 msgid "conectores"
 msgstr ""
 
-#: userland/programas/arara.c:872
+#: userland/programas/arara.c:1040
 msgid "Arrastra de un punto de conexión a otro"
 msgstr ""
 
-#: userland/programas/arara.c:872
+#: userland/programas/arara.c:1040
 msgid "Haz clic en el lienzo para colocarla"
 msgstr ""
 
-#: userland/programas/arara.c:872
+#: userland/programas/arara.c:1040
 msgid "Doble clic en una figura para escribir"
 msgstr ""
 
-#: userland/programas/arara.c:927 userland/programas/arara.c:1318
+#: userland/programas/arara.c:1095 userland/programas/arara.c:1838
 msgid "Puntero"
 msgstr ""
 
-#: userland/programas/arara.c:927
+#: userland/programas/arara.c:1095
 msgid "Conector recto"
 msgstr ""
 
-#: userland/programas/arara.c:927
+#: userland/programas/arara.c:1095
 msgid "Conector en ángulo recto"
 msgstr ""
 
-#: userland/programas/arara.c:928
+#: userland/programas/arara.c:1096
 msgid "Flecha al inicio"
 msgstr ""
 
-#: userland/programas/arara.c:928 userland/programas/arara.c:928
+#: userland/programas/arara.c:1096 userland/programas/arara.c:1096
 msgid "sí"
 msgstr ""
 
-#: userland/programas/arara.c:928 userland/programas/arara.c:928
+#: userland/programas/arara.c:1096 userland/programas/arara.c:1096
 msgid "no"
 msgstr ""
 
-#: userland/programas/arara.c:928
+#: userland/programas/arara.c:1096
 msgid "Flecha al final"
 msgstr ""
 
-#: userland/programas/arara.c:929
+#: userland/programas/arara.c:1097
 msgid "Invertir los conectores elegidos"
 msgstr ""
 
-#: userland/programas/arara.c:978
+#: userland/programas/arara.c:1105
+msgid "Gantt a partir de una lista..."
+msgstr ""
+
+#: userland/programas/arara.c:1157
 msgid "No caben más páginas"
 msgstr ""
 
-#: userland/programas/arara.c:984
+#: userland/programas/arara.c:1163
 msgid "Página nueva"
 msgstr ""
 
-#: userland/programas/arara.c:989
+#: userland/programas/arara.c:1168
 msgid "¿Eliminar la página con todo su contenido?"
 msgstr ""
 
-#: userland/programas/arara.c:990 userland/programas/arara.c:1001
+#: userland/programas/arara.c:1169 userland/programas/arara.c:1180
 msgid "Eliminar página"
 msgstr ""
 
-#: userland/programas/arara.c:1007
+#: userland/programas/arara.c:1186 userland/programas/arara.c:1424
 msgid "Cambiar el nombre"
 msgstr ""
 
-#: userland/programas/arara.c:1007
+#: userland/programas/arara.c:1186
 msgid "Nombre de la página:"
 msgstr ""
 
-#: userland/programas/arara.c:1115
+#: userland/programas/arara.c:1295
 msgid "Conectar"
 msgstr ""
 
-#: userland/programas/arara.c:1141
+#: userland/programas/arara.c:1321
 msgid "Invertir"
 msgstr ""
 
-#: userland/programas/arara.c:1168
-msgid "Abrir"
-msgstr ""
-
-#: userland/programas/arara.c:1173
+#: userland/programas/arara.c:1347
 msgid "No se ha podido abrir el archivo."
 msgstr ""
 
-#: userland/programas/arara.c:1213
+#: userland/programas/arara.c:1359
+msgid "No hay nada que mover"
+msgstr ""
+
+#: userland/programas/arara.c:1368 userland/programas/arara.c:1386
+msgid "¿Reemplazar el contenido de esta página por la plantilla?"
+msgstr ""
+
+#: userland/programas/arara.c:1374 userland/programas/arara.c:1394
+msgid "Plantilla"
+msgstr ""
+
+#: userland/programas/arara.c:1380
+msgid "Diseño;2026-12-01;2026-12-12|Obra;2026-12-10;2027-01-09|Entrega;2027-01-05;2027-01-15"
+msgstr ""
+
+#: userland/programas/arara.c:1381
+msgid "Gantt a partir de una lista"
+msgstr ""
+
+#: userland/programas/arara.c:1381
+msgid "Tareas «nombre;inicio;fin» separadas por | (fechas AAAA-MM-DD):"
+msgstr ""
+
+#: userland/programas/arara.c:1385
+msgid "No se ha entendido la lista de tareas."
+msgstr ""
+
+#: userland/programas/arara.c:1391 userland/programas/arara_organizar.h:592
+msgid "Gantt sencillo"
+msgstr ""
+
+#: userland/programas/arara.c:1400
+msgid "Elige un conector"
+msgstr ""
+
+#: userland/programas/arara.c:1404
+msgid "Texto que acompaña a la línea:"
+msgstr ""
+
+#: userland/programas/arara.c:1415 userland/programas/arara_drawio.h:546
+msgid "Capa"
+msgstr ""
+
+#: userland/programas/arara.c:1416
+msgid "Capa nueva"
+msgstr ""
+
+#: userland/programas/arara.c:1416 userland/programas/arara.c:1424
+msgid "Nombre de la capa:"
+msgstr ""
+
+#: userland/programas/arara.c:1418
+msgid "No caben más capas"
+msgstr ""
+
+#: userland/programas/arara.c:1428
+msgid "Debe quedar al menos una capa"
+msgstr ""
+
+#: userland/programas/arara.c:1429
+msgid "¿Eliminar la capa? Sus figuras pasan a la capa anterior."
+msgstr ""
+
+#: userland/programas/arara.c:1452
+msgid "Abrir"
+msgstr ""
+
+#: userland/programas/arara.c:1463 userland/programas/arara.c:1470
+msgid "Importar"
+msgstr ""
+
+#: userland/programas/arara.c:1463
+msgid "Diagrama de draw.io (*.drawio)|*.drawio|Todos los archivos (*.*)|*"
+msgstr ""
+
+#: userland/programas/arara.c:1470
+msgid "Diagrama de Visio (*.vsdx)|*.vsdx|Todos los archivos (*.*)|*"
+msgstr ""
+
+#: userland/programas/arara.c:1478
+msgid "Guías inteligentes activadas"
+msgstr ""
+
+#: userland/programas/arara.c:1478
+msgid "Guías inteligentes desactivadas"
+msgstr ""
+
+#: userland/programas/arara.c:1479
+msgid "Agrupar"
+msgstr ""
+
+#: userland/programas/arara.c:1480
+msgid "Desagrupar"
+msgstr ""
+
+#: userland/programas/arara.c:1481
+msgid "Bloquear"
+msgstr ""
+
+#: userland/programas/arara.c:1482
+msgid "Desbloquear"
+msgstr ""
+
+#: userland/programas/arara.c:1519
 msgid ""
 "Arara: diagramas sencillos al estilo de Visio.\n"
 "Figuras, conectores, páginas y exportación a PNG, SVG y PDF.\n"
 "Software libre, licencia GPL v3."
 msgstr ""
 
-#: userland/programas/arara.c:1318
+#: userland/programas/arara.c:1522
+msgid "Tema de color"
+msgstr ""
+
+#: userland/programas/arara.c:1838
 msgid "Ángulo"
 msgstr ""
 
-#: userland/programas/arara.c:1318
+#: userland/programas/arara.c:1838
 msgid "Al frente"
 msgstr ""
 
-#: userland/programas/arara.c:1318
+#: userland/programas/arara.c:1838
 msgid "Atrás"
 msgstr ""
 
-#: userland/programas/arara.c:1334
+#: userland/programas/arara.c:1855
 msgid "Arara"
 msgstr ""
 
-#: userland/programas/arara.c:1360
+#: userland/programas/arara.c:1864
+msgid "Buscar en todas las galerías"
+msgstr ""
+
+#: userland/programas/arara.c:1884
 msgid "Archivo nuevo"
 msgstr ""
 
-#: userland/programas/arara.c:1438
+#: userland/programas/arara.c:1966
 msgid "Mover página"
 msgstr ""
 
-#: userland/programas/arara_modelo.h:36
+#: userland/programas/arara_drawio.h:550 userland/programas/arara_modelo.h:140 userland/programas/arara_organizar.h:718
+msgid "Capa 1"
+msgstr ""
+
+#: userland/programas/arara_drawio.h:592 userland/programas/arara_drawio.h:981
+msgid "forma no admitida:"
+msgstr ""
+
+#: userland/programas/arara_drawio.h:731 userland/programas/arara_modelo.h:157
+msgid "Página 1"
+msgstr ""
+
+#: userland/programas/arara_galeria.h:46
+msgid "Buscar formas e iconos"
+msgstr ""
+
+#: userland/programas/arara_galeria.h:101
+msgid "Sin resultados"
+msgstr ""
+
+#: userland/programas/arara_galeria.h:106
+msgid "elementos"
+msgstr ""
+
+#: userland/programas/arara_modelo.h:41
 msgid "Rectángulo"
 msgstr ""
 
-#: userland/programas/arara_modelo.h:37
+#: userland/programas/arara_modelo.h:42
 msgid "Rectángulo redondeado"
 msgstr ""
 
-#: userland/programas/arara_modelo.h:38
+#: userland/programas/arara_modelo.h:43
 msgid "Elipse"
 msgstr ""
 
-#: userland/programas/arara_modelo.h:39
+#: userland/programas/arara_modelo.h:44
 msgid "Rombo"
 msgstr ""
 
-#: userland/programas/arara_modelo.h:40
+#: userland/programas/arara_modelo.h:45
 msgid "Triángulo"
 msgstr ""
 
-#: userland/programas/arara_modelo.h:42
+#: userland/programas/arara_modelo.h:47
 msgid "Inicio / fin"
 msgstr ""
 
-#: userland/programas/arara_modelo.h:43
+#: userland/programas/arara_modelo.h:48
 msgid "Proceso"
 msgstr ""
 
-#: userland/programas/arara_modelo.h:44
+#: userland/programas/arara_modelo.h:49
 msgid "Decisión"
 msgstr ""
 
-#: userland/programas/arara_modelo.h:45
+#: userland/programas/arara_modelo.h:50
 msgid "Entrada / salida"
 msgstr ""
 
-#: userland/programas/arara_modelo.h:46
+#: userland/programas/arara_modelo.h:51
 msgid "Documento"
 msgstr ""
 
-#: userland/programas/arara_modelo.h:47
+#: userland/programas/arara_modelo.h:52
 msgid "Base de datos"
 msgstr ""
 
-#: userland/programas/arara_modelo.h:48
+#: userland/programas/arara_modelo.h:53
 msgid "PC"
 msgstr ""
 
-#: userland/programas/arara_modelo.h:49
+#: userland/programas/arara_modelo.h:54 userland/programas/arara_organizar.h:749
 msgid "Servidor"
 msgstr ""
 
-#: userland/programas/arara_modelo.h:50
+#: userland/programas/arara_modelo.h:55
 msgid "Router"
 msgstr ""
 
-#: userland/programas/arara_modelo.h:51
+#: userland/programas/arara_modelo.h:56
 msgid "Nube"
 msgstr ""
 
-#: userland/programas/arara_modelo.h:52
+#: userland/programas/arara_modelo.h:57 userland/programas/arara_organizar.h:753
 msgid "Impresora"
 msgstr ""
 
-#: userland/programas/arara_modelo.h:53
+#: userland/programas/arara_modelo.h:58
 msgid "Persona"
 msgstr ""
 
-#: userland/programas/arara_modelo.h:55
+#: userland/programas/arara_modelo.h:59
+msgid "Galería"
+msgstr ""
+
+#: userland/programas/arara_modelo.h:61
 msgid "Básicas"
 msgstr ""
 
-#: userland/programas/arara_modelo.h:55
+#: userland/programas/arara_modelo.h:61 userland/programas/arara_organizar.h:592
 msgid "Diagrama de flujo"
 msgstr ""
 
-#: userland/programas/arara_modelo.h:55
+#: userland/programas/arara_modelo.h:61
 msgid "Red"
 msgstr ""
 
-#: userland/programas/arara_modelo.h:55
+#: userland/programas/arara_modelo.h:61 userland/programas/arara_organizar.h:592
 msgid "Organigrama"
 msgstr ""
 
-#: userland/programas/arara_modelo.h:130
-msgid "Página 1"
+#: userland/programas/arara_mosaico.h:96
+msgid "Hoja"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:531
+msgid "Clásico"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:532
+msgid "Océano"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:533
+msgid "Bosque"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:534
+msgid "Atardecer"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:535
+msgid "Monocromo"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:536
+msgid "Oscuro"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:537
+msgid "Color del sistema"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:592
+msgid "Red de oficina"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:592
+msgid "Plano de oficina"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:592
+msgid "Mapa mental"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:592
+msgid "Cronograma"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:722
+msgid "Inicio"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:723
+msgid "Recibir la solicitud"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:724
+msgid "¿Está completa?"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:725
+msgid "Tramitar"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:726
+msgid "Pedir datos"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:727
+msgid "Fin"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:730
+msgid "Sí"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:731
+msgid "No"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:738
+msgid "Dirección general"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:738
+msgid "Administración"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:738
+msgid "Producción"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:738
+msgid "Comercial"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:738
+msgid "Contabilidad"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:738
+msgid "Compras"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:738
+msgid "Planta 1"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:738
+msgid "Planta 2"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:738
+msgid "Ventas"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:738
+msgid "Atención al cliente"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:764
+msgid "Mobiliario"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:765
+msgid "Paredes"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:767
+msgid "Sala de reuniones"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:767
+msgid "Dirección"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:767
+msgid "Despacho 1"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:767
+msgid "Despacho 2"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:768
+msgid "Recepción"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:768
+msgid "Zona de trabajo"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:768
+msgid "Aseos"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:778
+msgid "Mesa"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:778
+msgid "Escritorio"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:779
+msgid "Mostrador"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:789
+msgid "Objetivos"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:789
+msgid "Recursos"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:789
+msgid "Plazos"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:789
+msgid "Riesgos"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:789
+msgid "Equipo"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:792
+msgid "Idea central"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:802
+msgid "Idea"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:811
+msgid "Inicio del proyecto"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:811
+msgid "Diseño aprobado"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:811
+msgid "Primera entrega"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:811 userland/programas/arara_organizar.h:828
+msgid "Pruebas"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:811
+msgid "Lanzamiento"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:828
+msgid "Análisis"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:828
+msgid "Diseño"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:828
+msgid "Desarrollo"
+msgstr ""
+
+#: userland/programas/arara_organizar.h:828
+msgid "Despliegue"
 msgstr ""
 

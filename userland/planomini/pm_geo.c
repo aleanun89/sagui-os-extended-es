@@ -10,6 +10,7 @@ pm_capa_t pm_capa[PM_CAPAS_MAX];
 int pm_ncapa, pm_capa_act;
 int32_t pm_color_act = COL_CAPA;
 int pm_ltipo_act = LT_CAPA;
+uint8_t pm_lw_act;
 double pm_cota_alt = 2.5, pm_cota_flecha = 2.5;
 int pm_cota_dec = 2;
 int pm_rejilla = 1, pm_orto, pm_forzc, pm_polar, pm_refent = 1, pm_refmask = REF_FIN | REF_MEDIO | REF_CENTRO | REF_INTER | REF_PERP | REF_CUAD;
@@ -18,6 +19,14 @@ double pm_vcx, pm_vcy, pm_ve = 20.0;
 int pm_vw = 800, pm_vh = 500;
 char pm_erro[120];
 const char *const pm_ltipo_nombre[LT_N] = { "Continua", "Trazos", "Puntos", "Trazo y punto" };
+const char *const pm_sh_nombre[SH_N] = { "Lineas", "Solido", "Cruzado", "Ladrillo", "ANSI31", "ANSI32", "ANSI33", "ANSI34", "ANSI35", "ANSI36", "ANSI37", "Degradado" };
+const uint8_t pm_lw_tab[PM_LW_N] = { 0, 5, 9, 13, 18, 25, 35, 50, 70, 100, 140, 200 };
+int pm_rastreo;
+int pm_uni_fmt, pm_uni_prec = 4, pm_ang_fmt, pm_ang_prec = 2;
+double pm_ltscale = 1.0;
+int pm_ver_grosor, pm_cota_asoc = 1;
+pm_vista_t pm_vistas[PM_VISTAS_MAX];
+int pm_nvistas;
 
 static int fallo(const char *t) { copia_texto(pm_erro, t, sizeof pm_erro); return -1; }
 
@@ -140,11 +149,52 @@ double pm_bulge_de(double as, double ae, bool horario)
     return horario ? -b : b;
 }
 
+static int blq_prof;
+static int piezas_curva(const pm_ent_t *e, pm_pz_t *pz, int max)
+{
+    static double xs[PM_VERT_MAX + 4], ys[PM_VERT_MAX + 4];
+    int np = pm_curva_puntos(e, xs, ys, PM_VERT_MAX + 2), n = 0;
+    bool cierra = (e->tipo == E_ELIPSE && pm_el_barrido(e) >= 2 * PM_PI - 1e-9) || (e->tipo == E_SPLINE && e->cerrada);
+    for (int i = 0; i + 1 < np && n < max; i++) {
+        if (gm_hypot(xs[i + 1] - xs[i], ys[i + 1] - ys[i]) < 1e-12) continue;
+        pz_seg(&pz[n], xs[i], ys[i], xs[i + 1], ys[i + 1]);
+        pz[n].nofin = (uint8_t)(cierra ? 3 : ((i > 0 ? 1 : 0) | (i + 2 < np ? 2 : 0)));
+        n++;
+    }
+    return n;
+}
 int pm_piezas(const pm_ent_t *e, pm_pz_t *pz, int max)
 {
     int n = 0;
     if (max < 1) return 0;
     switch (e->tipo) {
+    case E_ELIPSE: case E_SPLINE: n = piezas_curva(e, pz, max); break;
+    case E_ARANDELA:
+        pz_arco(&pz[0], e->p[0], e->p[1], e->r, 0, 2 * PM_PI); n = 1;
+        if (e->a0 > PM_EPS && max > 1) { pz_arco(&pz[1], e->p[0], e->p[1], e->a0, 0, 2 * PM_PI); n = 2; }
+        break;
+    case E_DIRECTRIZ:
+        for (int i = 0; i + 1 < e->nv && n < max; i++) pz_seg(&pz[n++], e->v[i].x, e->v[i].y, e->v[i + 1].x, e->v[i + 1].y);
+        break;
+    case E_XLINEA: { double a, b, c_, d; if (pm_inf_recorte(e, &a, &b, &c_, &d)) { pz_seg(&pz[0], a, b, c_, d); pz[0].nofin = 3; n = 1; } break; }
+    case E_INSERT: {
+        int bi = pm_blq_buscar(e->txt);
+        if (bi < 0 || blq_prof >= 4) break;
+        double m[6];
+        pm_blq_matriz(e, m);
+        blq_prof++;
+        for (int i = 0; i < pm_blq[bi].n && n < max; i++) {
+            pm_ent_t t;
+            pm_ent_clonar(&t, &pm_blq[bi].e[i]);
+            pm_ent_transformar(&t, m);
+            pm_pz_t loc[PM_VERT_MAX + 2];
+            int k = pm_piezas(&t, loc, PM_VERT_MAX + 2);
+            for (int q = 0; q < k && n < max; q++) pz[n++] = loc[q];
+            pm_ent_liberar(&t);
+        }
+        blq_prof--;
+        break;
+    }
     case E_LINEA: pz_seg(&pz[0], e->p[0], e->p[1], e->p[2], e->p[3]); n = 1; break;
     case E_CIRCULO: pz_arco(&pz[0], e->p[0], e->p[1], e->r, 0, 2 * PM_PI); n = 1; break;
     case E_ARCO: pz_arco(&pz[0], e->p[0], e->p[1], e->r, e->a0, pm_angnorm(e->a1 - e->a0)); n = 1; break;
@@ -324,6 +374,7 @@ double pm_cota_valor(const pm_ent_t *e)
     case C_ALINEADA: return gm_hypot(e->p[2] - e->p[0], e->p[3] - e->p[1]);
     case C_RADIO: return e->r;
     case C_DIAM: return 2 * e->r;
+    case C_COORD: return e->a0 == 0 ? e->p[0] : e->p[1];
     case C_ANGULAR: {
         double as = pm_ang(e->p[2] - e->p[0], e->p[3] - e->p[1]), ae = pm_ang(e->p[4] - e->p[0], e->p[5] - e->p[1]);
         double al = pm_ang(e->p[6] - e->p[0], e->p[7] - e->p[1]), sw = pm_angnorm(ae - as);
@@ -336,15 +387,18 @@ double pm_cota_valor(const pm_ent_t *e)
 
 void pm_cota_texto(const pm_ent_t *e, char *s, int max)
 {
-    char v[32];
-    pm_fmt(pm_cota_valor(e), pm_cota_dec, v, sizeof v);
-    char med[40];
+    char v[48];
+    if (e->sub == C_ANGULAR && pm_ang_fmt) pm_fmt_ang(pm_cota_valor(e) * PM_PI / 180.0, v, sizeof v);
+    else if (e->sub != C_ANGULAR && pm_uni_fmt) pm_fmt_u(pm_cota_valor(e), v, sizeof v);
+    else pm_fmt(pm_cota_valor(e), pm_cota_dec, v, sizeof v);
+    char med[56];
     med[0] = 0;
     if (e->sub == C_RADIO) { med[0] = 'R'; med[1] = 0; }
     else if (e->sub == C_DIAM) { med[0] = (char)0xD8; med[1] = 0; }
+    else if (e->sub == C_COORD) { med[0] = e->a0 == 0 ? 'X' : 'Y'; med[1] = ' '; med[2] = 0; }
     int k = (int)tam_texto(med);
     copia_texto(med + k, v, sizeof med - (size_t)k);
-    if (e->sub == C_ANGULAR) { k = (int)tam_texto(med); med[k] = (char)0xB0; med[k + 1] = 0; }
+    if (e->sub == C_ANGULAR && !pm_ang_fmt) { k = (int)tam_texto(med); med[k] = (char)0xB0; med[k + 1] = 0; }
     if (!e->txt[0]) { copia_texto(s, med, (size_t)max); return; }
     int n = 0;
     for (const char *q = e->txt; *q && n + 1 < max; q++) {
@@ -432,23 +486,62 @@ static void cota_angular(const pm_ent_t *e, const pm_sink_t *s)
     s->txt(s->c, cx + d * gm_cos(am), cy + d * gm_sin(am) - alt * 0.5, alt, 0, t, 1);
 }
 
-/* Sombreado: líneas paralelas (ángulo a0, espaciado r) recortadas por el contorno. */
-static void sombra_lineas(const pm_ent_t *e, const pm_sink_t *s)
+static void cota_coord(const pm_ent_t *e, const pm_sink_t *s)
 {
-    static double xs[800], ys[800];
-    int n = pm_aplanar(e, xs, ys, 800);
-    if (n < 3) return;
-    double esp = e->r > 0 ? e->r : 1.0, ca = gm_cos(e->a0), sa = gm_sin(e->a0);
-    double ymin = 1e300, ymax = -1e300;
+    double alt = e->alt > 0 ? e->alt : pm_cota_alt;
+    double dx = e->p[2] - e->p[0], dy = e->p[3] - e->p[1], l = gm_hypot(dx, dy);
+    s->seg(s->c, e->p[0], e->p[1], e->p[2], e->p[3]);
+    s->seg(s->c, e->p[0] - alt * 0.3, e->p[1], e->p[0] + alt * 0.3, e->p[1]);
+    s->seg(s->c, e->p[0], e->p[1] - alt * 0.3, e->p[0], e->p[1] + alt * 0.3);
+    char t[80];
+    pm_cota_texto(e, t, sizeof t);
+    double w = pm_txt_ancho(alt, t), ux = l < PM_EPS ? 1 : dx / l, uy = l < PM_EPS ? 0 : dy / l;
+    if (e->a0 == 0) s->txt(s->c, e->p[2] + ux * alt * 0.4, e->p[3] + uy * (alt * 0.4 + alt) - alt * 0.5, alt, 0, t, 1);
+    else s->txt(s->c, e->p[2] + ux * (alt * 0.4 + w / 2), e->p[3] + uy * alt * 0.4 - alt * 0.5, alt, 0, t, 1);
+}
+
+/* Patrones de sombreado descritos como familias de líneas paralelas (ángulo, espaciado, desplazamiento, trazo, hueco, fase),
+ * todo en múltiplos del espaciado de la entidad. */
+typedef struct { double ang, esp, off, on, hueco, fase; } fam_t;
+static const struct { int n; fam_t f[4]; } PATRON[SH_N] = {
+    [SH_LINEAS]   = { 1, { { 0, 1, 0, 0, 0, 0 } } },
+    [SH_CRUZADO]  = { 2, { { 0, 1, 0, 0, 0, 0 }, { 90, 1, 0, 0, 0, 0 } } },
+    [SH_LADRILLO] = { 3, { { 0, 1, 0, 0, 0, 0 }, { 90, 2, 0, 1, 1, 0 }, { 90, 2, 1, 1, 1, 1 } } },
+    [SH_ANSI31]   = { 1, { { 0, 1, 0, 0, 0, 0 } } },
+    [SH_ANSI32]   = { 3, { { 0, 2.4, 0, 0, 0, 0 }, { 0, 2.4, 0.4, 0, 0, 0 }, { 0, 2.4, 1.4, 1.0, 0.6, 0 } } },
+    [SH_ANSI33]   = { 2, { { 0, 1.6, 0, 0, 0, 0 }, { 0, 1.6, 0.8, 1.0, 0.6, 0 } } },
+    [SH_ANSI34]   = { 4, { { 0, 2.4, 0, 0, 0, 0 }, { 0, 2.4, 0.4, 0, 0, 0 }, { 0, 2.4, 0.8, 0, 0, 0 }, { 0, 2.4, 1.2, 0, 0, 0 } } },
+    [SH_ANSI35]   = { 2, { { 0, 2.4, 0, 0, 0, 0 }, { 0, 2.4, 1.2, 0.8, 0.5, 0 } } },
+    [SH_ANSI36]   = { 2, { { 0, 1.6, 0, 3.0, 0.6, 0 }, { 0, 1.6, 0.8, 1.2, 0.6, 0.9 } } },
+    [SH_ANSI37]   = { 2, { { 0, 1, 0, 0, 0, 0 }, { 90, 1, 0, 0, 0, 0 } } },
+};
+
+static void fam_segmento(const pm_sink_t *s, double ca, double sa, double y, double u0, double u1, const fam_t *f, double esp)
+{
+    if (f->on <= 0 || f->hueco <= 0) { s->seg(s->c, u0 * ca - y * sa, u0 * sa + y * ca, u1 * ca - y * sa, u1 * sa + y * ca); return; }
+    double P = (f->on + f->hueco) * esp, on = f->on * esp, fase = f->fase * esp;
+    double k = gm_floor((u0 - fase) / P);
+    int guardia = 0;
+    for (double ini = fase + k * P; ini < u1 && guardia < 4000; ini += P, guardia++) {
+        double a = ini < u0 ? u0 : ini, b = ini + on > u1 ? u1 : ini + on;
+        if (b > a + 1e-12) s->seg(s->c, a * ca - y * sa, a * sa + y * ca, b * ca - y * sa, b * sa + y * ca);
+    }
+}
+
+/* Sombreado: familias de líneas paralelas (ángulo a0 + el de cada familia, espaciado r) recortadas por el contorno. */
+static void sombra_familia(const pm_ent_t *e, const pm_sink_t *s, const double *xs, const double *ys, int n, const fam_t *f)
+{
+    double esp = e->r > 0 ? e->r : 1.0, ang = e->a0 + f->ang * PM_PI / 180.0, ca = gm_cos(ang), sa = gm_sin(ang);
+    double ymin = 1e300, ymax = -1e300, sp = f->esp * esp;
     static double rx[800], ry[800];
     for (int i = 0; i < n; i++) {
         rx[i] = xs[i] * ca + ys[i] * sa; ry[i] = -xs[i] * sa + ys[i] * ca;
         if (ry[i] < ymin) ymin = ry[i];
         if (ry[i] > ymax) ymax = ry[i];
     }
-    double y = gm_ceil(ymin / esp) * esp + esp * 1e-6;
+    double y = gm_ceil((ymin - f->off * esp) / sp) * sp + f->off * esp + sp * 1e-6;
     int lineas = 0;
-    for (; y < ymax && lineas < 3000; y += esp, lineas++) {
+    for (; y < ymax && lineas < 3000; y += sp, lineas++) {
         double xi[64];
         int k = 0;
         for (int i = 0; i < n && k < 62; i++) {
@@ -456,9 +549,112 @@ static void sombra_lineas(const pm_ent_t *e, const pm_sink_t *s)
             if ((ry[i] <= y && ry[j] > y) || (ry[j] <= y && ry[i] > y)) xi[k++] = rx[i] + (y - ry[i]) / (ry[j] - ry[i]) * (rx[j] - rx[i]);
         }
         for (int a = 1; a < k; a++) { double v = xi[a]; int b = a - 1; while (b >= 0 && xi[b] > v) { xi[b + 1] = xi[b]; b--; } xi[b + 1] = v; }
-        for (int a = 0; a + 1 < k; a += 2)
-            s->seg(s->c, xi[a] * ca - y * sa, xi[a] * sa + y * ca, xi[a + 1] * ca - y * sa, xi[a + 1] * sa + y * ca);
+        for (int a = 0; a + 1 < k; a += 2) fam_segmento(s, ca, sa, y, xi[a], xi[a + 1], f, esp);
     }
+}
+
+static void sombra_degradado(const pm_ent_t *e, const pm_sink_t *s, const double *xs, const double *ys, int n)
+{
+    double esp = e->r > 0 ? e->r : 1.0, ca = gm_cos(e->a0), sa = gm_sin(e->a0), ymin = 1e300, ymax = -1e300;
+    static double rx[800], ry[800];
+    for (int i = 0; i < n; i++) {
+        rx[i] = xs[i] * ca + ys[i] * sa; ry[i] = -xs[i] * sa + ys[i] * ca;
+        if (ry[i] < ymin) ymin = ry[i];
+        if (ry[i] > ymax) ymax = ry[i];
+    }
+    fam_t f = { 0, 1, 0, 0, 0, 0 };
+    double y = ymin + esp * 0.05;
+    int lineas = 0;
+    for (; y < ymax && lineas < 3000; lineas++) {
+        double u = (y - ymin) / (ymax - ymin + 1e-12), sp = esp * (0.2 + 3.0 * u);
+        double xi[64];
+        int k = 0;
+        for (int i = 0; i < n && k < 62; i++) {
+            int j = (i + 1) % n;
+            if ((ry[i] <= y && ry[j] > y) || (ry[j] <= y && ry[i] > y)) xi[k++] = rx[i] + (y - ry[i]) / (ry[j] - ry[i]) * (rx[j] - rx[i]);
+        }
+        for (int a = 1; a < k; a++) { double v = xi[a]; int b = a - 1; while (b >= 0 && xi[b] > v) { xi[b + 1] = xi[b]; b--; } xi[b + 1] = v; }
+        for (int a = 0; a + 1 < k; a += 2) fam_segmento(s, ca, sa, y, xi[a], xi[a + 1], &f, esp);
+        y += sp;
+    }
+}
+
+/* Sombreado: líneas paralelas (ángulo a0, espaciado r) recortadas por el contorno. */
+static void sombra_lineas(const pm_ent_t *e, const pm_sink_t *s)
+{
+    static double xs[800], ys[800];
+    int n = pm_aplanar(e, xs, ys, 800);
+    if (n < 3) return;
+    int sub = e->sub >= SH_N ? 0 : e->sub;
+    if (sub == SH_DEGRADADO) { sombra_degradado(e, s, xs, ys, n); return; }
+    for (int k = 0; k < PATRON[sub].n; k++) sombra_familia(e, s, xs, ys, n, &PATRON[sub].f[k]);
+}
+
+/* Texto de varias líneas con justificación: las líneas se separan con '|' y se ajustan al ancho a0 (si lo hay). */
+static int txt_lineas(const pm_ent_t *e, char (*lin)[120], int max)
+{
+    int n = 0;
+    double ancho = e->a0 > 0 ? e->a0 : 0, cw = 0.67 * (e->alt > 0 ? e->alt : 1);
+    int maxc = ancho > 0 ? (int)(ancho / cw) : 118;
+    if (maxc < 4) maxc = 4;
+    if (maxc > 118) maxc = 118;
+    const char *p = e->txt;
+    while (n < max) {
+        const char *q = p;
+        while (*q && *q != '|') q++;
+        char cur[120];
+        int c = 0;
+        const char *w = p;
+        while (w < q) {
+            while (w < q && *w == ' ') w++;
+            const char *we = w;
+            while (we < q && *we != ' ') we++;
+            int k = (int)(we - w);
+            if (k > 118) k = 118;
+            if (c > 0 && c + 1 + k > maxc) { cur[c] = 0; copia_texto(lin[n++], cur, 120); c = 0; if (n >= max) return n; }
+            if (c > 0) cur[c++] = ' ';
+            if (k > 0) memcpy(cur + c, w, (size_t)k);
+            c += k;
+            w = we;
+        }
+        cur[c] = 0;
+        copia_texto(lin[n++], cur, 120);
+        if (!*q) break;
+        p = q + 1;
+    }
+    return n;
+}
+static void texto_multi(const pm_ent_t *e, const pm_sink_t *s)
+{
+    char lin[24][120];
+    int n = txt_lineas(e, lin, 24);
+    double alt = e->alt, paso = alt * 1.5, ca = gm_cos(e->giro), sa = gm_sin(e->giro);
+    int hj = e->sub & 3, vj = (e->sub >> 2) & 3;
+    double H = (n - 1) * paso;               /* distancia entre la primera y la última línea base */
+    double y0 = vj == 2 ? -alt : vj == 1 ? H / 2 - alt * 0.5 : H;       /* línea base de la primera línea (local) */
+    for (int i = 0; i < n; i++) {
+        double ly = y0 - i * paso, lx = 0;
+        double w = pm_txt_ancho(alt, lin[i]);
+        if (hj == 2) lx = -w; else if (hj == 1) lx = -w / 2;
+        s->txt(s->c, e->p[0] + lx * ca - ly * sa, e->p[1] + lx * sa + ly * ca, alt, e->giro, lin[i], 0);
+    }
+}
+
+static void insert_dibujar(const pm_ent_t *e, const pm_sink_t *s)
+{
+    int bi = pm_blq_buscar(e->txt);
+    if (bi < 0 || blq_prof >= 4) { s->seg(s->c, e->p[0] - 1, e->p[1], e->p[0] + 1, e->p[1]); s->seg(s->c, e->p[0], e->p[1] - 1, e->p[0], e->p[1] + 1); return; }
+    double m[6];
+    pm_blq_matriz(e, m);
+    blq_prof++;
+    for (int i = 0; i < pm_blq[bi].n; i++) {
+        pm_ent_t t;
+        pm_ent_clonar(&t, &pm_blq[bi].e[i]);
+        pm_ent_transformar(&t, m);
+        pm_dibujar_ent(&t, s);
+        pm_ent_liberar(&t);
+    }
+    blq_prof--;
 }
 
 void pm_dibujar_ent(const pm_ent_t *e, const pm_sink_t *s)
@@ -470,9 +666,62 @@ void pm_dibujar_ent(const pm_ent_t *e, const pm_sink_t *s)
     case E_CIRCULO: emit_arco(s, e->p[0], e->p[1], e->r, 0, 2 * PM_PI); break;
     case E_ARCO: emit_arco(s, e->p[0], e->p[1], e->r, pm_angnorm(e->a0), pm_angnorm(e->a1 - e->a0) < 1e-12 ? 2 * PM_PI : pm_angnorm(e->a1 - e->a0)); break;
     case E_POLI: { int n = pm_piezas(e, pz, PM_VERT_MAX + 2); for (int i = 0; i < n; i++) emit_pieza(s, &pz[i]); break; }
-    case E_TEXTO: s->txt(s->c, e->p[0], e->p[1], e->alt, e->giro, e->txt, 0); break;
+    case E_TEXTO:
+        if (e->sub == 0 && e->a0 == 0 && !acha_char(e->txt, '|')) s->txt(s->c, e->p[0], e->p[1], e->alt, e->giro, e->txt, 0);
+        else texto_multi(e, s);
+        break;
+    case E_ELIPSE: {
+        static double xs[760], ys[760];
+        double R = gm_hypot(e->p[2], e->p[3]), tol = s->tol > 0 ? s->tol : 0.01, sw = pm_el_barrido(e);
+        int n = 24;
+        if (R > tol) { double d = 2 * gm_acos(1 - tol / R); n = d > 1e-9 ? (int)gm_ceil(sw / d) : 720; }
+        if (n < (int)gm_ceil(sw / (PM_PI / 12))) n = (int)gm_ceil(sw / (PM_PI / 12));
+        if (n > 720) n = 720;
+        int k = pm_el_aplanar(e, n, xs, ys, 760);
+        for (int i = 0; i + 1 < k; i++) s->seg(s->c, xs[i], ys[i], xs[i + 1], ys[i + 1]);
+        break;
+    }
+    case E_SPLINE: {
+        static double xs[4900], ys[4900];
+        int k = pm_spline_aplanar(e, 20, xs, ys, 4900);
+        for (int i = 0; i + 1 < k; i++) s->seg(s->c, xs[i], ys[i], xs[i + 1], ys[i + 1]);
+        break;
+    }
+    case E_INSERT: insert_dibujar(e, s); break;
+    case E_XLINEA: { double a, b, c_, d; if (pm_inf_recorte(e, &a, &b, &c_, &d)) s->seg(s->c, a, b, c_, d); break; }
+    case E_DIRECTRIZ: {
+        double alt = e->alt > 0 ? e->alt : pm_cota_alt, fl = pm_cota_flecha > 0 ? pm_cota_flecha : alt;
+        for (int i = 0; i + 1 < e->nv; i++) s->seg(s->c, e->v[i].x, e->v[i].y, e->v[i + 1].x, e->v[i + 1].y);
+        if (e->nv >= 2) {
+            double dx = e->v[1].x - e->v[0].x, dy = e->v[1].y - e->v[0].y, l = gm_hypot(dx, dy);
+            if (l > PM_EPS) flecha(s, e->v[0].x, e->v[0].y, dx / l, dy / l, l < fl * 2 ? l / 2 : fl);
+            if (e->txt[0]) {
+                const pm_vert_t *u = &e->v[e->nv - 1], *w = &e->v[e->nv - 2];
+                bool der = u->x >= w->x;
+                double wd = pm_txt_ancho(alt, e->txt);
+                s->seg(s->c, u->x, u->y, u->x + (der ? alt * 0.8 : -alt * 0.8), u->y);
+                s->txt(s->c, u->x + (der ? alt * 1.0 : -alt * 1.0 - wd), u->y - alt * 0.5, alt, 0, e->txt, 0);
+            }
+        }
+        break;
+    }
+    case E_ARANDELA: {
+        double ri = e->a0 > PM_EPS ? e->a0 : 0, ro = e->r;
+        if (s->poli) {
+            double xs[140], ys[140];
+            int n = 0;
+            for (int i = 0; i <= 64; i++) { double a = 2 * PM_PI * i / 64; xs[n] = e->p[0] + ro * gm_cos(a); ys[n] = e->p[1] + ro * gm_sin(a); n++; }
+            if (ri > 0) for (int i = 64; i >= 0; i--) { double a = 2 * PM_PI * i / 64; xs[n] = e->p[0] + ri * gm_cos(a); ys[n] = e->p[1] + ri * gm_sin(a); n++; }
+            s->poli(s->c, xs, ys, n);
+        } else {
+            emit_arco(s, e->p[0], e->p[1], ro, 0, 2 * PM_PI);
+            if (ri > 0) emit_arco(s, e->p[0], e->p[1], ri, 0, 2 * PM_PI);
+        }
+        break;
+    }
     case E_COTA:
-        if (e->sub == C_RADIO || e->sub == C_DIAM) cota_radial(e, s);
+        if (e->sub == C_COORD) cota_coord(e, s);
+        else if (e->sub == C_RADIO || e->sub == C_DIAM) cota_radial(e, s);
         else if (e->sub == C_ANGULAR) cota_angular(e, s);
         else cota_lineal(e, s);
         break;
@@ -517,7 +766,8 @@ bool pm_ent_bbox(const pm_ent_t *e, double *x0, double *y0, double *x1, double *
 {
     caja_t c = { 0, 0, 0, 0, true };
     pm_sink_t s = { bb_seg, bb_tri, bb_poli, bb_txt, &c, 0.002 };
-    if (e->tipo == E_SOMBRA && e->sub == 0) { for (int i = 0; i < e->nv; i++) caja_pt(&c, e->v[i].x, e->v[i].y); }
+    if (e->tipo == E_XLINEA) { caja_pt(&c, e->p[0], e->p[1]); }
+    else if (e->tipo == E_SOMBRA && e->sub != 1) { for (int i = 0; i < e->nv; i++) caja_pt(&c, e->v[i].x, e->v[i].y); }
     else pm_dibujar_ent(e, &s);
     if (c.vacio) return false;
     *x0 = c.x0; *y0 = c.y0; *x1 = c.x1; *y1 = c.y1;
@@ -609,6 +859,12 @@ bool pm_ent_en_ventana(const pm_ent_t *e, double x0, double y0, double x1, doubl
 bool pm_ent_visible(const pm_ent_t *e) { return e->capa < pm_ncapa && pm_capa[e->capa].visible; }
 bool pm_ent_editable(const pm_ent_t *e) { return pm_ent_visible(e) && !pm_capa[e->capa].bloq; }
 uint32_t pm_ent_color(const pm_ent_t *e) { return e->color < 0 ? (e->capa < pm_ncapa ? pm_capa[e->capa].color : 0xFFFFFF) : (uint32_t)e->color; }
+int pm_ent_lw(const pm_ent_t *e)
+{
+    if (e->lw > 0 && e->lw < PM_LW_N) return pm_lw_tab[e->lw];
+    if (e->capa < pm_ncapa && pm_capa[e->capa].lw > 0 && pm_capa[e->capa].lw < PM_LW_N) return pm_lw_tab[pm_capa[e->capa].lw];
+    return 25;
+}
 int pm_ent_ltipo(const pm_ent_t *e) { return e->ltipo == LT_CAPA ? (e->capa < pm_ncapa ? pm_capa[e->capa].ltipo : 0) : e->ltipo; }
 
 void pm_ent_liberar(pm_ent_t *e) { if (e->v) libera(e->v); e->v = NULL; e->nv = 0; }
@@ -649,7 +905,11 @@ void pm_limpiar(void)
     copia_texto(pm_capa[0].nome, "0", sizeof pm_capa[0].nome);
     pm_capa[0].color = 0xFFFFFF; pm_capa[0].visible = 1;
     pm_ncapa = 1; pm_capa_act = 0;
-    pm_color_act = COL_CAPA; pm_ltipo_act = LT_CAPA;
+    pm_color_act = COL_CAPA; pm_ltipo_act = LT_CAPA; pm_lw_act = 0;
+    pm_blq_limpiar();
+    pm_nvistas = 0;
+    pm_uni_fmt = 0; pm_uni_prec = 4; pm_ang_fmt = 0; pm_ang_prec = 2;
+    pm_ltscale = 1.0; pm_ver_grosor = 0; pm_cota_asoc = 1;
 }
 
 int pm_anadir(const pm_ent_t *e)
@@ -664,7 +924,7 @@ int pm_anadir(const pm_ent_t *e)
 /* Entidad nueva con las propiedades actuales: la usan las órdenes de dibujo. */
 static int anadir_actual(pm_ent_t *e)
 {
-    e->capa = (uint8_t)pm_capa_act; e->color = pm_color_act; e->ltipo = (uint8_t)pm_ltipo_act;
+    e->capa = (uint8_t)pm_capa_act; e->color = pm_color_act; e->ltipo = (uint8_t)pm_ltipo_act; e->lw = pm_lw_act;
     int r = pm_anadir(e);
     pm_ent_liberar(e);
     return r;
@@ -798,14 +1058,36 @@ void pm_ent_transformar(pm_ent_t *e, const double *m)
         for (int i = 0; i < e->nv; i++) { mp(m, &e->v[i].x, &e->v[i].y); if (esp) e->v[i].b = -e->v[i].b; }
         if (e->tipo == E_SOMBRA) e->a0 += rot * (esp ? -1 : 1);
         break;
-    case E_TEXTO: mp(m, &e->p[0], &e->p[1]); e->alt *= s; e->giro += rot; break;
+    case E_TEXTO: mp(m, &e->p[0], &e->p[1]); e->alt *= s; e->giro += rot; if (e->a0 > 0) e->a0 *= s; break;
+    case E_ELIPSE: {
+        double mx = e->p[2], my = e->p[3], sw = pm_el_barrido(e);
+        mp(m, &e->p[0], &e->p[1]);
+        e->p[2] = m[0] * mx + m[1] * my; e->p[3] = m[3] * mx + m[4] * my;
+        if (esp && sw < 2 * PM_PI - 1e-9) { e->a0 = pm_angnorm(-(e->a0 + sw)); e->a1 = e->a0 + sw; }
+        break;
+    }
+    case E_SPLINE: for (int i = 0; i < e->nv; i++) mp(m, &e->v[i].x, &e->v[i].y); break;
+    case E_DIRECTRIZ: for (int i = 0; i < e->nv; i++) mp(m, &e->v[i].x, &e->v[i].y); e->alt *= s; break;
+    case E_INSERT:
+        mp(m, &e->p[0], &e->p[1]);
+        e->r *= s;
+        if (esp) { e->giro = rot - e->giro; e->sub ^= 1; } else e->giro += rot;
+        break;
+    case E_XLINEA: {
+        double dx = e->p[2], dy = e->p[3];
+        mp(m, &e->p[0], &e->p[1]);
+        double nx = m[0] * dx + m[1] * dy, ny = m[3] * dx + m[4] * dy, l = gm_hypot(nx, ny);
+        if (l > PM_EPS) { e->p[2] = nx / l; e->p[3] = ny / l; }
+        break;
+    }
+    case E_ARANDELA: mp(m, &e->p[0], &e->p[1]); e->r *= s; e->a0 *= s; break;
     case E_COTA:
         e->alt *= s;
         if (e->sub == C_RADIO || e->sub == C_DIAM) {
             double ux = gm_cos(e->a0), uy = gm_sin(e->a0), vx = m[0] * ux + m[1] * uy, vy = m[3] * ux + m[4] * uy;
             mp(m, &e->p[0], &e->p[1]); e->r *= s; e->a0 = pm_ang(vx, vy);
         } else {
-            int np = e->sub == C_ANGULAR ? 4 : 3;
+            int np = e->sub == C_ANGULAR ? 4 : e->sub == C_COORD ? 2 : 3;
             for (int i = 0; i < np; i++) mp(m, &e->p[2 * i], &e->p[2 * i + 1]);
             if (e->sub == C_ANGULAR && esp) { double t0 = e->p[2], t1 = e->p[3]; e->p[2] = e->p[4]; e->p[3] = e->p[5]; e->p[4] = t0; e->p[5] = t1; }
         }

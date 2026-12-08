@@ -1227,7 +1227,7 @@ static bool gv_paso(int paso, char *m, int nm)
 }
 
 static const acel_volcado_t radeon_volcado = { gv_preparar, gv_mapear, gv_volcar, gv_esperar, gv_soltar, gv_detalle,
-                                               gv_mapear_escrita, gv_retornar, gv_paso };
+                                               gv_mapear_escrita, gv_retornar, gv_paso, false };
 
 const acel_driver_t acel_radeon = {
     "radeon", ACEL2D_RADEON, ra_iniciar, ra_copiar, ra_preencher, ra_esperar, NULL, ra_desligar,

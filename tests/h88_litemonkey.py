@@ -25,7 +25,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from qemu import Maquina, verificar, RAIZ, SAIDA, FalhaTeste  # noqa: E402
+from qemu import Maquina, verificar, opcoes_apps, RAIZ, SAIDA, FalhaTeste  # noqa: E402
 
 LMK = os.path.join(RAIZ, "litemonkey")
 sys.path.insert(0, os.path.join(LMK, "python"))
@@ -61,7 +61,7 @@ def construir_imagen():
     subprocess.run(["python3", os.path.join(RAIZ, "tools", "mkimagem.py"),
                     "--mbr", os.path.join(b, "boot", "mbr.bin"), "--estagio2", os.path.join(b, "boot", "estagio2.bin"),
                     "--kernel", os.path.join(b, "kernel.bin"), "--kernel-elf", os.path.join(b, "kernel.elf"),
-                    "--ramdisk", sgfs, "--saida", img, "--vesa", "--console", "--dados-mb", "32"],
+                    "--ramdisk", sgfs, "--saida", img, "--vesa", "--console", "--dados-mb", "32"] + opcoes_apps(),   # D324: python vive en /apps
                    check=True, stdout=subprocess.DEVNULL)
     return img
 

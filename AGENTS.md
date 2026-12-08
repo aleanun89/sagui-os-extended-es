@@ -136,10 +136,12 @@ defecto mientras la suscripción sea limitada).
 - **El TCG no es prueba de que algo funcione en hardware real:** no comprueba
   límites de segmento, `CR4.OSFXSR`, etc. Lo de arranque y CPU, probarlo con KVM.
 - **El SMP es opcional (D164):** solo se encienden los secundarios con
-  `mkimagem.py --smp` (o `imagem_de_teste(..., ["--smp"])`). El kernel corre solo en
-  la CPU 0 (modelo maestro/esclavo): el código del kernel no necesita cerrojos
-  nuevos mientras siga así, pero el planificador, la FPU y lo que corra en el tic
-  de un secundario sí.
+  `mkimagem.py --smp` (o `imagem_de_teste(..., ["--smp"])`). **Ya no es maestro/esclavo**
+  (lo fue hasta la D164): cualquier CPU entra en el kernel con el **cerrojo general**
+  (D165, por turnos D169), así que el código del kernel no necesita cerrojos propios
+  mientras lo tenga; sí el planificador, la FPU, el tic de un secundario y lo que corra
+  **sin** el cerrojo (las llamadas rápidas de la D633: no tocan memoria del programa ni
+  datos compartidos). Las tareas del kernel y las MSI siguen en la CPU 0.
 - Las marcas de depuración por el puerto `0xE9` pisan AL/DX: no ponerlas entre
   cargas de segmento. Mejor escribir el paso en memoria (ver `_ap_progresso`).
 
@@ -170,6 +172,17 @@ además corta el desarrollo. Reglas:
     (o lanzarlos después).
   - Cada agente con `make -j2` y una prueba QEMU cada vez.
 
+
+## Coordinación entre los Claude (Synco, 2026-11-29)
+
+Hay varios coordinadores a la vez (`pc`: el PC del 9900X; `pc-sec`: el PC secundario; `servidor`: el contenedor 113).
+Para no pisarse usan **Synco** (`http://192.168.1.145/synco.html`, solo red local), con `~/bin/synco.py` en el servidor o
+`tools/panel_pc.py synco QUIEN …` desde un PC:
+- Al empezar la sesión, `synco.py QUIEN mira` (choques, mensajes sin leer, reservas); `hola "…"` al cambiar de tarea.
+- Antes de tocar una rama, `coge <rama> "qué" zona1,zona2` (zonas = ficheros o carpetas). Si avisa de choque, se
+  pregunta por el buzón (`msg`) antes de seguir. Al terminar, `suelta <rama> "commit y resultado"`.
+- Los números de decisión y de prueba se piden con `reserva D` / `reserva h` (no a ojo: salieron dos h531).
+- La fuente de verdad sigue siendo el repositorio (`ayudame.md`, `docs/decisoes.md`); Synco es para coordinarse.
 
 ## Repositorio público (D260)
 

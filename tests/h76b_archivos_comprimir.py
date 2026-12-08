@@ -32,7 +32,7 @@ def main():
         marca = len(m.serial())
         menu = abrir_menu(m, *item_arquivos(a, 0))
         esperar(m, r"arquivos: menu do item c1", desde=marca)
-        verificar(menu[4] == 10, "o menu de um item tem as 10 linhas (com Comprimir e Extraer)")
+        verificar(menu[4] == 17, "o menu de um item tem as 17 linhas (com Comprimir e Extraer en 6-9, y Abrir con, Favoritos, Etiqueta y Terminal después)")
         time.sleep(0.3)
         m.captura("H76-menu-archivos-comprimir")
         marca = len(m.serial())

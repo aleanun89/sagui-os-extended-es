@@ -141,8 +141,9 @@ la forma no bloqueante de `waitpid`.
   entiende en el código (`kernel/nucleo/hilos.c`).
 - **Decisión: la pila crece bajo demanda.** La decisión **D186** pone una página de guarda, como en la mayoría de los
   sistemas.
-- **Límite: `vfork` existe en la libc, pero es un `fork` completo.** Así se evita un fallo de compatibilidad sin
-  introducir un modelo de memoria compartida peligroso. Linux usa `vfork` para evitar copiar; aquí no se gana ese ahorro.
+- **Límite: `vfork` existe en la libc, pero es un `fork`.** Así los programas que lo usan funcionan sin introducir un modelo
+  de memoria compartida peligroso. Como el `fork` ya usa copia al escribir, apenas copia páginas; lo único que `vfork`
+  de Linux ahorra y aquí no, es duplicar las tablas de páginas (`userland/libc/sinais.c`).
 - **Límite: los servicios los gestiona un supervisor sencillo.** La decisión **D216** arranca y reinicia servicios, pero
   no implementa dependencias complejas como las unidades de systemd.
 

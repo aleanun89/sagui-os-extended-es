@@ -1,4 +1,4 @@
-<!-- Traducción de README.md en el commit 07b7aa85 (sincronía: tools/readme_sincronia.py) -->
+<!-- Traducción de README.md en el commit 0544f5a3 (sincronía: tools/readme_sincronia.py) -->
 <div align="center">
 
 # 🐒 SaguiOS-Extended
@@ -617,7 +617,7 @@ partitions of the image itself, mounted by their label, which do not use RAM:
 
 | Partition | Format | Mounted on | What it carries | Variables |
 | --- | --- | --- | --- | --- |
-| `SAGUI-JOGOS` | ext2, read and write | `/jogos` | one game per folder: `/jogos/opentyrian` (D181), `/jogos/openjazz`, `/jogos/quake` (D229) and whatever is added, such as the full version of a game (D228); also the games from the ramdisk base (chip8, jclic, sagui3d), which the mount covers | `JOGOS_MB` (800 in the persistent ones, the partitions one and the installer), `JOGOS_IMG_MB` (0 = just enough in `saguios.img`), `JOGOS=0` |
+| `SAGUI-JOGOS` | ext2, read and write | `/jogos` | one game per folder: `/jogos/opentyrian` (D181), `/jogos/openjazz`, `/jogos/quake` (D229) and whatever is added, such as the full version of a game (D228); also the games from the ramdisk base (chip8, jclic, sagui3d), which the mount covers | `JOGOS_MB` (2253 in the persistent ones and the partitions one, 4096 in the installer), `JOGOS_IMG_MB` (0 = just enough in `saguios.img`), `JOGOS=0` |
 | `SAGUI-APPS` | ext2, read and write | `/apps` | the non-essential applications: `/apps/bin` (on the `PATH`: NetSurf, `sqlite3`) and each one's data in `/apps/<app>` (D194) | `APPS_MB` (0 = just enough plus margin), `APPS=0` |
 | `SAGUI-CONF` | ext2, 16 MB, root only | mounted by the kernel (improvement 098) | the system configuration (improvement 098, D256): users, passwords, network; for now just a `LEEME`. It goes last, in every disk or USB-stick image and in installations; **the ISO does not carry it** (live mode). The installer keeps the one already there (`--formatear-conf` erases it); `mkimagem.py --sin-conf` removes it | (fixed) |
 
@@ -698,8 +698,9 @@ make imagem-persistente-smp-uacpi       # the laptop one: persistent, multicore 
                                         # the battery indicator (uACPI, D192)
 ```
 
-The persistent ones, the partitions one and the installer create the **800 MB games partition, read and write**
-(`/jogos`, one folder per game), where you can later copy the full version of a game from SaguiOS itself. Sizes are changed with variables
+The persistent ones and the partitions one create the **2253 MB (2.2 GB) games partition, read and write**,
+and the installer offers 4096 MB (at most half of the free disk; chosen in «Tamaños») (`/jogos`, one folder per game),
+where you can later copy the full version of a game from SaguiOS itself. Sizes are changed with variables
 (`JOGOS_MB`, `APPS_MB`, `DATOS_MB`…).
 
 **Your own content:** whatever cannot go in the repository nor be downloaded by a script at build time

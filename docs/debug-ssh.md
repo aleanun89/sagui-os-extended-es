@@ -16,7 +16,7 @@ ssh -o UserKnownHostsFile=~/SO/private/debug-ssh/known_hosts -i ~/.ssh/saguios_a
 - `sshd` solo atiende a la red local (`solo_red_local=si`); `ntp` pone la hora al arrancar; zona Europe/Madrid.
 - La clave del servidor está en `~/SO/private/debug-ssh/` (se crea la primera vez; **nunca a git**); el objetivo imprime su huella.
 - Escritorio con un aviso rojo «IMAGEN DE PRUEBA / Acceso SSH para revision automatica».
-- `DEBUG_GERAR="--smp --uacpi --ext2"`: solo esas variantes (por omisión todas, `--todas`); con esas tres, una sola imagen persistente SMP + uACPI.
+- `DEBUG_GERAR="--solo-portatil"`: solo la imagen de los portátiles (`saguios-persistente-smp-uacpi.img`) y la básica, sin la VDI ni las variantes intermedias: la más rápida. `DEBUG_GERAR="--smp --uacpi --ext2"` hace además la persistente, la SMP, la persistente SMP y la uACPI (por omisión todas, `--todas`).
 - `DEBUG_SIN_ROOT=1`: sin la pantalla de la contraseña de root del primer arranque (apagado por defecto).
 - **No se publican**: `tools/publicar.sh` las rechaza (marca `IMAGEN-DE-DEPURACION-D418-NO-DISTRIBUIR`, `authorized_keys`, claves del servidor) y
   `make variantes` falla si se le pasa `DEBUG_*`.
@@ -56,3 +56,24 @@ tools/actualizar_remoto.sh 192.168.10.155 build/saguios-persistente-smp-uacpi.im
 - Sin `--probar` el cambio es **fijo**: si el kernel nuevo se cuelga al arrancar, la máquina no vuelve sola (el modo
   rescate con Ctrl arranca el mismo kernel) y hay que estar delante para regrabar el pendrive.
 - Prueba: `sg kvm -c "SAGUI_KVM=1 python3 tests/h492_actualizar_arranque.py"`.
+
+## Llamar a casa: el portátil abre un túnel inverso al servidor (D603)
+
+Para probar en un portátil que está **fuera de casa** (otra red, sin puerto abierto), la imagen de depuración puede llamar sola al servidor
+y abrirle la entrada a su `sshd`:
+
+```
+make debug_variantes DEBUG_DESTINO=~/SO/debug DEBUG_TUNEL_CLAVE=~/.ssh/saguios_tunel [DEBUG_TUNEL_HOSTKEY=CLAVE_PUBLICA_DEL_SERVIDOR]
+```
+
+- `DEBUG_TUNEL_CLAVE` es la clave **privada** ed25519 (formato OpenSSH, sin frase) del usuario `tunel` del servidor; tiene que estar **fuera del
+  repositorio**. Va a SAGUI-CONF (`/etc/ssh/tunel_ed25519`, modo 600, solo root) y activa el servicio `tunel`. Sin ella, la imagen no trae nada del túnel.
+- `DEBUG_TUNEL_HOSTKEY` (clave pública del `sshd` del servidor) la fija en `tunel_known_hosts`: si cambia, no se conecta.
+- El portátil ejecuta `ssh -N -R 127.0.0.1:2222:127.0.0.1:22` hacia el servidor de casa y, si se cae o no hay red, vuelve a llamar (5 s, 10 s... hasta 300 s).
+  Desde el servidor: `ssh -p 2222 root@127.0.0.1` entra en el `sshd` del portátil (que sigue exigiendo la clave de depuración).
+- En el portátil: `tunel --estado` (desactivado, conectando, conectado o esperando), `tunel --desactivar`, y Configuración > Red > Acceso remoto de pruebas.
+- **Solo imágenes de depuración.** Toda otra imagen (la privada completa, las públicas) lleva el túnel apagado, sin clave y con servidor y usuario vacíos.
+  `tools/tunel_clave_prohibida.sh` (gancho pre-commit y `tools/publicar.sh`) rechaza la clave y la marca `TUNEL-DEPURACION-D603-NO-DISTRIBUIR` en git, en lo
+  público y en imágenes normales.
+- Prueba: `python3 tests/h603_ssh_tunel.py` (usa un servidor de casa de mentira; la clave real nunca hace falta). Ver D603 en `docs/decisoes.md`.
+

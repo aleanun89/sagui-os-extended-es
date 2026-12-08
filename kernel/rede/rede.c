@@ -35,6 +35,10 @@
 #include "bloqueo.h"
 #include "wifi.h"
 #include "tunel.h"
+#include "vfs.h"
+#include "conf_sistema.h"
+#include "permisos.h"
+#include "rota_logica.h"   /* D604: la ruta por defecto y rede.conf */
 
 #define ETH_IP   0x0800
 #define ETH_ARP  0x0806
@@ -65,7 +69,9 @@
  *
  * Los drivers siguen siendo de una tarjeta cada uno (sus funciones no llevan contexto): de dos
  * tarjetas iguales (dos e1000) solo se usa la primera. */
-#define REDE_IFS 4
+/* D604: 6 huecos (dos cableadas y hasta cuatro Wi-Fi, o lo que toque); INFO_INTERFACES da hasta REDE_IFS + 2
+ * (wg0 y lo), y cada programa pide las que le caben. */
+#define REDE_IFS 6
 enum { IF_LIVRE, IF_PCI, IF_USB, IF_WIFI };
 #define METRICA_CABO 100
 #define METRICA_WIFI 600
@@ -82,12 +88,15 @@ typedef struct {
     bool     desativada;
     bool     enlace;              /* el último cabo(), leído en la tarea de la red a cada vuelta */
     uint32_t metrica;             /* de la ruta por defecto: menor = preferida */
+    bool     metrica_fixa;        /* D604: puesta en esta sesión (REDE_METRICA): rede.conf ya no la cambia */
+    int8_t   wslot;               /* D604: IF_WIFI: el adaptador de wifi.c (wlan<wslot>) */
     uint32_t ip, mascara, roteador, dns, metodo;
     int      dhcp_estado;
     uint32_t dhcp_xid, dhcp_oferta, servidor_dhcp, dhcp_proxima, dhcp_tentativas;
     uint32_t dhcp_inicio_concessao, dhcp_concessao;   /* tiques; concesión en segundos */
 } iface_t;
 static iface_t ifs[REDE_IFS];
+static void metricas_pedir(void);   /* D604 */
 /* La interfaz del cuadro que se está tratando (NULL = vino del lo o del túnel). La pila no es
  * reentrante (todo va con las interrupciones apagadas), así que basta una variable. */
 static iface_t *rx_if;
@@ -99,16 +108,15 @@ static uint32_t total_rx, total_tx;
 
 /* D215: la wlan0 (pincho Wi-Fi o la AR9485). Registrada = tiene hueco en ifs, sin conectar
  * (ligada = false); conectada = ligada y con su DHCP, a la vez que la eth0 (D445). */
-static placa_t *wlan;
+static placa_t *wlan[WIFI_MAX_ADAPTADORES];   /* D604: una por adaptador */
 
 static bool usavel(const iface_t *f) { return f->ligada && f->enlace && !f->desativada; }
 /* ¿a es mejor que b para la ruta por defecto? Primero las que tienen enlace, luego la métrica. */
 static bool melhor(const iface_t *a, const iface_t *b)
 {
     if (!b) return true;
-    if (usavel(a) != usavel(b)) return usavel(a);
-    if (a->metrica != b->metrica) return a->metrica < b->metrica;
-    return a < b;
+    rota_cand_t ca = { true, usavel(a), a->metrica }, cb = { true, usavel(b), b->metrica };
+    return rota_melhor(&ca, (int)(a - ifs), &cb, (int)(b - ifs));
 }
 /* La de la ruta por defecto (con dirección y puerta de enlace), o NULL. */
 static iface_t *if_padrao(void)
@@ -172,6 +180,7 @@ static iface_t *if_nova_eth(uint8_t tipo)
         txt_copia_n(f->nome, nome, sizeof f->nome);
         f->metrica = METRICA_CABO;
         f->metodo = REDE_SEM_IP;
+        metricas_pedir();   /* D604: la de rede.conf, si la hay */
         return f;
     }
     return NULL;
@@ -845,6 +854,7 @@ static void dhcp_renovar_ja(iface_t *f)
 /* Las esperas del DHCP (REDE_DHCP) guardan en «ip» el número de la interfaz. */
 static void avisar_dhcp(iface_t *f, int resultado)
 {
+    if (resultado > 0) metricas_pedir();   /* D604: con dirección, otra vuelta por rede.conf (/etc pudo llegar después) */
     for (int i = 0; i < ESPERAS; i++)
         if (esperas[i].tipo == ESP_DHCP && !esperas[i].resultado && esperas[i].ip == (uint32_t)(f - ifs)) {
             esperas[i].resultado = resultado;
@@ -1342,12 +1352,57 @@ static void atualizar_enlaces(void)
     n_ant = n;
 }
 
+/* D604: la prioridad guardada de cada interfaz (rede.conf, formato en rota_logica.h). Las interfaces
+ * aparecen a lo largo del arranque (las PCI, el USB, cada Wi-Fi cuando su firmware está listo) y /etc
+ * puede llegar después (SAGUI-CONF): durante 3 min desde la última que apareció (o tomó dirección), la tarea relee el archivo
+ * cada 5 s y aplica lo que haya a las que no se cambiaron a mano en esta sesión (REDE_METRICA). */
+static uint32_t metricas_ate, metricas_proxima;
+static void metricas_pedir(void)
+{
+    metricas_ate = agora() + 180 * TIQUES_POR_SEGUNDO;
+    if (!metricas_ate) metricas_ate = 1;
+    metricas_proxima = agora();
+}
+/* Con las interrupciones encendidas (lee el disco). */
+static void metricas_tique(void)
+{
+    if (!metricas_ate) return;
+    if (passou(metricas_ate)) { metricas_ate = 0; return; }
+    if (!passou(metricas_proxima)) return;
+    metricas_proxima = agora() + 5 * TIQUES_POR_SEGUNDO;
+    /* /etc/rede.conf (configuración de la máquina, D371) y, si no está, la de la sesión (/home se traduce a la
+     * carpeta de la cuenta, como wifi.conf): libsagui escribe en /etc solo si la cree persistente, y el kernel
+     * y ella no siempre lo ven igual (imágenes de prueba, primer arranque de una versión). */
+    char ruta[96];
+    const char *arq = "/etc/rede.conf";
+    if (!conf_sistema_separada() || !vfs_existe_arquivo(arq)) { permisos_sessao_caminho(ruta, sizeof ruta, "/.config/rede.conf"); arq = ruta; }
+    uint8_t *txt;
+    uint32_t tam;
+    if (!vfs_existe_arquivo(arq) || vfs_ler_inteiro(arq, &txt, &tam) < 0) return;
+    static bool lida;
+    if (!lida) { lida = true; klog("[REDE] %s: %u bytes (D604)\n", arq, tam); }
+    bool i0 = int_salva_desliga();
+    for (int i = 0; i < REDE_IFS; i++) {
+        iface_t *f = &ifs[i];
+        unsigned int m;
+        if (f->tipo == IF_LIVRE || f->metrica_fixa) continue;
+        if (rc_metrica_de((const char *)txt, tam, f->nome, f->placa.mac, &m) && m != f->metrica) {
+            f->metrica = m;
+            klog("[REDE] %s: metrica %u (rede.conf)\n", f->nome, m);
+            acordar(&canal_rede);
+        }
+    }
+    int_restaura(i0);
+    kfree(txt);
+}
+
 static void tarefa_rede(void *arg)
 {
     (void)arg;
     uint32_t proximo_segundo = agora() + TIQUES_POR_SEGUNDO;
     int seguidas = 0;
     for (;;) {
+        metricas_tique();   /* D604: con las interrupciones encendidas */
         int_desliga();
         atualizar_enlaces();
         int chegaram = 0;
@@ -1480,7 +1535,7 @@ void rede_iniciar(void)
         if (rtl8139_procurar(&placa)) adicionar_pci(&placa);
         memset(&placa, 0, sizeof placa);
         if (ne2000_procurar(&placa)) adicionar_pci(&placa);
-        /* D200: el driver experimental de la tarjeta detectada (r8169 o alc), para
+        /* D200: el driver experimental de la tarjeta detectada (r8169, alc, bge o e1000e), para
          * encenderlo a pedido con REDE_EXPERIMENTAL. */
         bool (*procurar_experimental)(placa_t *p, bool ativar) = NULL;
         memset(&placa, 0, sizeof placa);
@@ -1488,6 +1543,14 @@ void rede_iniciar(void)
         else {
             memset(&placa, 0, sizeof placa);
             if (alc_procurar(&placa, false)) procurar_experimental = alc_procurar;   /* D200: Atheros AR813x/AR815x */
+            else {
+                memset(&placa, 0, sizeof placa);
+                if (bge_procurar(&placa, false)) procurar_experimental = bge_procurar;   /* D611: Broadcom BCM5762 */
+                else {
+                    memset(&placa, 0, sizeof placa);
+                    if (e1000e_procurar(&placa, false)) procurar_experimental = e1000e_procurar;   /* D619: Intel I219 / 82574L */
+                }
+            }
         }
         iface_t *f = procurar_experimental ? if_nova_eth(IF_PCI) : NULL;
         if (f) {
@@ -1525,7 +1588,7 @@ void rede_linha_boot(char *s, int max, bool *aviso)
     iface_t *f = if_principal();
     if (f && f->so_detectada) {
         snformatar(s, (size_t)max, "Red: %s %04x:%04x sin activar (ifconfig %s experimental)",
-                   f->placa.pci.fabricante == 0x1969 ? "Atheros" : "Realtek", f->placa.pci.fabricante, f->placa.pci.modelo,
+                   f->placa.pci.fabricante == 0x1969 ? "Atheros" : f->placa.pci.fabricante == 0x14E4 ? "Broadcom" : f->placa.pci.fabricante == 0x8086 ? "Intel" : "Realtek", f->placa.pci.fabricante, f->placa.pci.modelo,
                    f->nome);
         *aviso = true;
         return;
@@ -1611,7 +1674,8 @@ static void info_preencher(iface_t *f, info_rede_t *v, bool com_diagnostico)
     v->pode_desativar = f->ligada;
     v->metrica = f->metrica;
     v->rota_padrao = f == if_padrao();
-    v->usb = f->tipo == IF_USB || f->tipo == IF_WIFI;
+    /* D516: una Wi-Fi PCIe que da su bus y su dispositivo (la Intel) no es USB; las demás Wi-Fi, como antes */
+    v->usb = f->tipo == IF_USB || (f->tipo == IF_WIFI && !p->pci.barramento && !p->pci.dispositivo);
     v->wifi = f->tipo == IF_WIFI;
     if (com_diagnostico) diagnostico_preencher(f, v->diagnostico, sizeof v->diagnostico);
 }
@@ -1636,9 +1700,9 @@ void rede_acordar(void)
     acordar(&canal_rede);
 }
 
-static iface_t *if_wifi(void)
+static iface_t *if_wifi(int idx)
 {
-    for (int i = 0; i < REDE_IFS; i++) if (ifs[i].tipo == IF_WIFI) return &ifs[i];
+    for (int i = 0; i < REDE_IFS; i++) if (ifs[i].tipo == IF_WIFI && ifs[i].wslot == idx) return &ifs[i];
     return NULL;
 }
 
@@ -1653,14 +1717,16 @@ static void placa_trocar(iface_t *f, const placa_t *p)
     f->placa.descartados = ant.descartados; f->placa.irqs = ant.irqs;
 }
 
-/* D215/D445: la wlan0 tiene su hueco desde que el pincho (o la AR9485) está listo; p NULL = se retiró. */
-void rede_wifi_registrar(placa_t *p)
+/* D215/D445: la wlan0 tiene su hueco desde que el pincho (o la AR9485) está listo; p NULL = se retiró.
+ * D604: una interfaz por adaptador (wlan<idx>, el hueco de wifi.c), cada una con su MAC, su DHCP y su IP. */
+void rede_wifi_registrar_n(int idx, placa_t *p)
 {
+    if (idx < 0 || idx >= WIFI_MAX_ADAPTADORES) return;
     bool i0 = int_salva_desliga();
-    iface_t *f = if_wifi();
+    iface_t *f = if_wifi(idx);
     if (!p) {
         if (f) {
-            if (f->ligada) klog("[REDE] wlan0 desconectada\n");
+            if (f->ligada) klog("[REDE] %s desconectada\n", f->nome);
             iface_remover(f);
         }
     } else {
@@ -1668,39 +1734,49 @@ void rede_wifi_registrar(placa_t *p)
             f = if_livre();
             if (f) {
                 f->tipo = IF_WIFI;
-                txt_copia_n(f->nome, "wlan0", sizeof f->nome);
+                f->wslot = (int8_t)idx;
+                snformatar(f->nome, sizeof f->nome, "wlan%d", idx);
                 f->metrica = METRICA_WIFI;
                 f->metodo = REDE_SEM_IP;
-            } else klog("[REDE] wlan0: sin hueco para otra interfaz (hay %d)\n", REDE_IFS);
+                metricas_pedir();   /* D604: la de rede.conf, si la hay */
+            } else klog("[REDE] wlan%d: sin hueco para otra interfaz (hay %d)\n", idx, REDE_IFS);
         }
         if (f && !f->ligada) placa_trocar(f, p);
     }
-    wlan = p;
+    wlan[idx] = p;
     int_restaura(i0);
 }
 
-/* D445: conectada, la wlan0 se enciende a la vez que las demás (antes aparcaba la eth0). */
-void rede_wifi_conectada(bool sim)
+/* D445: conectada, la wlan se enciende a la vez que las demás (antes aparcaba la eth0). */
+void rede_wifi_conectada_n(int idx, bool sim)
 {
+    if (idx < 0 || idx >= WIFI_MAX_ADAPTADORES) return;
     bool i0 = int_salva_desliga();
-    iface_t *f = if_wifi();
-    if (sim && f && wlan && !f->ligada) {
-        placa_trocar(f, wlan);
+    iface_t *f = if_wifi(idx);
+    if (sim && f && wlan[idx] && !f->ligada) {
+        placa_trocar(f, wlan[idx]);
         f->desativada = false;
-        reiniciar_ip(f);   /* el DHCP empieza solo en el próximo tique (la wlan0 tiene «cable») */
+        reiniciar_ip(f);   /* el DHCP empieza solo en el próximo tique (la wlan tiene «cable») */
         f->ligada = true;
         f->usa_irq = false;
         f->enlace = f->placa.cabo();
-        bool outra = false;
-        for (int i = 0; i < REDE_IFS; i++) if (ifs[i].ligada && &ifs[i] != f) outra = true;
-        klog("[REDE] wlan0 activa%s\n", outra ? " (junto con la red por cable)" : "");
+        bool cabo = false, wifi = false;
+        for (int i = 0; i < REDE_IFS; i++)
+            if (ifs[i].ligada && &ifs[i] != f) { if (ifs[i].tipo == IF_WIFI) wifi = true; else cabo = true; }
+        klog("[REDE] %s activa%s\n", f->nome, cabo ? " (junto con la red por cable)" : wifi ? " (junto con otra Wi-Fi)" : "");
     } else if (!sim && f && f->ligada) {
         f->ligada = false;
         reiniciar_ip(f);
-        klog("[REDE] wlan0 desconectada%s\n", alguma_ligada() ? ": sigue la red por cable" : "");
+        klog("[REDE] %s desconectada%s\n", f->nome, alguma_ligada() ? ": siguen las demás interfaces" : "");
     }
     int_restaura(i0);
     acordar(&canal_rede);
+}
+
+uint32_t rede_wifi_metrica(int idx)
+{
+    iface_t *f = idx >= 0 && idx < WIFI_MAX_ADAPTADORES ? if_wifi(idx) : NULL;
+    return f ? f->metrica : METRICA_WIFI;
 }
 
 /* D433/D445: la placa USB como interfaz propia: eth0 sin tarjeta PCI, eth1 detrás de ella. */
@@ -1767,7 +1843,8 @@ static int ifs_em_ordem(iface_t **v)
         for (int i = 0; i < REDE_IFS; i++)
             if (ifs[i].tipo != IF_LIVRE && ifs[i].tipo != IF_WIFI && txt_compara(ifs[i].nome, nome) == 0) v[k++] = &ifs[i];
     }
-    for (int i = 0; i < REDE_IFS; i++) if (ifs[i].tipo == IF_WIFI) v[k++] = &ifs[i];
+    for (int w = 0; w < WIFI_MAX_ADAPTADORES; w++)   /* D604: wlan0, wlan1... */
+        for (int i = 0; i < REDE_IFS; i++) if (ifs[i].tipo == IF_WIFI && ifs[i].wslot == w) v[k++] = &ifs[i];
     return k;
 }
 
@@ -1956,6 +2033,7 @@ int32_t sis_config_rede(uint32_t op, uint32_t ptr, uint32_t c, uint32_t d, uint3
         if (!f) return ERRO_SEM_REDE;
         if (ptr > 9999) return ERRO_INVALIDO;
         f->metrica = ptr;
+        f->metrica_fixa = true;   /* D604: lo de esta sesión manda sobre rede.conf (que el programa guarda aparte) */
         klog("[REDE] %s: metrica %u\n", f->nome, f->metrica);
         acordar(&canal_rede);
         return 0;
@@ -2003,3 +2081,50 @@ bool rede_bandeja(info_rede_t *v)
 }
 
 void rede_renovar_dhcp(void) { sis_config_rede(REDE_RENOVAR, 0, 0, 0, 0); }
+
+/* D604: lo que lista el panel de red con varias interfaces. Con las interrupciones apagadas (lo llama la GUI). */
+int rede_bandeja_lista(rede_linha_t *v, int max)
+{
+    bool i0 = int_salva_desliga();
+    iface_t *ord[REDE_IFS];
+    int q = ifs_em_ordem(ord), k = 0;
+    iface_t *p = if_principal();
+    for (int i = 0; i < q && k < max; i++) {
+        iface_t *f = ord[i];
+        rede_linha_t *l = &v[k++];
+        memset(l, 0, sizeof *l);
+        txt_copia_n(l->nome, f->nome, sizeof l->nome);
+        l->wifi = f->tipo == IF_WIFI;
+        l->wslot = f->tipo == IF_WIFI ? f->wslot : -1;
+        l->ligada = f->ligada;
+        l->enlace = f->ligada && f->enlace;
+        l->desativada = f->desativada;
+        l->principal = f == p;
+        l->dhcp_estado = (uint8_t)f->dhcp_estado;
+        l->ip = f->ligada ? f->ip : 0;
+    }
+    int_restaura(i0);
+    if (k < max && tunel_ativo()) {   /* D363: la VPN */
+        static info_rede_t t;
+        tunel_info_rede(&t);
+        rede_linha_t *l = &v[k++];
+        memset(l, 0, sizeof *l);
+        txt_copia_n(l->nome, t.nome, sizeof l->nome);
+        l->vpn = 1;
+        l->wslot = -1;
+        l->ligada = 1;
+        l->enlace = t.cabo;
+        l->ip = t.ip;
+        l->principal = t.rota_padrao;
+    }
+    return k;
+}
+
+void rede_renovar_dhcp_de(const char *nome)
+{
+    bool i0 = int_salva_desliga();
+    iface_t *f = if_por_nome(nome);
+    if (f && f->ligada) dhcp_renovar_ja(f);
+    int_restaura(i0);
+    acordar(&canal_rede);
+}

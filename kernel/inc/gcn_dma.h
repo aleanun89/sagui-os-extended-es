@@ -34,9 +34,11 @@
  *     Evergreen); Oland tiene 2 controladores, Tahiti/Pitcairn/Cape Verde 6 y
  *     Hainan ninguno (no está en la lista: no puede tener la pantalla).
  *
- * GCN 1.1 en adelante (CIK, VI/Polaris, Vega) llevan el SDMA, con microcódigo:
- * están en la lista solo para decir en el log qué tarjeta es y por qué copia
- * la CPU (gcn_por_que_nao); el driver no toca ningún registro suyo (D360).
+ * GCN 1.1 en adelante (CIK, VI/Polaris, Vega) llevan el SDMA, con microcódigo.
+ * D608: GCN 1.1 y 1.2 (Bonaire, Hawaii, Kaveri, Kabini, Mullins, Tonga, Fiji,
+ * Carrizo, Stoney) van por acel_gcn_sdma.c con el microcódigo de linux-firmware
+ * (gcn_sdma.h); Polaris, Vega M y Vega siguen en la lista solo para decir en el
+ * log qué tarjeta es y por qué copia la CPU (gcn_por_que_nao, v11).
  *
  * Referencia de los números: sid.h, si_dma.c, ni_dma.c, evergreen_reg.h,
  * radeon_asic.c de radeon y si_dma.c, sid.h, si.c de amdgpu (Linux 6.6, todos
@@ -56,22 +58,33 @@
 
 /* Generaciones para la tabla de la capa común (8 y 9 son Evergreen y Cayman, D286). */
 #define GCN_GEN_SI     10    /* GCN 1.0: Tahiti, Pitcairn, Cape Verde, Oland (DMA sin microcódigo) */
-#define GCN_GEN_CIK    11    /* GCN 1.1: Bonaire, Hawaii (SDMA con microcódigo cargado por el driver) */
-#define GCN_GEN_VI     12    /* GCN 1.2-4: Tonga, Fiji, Polaris 10/11/12, Vega M (microcódigo por el SMU) */
+#define GCN_GEN_CIK    11    /* GCN 1.1: Bonaire, Hawaii, Kaveri, Kabini, Mullins (SDMA v2, D608) */
+#define GCN_GEN_VI     12    /* GCN 1.2-4: Tonga, Fiji, Carrizo, Stoney (SDMA v3, D608); Polaris 10/11/12, Vega M (v11) */
 #define GCN_GEN_GFX9   13    /* GCN 5: Vega 10/12/20 (firmware por el PSP) */
+
+/* D608: familias de GCN 1.1 en adelante. 0 = las SI (sin familia: no la necesitan). Las que tienen fila en la tabla
+ * de gcn_sdma.c (de BONAIRE a STONEY) van por el SDMA; las demás solo se nombran. */
+enum {
+    GCN_FAM_NENHUMA = 0,
+    GCN_FAM_BONAIRE, GCN_FAM_HAWAII, GCN_FAM_KAVERI, GCN_FAM_KABINI, GCN_FAM_MULLINS,   /* CIK, SDMA v2 */
+    GCN_FAM_TONGA, GCN_FAM_FIJI, GCN_FAM_CARRIZO, GCN_FAM_STONEY,                        /* VI, SDMA v3 */
+    GCN_FAM_POLARIS, GCN_FAM_VEGAM, GCN_FAM_VEGA,                                        /* v11 */
+    GCN_FAM_N
+};
 
 typedef struct {
     uint16_t    id;        /* modelo PCI (fabricante 0x1002) */
     uint8_t     gen;       /* GCN_GEN_* */
-    uint8_t     crtcs;     /* controladores de pantalla del chip (SI: 2 o 6; el resto, 0: no se leen) */
+    uint8_t     crtcs;     /* controladores de pantalla del chip (SI: 2 o 6; GCN 1.1-1.2: los de su DCE; el resto, 0) */
     const char *nome;      /* la familia primero: "Pitcairn", "Polaris 10"... */
+    uint8_t     fam;       /* D608: GCN_FAM_* (0 en las SI) */
 } gcn_modelo_t;
 
 const gcn_modelo_t *gcn_modelo(uint16_t id);      /* NULL si no está en la lista exacta */
 int                 gcn_n_modelos(void);
 const gcn_modelo_t *gcn_modelo_n(int i);
-/* Por qué no hay 2D por la GPU en esa generación (texto corto para el motivo de
- * infopc; NULL en SI). */
+/* Por qué no hay 2D por la GPU en esa generación con el driver de la D360 (texto
+ * corto para el motivo de infopc; NULL en SI). */
 const char         *gcn_por_que_nao(int gen);
 const char         *gcn_nome_geracao(int gen);   /* "GCN 1.0 (Southern Islands)"... */
 

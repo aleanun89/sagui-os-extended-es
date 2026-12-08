@@ -66,6 +66,8 @@ def main():
         m.esperar_serial("sagui:/$", 120)
         verificar(sha(hd) == antes, "ligar de novo não grava nada no disco interno")
         out = m.comando("mount -o rw hdb1 /interno")
+        # los servicios del arranque (reparar...) aún pueden escribir «solo lectura» antes de que corra mount
+        out = out.split("[SAGUI] executar /bin/mount")[-1]
         verificar("montado en /interno" in out and "solo lectura" not in out, "mount -o rw explícito: leitura e escrita")
         m.comando("echo escrito por SaguiOS > /interno/nuevo.txt")
         m.comando("mkdir /interno/carpeta")

@@ -38,10 +38,34 @@ static bool disco_arranque(char *nome, int max)
     return false;
 }
 
+/* D617: ¿/home está dentro de una raíz instalada en disco («todo en /»)? «/» es un ext con escritura de un disco (no la
+ * live, que es «sobreposicao», ni el toram en ram0) y /home no tiene montaje propio. Entonces ya está en el disco y crece
+ * con la raíz: no se le crea una SAGUI-DATOS (taparía lo que hay en /home). */
+static bool home_na_raiz(char *vol, int max)
+{
+    info_montagem_t v[24];
+    int n = info_sistema(INFO_MONTAGENS, v, 24);
+    bool home = false, raiz = false;
+    for (int i = 0; i < n; i++) {
+        if (compara_texto(v[i].ponto, "/home") == 0) home = true;
+        if (compara_texto(v[i].ponto, "/") == 0 && comeca_com(v[i].tipo, "ext") && !(v[i].opcoes & MONTAR_SO_LEITURA) &&
+            !comeca_com(v[i].dispositivo, "ram") && !comeca_com(v[i].dispositivo, "rz")) {
+            raiz = true;
+            copia_texto(vol, v[i].dispositivo, (size_t)max);
+        }
+    }
+    return raiz && !home;
+}
+
 int home_planejar_ate(home_plano_t *h, uint32_t total, char *m, int max)
 {
     memset(h, 0, sizeof *h);
     if (!disco_arranque(h->disco, sizeof h->disco)) { txt(m, max, "no se sabe de qué disco arrancó el sistema (¿un CD?)"); return ERRO_NAO_EXISTE; }
+    char rv[16];
+    if (home_na_raiz(rv, sizeof rv)) {   /* D617 */
+        txt(m, max, "/home está dentro de la raíz (%s, en el disco): no hace falta ampliarlo ni crearle una partición", rv);
+        return 0;
+    }
     pt_tabela_t t;
     int r = pt_ler(h->disco, &t);
     if (r < 0) { txt(m, max, "no se puede leer la tabla de %s: %s", h->disco, nome_erro(r)); return r; }
@@ -50,6 +74,13 @@ int home_planejar_ate(home_plano_t *h, uint32_t total, char *m, int max)
     int num = 0;
     if (pt_volume_de_ponto("/home", h->vol, sizeof h->vol) && pt_separar_nome(h->vol, disco, sizeof disco, &num) &&
         compara_texto(disco, h->disco) == 0 && num) {
+        /* D628: el redimensionado es solo de ext2 (D397): en un /home ext3/ext4 (beta) no se toca nada y se dice por qué. */
+        info_disco_t q;
+        for (int i = 0; listar_discos(i, &q) == 1; i++)
+            if (compara_texto(q.nome, h->vol) == 0 && (compara_texto(q.tipo_fs, "ext3") == 0 || compara_texto(q.tipo_fs, "ext4") == 0)) {
+                txt(m, max, "/home (%s) es %s (beta): ampliarlo solo está hecho para ext2; no se cambia nada. Para usar más disco, copia /home a una partición mayor.", h->vol, q.tipo_fs);
+                return 0;
+            }
         char e[200];
         if ((r = pt_planejar_tamanho(&t, num, total, true, &h->plano, e, sizeof e)) < 0) { txt(m, max, "%s", e); return r; }
         /* D388: el ext2 no crece más de lo que dejan los GDT reservados: se ofrece el máximo y se dice (no se falla). */

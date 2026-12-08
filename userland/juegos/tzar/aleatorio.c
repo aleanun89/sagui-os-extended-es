@@ -535,8 +535,8 @@ int tz_aleatorio_de_texto(const char *t, TzAleatorio *op)
 	/* puertas y objetos: opcionales (valen 1 si faltan) */
 	if (pal_texto(p, w, sizeof w, &p)) { o.portas = atoi(w) != 0; if (pal_texto(p, w, sizeof w, &p)) o.itens = atoi(w) != 0; }
 	/* v8.5.6: «penhascos» (opcional) y luego «IA rendición guion[8]» (D470, opcional) */
-	int tem = pal_texto(p, w, sizeof w, &p);
-	if (tem && strcmp(w, "IA")) { o.penhascos = atoi(w) != 0; tem = pal_texto(p, w, sizeof w, &p); }
+	int tem = pal_texto(p, w, sizeof w, &p) != NULL;
+	if (tem && strcmp(w, "IA")) { o.penhascos = atoi(w) != 0; tem = pal_texto(p, w, sizeof w, &p) != NULL; }
 	if (tem && !strcmp(w, "IA")) {
 		if (!pal_texto(p, w, sizeof w, &p)) return tz_falha("texto de mapa aleatorio incompleto");
 		o.rendicao = atoi(w) != 0;

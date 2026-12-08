@@ -46,7 +46,10 @@ implementa la interfaz de SDL sobre su propia biblioteca gráfica, la libsagui. 
 - **Renderizador por software y por GPU**: con `SDL_CreateRenderer(..., SDL_RENDERER_ACCELERATED)` el lienzo va a la GPU si hay una con 3D; si no, sigue por
   software sin que el programa lo note (decisión D288, `docs/sdl-gpu.md`). `SDL_RenderGeometry` dibuja triángulos (D436 lo usa en AoEN).
 - **Pantalla completa sin pasar por la RAM**: la GPU escribe el cuadro en la pantalla (decisión D432).
-- **OpenGL ES 1.1**: `userland/libsdl2/sdl2_gl.c` implementa `SDL_GL_*` sobre EGL y SaguiGL (decisión D425).
+- **OpenGL ES 1.1**: `userland/libsdl2/sdl2_gl.c` implementa `SDL_GL_*` sobre EGL y SaguiGL (decisión D425). Un contexto de ES 2.0
+  por `SDL_GL_*` aún no se ofrece (SaguiGL 2.0 se usa con EGL directamente, decisión D475).
+- **Mandos y ratón relativo**: los joysticks y mandos del sistema (decisión D307) salen como `SDL_Joystick` y `SDL_GameController`, y
+  `SDL_SetRelativeMouseMode` usa la captura de ratón del núcleo (decisión D242).
 
 ### 2.2 Dos bibliotecas: SDL 1.2 y SDL 2
 
@@ -54,7 +57,7 @@ implementa la interfaz de SDL sobre su propia biblioteca gráfica, la libsagui. 
 - `userland/libsdl2/` es la SDL 2 (`sdl2_sagui.c`, decisión D230), con sus cabeceras, `SDL_mixer`, `SDL_image` y `SDL_ttf` a su lado.
 - Ejemplos de portes con estas bibliotecas: Command & Conquer (D230 y D247), DOOM con Chocolate Doom (D383), Freeciv (D374), mGBA (D322), Brumacanto (D444) y AoEN (D393, D431, D436).
 
-**Qué no hay.** No hay `SDL_AddTimer` (devuelve error) ni temporizadores con llamada de vuelta, ni mandos, ni ratón relativo, y los cursores
+**Qué no hay.** No hay `SDL_AddTimer` (devuelve error) ni temporizadores con llamada de vuelta, y los cursores
 propios se aceptan pero no se dibujan. El comentario de cabecera de `userland/libsdl2/SDL.h` decía que no había hilos ni OpenGL; ya no es cierto
 (D393 añadió los hilos y `sdl2_gl.c` implementa OpenGL ES) y la cabecera está al día.
 

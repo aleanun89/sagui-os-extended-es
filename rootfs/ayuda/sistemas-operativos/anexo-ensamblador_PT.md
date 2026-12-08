@@ -1,5 +1,5 @@
-<!-- categoria: Conoce SaguiOS/Sistemas operativos; orden: 92; titulo: Anexo: assembler x86 -->
-# Anexo: assembler x86 no SaguiOS
+<!-- categoria: Conoce SaguiOS/Sistemas operativos; orden: 92; titulo: Anexo, assembler x86 -->
+# Anexo, assembler x86 no SaguiOS
 
 O assembler é a linguagem mais próxima da máquina: cada instrução é uma operação que o processador executa
 diretamente. Este anexo explica o que é preciso para entender como o SaguiOS inicializa, como passa de um modo de
@@ -26,8 +26,8 @@ linguagem C não consegue expressar:
 | **Inicialização** | Ao ligar, a CPU está em modo real e não há pilha nem C | `boot/mbr.asm`, `boot/estagio2.asm` |
 | **Troca de modo** | É preciso carregar as tabelas do processador (GDT) e escrever nos registradores de controle (CR0) | `boot/estagio2.asm:294-300` |
 | **Interrupções** | O processador empilha um quadro concreto e o código tem de voltar com `iret` | `kernel/arch/vetores.asm` |
-| **Troca de contexto** | Trocar de pilha e de tabelas de página entre processos | `kernel/arch/vetores.asm:51-53`, `kernel/mem/paginacao.c:490-492` |
-| **Instruções privilegiadas** | Só o kernel pode usar `cli`, `lgdt` ou escrever em CR3 | `kernel/inc/cpu.h:81-82`, `kernel/arch/anel3_testes.asm:46` |
+| **Troca de contexto** | Trocar de pilha e de tabelas de página entre processos | `kernel/arch/vetores.asm:51-53`, `kernel/mem/paginacao.c:497-499` |
+| **Instruções privilegiadas** | Só o kernel pode usar `cli`, `lgdt` ou escrever em CR3 | `kernel/inc/cpu.h:83-84`, `kernel/arch/anel3_testes.asm:46` |
 
 ### Anéis de privilégio
 
@@ -242,9 +242,9 @@ tem um formato fixo que o código C conhece (veja a próxima seção).
 A **tabela de descritores de interrupção** (IDT) tem 256 entradas, uma por vetor. Cada entrada diz o endereço do
 tratador, o seletor de código e o **DPL**, que decide se um programa do anel 3 pode chamá-la com `int n`:
 
-- `kernel/arch/idt.c:70` põe todas as entradas com `0x8E`: porta de interrupção de 32 bits, DPL 0. Um programa de usuário
+- `kernel/arch/idt.c:72` põe todas as entradas com `0x8E`: porta de interrupção de 32 bits, DPL 0. Um programa de usuário
   que execute `int 0x20`, por exemplo, recebe #GP.
-- `kernel/arch/idt.c:72` põe a chamada ao sistema, `VETOR_SISTEMA` (`kernel/inc/cpu.h:27`, valor `0x80`), com `0xEE`:
+- `kernel/arch/idt.c:74` põe a chamada ao sistema, `VETOR_SISTEMA` (`kernel/inc/cpu.h:27`, valor `0x80`), com `0xEE`:
   DPL 3, para que o anel 3 possa usá-la.
 
 Ao receber uma interrupção, o processador empilha o quadro que o código de entrada deve respeitar, e se houve troca de
@@ -255,7 +255,7 @@ mesmo tamanho:
 - `kernel/arch/vetores.asm:27-36` é um laço `%rep` de 256 voltas que empilha um 0 se o processador não empilhou código de
   erro (a condição `%if`, linhas 30-32), empilha o número do vetor e salta para o trecho comum.
 - `entrada_comum` (linhas 38-59) guarda todos os registradores com `pushad`, carrega os segmentos do kernel e chama
-  `tratar_interrupcao` (`kernel/arch/idt.c:297`).
+  `tratar_interrupcao` (`kernel/arch/idt.c:334`).
 - `retomar_quadro` (linhas 63-70) restaura os registradores e termina com `iretd`, que desempilha EIP, CS e EFLAGS e, se
   o quadro for de outro anel, também ESP e SS.
 
@@ -277,7 +277,7 @@ não têm o bit de usuário.
 
 ### Anel 3: como um programa começa
 
-`processo_preparar_usuario` (`kernel/nucleo/processos.c:714-728`) prepara o quadro de um programa novo como se viesse de
+`processo_preparar_usuario` (`kernel/nucleo/processos.c:741-756`) prepara o quadro de um programa novo como se viesse de
 uma interrupção do anel 3. Põe os seletores de usuário (`SEL_UCODIGO` 0x1B e `SEL_UDADOS` 0x23, `kernel/inc/cpu.h:11-12`),
 a pilha do programa e o ponto de entrada. O EFLAGS é `0x202`: IF ligado e IOPL 0, de modo que o programa não pode usar
 `cli`, `sti` nem as portas de E/S. Depois, `retomar_quadro` executa o `iretd` e a CPU passa ao anel 3 sem nenhuma
@@ -288,7 +288,7 @@ instrução especial de "baixar o privilégio".
 A paginação dá a cada processo o seu próprio espaço de endereços. A CPU a controla com três registradores:
 
 - **CR3** aponta para a tabela de diretório (as tabelas de páginas). Mudar CR3 muda o espaço de endereços. É o que faz
-  `espaco_ativar` (`kernel/mem/paginacao.c:490-492`): `mov %0, %%cr3`.
+  `espaco_ativar` (`kernel/mem/paginacao.c:497-499`): `mov %0, %%cr3`.
 - **CR0.PG** (bit 31) liga a paginação. O carregador do SaguiOS a liga nos processadores secundários
   (`kernel/arch/ap_trampolim.asm:145`, `mov cr0, eax`, com a tabela já em CR3 da linha 136).
 - **CR4** ativa extensões: PSE (páginas de 4 MB, que o mapa do kernel usa), PAE (entradas de 64 bits) e PGE (páginas
@@ -368,8 +368,8 @@ compilador não reordene os acessos.
 | `cpuid` | Consulta as capacidades da CPU (folha em EAX) | `kernel/arch/msr.c:105-107`, `kernel/dispositivos/sensores.c:74`, `userland/programas/simd.c:26` |
 | `rdtsc` | Lê o contador de ciclos (TSC) em EDX:EAX | `kernel/dispositivos/ahci.c:167`, `kernel/dispositivos/sensores.c:80` |
 | `in` / `out` | Ler e escrever uma porta de E/S | `kernel/inc/portas.h:7-15` (`outb`, `inb`) |
-| `cli` / `sti` | Desligar e ligar as interrupções | `kernel/inc/cpu.h:81-82` (`int_liga`, `int_desliga`) |
-| `cli; hlt` | Parar a CPU para sempre | `kernel/arch/excecoes.c:34` (após uma falha fatal) |
+| `cli` / `sti` | Desligar e ligar as interrupções | `kernel/inc/cpu.h:83-84` (`int_liga`, `int_desliga`) |
+| `cli; hlt` | Parar a CPU para sempre | `kernel/arch/excecoes.c:38` (após uma falha fatal) |
 | `sti; nop; nop; cli` | Deixar entrar uma interrupção numa janela específica | `kernel/dispositivos/ata.c:594` |
 | `rep insw` | Ler um bloco de palavras de uma porta | `kernel/dispositivos/ata.c:317` |
 | `wbinvd` | Escrever e esvaziar a cache da CPU | `kernel/dispositivos/acel_radeon.c:825` |
@@ -403,16 +403,16 @@ no bit 26 (linhas 21-22). O mesmo programa testa cada conjunto com uma instruç�
 ### Onde o SaguiOS usa SIMD
 
 - **Cópias e preenchimentos grandes na interface gráfica**: `kernel/lib/sse2.c` (uma cópia de 16 bytes por instrução;
-  o comentário do cabeçalho explica por que o destino é alinhado). O exemplo do acelerador é `kernel/dispositivos/gpu3d_r600.c:1193`,
+  o comentário do cabeçalho explica por que o destino é alinhado). O exemplo do acelerador é `kernel/dispositivos/gpu3d_r600.c:1200`,
   que lê a janela da placa de 16 em 16 bytes: essa janela é memória sem cache (`kernel/dispositivos/gpu3d_evergreen.c:775`)
   e cada leitura é lenta. A função `sse2_copiar` está declarada em `kernel/inc/sse2.h:13`.
 - **O estado da FPU e do SSE por processo**: cada processo tem seus próprios registradores x87, MMX e XMM, e o kernel não
   os salva a cada troca de processo porque isso seria caro. Em vez disso, a troca é **preguiçosa**
   (`kernel/arch/fpu.c:9-20`): o escalonador ativa CR0.TS e a primeira instrução de ponto flutuante do processo novo
   provoca a exceção 7 (#NM); o tratador salva o estado do dono anterior e carrega o do novo.
-- **Ativar o SSE**: `kernel/arch/fpu.c:295` põe CR4.OSFXSR, sem o qual o processador gera #UD em qualquer instrução SSE,
-  e `fpu.c:296` acrescenta CR4.OSXMMEXCPT (erros de SSE vão para a exceção 19). O estado é salvo com `fxsave`
-  (`kernel/arch/fpu.c:107`), ou com `xsave` se houver AVX (D381: 832 bytes, os YMM inteiros, `kernel/arch/fpu.c:28-33`).
+- **Ativar o SSE**: `kernel/arch/fpu.c:324` põe CR4.OSFXSR, sem o qual o processador gera #UD em qualquer instrução SSE,
+  e `fpu.c:325` acrescenta CR4.OSXMMEXCPT (erros de SSE vão para a exceção 19). O estado é salvo com `fxsave`
+  (`kernel/arch/fpu.c:114`), ou com `xsave` se houver AVX (D381: 832 bytes, os YMM inteiros, `kernel/arch/fpu.c:28-33`).
 - **Regras do kernel**: o kernel é compilado com `-mgeneral-regs-only` (`kernel/arch/fpu.c:18-19`), então o C normal não
   usa XMM; o `sse2.c` usa, e por isso só é chamado entre `fpu_kernel_inicio()` e `fpu_kernel_fim()`, que salvam e
   restauram o estado do processo dono (`kernel/lib/sse2.c` diz isso no cabeçalho, linhas 5-10).
@@ -584,7 +584,7 @@ registradores. No QEMU sem KVM sai `GenuineIntel` (EBX = `756e6547`, EDX = `4965
 
 5. **Por que `int 0x80` tem DPL 3 (`0xEE`) e `int 0x20` não?**
    Solução: o DPL da porta diz qual anel pode chamá-la com `int`. As chamadas ao sistema precisam ser chamáveis pelos
-   programas, e as IRQ são disparadas pelo hardware (`kernel/arch/idt.c:66-72`).
+   programas, e as IRQ são disparadas pelo hardware (`kernel/arch/idt.c:66-74`).
 
 6. **Quem limpa a pilha na convenção cdecl?**
    Solução: quem chama, com um `add esp, N` depois do `call` (`kernel/arch/vetores.asm:60` é um exemplo).

@@ -25,7 +25,7 @@ static void txt(char *m, int max, const char *fmt, ...)
     va_end(ap);
 }
 
-const char *pt_nome_fs(int fs) { return fs == PA_FS_FAT32 ? "FAT32" : fs == PA_FS_EXFAT ? "exFAT" : fs == PA_FS_EXT2 ? "ext2" : "sin formato"; }
+const char *pt_nome_fs(int fs) { return fs == PA_FS_FAT32 ? "FAT32" : fs == PA_FS_EXFAT ? "exFAT" : fs == PA_FS_EXT2 ? "ext2" : fs == PA_FS_EXT3 ? "ext3" : fs == PA_FS_EXT4 ? "ext4" : "sin formato"; }
 static uint8_t tipo_mbr_do_fs(int fs) { return fs == PA_FS_FAT32 ? 0x0C : fs == PA_FS_EXFAT ? 0x07 : 0x83; }
 
 bool pt_separar_nome(const char *nome, char *disco, int max, int *numero)
@@ -118,7 +118,9 @@ static int formatar_acao(pt_acao_t *a, int numero, char *m, int max)
     pt_nome_particao(a->disco, numero, vol, sizeof vol);
     int r = a->fs == PA_FS_FAT32 ? fs_formatar_fat32(vol, a->rotulo, a->progresso, a->ctx, m, max)
           : a->fs == PA_FS_EXFAT ? fs_formatar_exfat(vol, a->rotulo, a->progresso, a->ctx, m, max)
-          : a->fs == PA_FS_EXT2 ? fs_formatar_ext2(vol, a->rotulo, a->progresso, a->ctx, m, max) : ERRO_INVALIDO;
+          : a->fs == PA_FS_EXT2 ? fs_formatar_ext2(vol, a->rotulo, a->progresso, a->ctx, m, max)
+          : a->fs == PA_FS_EXT3 ? fs_formatar_ext3(vol, a->rotulo, a->progresso, a->ctx, m, max)
+          : a->fs == PA_FS_EXT4 ? fs_formatar_ext4(vol, a->rotulo, a->progresso, a->ctx, m, max) : ERRO_INVALIDO;
     if (r < 0) return r;
     /* El tipo de la tabla, de acuerdo con el formato. */
     pt_tabela_t t;

@@ -656,7 +656,7 @@ particiones de la propia imagen, montadas por su etiqueta, que no ocupan RAM:
 
 | Partición | Formato | Se monta en | Qué lleva | Variables |
 | --- | --- | --- | --- | --- |
-| `SAGUI-JOGOS` | ext2, lectura y escritura | `/jogos` | un juego por carpeta: `/jogos/opentyrian` (D181), `/jogos/openjazz`, `/jogos/quake` (D229) y lo que se meta, como la versión completa de un juego (D228); también los juegos de la base del ramdisk (chip8, jclic, sagui3d), que el montaje tapa | `JOGOS_MB` (800 en las persistentes, la de particiones y el instalador), `JOGOS_IMG_MB` (0 = la justa en `saguios.img`), `JOGOS=0` |
+| `SAGUI-JOGOS` | ext2, lectura y escritura | `/jogos` | un juego por carpeta: `/jogos/opentyrian` (D181), `/jogos/openjazz`, `/jogos/quake` (D229) y lo que se meta, como la versión completa de un juego (D228); también los juegos de la base del ramdisk (chip8, jclic, sagui3d), que el montaje tapa | `JOGOS_MB` (2253 en las persistentes y la de particiones, 4096 en el instalador), `JOGOS_IMG_MB` (0 = la justa en `saguios.img`), `JOGOS=0` |
 | `SAGUI-APPS` | ext2, lectura y escritura | `/apps` | las aplicaciones no fundamentales: `/apps/bin` (en el `PATH`: NetSurf, `sqlite3`) y los datos de cada una en `/apps/<app>` (D194) | `APPS_MB` (0 = lo justo más margen), `APPS=0` |
 | `SAGUI-CONF` | ext2, 16 MB, solo root | la monta el kernel (mejora 098) | la configuración del sistema (mejora 098, D256): usuarios, claves, red; de momento solo un `LEEME`. Va la última, en todas las imágenes de disco o pendrive y en las instalaciones; **la ISO no la lleva** (modo en vivo). El instalador conserva la que ya haya (`--formatear-conf` la borra); `mkimagem.py --sin-conf` la quita | (fija) |
 
@@ -738,8 +738,8 @@ make imagem-persistente-smp-uacpi       # la de portátiles: persistente, multin
                                         # el indicador de batería (uACPI, D192)
 ```
 
-Las persistentes, la de particiones y el instalador crean la **partición de juegos de 800 MB, de
-lectura y escritura** (`/jogos`, una carpeta por juego), donde puedes copiar después la versión
+Las persistentes y la de particiones crean la **partición de juegos de 2253 MB (2,2 GB), de
+lectura y escritura**, y el instalador propone 4096 MB (como mucho la mitad del disco libre; se elige en «Tamaños») (`/jogos`, una carpeta por juego), donde puedes copiar después la versión
 completa de un juego desde el propio SaguiOS. Los tamaños se cambian con variables
 (`JOGOS_MB`, `APPS_MB`, `DATOS_MB`…).
 

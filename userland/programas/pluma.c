@@ -1333,6 +1333,39 @@ static void acao(int a)
     objeto_log();
 }
 
+/* D590: arrastrar y soltar entre ventanas. Destino: un archivo se abre (como Abrir) y un texto se inserta en el cursor.
+ * Origen: arrastrar fuera de la ventana con una selección y el botón izquierdo lleva el texto seleccionado. */
+static char arr_dados[ARR_MAX_DATOS + 1];
+static void arrastre_soltar(const evento_t *e)
+{
+    if (e->tecla != ARRF_SOLTAR) return;
+    int n = arrastre_datos(j->id, arr_dados, sizeof arr_dados);
+    if (n <= 0) return;
+    if (e->cliques == ARR_TIPO_URIS) {
+        int pos = 0;
+        char c[200];
+        if (!arrastre_ruta(arr_dados, &pos, c, sizeof c) || !pode_descartar()) return;
+        if (abrir_documento(doc, c) != 0) { mensagem("Pluma", _("No se ha podido abrir el archivo.")); return; }
+        copia_texto(caminho, c, sizeof caminho);
+        registrar("pluma: arrastre: abierto %s\n", caminho);
+    } else {
+        rte_inserir(doc, arr_dados, n);
+        registrar("pluma: arrastre: insertados %d bytes de texto\n", n);
+    }
+    layout();
+    tudo_redesenhar();
+}
+
+static void arrastre_origen(const evento_t *e)
+{
+    int a, b;
+    if (e->tipo != EV_MOVER || !(e->botoes & 1) || (e->x >= 0 && e->y >= 0 && e->x < j->larg && e->y < j->alt)) return;
+    if (!rte_selecao(doc, &a, &b) || b <= a) return;
+    if (b - a > ARR_MAX_DATOS) b = a + ARR_MAX_DATOS;
+    int r = arrastre_iniciar(j->id, ARR_TIPO_TEXTO, rte_texto(doc) + a, b - a);
+    if (r == 0) registrar("pluma: arrastre: empieza con %d bytes de texto\n", b - a);
+}
+
 static void tecla_atajo(unsigned t, bool *usada)
 {
     *usada = true;
@@ -1577,6 +1610,7 @@ int principal(int argc, char **argv)
             registrar("pluma: aberto %s (%d letras, %d paginas)\n", caminho, rte_tamanho(doc), rte_paginas(doc));
         } else mensagem("Pluma", _("No se ha podido abrir el archivo."));
     }
+    arrastre_destino(1u << ARR_TIPO_URIS | 1u << ARR_TIPO_TEXTO);   /* D590 */
     zoom_ajustar();
     layout();
     tudo_redesenhar();
@@ -1587,6 +1621,8 @@ int principal(int argc, char **argv)
     while (!sair_pedido) {
         if (proximo_evento(j->id, &e, true) != 1) continue;
         if (e.tipo == EV_FECHAR) { if (pode_descartar()) break; continue; }
+        if (e.tipo == EV_ARRASTRE) { arrastre_soltar(&e); continue; }   /* D590 */
+        arrastre_origen(&e);
         if (jan_redimensionar(j, &e)) { layout(); tudo_redesenhar(); continue; }
         /* asistente IA: F12, menú contextual de la selección y eventos del panel */
         if (e.tipo == EV_TECLA && e.tecla == TECLA_F12) { acao(A_ASISTENTE); continue; }

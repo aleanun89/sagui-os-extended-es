@@ -83,6 +83,12 @@ def main():
                     "- Con la tecla M pulsada al arrancar se elige el modo: 1 live desde el medio, 2 todo a\n"
                     "  la RAM, 3 instalado, 4 rescate. «kconfig raiz_modo=live|toram» lo deja guardado.\n"
                     "- Ctrl al arrancar: modo rescate con la raíz montada (sin lo guardado con kconfig).\n")
+        # D608: el microcódigo del SDMA de las Radeon GCN 1.1-1.2 (unos 75 KB con su licencia). El 2D lo lee del ramdisk
+        # en memoria al arrancar, antes de montar la raíz: tiene que estar también aquí. Sin él (make SEM_FIRMWARE=1),
+        # el driver dice que falta y copia la CPU.
+        fw = os.path.join(a.rootfs, "lib", "firmware", "amdgpu")
+        if os.path.isdir(fw):
+            shutil.copytree(fw, os.path.join(tmp, "lib", "firmware", "amdgpu"))
         aqui = os.path.dirname(os.path.abspath(__file__))
         subprocess.run([sys.executable, os.path.join(aqui, "mksgfs.py"), tmp, a.saida], check=True,
                        stdout=subprocess.DEVNULL)

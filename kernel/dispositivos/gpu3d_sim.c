@@ -223,7 +223,8 @@ static void triangulo(const gpu3d_estado_t *e, sv_t *v0, sv_t *v1, sv_t *v2)
     if ((e->flags & G3D_TEXTURA) && e->textura < GPU3D_TEXTURAS && tex[e->textura].px) {
         tpx = tex[e->textura].px; tl = tex[e->textura].larg; ta = tex[e->textura].alt;
     }
-    for (int y = y0; y < y1; y++)
+    for (int y = y0; y < y1; y++) {
+        gpu3d_respirar();   /* D436: una fila de un triángulo grande es «tiempo de la GPU»; sin esto el rasterizado por la CPU del simulado cierra las interrupciones cientos de ms */
         for (int x = x0; x < x1; x++) {
             int32_t px = x * 16 + 8, py = y * 16 + 8;
             int64_t w0 = aresta(v1, v2, px, py), w1 = aresta(v2, v0, px, py), w2 = aresta(v0, v1, px, py);
@@ -284,6 +285,7 @@ static void triangulo(const gpu3d_estado_t *e, sv_t *v0, sv_t *v1, sv_t *v2)
             }
             cor[i] = (((c[0] << 16) | (c[1] << 8) | c[2]) ^ (R_XOR & 0x00FFFFFFu)) | (dest_v >= 0 ? c[3] << 24 : 0);
         }
+    }
 }
 
 static int s_desenhar(const gpu3d_estado_t *e, const gpu3d_vert_t *v, int n, g3d_vala_t *va)
@@ -601,7 +603,8 @@ static void triangulo2(const gpu3d_estado2_t *e, sv2_t *v0, sv2_t *v1, sv2_t *v2
     if (e->mascara_cor & G3D_MC_G) mc |= 0xFF00u;
     if (e->mascara_cor & G3D_MC_B) mc |= 0xFFu;
     if ((e->mascara_cor & G3D_MC_A) && dest_v >= 0) mc |= 0xFF000000u;
-    for (int y = y0; y < y1; y++)
+    for (int y = y0; y < y1; y++) {
+        gpu3d_respirar();   /* D436: una fila de un triángulo grande es «tiempo de la GPU»; sin esto el rasterizado por la CPU del simulado cierra las interrupciones cientos de ms */
         for (int x = x0; x < x1; x++) {
             int32_t px = x * 16 + 8, py = y * 16 + 8;
             int64_t w0 = aresta(&b, &c, px, py), w1 = aresta(&c, &a, px, py), w2 = aresta(&a, &b, px, py);
@@ -672,6 +675,7 @@ static void triangulo2(const gpu3d_estado2_t *e, sv2_t *v0, sv2_t *v1, sv2_t *v2
             r ^= R_XOR & 0x00FFFFFFu;
             cor[i] = (r & mc) | (dv & ~mc);
         }
+    }
 }
 
 static int s_desenhar2(const gpu3d_estado2_t *e, const gpu3d_vert2_t *v, int n, g3d_vala_t *va)

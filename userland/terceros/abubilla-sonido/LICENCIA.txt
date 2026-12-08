@@ -1,0 +1,7 @@
+mensaje.wav - canto de la abubilla (Upupa epops), recorte del «hu-pu-pu» (0,6 s) de la grabación «Abubilla.ogg».
+
+Autor: Sternanita3 (obra propia)
+Origen: https://commons.wikimedia.org/wiki/File:Abubilla.ogg
+Licencia: Creative Commons Reconocimiento-CompartirIgual 4.0 (CC BY-SA 4.0), https://creativecommons.org/licenses/by-sa/4.0/
+Cambios: recortado a 0,6 s, filtro paso alto (250 Hz) y paso bajo (4,5 kHz), entradas y salidas suavizadas,
+volumen normalizado (sox norm), remuestreado a 22050 Hz mono 16 bits (ffmpeg). Obra derivada: se distribuye también bajo CC BY-SA 4.0.

@@ -1,0 +1,445 @@
+# Traducción de SaguiOS: catálogo «abubilla», idioma en (D313).
+# Los msgid son los textos en español del código: no se cambian a mano.
+msgid ""
+msgstr ""
+"Project-Id-Version: SaguiOS-Extended\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: userland/programas/abubilla.c:202
+#, c-format
+msgid "%s se ha conectado"
+msgstr "%s has signed in"
+
+#: userland/programas/abubilla.c:370 userland/programas/abubilla.c:371 userland/programas/abubilla.c:518
+msgid "conectando"
+msgstr "connecting"
+
+#: userland/programas/abubilla.c:521 userland/programas/abubilla.c:1057
+msgid "en línea"
+msgstr "online"
+
+#: userland/programas/abubilla.c:522
+msgid "la sesión ha caducado"
+msgstr "the session has expired"
+
+#: userland/programas/abubilla.c:523
+msgid "sin conexión: reintentando"
+msgstr "offline: retrying"
+
+#: userland/programas/abubilla.c:574
+#, c-format
+msgid "No puedo mostrar %s: %s"
+msgstr "I cannot show %s: %s"
+
+#: userland/programas/abubilla.c:591
+#, c-format
+msgid "Abierto %s"
+msgstr "Opened %s"
+
+#: userland/programas/abubilla.c:592
+#, c-format
+msgid "Guardado en %s (%u bytes)"
+msgstr "Saved to %s (%u bytes)"
+
+#: userland/programas/abubilla.c:609
+#, c-format
+msgid "No se pudo enviar: %s"
+msgstr "Could not send: %s"
+
+#: userland/programas/abubilla.c:613
+#, c-format
+msgid "No se pudo subir: %s"
+msgstr "Could not upload: %s"
+
+#: userland/programas/abubilla.c:617
+#, c-format
+msgid "No se pudo entrar en %s: %s"
+msgstr "Could not join %s: %s"
+
+#: userland/programas/abubilla.c:617
+#, c-format
+msgid "Te has unido a %s"
+msgstr "You joined %s"
+
+#: userland/programas/abubilla.c:621
+#, c-format
+msgid "No se pudo crear la sala: %s"
+msgstr "Could not create the room: %s"
+
+#: userland/programas/abubilla.c:621
+#, c-format
+msgid "Sala %s creada"
+msgstr "Room %s created"
+
+#: userland/programas/abubilla.c:625
+#, c-format
+msgid "No se pudo salir de la sala: %s"
+msgstr "Could not leave the room: %s"
+
+#: userland/programas/abubilla.c:630
+msgid "No se pudo enviar el zumbido"
+msgstr "Could not send the nudge"
+
+#: userland/programas/abubilla.c:641
+#, c-format
+msgid "No se pudo descargar: %s"
+msgstr "Could not download: %s"
+
+#: userland/programas/abubilla.c:711
+msgid "Órdenes: /salas, /sala N, /unirse #alias:servidor, /crear nombre, /salir, /subir ruta,"
+msgstr "Commands: /salas, /sala N, /unirse #alias:server, /crear name, /salir, /subir path,"
+
+#: userland/programas/abubilla.c:712
+msgid "/ver N, /abrir N, /guardar N [ruta], /r N [texto] (responder), /yo texto, /cerrar-sesion."
+msgstr "/ver N, /abrir N, /guardar N [path], /r N [text] (reply), /yo text, /cerrar-sesion."
+
+#: userland/programas/abubilla.c:713
+msgid "N cuenta los mensajes desde el final (1 = el último)."
+msgstr "N counts messages from the end (1 = the last one)."
+
+#: userland/programas/abubilla.c:732
+msgid "Abre una sala primero (/salas y /sala N)."
+msgstr "Open a room first (/salas and /sala N)."
+
+#: userland/programas/abubilla.c:733
+msgid "Tienes una invitación a esta sala: únete con /unirse."
+msgstr "You have an invitation to this room: join with /unirse."
+
+#: userland/programas/abubilla.c:734
+msgid "Esta sala está cifrada de extremo a extremo: el cifrado aún no está disponible en Abubilla, no puedo enviar mensajes aquí."
+msgstr "This room is end-to-end encrypted: encryption is not yet available in Abubilla, so I cannot send messages here."
+
+#: userland/programas/abubilla.c:735
+msgid "Demasiadas acciones pendientes: espera un momento."
+msgstr "Too many pending actions: wait a moment."
+
+#: userland/programas/abubilla.c:781
+#, c-format
+msgid "%s"
+msgstr "%s"
+
+#: userland/programas/abubilla.c:791
+msgid "No encuentro esa sala."
+msgstr "I cannot find that room."
+
+#: userland/programas/abubilla.c:793 userland/programas/abubilla.c:826
+msgid "Sala cifrada: el cifrado aún no está disponible en Abubilla."
+msgstr "Encrypted room: encryption is not yet available in Abubilla."
+
+#: userland/programas/abubilla.c:804
+msgid "Uso: /unirse #alias:servidor (o un id de sala)"
+msgstr "Usage: /unirse #alias:server (or a room id)"
+
+#: userland/programas/abubilla.c:808
+msgid "Uso: /crear nombre"
+msgstr "Usage: /crear name"
+
+#: userland/programas/abubilla.c:815
+msgid "No hay sala abierta."
+msgstr "No room is open."
+
+#: userland/programas/abubilla.c:825
+msgid "Abre una sala primero."
+msgstr "Open a room first."
+
+#: userland/programas/abubilla.c:827
+msgid "Uso: /subir ruta"
+msgstr "Usage: /subir path"
+
+#: userland/programas/abubilla.c:842
+msgid "Ese mensaje no tiene imagen ni fichero que descargar."
+msgstr "That message has no image or file to download."
+
+#: userland/programas/abubilla.c:862
+msgid "No encuentro ese mensaje."
+msgstr "I cannot find that message."
+
+#: userland/programas/abubilla.c:864
+#, c-format
+msgid "Respondiendo a %s: escribe tu respuesta."
+msgstr "Replying to %s: type your reply."
+
+#: userland/programas/abubilla.c:877
+#, c-format
+msgid "Orden desconocida: %s (/ayuda)"
+msgstr "Unknown command: %s (/ayuda)"
+
+#: userland/programas/abubilla.c:964
+msgid "Iniciar sesión en Matrix"
+msgstr "Log in to Matrix"
+
+#: userland/programas/abubilla.c:966
+msgid "Servidor (matrix.org, https://... o @usuario:servidor)"
+msgstr "Server (matrix.org, https://... or @user:server)"
+
+#: userland/programas/abubilla.c:968
+msgid "Usuario"
+msgstr "User"
+
+#: userland/programas/abubilla.c:970
+msgid "Contraseña"
+msgstr "Password"
+
+#: userland/programas/abubilla.c:975
+msgid "La contraseña no se guarda: solo el token, cifrado en tu llavero."
+msgstr "The password is not saved: only the token, encrypted in your keyring."
+
+#: userland/programas/abubilla.c:982 userland/programas/abubilla.c:1093
+msgid "Adjuntar"
+msgstr "Attach"
+
+#: userland/programas/abubilla.c:990
+msgid "Rellena servidor, usuario y contraseña"
+msgstr "Fill in server, user and password"
+
+#: userland/programas/abubilla.c:994
+msgid "Conectando..."
+msgstr "Connecting..."
+
+#: userland/programas/abubilla.c:1018
+msgid "Disponible"
+msgstr "Available"
+
+#: userland/programas/abubilla.c:1018
+msgid "Ausente"
+msgstr "Away"
+
+#: userland/programas/abubilla.c:1018
+msgid "Ocupado"
+msgstr "Busy"
+
+#: userland/programas/abubilla.c:1018
+msgid "Invisible"
+msgstr "Appear offline"
+
+#: userland/programas/abubilla.c:1057
+msgid "sin conexión (reintentando)"
+msgstr "offline (retrying)"
+
+#: userland/programas/abubilla.c:1057
+msgid "sesión caducada"
+msgstr "session expired"
+
+#: userland/programas/abubilla.c:1057
+msgid "conectando..."
+msgstr "connecting..."
+
+#: userland/programas/abubilla.c:1078
+msgid "Unirse..."
+msgstr "Join..."
+
+#: userland/programas/abubilla.c:1079 userland/programas/abubilla.c:1519
+msgid "Crear sala"
+msgstr "Create room"
+
+#: userland/programas/abubilla.c:1080
+msgid "Salir sala"
+msgstr "Leave room"
+
+#: userland/programas/abubilla.c:1081 userland/programas/abubilla.c:1521
+msgid "Cerrar sesión"
+msgstr "Log out"
+
+#: userland/programas/abubilla.c:1085
+msgid "Emoticonos"
+msgstr "Emoticons"
+
+#: userland/programas/abubilla.c:1088
+msgid "Zumbido"
+msgstr "Nudge"
+
+#: userland/programas/abubilla.c:1089 userland/programas/abubilla.c:1327
+msgid "Favorita"
+msgstr "Favourite"
+
+#: userland/programas/abubilla.c:1094
+msgid "Enviar"
+msgstr "Send"
+
+#: userland/programas/abubilla.c:1101
+msgid "Iniciar sesión"
+msgstr "Log in"
+
+#: userland/programas/abubilla.c:1142
+msgid "Invitaciones"
+msgstr "Invitations"
+
+#: userland/programas/abubilla.c:1142
+msgid "Favoritos"
+msgstr "Favourites"
+
+#: userland/programas/abubilla.c:1142
+msgid "Conectados"
+msgstr "Online"
+
+#: userland/programas/abubilla.c:1142
+msgid "Desconectados"
+msgstr "Offline"
+
+#: userland/programas/abubilla.c:1142
+msgid "Grupos"
+msgstr "Groups"
+
+#: userland/programas/abubilla.c:1175
+msgid "Sala cifrada"
+msgstr "Encrypted room"
+
+#: userland/programas/abubilla.c:1176
+msgid "El cifrado de extremo a extremo aún no está disponible en Abubilla: no puedo leer ni enviar mensajes aquí."
+msgstr "End-to-end encryption is not yet available in Abubilla: I cannot read or send messages here."
+
+#: userland/programas/abubilla.c:1180
+msgid "Invitación"
+msgstr "Invitation"
+
+#: userland/programas/abubilla.c:1181
+msgid "Te han invitado a esta sala. Escribe /unirse para entrar."
+msgstr "You have been invited to this room. Type /unirse to join."
+
+#: userland/programas/abubilla.c:1191
+#, c-format
+msgid "Tú dices%s:"
+msgstr "You say%s:"
+
+#: userland/programas/abubilla.c:1191 userland/programas/abubilla.c:1192
+msgid " (editado)"
+msgstr " (edited)"
+
+#: userland/programas/abubilla.c:1192
+#, c-format
+msgid "%s dice%s:%s"
+msgstr "%s says%s:%s"
+
+#: userland/programas/abubilla.c:1193
+msgid " [leído]"
+msgstr " [read]"
+
+#: userland/programas/abubilla.c:1203
+msgid "(mensaje cifrado: Abubilla aún no puede leerlo)"
+msgstr "(encrypted message: Abubilla cannot read it yet)"
+
+#: userland/programas/abubilla.c:1204
+msgid "Has enviado un zumbido."
+msgstr "You sent a nudge."
+
+#: userland/programas/abubilla.c:1204
+msgid "¡Zumbido!"
+msgstr "Nudge!"
+
+#: userland/programas/abubilla.c:1207
+msgid "pulsa para verla"
+msgstr "click to view it"
+
+#: userland/programas/abubilla.c:1207
+msgid "pulsa para abrirlo"
+msgstr "click to open it"
+
+#: userland/programas/abubilla.c:1235
+msgid "¿En qué piensas?"
+msgstr "What are you thinking?"
+
+#: userland/programas/abubilla.c:1238
+msgid "Buscar contactos y salas..."
+msgstr "Search contacts and rooms..."
+
+#: userland/programas/abubilla.c:1261
+msgid "escribiendo..."
+msgstr "typing..."
+
+#: userland/programas/abubilla.c:1261
+msgid "cifrada"
+msgstr "encrypted"
+
+#: userland/programas/abubilla.c:1272
+msgid "(sin salas)"
+msgstr "(no rooms)"
+
+#: userland/programas/abubilla.c:1272
+msgid "(cargando...)"
+msgstr "(loading...)"
+
+#: userland/programas/abubilla.c:1299
+msgid "Elige una sala o un contacto (doble clic)"
+msgstr "Choose a room or a contact (double-click)"
+
+#: userland/programas/abubilla.c:1327
+msgid "Quitar fav."
+msgstr "Unfavourite"
+
+#: userland/programas/abubilla.c:1330
+msgid "Abrir al iniciar la sesión"
+msgstr "Open at login"
+
+#: userland/programas/abubilla.c:1332
+#, c-format
+msgid "%s está escribiendo..."
+msgstr "%s is typing..."
+
+#: userland/programas/abubilla.c:1333
+#, c-format
+msgid "Respondiendo a %s (Esc cancela)"
+msgstr "Replying to %s (Esc cancels)"
+
+#: userland/programas/abubilla.c:1334
+msgid "Sala cifrada: el cifrado aún no está disponible en Abubilla"
+msgstr "Encrypted room: encryption is not yet available in Abubilla"
+
+#: userland/programas/abubilla.c:1494
+msgid ""
+"Tema del sistema\n"
+"Azul\n"
+"Verde\n"
+"Rosa\n"
+"Naranja"
+msgstr "System theme\nBlue\nGreen\nPink\nOrange"
+
+#: userland/programas/abubilla.c:1495
+msgid ""
+"Disponible\n"
+"Ausente\n"
+"Ocupado\n"
+"Invisible"
+msgstr "Available\nAway\nBusy\nAppear offline"
+
+#: userland/programas/abubilla.c:1507
+msgid ""
+"Abrir\n"
+"Favorita (alternar)\n"
+"Salir de la sala"
+msgstr "Open\nFavourite (toggle)\nLeave the room"
+
+#: userland/programas/abubilla.c:1515
+msgid ""
+"Responder\n"
+"Copiar\n"
+"Ver o abrir\n"
+"Guardar"
+msgstr "Reply\nCopy\nView or open\nSave"
+
+#: userland/programas/abubilla.c:1518
+msgid "Unirse a una sala"
+msgstr "Join a room"
+
+#: userland/programas/abubilla.c:1518
+msgid "Alias, id o enlace de la sala (#sala:servidor):"
+msgstr "Room alias, id or link (#room:server):"
+
+#: userland/programas/abubilla.c:1519
+msgid "Nombre de la sala:"
+msgstr "Room name:"
+
+#: userland/programas/abubilla.c:1520 userland/programas/abubilla.c:1575
+msgid "Salir de la sala"
+msgstr "Leave the room"
+
+#: userland/programas/abubilla.c:1520 userland/programas/abubilla.c:1575
+msgid "¿Salir de esta sala?"
+msgstr "Leave this room?"
+
+#: userland/programas/abubilla.c:1521
+msgid "¿Cerrar la sesión de Matrix? Se borra el token del llavero."
+msgstr "Log out of Matrix? The token is deleted from the keyring."
+

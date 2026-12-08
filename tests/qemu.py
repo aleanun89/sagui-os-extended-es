@@ -455,7 +455,14 @@ def particoes_img(img):
 
 def particao_dados_img(img):
     """(inicio, sectores) de la primera partición de datos (la de /home, D040): la primera que no
-    es la de SaguiOS (0xDA), sea primaria (imágenes de antes de la v7.3) o lógica (D213)."""
+    es la de SaguiOS (0xDA), sea primaria (imágenes de antes de la v7.3) o lógica (D213).
+    D388: con el orden nuevo (CONF, RAIZ... y /home la última) se busca la de etiqueta SAGUI-DATOS."""
+    with open(img, "rb") as f:
+        for _num, tipo, ini, qtd in particoes_img(img):
+            if tipo == 0x83:
+                f.seek(ini * 512 + 1024 + 120)
+                if f.read(16).split(b"\0")[0] == b"SAGUI-DATOS":
+                    return ini, qtd
     for _num, tipo, ini, qtd in particoes_img(img):
         if tipo not in (0xDA, 0xEF):   # ni la de arranque ni la ESP (D264)
             return ini, qtd
@@ -494,6 +501,37 @@ def imagem_console(apps=False, clasica=None):
     trabalho (opção --console). Usada pelos testes das fases 2 a 4.
     apps=True: con la partición SAGUI-APPS en /apps (D194). clasica=True: el ramdisk de siempre (D379)."""
     return imagem_de_teste("", ["--vesa", "--console"] + (opcoes_apps() if apps else []), clasica=clasica)
+
+
+_TEM_GL = None
+
+
+def tem_gl():
+    """True si este QEMU puede arrancar con VirGL (virtio-vga-gl y una pantalla con GL: sdl,gl=on). En un
+    servidor sin pantalla (sin DISPLAY/WAYLAND, o sin virglrenderer) no puede: las pruebas de VirGL se saltan.
+    Se arranca una maquina minima en pausa (-S, sin disco) y se mira si sigue viva tras un instante; se calcula una vez."""
+    global _TEM_GL
+    if _TEM_GL is not None:
+        return _TEM_GL
+    import subprocess
+    cmd = [qemu_binario(None), "-S", "-M", "pc", "-m", "64", "-nodefaults", "-vga", "none", "-device", "virtio-vga-gl",
+           "-display", "sdl,gl=on", "-monitor", "none", "-serial", "none"]
+    try:
+        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    except OSError:
+        _TEM_GL = False
+        return False
+    try:
+        p.wait(timeout=4)
+        _TEM_GL = False          # salio solo: sin pantalla GL, sin virtio-vga-gl o sin SDL
+    except subprocess.TimeoutExpired:
+        _TEM_GL = True
+        p.kill()
+        p.wait()
+    finally:
+        if p.stderr:
+            p.stderr.close()
+    return _TEM_GL
 
 
 def achar_ovmf(firmware):
@@ -840,6 +878,19 @@ class Maquina:
                 self.tecla("shift-" + c.lower(), espera)
             else:
                 self.tecla(c, espera)
+
+
+# Correo ficticio para los commits de los repositorios portables que generan las pruebas (son temporales):
+# en una máquina sin PORTABLE_CORREO ni ~/.config/saguios/portable.env (el servidor) se usa este.
+CORREO_PRUEBAS = "pruebas@example.com"
+
+
+def env_portable():
+    """Entorno para tools/portable_repos.py: el correo configurado o, si no hay ninguno, el ficticio."""
+    env = dict(os.environ)
+    if not env.get("PORTABLE_CORREO") and not os.path.exists(os.path.expanduser("~/.config/saguios/portable.env")):
+        env["PORTABLE_CORREO"] = CORREO_PRUEBAS
+    return env
 
 
 def verificar(condicao, mensagem):

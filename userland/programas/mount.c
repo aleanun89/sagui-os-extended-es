@@ -2,7 +2,7 @@
 /* mount - monta sistemas de archivos (D040).
  *   mount                                   lista lo que está montado
  *   mount [-t fat32|exfat|ext2|ext3|ext4|xfs|iso9660|udf|cd|auto] [-o ro|rw] <dispositivo> <carpeta>
- * D446: XFS se monta siempre en solo lectura (aunque se pida -o rw).
+ * D446/D623: XFS se monta en solo lectura salvo con -o rw (y si SaguiOS sabe escribir ese volumen).
  * "-t cd" (D233): lo que tenga el CD/DVD (ISO 9660 o UDF), como auto.
  * El dispositivo es un nombre de "discos" (usb0, usb0p1, hda1), LABEL=rótulo
  * ou "arranque". Os discos internos montam só para leitura, salvo -o rw.
@@ -40,8 +40,9 @@ static void listar_montagens(void)
                      base, capa, base, capa);
         else if (raiz_live)
             imprimir("%-7s en /  tipo live: sistema de serie (%s, SAGUI-RAIZ, solo lectura) + tus cambios en la RAM  (rw", base, base);
-        else if (compara_texto(m[i].tipo, "xfs") == 0)   /* D446: XFS, siempre solo lectura */
-            imprimir("%-7s en %s  tipo xfs (solo lectura", m[i].dispositivo, m[i].ponto);
+        else if (compara_texto(m[i].tipo, "xfs") == 0)   /* D446/D623: XFS, en solo lectura salvo con -o rw */
+            imprimir("%-7s en %s  tipo xfs (%s", m[i].dispositivo, m[i].ponto,
+                     (m[i].opcoes & MONTAR_SO_LEITURA) ? "solo lectura" : "lectura y escritura");
         else
             imprimir("%-7s en %s  tipo %s  (%s", m[i].dispositivo, m[i].ponto, m[i].tipo,
                      (m[i].opcoes & MONTAR_SO_LEITURA) ? "ro" : "rw");
@@ -72,7 +73,7 @@ int principal(int argc, char **argv)
             else if (compara_texto(t, "ext4") == 0) opcoes |= MONTAR_EXT4;
             else if (compara_texto(t, "iso9660") == 0) opcoes |= MONTAR_ISO9660;   /* D207 */
             else if (compara_texto(t, "udf") == 0) opcoes |= MONTAR_UDF;           /* D233 */
-            else if (compara_texto(t, "xfs") == 0) opcoes |= MONTAR_XFS;           /* D446: solo lectura */
+            else if (compara_texto(t, "xfs") == 0) opcoes |= MONTAR_XFS;           /* D446: solo lectura salvo -o rw (D623) */
             else if (compara_texto(t, "auto") != 0 && compara_texto(t, "cd") != 0) { imprimir_em(ERROS, "mount: tipo desconocido: %s\n", t); return 1; }
         } else if (compara_texto(argv[i], "-o") == 0 && i + 1 < argc) {
             char o[64];
@@ -136,11 +137,11 @@ int principal(int argc, char **argv)
         if (compara_texto(m[i].ponto, abs) != 0) continue;
         bool ro = (m[i].opcoes & MONTAR_SO_LEITURA) != 0;
         bool xfs = compara_texto(m[i].tipo, "xfs") == 0;
-        imprimir("%s (%s) montado en %s%s\n", m[i].dispositivo, xfs ? "xfs, solo lectura" : m[i].tipo, m[i].ponto,
+        imprimir("%s (%s) montado en %s%s\n", m[i].dispositivo, xfs ? (ro ? "xfs, solo lectura" : "xfs") : m[i].tipo, m[i].ponto,
                  ro && !xfs ? ", solo lectura" : "");
         if (ro && (opcoes & MONTAR_LEITURA_ESCRITA))
             imprimir(compara_texto(m[i].tipo, "iso9660") == 0 || compara_texto(m[i].tipo, "udf") == 0 ? "Aviso: un CD/DVD es de solo lectura.\n"
-                     : xfs ? "Aviso: SaguiOS solo sabe leer XFS (la escritura llegará más adelante).\n"
+                     : xfs ? "Aviso: SaguiOS no sabe escribir este XFS (v4, reflink, rmapbt, cuotas o diario pendiente; mira dmesg XFS).\n"
                      : "Aviso: SaguiOS solo sabe leer este sistema de archivos (ext3/ext4, diario pendiente o características desconocidas).\n");
         return 0;
     }

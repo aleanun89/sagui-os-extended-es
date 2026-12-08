@@ -1,0 +1,246 @@
+# Traducción de SaguiOS: catálogo «cube», idioma pt_BR (D313).
+# Los msgid son los textos en español del código: no se cambian a mano.
+msgid ""
+msgstr ""
+"Project-Id-Version: SaguiOS-Extended\n"
+"Language: pt_BR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:101
+#, c-format
+msgid "Ya existe %s: muévala o bórrela y vuelva a intentarlo."
+msgstr "%s já existe: mova ou apague e tente de novo."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:113
+msgid "No se pudo ejecutar wget."
+msgstr "Não foi possível executar o wget."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:115
+msgid "Descargando..."
+msgstr "Baixando..."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:144
+msgid "La descarga se cortó a medias (¿disco lleno o red caída?)."
+msgstr "O download foi cortado no meio (disco cheio ou rede fora do ar?)."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:145
+msgid "No se pudo descargar: no hay conexión con el servidor (¿hay red?)."
+msgstr "Falha ao baixar: sem conexão com o servidor (há rede?)."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:146
+msgid "La conexión segura (HTTPS) con el servidor falló: certificado no válido."
+msgstr "A conexão segura (HTTPS) com o servidor falhou: certificado inválido."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:147
+msgid "El servidor respondió con un error o una redirección no válida."
+msgstr "O servidor respondeu com um erro ou um redirecionamento inválido."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:148
+msgid "No se pudo escribir el archivo temporal (¿disco lleno?)."
+msgstr "Não foi possível gravar o arquivo temporário (disco cheio?)."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:149
+msgid "La descarga se interrumpió."
+msgstr "O download foi interrompido."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:154
+msgid "La descarga llegó vacía."
+msgstr "O download chegou vazio."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:156
+msgid "No se pudo leer el archivo descargado."
+msgstr "Não foi possível ler o arquivo baixado."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:160
+msgid "Comprobando la suma SHA-256..."
+msgstr "Conferindo a soma SHA-256..."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:176
+msgid "La suma SHA-256 no coincide: el archivo no es el esperado. No se ha instalado nada."
+msgstr "A soma SHA-256 não confere: o arquivo não é o esperado. Nada foi instalado."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:182
+msgid "No hay memoria para abrir el paquete."
+msgstr "Sem memória para abrir o pacote."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:186
+msgid "El paquete no se pudo descomprimir (¿falta memoria?)."
+msgstr "Não foi possível descompactar o pacote (falta memória?)."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:188
+msgid "No se pudo crear la carpeta de instalación en la partición de juegos."
+msgstr "Não foi possível criar a pasta de instalação na partição de jogos."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:190
+msgid "Instalando los datos del juego..."
+msgstr "Instalando os dados do jogo..."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:223
+msgid "El paquete está corrupto."
+msgstr "O pacote está corrompido."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:229
+msgid "El paquete no trae los datos del juego (falta data/newchars.png)."
+msgstr "O pacote não traz os dados do jogo (falta data/newchars.png)."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:236
+msgid "No se pudo colocar la carpeta del juego en su sitio."
+msgstr "Não foi possível colocar a pasta do jogo no lugar."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:238
+#, c-format
+msgid "Listo: datos instalados en %s."
+msgstr "Pronto: dados instalados em %s."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:251
+msgid "No se pudo escribir en la partición de juegos (¿disco lleno o solo lectura?)."
+msgstr "Não foi possível gravar na partição de jogos (disco cheio ou somente leitura?)."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:304
+#, c-format
+msgid "Tamaño: %s (%u bytes). Se instalará en %s."
+msgstr "Tamanho: %s (%u bytes). Será instalado em %s."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:307
+msgid "Cube: descargar los datos originales"
+msgstr "Cube: baixar os dados originais"
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:323
+msgid "Los datos originales de Cube son de sus autores"
+msgstr "Os dados originais do Cube são dos seus autores"
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:325
+msgid "Los mapas, modelos, texturas, sonidos y música originales de Cube son obra de"
+msgstr "Os mapas, modelos, texturas, sons e músicas originais do Cube são obra de"
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:326
+msgid "muchos autores y tienen condiciones propias (muchos solo permiten el uso no"
+msgstr "muitos autores e têm condições próprias (muitos só permitem o uso não"
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:327
+msgid "comercial). No se distribuyen con SaguiOS: se bajan de la web original, para su"
+msgstr "comercial). Não são distribuídos com o SaguiOS: são baixados do site original, para"
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:328
+msgid "uso propio, y solo si usted lo pide."
+msgstr "uso próprio, e só se você pedir."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:332
+msgid "Origen (SourceForge, proyecto «cube», paquete de agosto de 2005):"
+msgstr "Origem (SourceForge, projeto «cube», pacote de agosto de 2005):"
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:335
+#, c-format
+msgid "Web del juego: %s"
+msgstr "Site do jogo: %s"
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:338
+msgid "Suma SHA-256 que se exige antes de instalar:"
+msgstr "Soma SHA-256 exigida antes de instalar:"
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:348
+msgid "Pulse «Descargar» para empezar."
+msgstr "Pressione «Baixar» para começar."
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:351
+msgid "Descargar"
+msgstr "Baixar"
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:351 userland/terceros/cube/plataforma/descarga_cube.c:352 userland/terceros/cube/plataforma/descarga_cube.c:353 userland/terceros/cube/plataforma/principal_cube.c:150
+msgid "Cerrar"
+msgstr "Fechar"
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:352
+msgid "Reintentar"
+msgstr "Tentar de novo"
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:353
+msgid "Jugar"
+msgstr "Jogar"
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:354
+msgid "Cancelar"
+msgstr "Cancelar"
+
+#: userland/terceros/cube/plataforma/descarga_cube.c:388
+msgid "Descarga cancelada. No se ha instalado nada."
+msgstr "Download cancelado. Nada foi instalado."
+
+#: userland/terceros/cube/plataforma/principal_cube.c:138
+msgid "No se encuentran los datos de Cube (data/ y packages/)."
+msgstr "Os dados do Cube (data/ e packages/) não foram encontrados."
+
+#: userland/terceros/cube/plataforma/principal_cube.c:140
+msgid "El código de Cube es libre (licencia zlib), pero sus mapas, texturas, modelos y"
+msgstr "O código do Cube é livre (licença zlib), mas seus mapas, texturas, modelos e"
+
+#: userland/terceros/cube/plataforma/principal_cube.c:141
+msgid "sonidos son de muchos autores, con condiciones propias (algunos solo no comercial,"
+msgstr "sons são de muitos autores, com condições próprias (alguns só não comercial,"
+
+#: userland/terceros/cube/plataforma/principal_cube.c:142
+msgid "otros sin permiso para redistribuir), y no vienen con el SaguiOS. Puede:"
+msgstr "outros sem permissão para redistribuir), e não vêm com o SaguiOS. Você pode:"
+
+#: userland/terceros/cube/plataforma/principal_cube.c:144
+msgid "  - bajarlos de la web original, para su uso propio, con el botón de abajo;"
+msgstr "  - baixá-los do site original, para uso próprio, com o botão abaixo;"
+
+#: userland/terceros/cube/plataforma/principal_cube.c:145
+msgid "  - copiar a mano la carpeta del juego (con data/ y packages/) a /jogos/Cube;"
+msgstr "  - copiar à mão a pasta do jogo (com data/ e packages/) para /jogos/Cube;"
+
+#: userland/terceros/cube/plataforma/principal_cube.c:146
+msgid "  - al compilar el sistema: tools/cube_datos.sh los prepara en input_share/games/Cube."
+msgstr "  - ao compilar o sistema: tools/cube_datos.sh os prepara em input_share/games/Cube."
+
+#: userland/terceros/cube/plataforma/principal_cube.c:148
+msgid "Cuando los datos estén a mano, pulse «Buscar otra vez»."
+msgstr "Quando os dados estiverem no lugar, pressione «Procurar de novo»."
+
+#: userland/terceros/cube/plataforma/principal_cube.c:150
+msgid "Buscar otra vez"
+msgstr "Procurar de novo"
+
+#: userland/terceros/cube/plataforma/principal_cube.c:150 userland/terceros/cube/plataforma/principal_cube.c:174
+msgid "Descargar los datos originales del juego"
+msgstr "Baixar os dados originais do jogo"
+
+#: userland/terceros/cube/plataforma/principal_cube.c:154
+msgid "Cube: faltan los datos"
+msgstr "Cube: faltam os dados"
+
+#: userland/terceros/cube/plataforma/principal_cube.c:158
+msgid "Todavía no están: compruebe la carpeta y el montaje."
+msgstr "Ainda não estão: verifique a pasta e a montagem."
+
+#: userland/terceros/cube/plataforma/principal_cube.c:167
+msgid "Cube: solo está el paquete libre"
+msgstr "Cube: só o pacote livre está instalado"
+
+#: userland/terceros/cube/plataforma/principal_cube.c:169
+msgid "Con el sistema viene un paquete libre: un mapa de prueba, sin modelos ni música."
+msgstr "O sistema traz um pacote livre: um mapa de teste, sem modelos nem música."
+
+#: userland/terceros/cube/plataforma/principal_cube.c:170
+msgid "Para jugar con los mapas, modelos, sonidos y música del juego original puede"
+msgstr "Para jogar com os mapas, modelos, sons e músicas do jogo original você pode"
+
+#: userland/terceros/cube/plataforma/principal_cube.c:171
+msgid "bajar sus datos de la web original (para su uso propio; son de sus autores,"
+msgstr "baixar os dados do site original (para uso próprio; são dos seus autores,"
+
+#: userland/terceros/cube/plataforma/principal_cube.c:172
+msgid "con condiciones propias, y no se distribuyen con SaguiOS)."
+msgstr "com condições próprias, e não são distribuídos com o SaguiOS)."
+
+#: userland/terceros/cube/plataforma/principal_cube.c:174
+msgid "Jugar con el paquete libre"
+msgstr "Jogar com o pacote livre"
+
+#: userland/terceros/cube/plataforma/principal_cube.c:176
+msgid "Cube"
+msgstr "Cube"
+

@@ -2,10 +2,12 @@
 /* llm.h - motor propio de modelos de lenguaje locales (D380, mejora 139).
  *
  * Un motor pequeño en C, al estilo de llama2.c, que lee modelos GGUF y los ejecuta
- * en la CPU. Empieza por la arquitectura LFM3 (bloques de convolución corta con
- * compuertas y atención con GQA, la mitad con ventana deslizante) y las
- * cuantizaciones de un Q4_K_M: Q4_K, Q6_K, Q8_0, F16 y F32. La caché K/V se guarda en
- * Q8_0 y el contexto se elige al arrancar (de serie 12k; 12k-48k).
+ * en la CPU. Arquitecturas (D380, D616): LFM3 (bloques de convolución corta con
+ * compuertas y atención con GQA, la mitad con ventana deslizante), Gemma 3 (atención
+ * con ventana y global alternas, normas anteriores y posteriores, GELU) y Qwen3.5
+ * (atención lineal Gated DeltaNet y, una capa de cada cuatro, atención completa con
+ * compuerta). Cuantizaciones: Q4_0, Q4_K, Q6_K, Q8_0, F16 y F32. La caché K/V se guarda
+ * en Q8_0 y el contexto se elige al arrancar (de serie 12k; 12k-48k).
  *
  * El mismo código compila para SaguiOS (libsagui, x87 y SSE2 elegido por CPUID) y para
  * el PC (LLM_ANFITRIAO, con la libc), para comparar los logits con llama.cpp. Lo que
@@ -19,8 +21,8 @@
  *   llm_quant.c       bloques cuantizados: decuantizar y productos punto (C puro)
  *   llm_quant_sse2.c  los mismos productos punto con SSE2 (solo si CPUID lo dice)
  *   llm_quant_ssse3.c y llm_quant_avx2.c  lo mismo con SSSE3 y con AVX2 (D381: solo si el kernel guarda los YMM)
- *   llm_modelo.c      la red LFM3, la caché K/V Q8_0 y la multiplicación por lotes
- *   llm_token.c       tokenizador BPE byte a byte (gpt2) con el pretokenizador llama3
+ *   llm_modelo.c      las redes (LFM3, Gemma 3, Qwen3.5), la caché K/V Q8_0 y la multiplicación por lotes
+ *   llm_token.c       tokenizadores: BPE byte a byte (gpt2; pretokenizadores llama3 y qwen35) y SPM (Gemma)
  *   llm_amostra.c     muestreo: temperatura, top-k, top-p, penalización, semilla
  *   llm_principal.c   el programa `llm` (línea de órdenes, chat, --info, servidor)
  */
@@ -133,6 +135,8 @@ bool gguf_f32(const gguf_t *g, const char *nome, float *v);
 bool gguf_texto(const gguf_t *g, const char *nome, llm_texto_t *v);
 /* Elemento i de un vector de números (enteros o bool) -> uint32. */
 bool gguf_arr_u32(const gguf_t *g, const char *nome, uint64_t i, uint32_t *v);
+/* Elemento i de un vector de float32 (D616: las puntuaciones del tokenizador SPM). */
+bool gguf_arr_f32(const gguf_t *g, const char *nome, uint64_t i, float *v);
 /* Recorre un vector de textos sin pasar de fim: devuelve el puntero al siguiente (NULL si no cabe). */
 const uint8_t *gguf_arr_texto(const uint8_t *p, const uint8_t *fim, llm_texto_t *t);
 gguf_tensor_t *gguf_tensor(const gguf_t *g, const char *nome);
@@ -179,41 +183,61 @@ float llm_dot_q6_K_avx2(const void *w, const void *x, int n);
 float llm_dot_q8_0_avx2(const void *w, const void *x, int n);
 float llm_dot_q4_0_avx2(const void *w, const void *x, int n);
 const char *llm_quant_rota(void);
+/* Para la estimación de --info (D616): elementos por segundo, con un hilo, del producto de un tipo
+ * de pesos y del estado de DeltaNet (cabezas de Dk x Dk). */
+unsigned long long llm_medir_dot(uint32_t tipo, unsigned ms);
+unsigned long long llm_medir_delta(int Dk, unsigned ms);
 
-/* ------------------------------------------------------------ modelo LFM3 */
+/* ------------------------------------------------------------ modelos */
 #define LLM_MAX_CAMADAS 64
 #define LLM_LOTE 16          /* tokens por lote al leer el texto de entrada */
+
+/* Arquitecturas (D616). La familia decide además la plantilla de chat. */
+enum { LLM_ARQ_LFM3 = 0, LLM_ARQ_GEMMA3 = 1, LLM_ARQ_QWEN35 = 2 };
 
 typedef struct {
     const gguf_tensor_t *norma_op, *norma_op_pos, *norma_ffn, *norma_ffn_pos;
     const gguf_tensor_t *ffn_gate, *ffn_up, *ffn_down;
-    /* convolución corta */
+    /* convolución corta (LFM3) */
     const gguf_tensor_t *conv, *conv_in, *conv_out;
     /* atención */
     const gguf_tensor_t *wq, *wk, *wv, *wo, *wgate, *q_norma, *k_norma;
+    /* atención lineal Gated DeltaNet (Qwen3.5) */
+    const gguf_tensor_t *dn_qkv, *dn_z, *dn_beta, *dn_alfa, *dn_conv, *dn_a, *dn_dt, *dn_norma, *dn_saida;
     int  atencao;            /* 1 = capa de atención */
+    int  delta;              /* 1 = capa de atención lineal (DeltaNet) */
     int  janela;             /* 1 = ventana deslizante */
     int  n_kv;               /* cabezas K/V */
     int  idx_cache;          /* índice en la caché K/V */
     int  idx_conv;           /* índice en el estado de la convolución */
+    int  idx_delta;          /* índice en el estado de DeltaNet */
 } llm_camada_t;
 
 typedef struct {
     gguf_t g;
+    int arq;                 /* LLM_ARQ_* */
     /* hiperparámetros */
     int n_camadas, n_embd, n_ff, n_cab, dim_cab, n_vocab, l_conv, n_janela;
+    int n_rot;               /* dimensiones de cada cabeza que gira el RoPE (Qwen3.5: 64 de 256) */
     float eps, rope_base, rope_base_janela;
+    float esc_emb;           /* el embedding se multiplica por esto (Gemma 3: raíz de n_embd); 0 = nada */
+    float softcap;           /* tope suave de los logits (0 = no) */
+    bool  porta_q;           /* attn_q trae también la compuerta de cada dimensión (Qwen3.5) */
+    bool  gelu;              /* FFN con GELU (Gemma 3) en vez de SiLU */
+    /* DeltaNet: núcleo de la convolución, cabezas y dimensiones de K y de V, canales de la convolución */
+    int dn_lconv, dn_hk, dn_dk, dn_hv, dn_dv, dn_canais;
     int ctx_treino;
     llm_camada_t c[LLM_MAX_CAMADAS];
     const gguf_tensor_t *emb, *saida, *norma_saida, *rope_freqs;
-    int n_atencao, n_completas, n_janelas, n_conv;
+    int n_atencao, n_completas, n_janelas, n_conv, n_delta;
     char arquitetura[32];
     char nome[64];
     uint32_t tipo_ficheiro;
 } llm_modelo_t;
 
 /* La caché K/V en Q8_0. Las capas completas guardan ctx posiciones; las de ventana,
- * un anillo de n_janela + LLM_LOTE (un lote entero cabe sin pisar lo que aún se mira). */
+ * un anillo de n_janela + LLM_LOTE (un lote entero cabe sin pisar lo que aún se mira).
+ * Las de DeltaNet, su estado fijo: la convolución y la matriz de cada cabeza (float). */
 typedef struct {
     int ctx;
     int pos;                 /* tokens ya en la caché */
@@ -223,6 +247,8 @@ typedef struct {
     bloco_q8_0 **k, **v;     /* por capa de atención: [posiciones][n_kv*dim_cab/32] */
     int *posicoes;           /* por capa de atención: cuántas ranuras */
     float *conv_estado;      /* por capa de convolución: [(l_conv-1) * n_embd] */
+    float *dn_conv;          /* por capa de DeltaNet: [canales][dn_lconv-1] */
+    float *dn_s;             /* por capa de DeltaNet: [dn_hv][dn_dv][dn_dk] */
 } llm_cache_t;
 
 typedef struct {
@@ -230,6 +256,7 @@ typedef struct {
     llm_cache_t   kv;
     /* trabajo */
     float *x, *xb, *xb2, *hb, *hb2, *q, *k, *v, *bcx, *gate, *att, *logits, *pont;
+    float *dn_qkv, *dn_z, *dn_beta, *dn_alfa, *dn_o;     /* DeltaNet, por lote */
     void  *xq;               /* entrada cuantizada (Q8_K) para las multiplicaciones */
     bloco_q8_0 *qq;          /* una cabeza de Q en Q8_0 */
     float *rope_cos, *rope_sin;          /* tablas por posición del lote */
@@ -264,8 +291,19 @@ typedef struct {
     int n_merges;
     int bos, eos, pad, im_start, im_end, think, think_fim;
     bool add_bos, ignorar_merges;
-    int  especiais[256]; int n_especiais;   /* ids de control/definidos, del más largo al más corto */
+    int  *especiais; int n_especiais;       /* ids de control/definidos, del más largo al más corto */
+    int  esp_ini[257];                      /* por primer byte: especiais[esp_ini[b] .. esp_ini[b+1]) */
+    int  *esp_ord;                          /* los especiales ordenados por primer byte (y largo) */
+    /* D616 */
+    int  modo;                              /* LLM_TOK_* */
+    int  pre;                               /* LLM_PRE_*: el pretokenizador del BPE */
+    float *pontos;                          /* SPM: puntuación de cada token */
+    int  byte_tok[256];                     /* SPM: el token <0xXX> de cada byte (-1 si no hay) */
+    bool espaco_prefixo;                    /* SPM: un espacio delante del texto (add_space_prefix) */
 } llm_tokens_t;
+
+enum { LLM_TOK_BPE = 0, LLM_TOK_SPM = 1 };
+enum { LLM_PRE_LLAMA3 = 0, LLM_PRE_QWEN2 = 1, LLM_PRE_QWEN35 = 2 };
 
 int  llm_tokens_criar(llm_tokens_t *t, const gguf_t *g, char *erro, size_t max);
 void llm_tokens_libera(llm_tokens_t *t);

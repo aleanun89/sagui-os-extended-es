@@ -155,7 +155,8 @@ def gpt_desde_uefi(origem):
         verificar("firmware=uefi-x64" in m.serial(), "[UEFI] el origen arrancó por UEFI x64")
         # D379 (M1): reinstalar conserva /home en su sitio; de MBR a GPT no cabe (la ESP va antes): se pide borrarla
         out = m.comando("instalar hdb -s", 300)
-        verificar("no deja sitio en su lugar" in out and "--formatear-home" in out,
+        # D617: con todo en /, la raíz de antes lleva /home dentro: tampoco se borra sin pedirlo
+        verificar(("no deja sitio en su lugar" in out or "con /home dentro" in out) and "--formatear-home" in out,
                   f"[UEFI] sin --formatear-home no se borra el /home de la instalación anterior ({out.strip()[-300:]})")
         out = m.comando("instalar hdb --formatear-home -s", 1500)
         verificar("SaguiOS instalado en hdb y verificado" in out, f"[UEFI] instalar termina ({out.strip()[-300:]})")
@@ -167,7 +168,8 @@ def gpt_desde_uefi(origem):
                   "[UEFI] se conserva SAGUI-CONF (de MBR a GPT; D379: la configuración de la raíz instalada)")
     ents, _ = ler_gpt(dest)
     verificar(sgdisk_ok(dest)[0], "la GPT creada es válida (sgdisk -v)")
-    verificar([e["tipo"] for e in ents] == [ESP, SAGUI, LINUX, LINUX], "GPT: ESP, SaguiOS, /home y SAGUI-CONF")
+    verificar([e["tipo"] for e in ents] in ([ESP, SAGUI, LINUX, LINUX], [ESP, SAGUI, LINUX]),
+              "GPT: ESP, SaguiOS, /home y SAGUI-CONF (D617: o ESP, SaguiOS y la raíz con todo)")
     p = extrair_particao(dest, ents[0]["ini"], ents[0]["setores"] // 2048, os.path.join(SAIDA, "h270-esp.part"))
     for nome in ("BOOTX64.EFI", "BOOTIA32.EFI"):
         out = subprocess.run(["mtype", "-i", p, f"::/EFI/BOOT/{nome}"], capture_output=True, env=ENV_MT).stdout

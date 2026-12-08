@@ -20,6 +20,7 @@ typedef struct tv {
     int      primeiro_plano; /* grupo que termina Ctrl+C (0 = ninguno; D037) */
     uint32_t interrupcoes;   /* cuántos Ctrl+C han llegado */
     bool     cancelar_leitura; /* Ctrl+C sin primer plano: la lectura pendiente vuelve vacía */
+    uint16_t lin, col;       /* D627: tamaño en celdas que fija quien dibuja (0 = desconocido) */
     bool     mestre_aberto, escravo_aberto;
 } tv_t;
 
@@ -30,6 +31,7 @@ int32_t tv_mestre_disponivel(tv_t *t);
 int32_t tv_ler(tv_t *t, char *destino, uint32_t n);                 /* el programa lee */
 int32_t tv_escravo_disponivel(tv_t *t);                             /* D317: cuánto lee sin bloquearse */
 int32_t tv_escrever(tv_t *t, const char *origem, uint32_t n);       /* el programa escribe */
+void    tv_tamanho(tv_t *t, uint32_t lin, uint32_t col);                 /* D627: fija el tamaño y avisa con SIGWINCH */
 void    tv_modo(tv_t *t, int modo);
 void    tv_limpar(tv_t *t);
 void    tv_fechar(tv_t *t, bool mestre);

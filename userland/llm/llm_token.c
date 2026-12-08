@@ -1,18 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/* llm_token.c - tokenizador BPE byte a byte («gpt2» en GGUF), D380.
+/* llm_token.c - tokenizadores (D380, D616): BPE byte a byte («gpt2» en GGUF) y SPM («llama», Gemma).
  *
  *  1. Los tokens especiales (<|im_start|>, <think>...) se separan primero: los de
  *     control solo si se pide (el texto de la plantilla), los «definidos por el usuario»
  *     siempre, como llama.cpp.
- *  2. El resto se corta en palabras con el pretokenizador de llama3 (el que usa «lfm2»):
+ *  2. BPE: el resto se corta en palabras con el pretokenizador de llama3 (el que usa «lfm2»):
  *       (?i:'s|'t|'re|'ve|'m|'ll|'d) | [^\r\n\p{L}\p{N}]?\p{L}+ | \p{N}{1,3}
  *       | ?[^\s\p{L}\p{N}]+[\r\n]* | \s*[\r\n]+ | \s+(?!\S) | \s+
- *     escrito a mano sobre los puntos de código (sin motor de expresiones regulares).
+ *     o con el de Qwen2/Qwen3.5 (D616): los números de uno en uno (\p{N}) y, en Qwen3.5, las
+ *     marcas (\p{M}) cuentan como letras ([\p{L}\p{M}]+), como unicode.cpp de llama.cpp;
+ *     escritos a mano sobre los puntos de código (sin motor de expresiones regulares).
  *  3. Cada palabra pasa a la forma de gpt2 (cada byte es un carácter visible: el espacio
  *     es «Ġ», el salto de línea «Ċ»...). Si la palabra entera es un token, ya está
- *     (ignore_merges); si no, se parte en caracteres y se aplican las fusiones del
- *     fichero de menor a mayor rango.
- * Las tablas de letras y números salen de tools/llm_unicode.py (llm_unicode.h). */
+ *     (ignore_merges, solo llama3); si no, se parte en caracteres y se aplican las
+ *     fusiones del fichero de menor a mayor rango.
+ *  2'. SPM (Gemma 3, D616): el espacio pasa a «▁» y se parte en caracteres UTF-8; se juntan
+ *     las parejas vecinas que son un token, la de mayor puntuación primero (a igualdad, la de
+ *     más a la izquierda), como llm_tokenizer_spm de llama.cpp; lo que no es token sale byte
+ *     a byte (<0xXX>).
+ * Las tablas de letras, números y marcas salen de tools/llm_unicode.py (llm_unicode.h). */
 #include "llm.h"
 #include "llm_unicode.h"
 
@@ -30,7 +36,7 @@ static bool em_rangos(const uint32_t (*r)[2], int n, uint32_t c)
     return false;
 }
 
-enum { F_LETRA = 1, F_NUMERO = 2, F_ESPACO = 4, F_OUTRO = 8 };
+enum { F_LETRA = 1, F_NUMERO = 2, F_ESPACO = 4, F_OUTRO = 8, F_MARCA = 16 };
 
 static int bandeiras(uint32_t c)
 {
@@ -45,6 +51,7 @@ static int bandeiras(uint32_t c)
     }
     if (em_rangos(uni_letras, (int)(sizeof uni_letras / sizeof uni_letras[0]), c)) return F_LETRA;
     if (em_rangos(uni_numeros, (int)(sizeof uni_numeros / sizeof uni_numeros[0]), c)) return F_NUMERO;
+    if (em_rangos(uni_marcas, (int)(sizeof uni_marcas / sizeof uni_marcas[0]), c)) return F_MARCA;
     return F_OUTRO;
 }
 
@@ -129,14 +136,41 @@ static bool buscar_par(const llm_tokens_t *t, int a, int b, uint32_t *rango, int
 
 #define ERRO(...) do { llm_formatar(erro, max, __VA_ARGS__); llm_tokens_libera(t); return -1; } while (0)
 
+static bool texto_eq(llm_texto_t x, const char *s)
+{
+    size_t n = llm_strlen(s);
+    return x.n == n && llm_memcmp(x.s, s, n) == 0;
+}
+
+/* El valor de «<0xXX>» (-1 si el texto no es eso). */
+static int byte_de_token(const llm_texto_t *x)
+{
+    if (x->n != 6 || llm_memcmp(x->s, "<0x", 3) || x->s[5] != '>') return -1;
+    int v = 0;
+    for (int i = 3; i < 5; i++) {
+        char c = x->s[i];
+        int d = c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+        if (d < 0) return -1;
+        v = v * 16 + d;
+    }
+    return v;
+}
+
 int llm_tokens_criar(llm_tokens_t *t, const gguf_t *g, char *erro, size_t max)
 {
     llm_memset(t, 0, sizeof *t);
     mapa_bytes();
     const uint8_t *fim_cab = g->cab + g->cab_n;   /* los textos no pasan de aquí (revisión D380) */
     llm_texto_t s;
-    if (!gguf_texto(g, "tokenizer.ggml.model", &s) || s.n != 4 || llm_memcmp(s.s, "gpt2", 4))
-        ERRO("tokenizador no admitido (este motor usa el BPE de gpt2)");
+    if (!gguf_texto(g, "tokenizer.ggml.model", &s)) ERRO("el modelo no dice su tokenizador");
+    if (texto_eq(s, "gpt2")) t->modo = LLM_TOK_BPE;
+    else if (texto_eq(s, "llama")) t->modo = LLM_TOK_SPM;
+    else ERRO("tokenizador no admitido (este motor usa el BPE de gpt2 y el SPM de llama)");
+    t->pre = LLM_PRE_LLAMA3;
+    if (t->modo == LLM_TOK_BPE && gguf_texto(g, "tokenizer.ggml.pre", &s)) {
+        if (texto_eq(s, "qwen35")) t->pre = LLM_PRE_QWEN35;
+        else if (texto_eq(s, "qwen2")) t->pre = LLM_PRE_QWEN2;
+    }
     const gguf_kv_t *kt = gguf_kv(g, "tokenizer.ggml.tokens");
     if (!kt || kt->tipo != GGUF_ARRAY || kt->arr_tipo != GGUF_STRING || kt->arr_n < 256 || kt->arr_n > 1000000)
         ERRO("el modelo no trae el vocabulario");
@@ -147,7 +181,13 @@ int llm_tokens_criar(llm_tokens_t *t, const gguf_t *g, char *erro, size_t max)
     while (t->hash_tok_n < (uint32_t)t->n * 2) t->hash_tok_n <<= 1;
     t->hash_tok = llm_aloca_zero(t->hash_tok_n * 4);
     if (!t->tok || !t->tipo || !t->hash_tok) ERRO("no hay memoria para el vocabulario");
+    if (t->modo == LLM_TOK_SPM) {
+        t->pontos = llm_aloca((size_t)t->n * sizeof(float));
+        if (!t->pontos) ERRO("no hay memoria para el vocabulario");
+        for (int b = 0; b < 256; b++) t->byte_tok[b] = -1;
+    }
     const uint8_t *p = kt->dados;
+    int n_esp = 0;
     for (int i = 0; i < t->n; i++) {
         p = gguf_arr_texto(p, fim_cab, &t->tok[i]);
         if (!p) ERRO("vocabulario del modelo cortado o no válido (token %d)", i);
@@ -162,46 +202,78 @@ int llm_tokens_criar(llm_tokens_t *t, const gguf_t *g, char *erro, size_t max)
             h = (h + 1) & mk;
         }
         if (!t->hash_tok[h]) t->hash_tok[h] = (uint32_t)i + 1;
-        if ((tp == 3 || tp == 4) && t->tok[i].n && t->n_especiais < 256) t->especiais[t->n_especiais++] = i;
+        if ((tp == 3 || tp == 4) && t->tok[i].n) n_esp++;
+        if (t->modo == LLM_TOK_SPM) {
+            float sc = 0;
+            gguf_arr_f32(g, "tokenizer.ggml.scores", (uint64_t)i, &sc);
+            t->pontos[i] = sc;
+            int b = tp == 6 ? byte_de_token(&t->tok[i]) : -1;
+            if (b >= 0 && t->byte_tok[b] < 0) t->byte_tok[b] = i;
+        }
     }
-    /* los especiales, del más largo al más corto (inserción: son pocos) */
-    for (int i = 1; i < t->n_especiais; i++) {
-        int v = t->especiais[i], j = i;
-        while (j > 0 && t->tok[t->especiais[j - 1]].n < t->tok[v].n) { t->especiais[j] = t->especiais[j - 1]; j--; }
-        t->especiais[j] = v;
+    /* Los especiales (control y definidos por el usuario; Gemma 3 tiene más de 6000), del más
+     * largo al más corto y, para buscarlos rápido, por su primer byte. */
+    t->especiais = llm_aloca((size_t)(n_esp + 1) * sizeof(int));
+    t->esp_ord = llm_aloca((size_t)(n_esp + 1) * sizeof(int));
+    if (!t->especiais || !t->esp_ord) ERRO("no hay memoria para los tokens especiales");
+    for (int i = 0; i < t->n; i++)
+        if ((t->tipo[i] == 3 || t->tipo[i] == 4) && t->tok[i].n) t->especiais[t->n_especiais++] = i;
+    {
+        /* por longitud (de 1024 a 1), estable: recuento por el grupo 1024 - largo */
+        int *cont = llm_aloca_zero(1026 * sizeof(int));
+        if (!cont) ERRO("no hay memoria para los tokens especiales");
+        for (int k = 0; k < t->n_especiais; k++) cont[1024 - t->tok[t->especiais[k]].n]++;
+        for (int gr = 0, acc = 0; gr <= 1024; gr++) { int c = cont[gr]; cont[gr] = acc; acc += c; }
+        for (int k = 0; k < t->n_especiais; k++) {
+            int id = t->especiais[k];
+            t->esp_ord[cont[1024 - t->tok[id].n]++] = id;
+        }
+        llm_memcpy(t->especiais, t->esp_ord, (size_t)t->n_especiais * sizeof(int));
+        /* y por primer byte, manteniendo el orden por longitud */
+        int nb[257] = { 0 };
+        for (int k = 0; k < t->n_especiais; k++) nb[(uint8_t)t->tok[t->especiais[k]].s[0] + 1]++;
+        for (int b = 0; b < 256; b++) nb[b + 1] += nb[b];
+        for (int b = 0; b <= 256; b++) t->esp_ini[b] = nb[b];
+        for (int k = 0; k < t->n_especiais; k++) {
+            int id = t->especiais[k];
+            t->esp_ord[nb[(uint8_t)t->tok[id].s[0]]++] = id;
+        }
+        llm_libera(cont);
     }
 
-    const gguf_kv_t *km = gguf_kv(g, "tokenizer.ggml.merges");
-    if (!km || km->tipo != GGUF_ARRAY || km->arr_tipo != GGUF_STRING) ERRO("el modelo no trae las fusiones de BPE");
-    t->n_merges = (int)km->arr_n;
-    t->hash_par_n = 1;
-    while (t->hash_par_n < (uint32_t)t->n_merges * 2 + 2) t->hash_par_n <<= 1;
-    t->hash_par = llm_aloca((size_t)t->hash_par_n * 8);
-    t->hash_par_val = llm_aloca((size_t)t->hash_par_n * 8);
-    if (!t->hash_par || !t->hash_par_val) ERRO("no hay memoria para las fusiones de BPE");
-    llm_memset(t->hash_par, 0xFF, (size_t)t->hash_par_n * 8);
-    p = km->dados;
-    char junto[512];
-    for (int i = 0; i < t->n_merges; i++) {
-        llm_texto_t mg;
-        p = gguf_arr_texto(p, fim_cab, &mg);
-        if (!p) ERRO("fusiones de BPE cortadas o no válidas (%d)", i);
-        if (mg.n > 1024) continue;
-        uint32_t esp = 0;
-        while (esp < mg.n && mg.s[esp] != ' ') esp++;
-        if (esp == 0 || esp >= mg.n - 1 || mg.n - 1 > sizeof junto) continue;
-        int a = buscar_tok(t, mg.s, esp), b = buscar_tok(t, mg.s + esp + 1, mg.n - esp - 1);
-        llm_memcpy(junto, mg.s, esp);
-        llm_memcpy(junto + esp, mg.s + esp + 1, mg.n - esp - 1);
-        int r = buscar_tok(t, junto, mg.n - 1);
-        if (a < 0 || b < 0 || r < 0) continue;
-        uint64_t k = (uint64_t)(uint32_t)a << 32 | (uint32_t)b;
-        uint32_t mk = t->hash_par_n - 1, h = hash_par(k) & mk;
-        while (t->hash_par[h] != ~0ull && t->hash_par[h] != k) h = (h + 1) & mk;
-        if (t->hash_par[h] == k) continue;   /* repetida: vale la de menor rango */
-        t->hash_par[h] = k;
-        t->hash_par_val[2 * h] = (uint32_t)i;
-        t->hash_par_val[2 * h + 1] = (uint32_t)r;
+    if (t->modo == LLM_TOK_BPE) {
+        const gguf_kv_t *km = gguf_kv(g, "tokenizer.ggml.merges");
+        if (!km || km->tipo != GGUF_ARRAY || km->arr_tipo != GGUF_STRING) ERRO("el modelo no trae las fusiones de BPE");
+        t->n_merges = (int)km->arr_n;
+        t->hash_par_n = 1;
+        while (t->hash_par_n < (uint32_t)t->n_merges * 2 + 2) t->hash_par_n <<= 1;
+        t->hash_par = llm_aloca((size_t)t->hash_par_n * 8);
+        t->hash_par_val = llm_aloca((size_t)t->hash_par_n * 8);
+        if (!t->hash_par || !t->hash_par_val) ERRO("no hay memoria para las fusiones de BPE");
+        llm_memset(t->hash_par, 0xFF, (size_t)t->hash_par_n * 8);
+        p = km->dados;
+        char junto[512];
+        for (int i = 0; i < t->n_merges; i++) {
+            llm_texto_t mg;
+            p = gguf_arr_texto(p, fim_cab, &mg);
+            if (!p) ERRO("fusiones de BPE cortadas o no válidas (%d)", i);
+            if (mg.n > 1024) continue;
+            uint32_t esp = 0;
+            while (esp < mg.n && mg.s[esp] != ' ') esp++;
+            if (esp == 0 || esp >= mg.n - 1 || mg.n - 1 > sizeof junto) continue;
+            int a = buscar_tok(t, mg.s, esp), b = buscar_tok(t, mg.s + esp + 1, mg.n - esp - 1);
+            llm_memcpy(junto, mg.s, esp);
+            llm_memcpy(junto + esp, mg.s + esp + 1, mg.n - esp - 1);
+            int r = buscar_tok(t, junto, mg.n - 1);
+            if (a < 0 || b < 0 || r < 0) continue;
+            uint64_t k = (uint64_t)(uint32_t)a << 32 | (uint32_t)b;
+            uint32_t mk = t->hash_par_n - 1, h = hash_par(k) & mk;
+            while (t->hash_par[h] != ~0ull && t->hash_par[h] != k) h = (h + 1) & mk;
+            if (t->hash_par[h] == k) continue;   /* repetida: vale la de menor rango */
+            t->hash_par[h] = k;
+            t->hash_par_val[2 * h] = (uint32_t)i;
+            t->hash_par_val[2 * h + 1] = (uint32_t)r;
+        }
     }
 
     uint32_t u;
@@ -209,7 +281,9 @@ int llm_tokens_criar(llm_tokens_t *t, const gguf_t *g, char *erro, size_t max)
     t->eos = gguf_u32(g, "tokenizer.ggml.eos_token_id", &u) ? (int)u : -1;
     t->pad = gguf_u32(g, "tokenizer.ggml.padding_token_id", &u) ? (int)u : -1;
     t->add_bos = gguf_u32(g, "tokenizer.ggml.add_bos_token", &u) ? u != 0 : false;
-    t->ignorar_merges = true;   /* llama3/lfm2 */
+    /* SPM: espacio delante del texto si el modelo lo pide (Gemma 3 no; de serie, sí) */
+    t->espaco_prefixo = t->modo == LLM_TOK_SPM && (gguf_u32(g, "tokenizer.ggml.add_space_prefix", &u) ? u != 0 : true);
+    t->ignorar_merges = t->pre == LLM_PRE_LLAMA3;   /* llama3/lfm2; Qwen no */
     t->im_start = llm_token_id(t, "<|im_start|>");
     t->im_end = llm_token_id(t, "<|im_end|>");
     t->think = llm_token_id(t, "<think>");
@@ -225,6 +299,7 @@ void llm_tokens_libera(llm_tokens_t *t)
 {
     llm_libera(t->tok); llm_libera(t->tipo); llm_libera(t->hash_tok);
     llm_libera(t->hash_par); llm_libera(t->hash_par_val);
+    llm_libera(t->especiais); llm_libera(t->esp_ord); llm_libera(t->pontos);
     llm_memset(t, 0, sizeof *t);
 }
 
@@ -273,9 +348,12 @@ static int bpe_palavra(const llm_tokens_t *t, const uint32_t *cp, int n, int *sa
     return ns;
 }
 
-/* El pretokenizador de llama3 sobre un trozo sin especiales. */
+/* El pretokenizador de llama3 (nmax = 3, sin marcas) o el de Qwen2/Qwen3.5 (nmax = 1; con marcas
+ * en Qwen3.5) sobre un trozo sin especiales. */
 static int pretokenizar(const llm_tokens_t *t, const uint32_t *cp, int n, int *saida, int max)
 {
+    const int nmax = t->pre == LLM_PRE_LLAMA3 ? 3 : 1;
+    const int LET = F_LETRA | (t->pre == LLM_PRE_QWEN35 ? F_MARCA : 0);   /* lo que cuenta como letra */
     int total = 0;
 /* ojo: evalúan p dos veces (nada de ++ dentro) */
 #define CPT(p) ((p) < n ? cp[p] : 0xFFFFFFFFu)
@@ -297,9 +375,9 @@ static int pretokenizar(const llm_tokens_t *t, const uint32_t *cp, int n, int *s
             }
         }
         if (!(c == '\r' || c == '\n' || (f & F_NUMERO))) {
-            if ((f & F_LETRA) || (FLG(pos + 1) & F_LETRA)) {
+            if ((f & LET) || (FLG(pos + 1) & LET)) {
                 pos++;
-                while (FLG(pos) & F_LETRA) pos++;
+                while (FLG(pos) & LET) pos++;
                 PALAVRA(pos);
                 continue;
             }
@@ -307,15 +385,15 @@ static int pretokenizar(const llm_tokens_t *t, const uint32_t *cp, int n, int *s
         if (f & F_NUMERO) {
             int i0 = pos;
             while (FLG(pos) & F_NUMERO) {
-                if (++pos - i0 >= 3) { PALAVRA(pos); i0 = pos; }
+                if (++pos - i0 >= nmax) { PALAVRA(pos); i0 = pos; }
             }
             PALAVRA(pos);
             continue;
         }
         int f2 = c == ' ' ? FLG(pos + 1) : f;
-        if (!(f2 & (F_ESPACO | F_LETRA | F_NUMERO)) && f) {
+        if (!(f2 & (F_ESPACO | LET | F_NUMERO)) && f) {
             pos += c == ' ';
-            while (!(f2 & (F_ESPACO | F_LETRA | F_NUMERO)) && f2) { ++pos; f2 = FLG(pos); }
+            while (!(f2 & (F_ESPACO | LET | F_NUMERO)) && f2) { ++pos; f2 = FLG(pos); }
             uint32_t c2 = CPT(pos);
             while (c2 == '\r' || c2 == '\n') { ++pos; c2 = CPT(pos); }
             PALAVRA(pos);
@@ -338,7 +416,7 @@ static int pretokenizar(const llm_tokens_t *t, const uint32_t *cp, int n, int *s
     return total;
 }
 
-static int trecho(const llm_tokens_t *t, const char *s, size_t n, int *saida, int max)
+static int trecho_bpe(const llm_tokens_t *t, const char *s, size_t n, int *saida, int max)
 {
     if (!n) return 0;
     uint32_t *cp = llm_aloca(n * sizeof(uint32_t));
@@ -354,36 +432,135 @@ static int trecho(const llm_tokens_t *t, const char *s, size_t n, int *saida, in
     return r;
 }
 
+/* ------------------------------------------------------------ SPM (D616) */
+
+typedef struct { int ini, n, ant, prox; } spm_sim_t;
+typedef struct { float ponto; int esq, dir, tam; } spm_par_t;
+
+/* ¿Va a antes que b en la cola? (mayor puntuación; a igualdad, más a la izquierda) */
+static bool spm_antes(const spm_par_t *a, const spm_par_t *b)
+{
+    return a->ponto > b->ponto || (a->ponto == b->ponto && a->esq < b->esq);
+}
+
+static void spm_subir(spm_par_t *h, int i)
+{
+    while (i > 0) {
+        int p = (i - 1) / 2;
+        if (!spm_antes(&h[i], &h[p])) break;
+        spm_par_t x = h[i]; h[i] = h[p]; h[p] = x;
+        i = p;
+    }
+}
+
+static void spm_descer(spm_par_t *h, int n, int i)
+{
+    for (;;) {
+        int l = 2 * i + 1, r = l + 1, m = i;
+        if (l < n && spm_antes(&h[l], &h[m])) m = l;
+        if (r < n && spm_antes(&h[r], &h[m])) m = r;
+        if (m == i) break;
+        spm_par_t x = h[i]; h[i] = h[m]; h[m] = x;
+        i = m;
+    }
+}
+
+typedef struct { const llm_tokens_t *t; const char *txt; spm_sim_t *s; spm_par_t *h; int nh, cap; } spm_t;
+
+static void spm_par(spm_t *z, int esq, int dir)
+{
+    if (esq < 0 || dir < 0 || z->nh >= z->cap) return;
+    int tam = z->s[esq].n + z->s[dir].n;
+    int id = buscar_tok(z->t, z->txt + z->s[esq].ini, (size_t)tam);
+    if (id < 0) return;
+    spm_par_t *p = &z->h[z->nh];
+    p->ponto = z->t->pontos[id]; p->esq = esq; p->dir = dir; p->tam = tam;
+    spm_subir(z->h, z->nh++);
+}
+
+/* Un trozo sin especiales: «▁» por los espacios, fusiones por puntuación y bytes de reserva. */
+static int trecho_spm(const llm_tokens_t *t, const char *s, size_t n, bool prefixo, int *saida, int max)
+{
+    if (!n && !prefixo) return 0;
+    size_t nesc = (prefixo ? 3 : 0);
+    for (size_t i = 0; i < n; i++) nesc += s[i] == ' ' ? 3 : 1;
+    char *txt = llm_aloca(nesc + 1);
+    spm_sim_t *sim = llm_aloca((nesc + 1) * sizeof(spm_sim_t));
+    spm_par_t *h = llm_aloca((3 * nesc + 4) * sizeof(spm_par_t));
+    if (!txt || !sim || !h) { llm_libera(txt); llm_libera(sim); llm_libera(h); return 0; }
+    size_t k = 0;
+    if (prefixo) { txt[k++] = (char)0xE2; txt[k++] = (char)0x96; txt[k++] = (char)0x81; }
+    for (size_t i = 0; i < n; i++) {
+        if (s[i] == ' ') { txt[k++] = (char)0xE2; txt[k++] = (char)0x96; txt[k++] = (char)0x81; }
+        else txt[k++] = s[i];
+    }
+    /* los caracteres UTF-8 (como unicode_len_utf8: por el primer byte, sin pasar del final) */
+    int ns = 0;
+    for (size_t i = 0; i < k;) {
+        uint8_t b = (uint8_t)txt[i];
+        size_t l = b < 0x80 ? 1 : (b & 0xE0) == 0xC0 ? 2 : (b & 0xF0) == 0xE0 ? 3 : (b & 0xF8) == 0xF0 ? 4 : 1;
+        if (l > k - i) l = k - i;
+        sim[ns].ini = (int)i; sim[ns].n = (int)l; sim[ns].ant = ns - 1;
+        i += l;
+        sim[ns].prox = i == k ? -1 : ns + 1;
+        ns++;
+    }
+    spm_t z = { t, txt, sim, h, 0, (int)(3 * nesc + 4) };
+    for (int i = 1; i < ns; i++) spm_par(&z, i - 1, i);
+    while (z.nh > 0) {
+        spm_par_t p = h[0];
+        h[0] = h[--z.nh];
+        spm_descer(h, z.nh, 0);
+        spm_sim_t *e = &sim[p.esq], *d = &sim[p.dir];
+        if (!e->n || !d->n || e->n + d->n != p.tam) continue;
+        e->n += d->n;
+        d->n = 0;
+        e->prox = d->prox;
+        if (d->prox >= 0) sim[d->prox].ant = p.esq;
+        spm_par(&z, e->ant, p.esq);
+        spm_par(&z, p.esq, e->prox);
+    }
+    int total = 0;
+    for (int i = ns ? 0 : -1; i != -1 && total < max; i = sim[i].prox) {
+        int id = buscar_tok(t, txt + sim[i].ini, (size_t)sim[i].n);
+        if (id >= 0) { saida[total++] = id; continue; }
+        for (int j = 0; j < sim[i].n && total < max; j++) {
+            int b = t->byte_tok[(uint8_t)txt[sim[i].ini + j]];
+            if (b >= 0) saida[total++] = b;
+        }
+    }
+    llm_libera(txt); llm_libera(sim); llm_libera(h);
+    return total;
+}
+
+/* ------------------------------------------------------------ entrada */
+
 int llm_tokenizar(const llm_tokens_t *t, const char *s, size_t n, bool especiais, int *saida, int max)
 {
     int total = 0;
     size_t ini = 0;
+    bool ant_especial = true;   /* SPM: el espacio de delante va al principio y después de un especial */
+#define TRECHO(a, b) (t->modo == LLM_TOK_SPM ? trecho_spm(t, s + (a), (b) - (a), t->espaco_prefixo && ant_especial, saida + total, max - total) \
+                                             : trecho_bpe(t, s + (a), (b) - (a), saida + total, max - total))
     for (size_t i = 0; i < n;) {
         int achado = -1;
-        if (s[i] == '<' || s[i] == '[') {
-            for (int k = 0; k < t->n_especiais; k++) {
-                int id = t->especiais[k];
-                if (t->tipo[id] == 3 && !especiais) continue;
-                const llm_texto_t *x = &t->tok[id];
-                if (x->n <= n - i && llm_memcmp(s + i, x->s, x->n) == 0) { achado = id; break; }
-            }
-        } else if (t->n_especiais) {
-            for (int k = 0; k < t->n_especiais; k++) {   /* especiales que no empiezan por < ni [ (raros) */
-                int id = t->especiais[k];
-                const llm_texto_t *x = &t->tok[id];
-                if (x->s[0] == '<' || x->s[0] == '[' || (t->tipo[id] == 3 && !especiais)) continue;
-                if (x->n <= n - i && llm_memcmp(s + i, x->s, x->n) == 0) { achado = id; break; }
-            }
+        uint8_t c0 = (uint8_t)s[i];
+        for (int k = t->esp_ini[c0]; k < t->esp_ini[c0 + 1]; k++) {   /* del más largo al más corto */
+            int id = t->esp_ord[k];
+            if (t->tipo[id] == 3 && !especiais) continue;
+            const llm_texto_t *x = &t->tok[id];
+            if (x->n <= n - i && llm_memcmp(s + i, x->s, x->n) == 0) { achado = id; break; }
         }
         if (achado < 0) { i++; continue; }
-        int r = trecho(t, s + ini, i - ini, saida + total, max - total);
-        total += r;
+        if (i > ini) { total += TRECHO(ini, i); ant_especial = false; }
         if (total < max) saida[total++] = achado;
+        ant_especial = true;
         i += t->tok[achado].n;
         ini = i;
         if (total >= max) return max;
     }
-    total += trecho(t, s + ini, n - ini, saida + total, max - total);
+    if (n > ini) total += TRECHO(ini, n);
+#undef TRECHO
     return total > max ? max : total;
 }
 
@@ -394,6 +571,17 @@ int llm_token_bytes(const llm_tokens_t *t, int id, char *buf, int max)
     int n = 0;
     if (t->tipo[id] == 3 || t->tipo[id] == 4) {
         for (uint32_t i = 0; i < x->n && n < max; i++) buf[n++] = x->s[i];
+        return n;
+    }
+    if (t->modo == LLM_TOK_SPM) {
+        int b = t->tipo[id] == 6 ? byte_de_token(x) : -1;
+        if (b >= 0) { if (max > 0) buf[n++] = (char)b; return n; }
+        for (uint32_t i = 0; i < x->n && n < max;) {   /* «▁» -> espacio */
+            if (i + 3 <= x->n && (uint8_t)x->s[i] == 0xE2 && (uint8_t)x->s[i + 1] == 0x96 && (uint8_t)x->s[i + 2] == 0x81) {
+                buf[n++] = ' ';
+                i += 3;
+            } else buf[n++] = x->s[i++];
+        }
         return n;
     }
     for (uint32_t i = 0; i < x->n && n < max;) {

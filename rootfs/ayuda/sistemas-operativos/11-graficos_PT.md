@@ -73,6 +73,13 @@ rasterizá-los (decidir que pixels cobrem) e colori-los com textura e luz. O tra
 O resultado medido (decisão D457): num Amilo com Radeon X1400, a cena do «mundo» passou de 46 para **206** quadros por segundo, e num
 notebook Dell com Intel UHD 620, de 119 para **1666**; as cenas que não usam buffers de vértices não mudam.
 
+### 1.10 Sombreadores: programar a GPU
+
+As GPUs modernas não se limitam a um pipeline fixo: executam **sombreadores** (*shaders*), pequenos programas escritos pelo
+programador (em GLSL, com OpenGL ES 2.0) que rodam para cada vértice e cada pixel. Cada GPU entende seu próprio conjunto de
+instruções, então se faz como num compilador com vários alvos: o sombreador é compilado para uma **representação intermediária**
+comum e um tradutor a converte no que cada placa entende. Também pode ser executado pela CPU, com o mesmo resultado e menos velocidade.
+
 ## 2. Como o SaguiOS faz
 
 ![Gráficos: framebuffer, compositor de janelas, aceleração 2D e 3D na GPU e volta à CPU](img/graficos.png)
@@ -98,13 +105,20 @@ notebook Dell com Intel UHD 620, de 119 para **1666**; as cenas que não usam bu
     driver simulado e de padrão para o **autoteste v3**, que desenha três cenas pelo driver e pela CPU e compara as imagens. Se não
     coincidem, a v3 se desliga sozinha (`bits3` a 0), o 3D segue pela v2 e se anota no registro. O SaguiGL usa a v3 desenho a desenho
     quando todos os seus arrays estão em buffers de vértices; `SAGUI_GL_V3=0` a remove. Drivers: Radeon R5xx, R6xx/R7xx (só se
-    anuncia sozinha na placa testada, uma RV710) e Intel Gen9. A interface de virtio e Virgil 3D (`gpu3d_virgl`, prevista para a
-    versão 9) será mais um driver, não outra versão.
-- **Volta à CPU.** O SaguiGL (a biblioteca de OpenGL ES 1.1 de usuário) desenha por software se não há driver 3D para a placa, e envia à GPU o que o driver puder fazer.
+    anuncia sozinha na placa testada, uma RV710) e Intel Gen9. A virtio-gpu (decisão D472) e o Virgil 3D (`gpu3d_virgl`, decisões D473 e D474) são mais um driver: no
+    QEMU ou no Proxmox desenha a GPU do anfitrião.
+  - **gpu3d v4** (decisão **D480**): sombreadores programáveis. O SaguiGL 2.0 (decisão D475) oferece OpenGL ES 2.0: seu compilador
+    de GLSL ES 1.00 gera a **representação intermediária** de `userland/libsgl/sgl_ri.h`, que por padrão a CPU executa. Se o
+    driver anuncia a v4, a libsgl traduz essa representação (para TGSI no VirGL; para a ISA nativa nas Radeon R5xx e R6xx/R7xx,
+    decisões D490 e D491, e no Intel Gen9 e Gen12, D518, experimental) e a GPU desenha. Um **autoteste** compara cenas
+    com a CPU e desliga o que não coincidir; `SAGUI_GL_V4=0` o desativa.
+- **Volta à CPU.** O SaguiGL (a biblioteca de OpenGL ES 1.1 e 2.0 de usuário) desenha por software se não há driver 3D para a placa, e envia à GPU o que o driver puder fazer.
   Um driver pode responder "eu não faço isso, continue por software". Assim o programa não percebe.
 - **Apresentar sem voltar à RAM.** Com a decisão D432, o quadro é apresentado sem ser copiado de volta para a RAM. A decisão D391 trata de como o quadro escrito pela
   GPU volta à RAM (nas R5xx, pela GART).
 - **Aceleração em jogos.** O AoEN desenha o terreno e os sprites na GPU de forma opcional (decisão D436): o modo de desenho pela CPU continua igual.
+- **Mais detalhe sobre o hardware.** Como o driver fala com a GPU (anéis de ordens, cercas, microcódigo, a GART, relógios) e quando
+  compensa: [anexo de GPU](anexo-gpu_PT.md).
 
 ### 2.1 Decisões, alternativas e limites atuais
 
@@ -124,7 +138,8 @@ notebook Dell com Intel UHD 620, de 119 para **1666**; as cenas que não usam bu
 ## 3. Experimento no SaguiOS
 
 1. Digite `gpu3d probar --ver` (se a imagem tiver GPU 3D) e observe as etapas do teste. Se não houver driver, o resultado diz que não há suporte: é a volta à CPU em ação.
-2. Digite `acel2d` para ver qual acelerador 2D é usado, ou por que se usa a CPU.
+2. Digite `acel2d` para ver qual acelerador 2D é usado, ou por que se usa a CPU. Com `es20demo --informe` você vê o mesmo para
+   OpenGL ES 2.0 (gpu3d v4): se a GPU ou a CPU desenha, e quantos ms por quadro.
 3. Abra o **Visor de registros** e filtre por «GPU» para ver as mensagens `[GPU3D]` e `[ACEL2D]`.
 4. Abra **Información del PC** e procure a placa gráfica detectada.
 

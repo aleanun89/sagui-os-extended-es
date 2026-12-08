@@ -1,0 +1,337 @@
+# Traducción de SaguiOS: catálogo «benteveo», idioma en (D313).
+# Los msgid son los textos en español del código: no se cambian a mano.
+msgid ""
+msgstr ""
+"Project-Id-Version: SaguiOS-Extended\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: userland/programas/benteveo.c:321
+#, c-format
+msgid "La dirección no es válida: %s"
+msgstr "The address is not valid: %s"
+
+#: userland/programas/benteveo.c:322
+#, c-format
+msgid "Sin conexión: %s"
+msgstr "No connection: %s"
+
+#: userland/programas/benteveo.c:323
+#, c-format
+msgid "Certificado no válido: %s"
+msgstr "Invalid certificate: %s"
+
+#: userland/programas/benteveo.c:325
+#, c-format
+msgid "No se ha encontrado la dirección (%d)"
+msgstr "The address was not found (%d)"
+
+#: userland/programas/benteveo.c:326
+#, c-format
+msgid "Acceso denegado (%d)"
+msgstr "Access denied (%d)"
+
+#: userland/programas/benteveo.c:327
+#, c-format
+msgid "Error del servidor (%d)"
+msgstr "Server error (%d)"
+
+#: userland/programas/benteveo.c:328
+#, c-format
+msgid "El servidor respondió %d"
+msgstr "The server answered %d"
+
+#: userland/programas/benteveo.c:330
+msgid "Respuesta no válida o cortada del servidor"
+msgstr "Invalid or truncated answer from the server"
+
+#: userland/programas/benteveo.c:331
+msgid "El feed es demasiado grande"
+msgstr "The feed is too large"
+
+#: userland/programas/benteveo.c:332
+msgid "Respuesta comprimida dañada"
+msgstr "Damaged compressed answer"
+
+#: userland/programas/benteveo.c:333
+msgid "No es un feed RSS ni Atom"
+msgstr "Not an RSS or Atom feed"
+
+#: userland/programas/benteveo.c:334
+msgid "El servidor devolvió una respuesta vacía"
+msgstr "The server returned an empty answer"
+
+#: userland/programas/benteveo.c:335
+msgid "Sin memoria"
+msgstr "Out of memory"
+
+#: userland/programas/benteveo.c:336
+msgid "Demasiadas redirecciones"
+msgstr "Too many redirects"
+
+#: userland/programas/benteveo.c:750
+msgid "(este artículo no trae texto: ábrelo en el navegador)"
+msgstr "(this article has no text: open it in the browser)"
+
+#: userland/programas/benteveo.c:754
+#, c-format
+msgid ""
+"No se ha podido actualizar esta fuente:\n"
+"%s\n"
+"\n"
+"Dirección: %s"
+msgstr "This source could not be updated:\n%s\n\nAddress: %s"
+
+#: userland/programas/benteveo.c:755
+#, c-format
+msgid ""
+"Esta fuente no tiene artículos todavía. Pulsa «Actualizar».\n"
+"\n"
+"Dirección: %s"
+msgstr "This source has no articles yet. Press \"Update\".\n\nAddress: %s"
+
+#: userland/programas/benteveo.c:756
+#, c-format
+msgid ""
+"Dirección: %s\n"
+"Última actualización: %s\n"
+"Artículos: %d (%d sin leer)\n"
+"\n"
+"Elige un artículo de la lista."
+msgstr "Address: %s\nLast update: %s\nArticles: %d (%d unread)\n\nChoose an article from the list."
+
+#: userland/programas/benteveo.c:757
+msgid "nunca"
+msgstr "never"
+
+#: userland/programas/benteveo.c:759
+msgid ""
+"Benteveo todavía no tiene fuentes.\n"
+"\n"
+"Pulsa «Añadir fuente» y escribe la dirección de un feed RSS o Atom, o la de una página web: Benteveo busca su feed. También puedes importar una lista OPML desde el menú Archivo.\n"
+"\n"
+"Los artículos se guardan, así que se pueden leer sin conexión."
+msgstr "Benteveo has no sources yet.\n\nPress \"Add source\" and type the address of an RSS or Atom feed, or of a web page: Benteveo looks for its feed. You can also import an OPML list from the File menu.\n\nArticles are saved, so they can be read offline."
+
+#: userland/programas/benteveo.c:831
+msgid "No quedan artículos sin leer"
+msgstr "No unread articles left"
+
+#: userland/programas/benteveo.c:879 userland/programas/benteveo.c:889 userland/programas/benteveo.c:1075 userland/programas/benteveo.c:1122
+msgid "Añadir fuente"
+msgstr "Add source"
+
+#: userland/programas/benteveo.c:884 userland/programas/benteveo.c:1133
+msgid "Esa fuente ya estaba en la lista"
+msgstr "That source was already in the list"
+
+#: userland/programas/benteveo.c:889
+msgid "Hay demasiadas fuentes"
+msgstr "There are too many sources"
+
+#: userland/programas/benteveo.c:896
+#, c-format
+msgid "Fuente añadida: %s (%d artículos)"
+msgstr "Source added: %s (%d articles)"
+
+#: userland/programas/benteveo.c:932
+#, c-format
+msgid "%s: %d artículos nuevos"
+msgstr "%s: %d new articles"
+
+#: userland/programas/benteveo.c:940
+msgid "Actualización terminada"
+msgstr "Update finished"
+
+#: userland/programas/benteveo.c:982
+msgid "(sin fuentes)"
+msgstr "(no sources)"
+
+#: userland/programas/benteveo.c:1009
+msgid "(sin artículos)"
+msgstr "(no articles)"
+
+#: userland/programas/benteveo.c:1024
+msgid "sin fecha"
+msgstr "no date"
+
+#: userland/programas/benteveo.c:1045
+#, c-format
+msgid "Buscando el feed%s"
+msgstr "Looking for the feed%s"
+
+#: userland/programas/benteveo.c:1046
+#, c-format
+msgid "Actualizando %d de %d: %s%s"
+msgstr "Updating %d of %d: %s%s"
+
+#: userland/programas/benteveo.c:1052
+#, c-format
+msgid "Automático: %d min"
+msgstr "Automatic: %d min"
+
+#: userland/programas/benteveo.c:1053
+msgid "Automático: no"
+msgstr "Automatic: off"
+
+#: userland/programas/benteveo.c:1075 userland/programas/benteveo.c:1099
+msgid "Actualizar"
+msgstr "Update"
+
+#: userland/programas/benteveo.c:1075 userland/programas/benteveo.c:1099
+msgid "Actualizar todas"
+msgstr "Update all"
+
+#: userland/programas/benteveo.c:1075 userland/programas/benteveo.c:1099
+msgid "Marcar todo leído"
+msgstr "Mark all as read"
+
+#: userland/programas/benteveo.c:1075 userland/programas/benteveo.c:1100
+msgid "Abrir en el navegador"
+msgstr "Open in the browser"
+
+#: userland/programas/benteveo.c:1098
+msgid "Añadir fuente..."
+msgstr "Add source..."
+
+#: userland/programas/benteveo.c:1098
+msgid "Importar OPML..."
+msgstr "Import OPML..."
+
+#: userland/programas/benteveo.c:1098
+msgid "Exportar OPML..."
+msgstr "Export OPML..."
+
+#: userland/programas/benteveo.c:1098
+msgid "Salir"
+msgstr "Quit"
+
+#: userland/programas/benteveo.c:1099
+msgid "Renombrar..."
+msgstr "Rename..."
+
+#: userland/programas/benteveo.c:1099
+msgid "Quitar"
+msgstr "Remove"
+
+#: userland/programas/benteveo.c:1100
+msgid "Marcar leído o sin leer"
+msgstr "Mark as read or unread"
+
+#: userland/programas/benteveo.c:1100
+msgid "Siguiente sin leer"
+msgstr "Next unread"
+
+#: userland/programas/benteveo.c:1102
+msgid "Nunca"
+msgstr "Never"
+
+#: userland/programas/benteveo.c:1102
+msgid "Cada 15 minutos"
+msgstr "Every 15 minutes"
+
+#: userland/programas/benteveo.c:1102
+msgid "Cada 30 minutos"
+msgstr "Every 30 minutes"
+
+#: userland/programas/benteveo.c:1102
+msgid "Cada hora"
+msgstr "Every hour"
+
+#: userland/programas/benteveo.c:1102
+msgid "Cada 3 horas"
+msgstr "Every 3 hours"
+
+#: userland/programas/benteveo.c:1108
+msgid "Archivo"
+msgstr "File"
+
+#: userland/programas/benteveo.c:1109
+msgid "Fuente"
+msgstr "Source"
+
+#: userland/programas/benteveo.c:1110
+msgid "Artículo"
+msgstr "Article"
+
+#: userland/programas/benteveo.c:1111
+msgid "Automático"
+msgstr "Automatic"
+
+#: userland/programas/benteveo.c:1122
+msgid "Dirección del feed o de la página web:"
+msgstr "Address of the feed or of the web page:"
+
+#: userland/programas/benteveo.c:1131
+msgid "Espera a que acabe la descarga en curso"
+msgstr "Wait for the current download to finish"
+
+#: userland/programas/benteveo.c:1142
+msgid "Elige primero una fuente"
+msgstr "Choose a source first"
+
+#: userland/programas/benteveo.c:1150
+msgid "Renombrar fuente"
+msgstr "Rename source"
+
+#: userland/programas/benteveo.c:1150
+msgid "Nombre nuevo:"
+msgstr "New name:"
+
+#: userland/programas/benteveo.c:1160
+#, c-format
+msgid "¿Quitar la fuente «%s» y sus artículos guardados?"
+msgstr "Remove the source \"%s\" and its saved articles?"
+
+#: userland/programas/benteveo.c:1161
+msgid "Quitar fuente"
+msgstr "Remove source"
+
+#: userland/programas/benteveo.c:1172
+msgid "Importar OPML"
+msgstr "Import OPML"
+
+#: userland/programas/benteveo.c:1172
+msgid "OPML (*.opml *.xml)|*.opml;*.xml|Todos los archivos|*"
+msgstr "OPML (*.opml *.xml)|*.opml;*.xml|All files|*"
+
+#: userland/programas/benteveo.c:1175
+msgid "No se ha podido leer el archivo"
+msgstr "The file could not be read"
+
+#: userland/programas/benteveo.c:1176
+#, c-format
+msgid "Importadas %d fuentes nuevas"
+msgstr "Imported %d new sources"
+
+#: userland/programas/benteveo.c:1185
+msgid "Exportar OPML"
+msgstr "Export OPML"
+
+#: userland/programas/benteveo.c:1185
+msgid "OPML (*.opml)|*.opml"
+msgstr "OPML (*.opml)|*.opml"
+
+#: userland/programas/benteveo.c:1188
+msgid "No se ha podido escribir el archivo"
+msgstr "The file could not be written"
+
+#: userland/programas/benteveo.c:1189
+#, c-format
+msgid "Exportadas %d fuentes"
+msgstr "Exported %d sources"
+
+#: userland/programas/benteveo.c:1195
+msgid "Este artículo no tiene enlace"
+msgstr "This article has no link"
+
+#: userland/programas/benteveo.c:1196
+msgid "No se pudo abrir el navegador (¿está instalado Cipó?)"
+msgstr "The browser could not be opened (is Cipó installed?)"
+
+#: userland/programas/benteveo.c:1327
+msgid "Benteveo"
+msgstr "Benteveo"
+

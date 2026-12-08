@@ -8,7 +8,8 @@
  *
  * Reglas de seguridad:
  *   - disco interno (ATA): sólo lectura, salvo que la petición diga "rw";
- *   - ext3/ext4: siempre sólo lectura (el ext2.c decide y avisa);
+ *   - ext3/ext4: se escriben con diario JBD2 desde la 8.4.4 (D326, D337, D622); el ext2.c decide y avisa si
+ *     alguna característica obliga a montarlos de sólo lectura;
  *   - el punto de montaje tiene que estar en el árbol en RAM (no dentro de
  *     otro montaje) y no puede ser la raíz. */
 #include "montagem.h"
@@ -77,7 +78,7 @@ static const sistema_arquivos_t *fs_do_tipo(const char *tipo)
 {
     if (txt_compara(tipo, "fat32") == 0) return &fs_fat32;
     if (txt_compara(tipo, "exfat") == 0) return &fs_exfat;       /* D325 */
-    if (txt_compara(tipo, "xfs") == 0) return &fs_xfs;           /* D446: solo lectura */
+    if (txt_compara(tipo, "xfs") == 0) return &fs_xfs;           /* D446: solo lectura; D623: escritura con -o rw */
     if (txt_comeca_com(tipo, "ext")) return &fs_ext2;
     if (txt_compara(tipo, "iso9660") == 0) return &fs_iso9660;   /* D207: CD/DVD */
     if (txt_compara(tipo, "udf") == 0) return &fs_udf;           /* D233: DVD y CD grabados */
@@ -162,6 +163,8 @@ static int t_meta(void *priv, const char *rel, meta_t *m)
 { ENTRAR(); int r = E->ativo ? E->orig->meta(E->priv, rel, m) : ERRO_NAO_EXISTE; SAIR(); return r; }
 static int t_fixar_meta(void *priv, const char *rel, int32_t uid, int32_t gid, int32_t modo)
 { ENTRAR(); int r = E->ativo ? E->orig->fixar_meta(E->priv, rel, uid, gid, modo) : ERRO_NAO_EXISTE; SAIR(); return r; }
+static int t_trim(void *priv, uint32_t *cursor, trim_est_t *est)
+{ ENTRAR(); int r = E->ativo ? E->orig->trim(E->priv, cursor, est) : ERRO_NAO_EXISTE; SAIR(); return r; }
 static int t_fixar_datas(void *priv, const char *rel, uint32_t mod, uint32_t acesso)
 { ENTRAR(); int r = E->ativo ? E->orig->fixar_datas(E->priv, rel, mod, acesso) : ERRO_NAO_EXISTE; SAIR(); return r; }
 static void t_espaco(void *priv, uint32_t *total, uint32_t *livre)
@@ -203,6 +206,7 @@ static void envolver(int i, const sistema_arquivos_t *fs, void *priv)
     e->tabela.meta = fs->meta ? t_meta : NULL;
     e->tabela.fixar_meta = fs->fixar_meta ? t_fixar_meta : NULL;
     e->tabela.fixar_datas = fs->fixar_datas ? t_fixar_datas : NULL;   /* D341 */
+    e->tabela.trim = fs->trim ? t_trim : NULL;                        /* D621 */
 
 }
 

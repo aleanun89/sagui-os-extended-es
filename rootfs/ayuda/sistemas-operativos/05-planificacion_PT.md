@@ -48,6 +48,7 @@ O modelo **mestre/escravo** (o núcleo roda em apenas uma CPU) é o mais simples
 permite que o núcleo inteiro rode em várias CPUs ao mesmo tempo, com muito mais complexidade. Entre os dois há um ponto
 intermediário muito usado: **todas as CPUs podem atender chamadas ao sistema, mas entram no núcleo uma de cada vez sob uma trava
 geral** (o *big kernel lock* do Linux antigo). É o que o SaguiOS faz (capítulo 7).
+Partir essa trava é o passo seguinte: o capítulo 7 (seções 1.17 e 1.18) explica como se começa e como se mede.
 
 ### 1.5 Medir
 
@@ -151,6 +152,10 @@ cada um ocupa memória (capítulo 6): mais processos nem sempre é melhor.
   outra lhe mande uma IPI de despertar. As IRQs dos dispositivos são repartidas entre as CPUs secundárias (decisão D168). A escolha
   da CPU de cada processo está em `kernel/nucleo/planificadores.c`, que também trata a topologia SMT (as duas threads do mesmo núcleo
   físico) (decisão D174).
+- **Escalonar com a trava.** Escolher o próximo processo a rodar, acordar outro ou trocá-lo de CPU precisa da trava geral,
+  porque as filas são compartilhadas. A exceção é `SIS_CEDER` quando ninguém espera CPU (decisão D633,
+  `kernel/nucleo/sistema.c`): ceder então não muda nada e é atendido sem a trava. As interrupções por mensagem (MSI) vão para a
+  CPU 0 (decisão D519).
 - **Medir.** `userland/programas/benchmark.c` mede desempenho monoprocessador e multiprocessador com uma pontuação (decisão D176).
   Para ver a carga ao vivo: `top` (mostra CPU e memória) e o Administrador de tarefas.
 
@@ -168,6 +173,8 @@ cada um ocupa memória (capítulo 6): mais processos nem sempre é melhor.
   atender as suas chamadas sob uma trava geral (com turnos por ordem de chegada desde a **D169**). Substituiu o modelo mestre/escravo
   da D164, no qual as secundárias devolviam à CPU 0 tudo o que o núcleo precisava.
 - **Limite: não há garantias de tempo real.** O `PLAN_AUDIO` melhora a resposta, mas não garante prazos (um sistema de tempo real os garante com uma análise prévia).
+- **Limite: o escalonador continua sob a trava geral.** Cada decisão de qual processo roda em seguida passa por ela (decisão
+  D165). É o gargalo que o capítulo 7 começa a quebrar.
 - **Limite: o `nice` só conta na política `prioridad`.** As outras políticas o ignoram.
 - **Limite: medir é caro.** O benchmark (D176) mede vazão, não a latência de cada interação. Um estudo de latência precisaria de traces do escalonador,
   que o curso não inclui.
@@ -176,8 +183,9 @@ cada um ocupa memória (capítulo 6): mais processos nem sempre é melhor.
 
 1. Digite `planificador`. Você verá a política ativa (por exemplo `rr`) e a lista das quatro com a sua explicação.
 2. Abra o `top` e deixe-o por um momento. Use `top -n 3 -b` para uma saída fixa de três rodadas. Anote qual processo usa mais CPU.
-3. Rode o benchmark com `benchmark` e anote a pontuação. Repita com outra política (se a imagem foi iniciada com `--smp`, o `planificador`
-   permite trocar ao vivo) e compare.
+3. Rode o benchmark com `benchmark` e anote a pontuação. Repita com outra política (por exemplo `planificador equilibrio`;
+   troca-se ao vivo, embora as diferenças só apareçam com várias CPUs, isto é, com a imagem `--smp`) e compare.
+   Com `planificador nice PID N` você muda o `nice` de um processo (só conta na política `prioridad`).
 4. Use `ps -c` para ordenar por CPU e compare com o `top`.
 
 **O que observar:** com dois programas trabalhando ao mesmo tempo, cada um recebe metade da CPU, em turnos de 20 ms. Se você abrir um programa

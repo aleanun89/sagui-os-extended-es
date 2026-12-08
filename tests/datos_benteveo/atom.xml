@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">
+  <title type="text">Blog Atom de Prueba</title>
+  <link rel="self" href="http://atom.invalid/feed"/>
+  <link rel="alternate" type="text/html" href="http://atom.invalid/"/>
+  <updated>2025-06-10T10:00:00Z</updated>
+  <id>tag:atom.invalid,2025:feed</id>
+  <entry>
+    <title type="html">Entrada &lt;em&gt;uno&lt;/em&gt; &amp;amp; fin</title>
+    <link rel="replies" href="http://atom.invalid/e1/comentarios"/>
+    <link href="http://atom.invalid/e1?a=1&amp;b=2"/>
+    <id>tag:atom.invalid,2025:e1</id>
+    <published>2025-06-10T09:00:00.123+02:00</published>
+    <updated>2025-06-10T11:00:00Z</updated>
+    <summary type="html">&lt;p&gt;Resumen en HTML escapado&lt;/p&gt;&lt;p&gt;Otra línea&lt;/p&gt;</summary>
+    <content type="html">&lt;p&gt;Contenido completo&lt;/p&gt;</content>
+    <media:title>no debe ser el título</media:title>
+    <source><title>Otro título anidado</title></source>
+  </entry>
+  <entry>
+    <title>Entrada dos</title>
+    <link rel="alternate" href="http://atom.invalid/e2"/>
+    <id>tag:atom.invalid,2025:e2</id>
+    <updated>2025-06-08T08:00:00Z</updated>
+    <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Párrafo <b>xhtml</b> uno</p><p>Dos &amp; tres</p></div></content>
+  </entry>
+</feed>

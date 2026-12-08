@@ -1,0 +1,23 @@
+GAL1|bpmn|BPMN|GPL-3.0-or-later|SaguiOS-Extended (formas propias, GPL v3)|22
+I|tarea|BPMN|Tarea|task tarea actividad|1000|640|40,62,960,937|0|147
+I|subproceso|BPMN|Subproceso|sub process subproceso|1000|640|40,62,960,781|147|262
+I|actividad-llamada|BPMN|Actividad de llamada|call activity|1000|640|40,62,960,937|409|148
+I|tarea-usuario|BPMN|Tarea de usuario|user task usuario|1000|640|190,62,960,937|557|314
+I|tarea-servicio|BPMN|Tarea de servicio|service task|1000|640|190,62,960,937|871|427
+I|evento-inicio|BPMN|Evento de inicio|start event inicio|500|500|120,120,880,880|1298|119
+I|evento-intermedio|BPMN|Evento intermedio|intermediate event|500|500|120,120,880,880|1417|232
+I|evento-fin|BPMN|Evento de fin|end event fin|500|500|120,120,880,880|1649|120
+I|evento-mensaje|BPMN|Evento de mensaje|message event|500|500|60,60,940,940|1769|322
+I|evento-temporizador|BPMN|Evento temporizador|timer event reloj|500|500|60,60,940,940|2091|396
+I|compuerta-x|BPMN|Compuerta exclusiva|exclusive gateway xor|600|600|250,250,750,750|2487|107
+I|compuerta-mas|BPMN|Compuerta paralela|parallel gateway and|600|600|250,250,750,750|2594|107
+I|compuerta-o|BPMN|Compuerta inclusiva|inclusive gateway or|600|600|250,250,750,750|2701|173
+I|compuerta-eventos|BPMN|Compuerta basada en eventos|event based gateway|600|600|250,250,750,750|2874|233
+I|objeto-datos|BPMN|Objeto de datos|data object documento|640|800|46,287,953,975|3107|90
+I|almacen-datos|BPMN|Almacén de datos|data store|800|800|50,412,950,950|3197|253
+I|anotacion|BPMN|Anotación de texto|text annotation anotacion|400|800|100,50,1000,950|3450|41
+I|piscina|BPMN|Piscina (pool)|pool piscina|1000|500|130,40,980,960|3491|96
+I|carril|BPMN|Carril (lane)|lane carril|1000|300|130,66,980,933|3587|96
+I|mensaje|BPMN|Mensaje|message sobre carta|500|340|60,441,940,970|3683|76
+I|grupo|BPMN|Grupo|group agrupacion|1000|700|20,28,980,971|3759|150
+I|transaccion|BPMN|Transacción|transaction|1000|640|60,93,940,906|3909|299

@@ -40,6 +40,8 @@ extern const desenho_t arte_mini_visorlogs;   /* D463: Visor de registros */
 extern const desenho_t arte_mini_snake;   /* D463: Snake */
 extern const desenho_t arte_mini_aoen;     /* D382: AoEN */
 extern const desenho_t arte_mini_brumacanto; /* D444: Brumacanto */
+extern const desenho_t arte_mini_cube;       /* D543: Cube */
+extern const desenho_t arte_mini_raylib;     /* D639: raylib */
 extern const desenho_t arte_mini_capibara;   /* D452: Capibara */
 extern const desenho_t arte_mini_capibara_editor;   /* D460: el editor de Capibara */
 #ifndef SAGUI_SEM_GPL
@@ -58,6 +60,9 @@ extern const desenho_t arte_mini_netsurf;  /* D184: el navegador NetSurf */
 extern const desenho_t arte_mini_buscaminas;   /* D248 */
 extern const desenho_t arte_mini_spider;   /* D173: o solitario Spider */
 extern const desenho_t arte_mini_chatia;     /* o chat com IA (D143) */
+extern const desenho_t arte_mini_abubilla;   /* la mensajería (D542) */
+extern const desenho_t arte_mini_benteveo;   /* el lector de noticias (D615) */
+extern const desenho_t arte_mini_lince;      /* Lince, repositorios de GitHub (D575) */
 extern const desenho_t arte_mini_correo;     /* o cliente de correio (082, D146) */
 bool arte_cor(char letra, uint32_t *cor);
 

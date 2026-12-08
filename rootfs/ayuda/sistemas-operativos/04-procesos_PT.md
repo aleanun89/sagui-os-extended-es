@@ -132,8 +132,9 @@ bloqueante do `waitpid`.
 - **Decisão: as threads são entradas da tabela.** A decisão **D167** compartilha o espaço do líder. É simples e fácil de seguir no código
   (`kernel/nucleo/hilos.c`).
 - **Decisão: a pilha cresce sob demanda.** A decisão **D186** coloca uma página de guarda, como a maioria dos sistemas.
-- **Limite: `vfork` existe na libc, mas é um `fork` completo.** Assim se evita uma falha de compatibilidade sem introduzir um modelo de memória
-  compartilhada perigoso. O Linux usa `vfork` para evitar copiar; aqui essa economia não existe (`userland/libc/sinais.c`: "vfork es fork").
+- **Limite: `vfork` existe na libc, mas é um `fork`.** Os programas que o usam funcionam sem introduzir um modelo de memória
+  compartilhada perigoso. Como o `fork` já usa cópia na escrita, quase não copia páginas; o único que o `vfork` do Linux
+  economiza e aqui não é duplicar as tabelas de páginas (`userland/libc/sinais.c`).
 - **Limite: os serviços são geridos por um supervisor simples.** A decisão **D216** inicia e reinicia serviços, mas não implementa dependências
   complexas como as unidades do systemd.
 

@@ -88,7 +88,7 @@ Como o sistema sabe quais blocos formam um arquivo?
 | *Extents* | Trechos (início, comprimento) em vez de um ponteiro por bloco | Um arquivo grande cabe em poucos trechos | Mais complexo de manter |
 
 O tamanho do **bloco** é um compromisso: um grande lê mais dados por acesso, mas desperdiça mais no último bloco de cada arquivo.
-Com arquivos de 2 KB em média e blocos de 4 KB perde-se metade do espaço; com blocos de 1 KB, só um quarto.
+Com arquivos de 2 KB em média e blocos de 4 KB perde-se metade do espaço; com blocos de 1 KB, cerca de um quinto.
 
 Cálculo da FAT: um disco de 32 GiB com *clusters* de 4 KiB tem 32 GiB / 4 KiB = 8 388 608 clusters. Com 4 bytes por entrada, a FAT
 ocupa **32 MiB**. Quanto maior o disco, mais custa ter a FAT na memória, e por isso a FAT não se usa em volumes grandes.
@@ -127,7 +127,8 @@ seu **tipo** pode ser normal, diretório ou especial (um dispositivo de blocos o
 também «são» arquivos). O **acesso** pode ser sequencial (do início ao fim) ou aleatório (com uma posição, como `seek`). Os seus **atributos**
 são o tamanho, o dono, as permissões e as datas. As operações básicas são criar, apagar, abrir, fechar, ler, escrever e posicionar-se. Um
 **arquivo mapeado em memória** é colocado no espaço de endereços do processo: ler e escrever são acessos à memória e a falha de página traz
-o conteúdo do disco; o SaguiOS não o oferece na sua libc (os programas usam `open`, `read`, `write` e `lseek`, com o cache de blocos por baixo).
+o conteúdo do disco; o SaguiOS o emula na sua libc (`mmap`, decisão D209): mapeia uma cópia privada do arquivo lida ao mapear,
+então não compartilha páginas com o cache de blocos e não admite `MAP_SHARED` com escrita.
 
 ## 2. Como o SaguiOS faz
 
@@ -138,9 +139,13 @@ o conteúdo do disco; o SaguiOS não o oferece na sua libc (os programas usam `o
 - **Montagens.** `kernel/fs/montagem.c` mantém a tabela de montagens e o `/etc/fstab` (decisão D040). O comando `mount` (`userland/programas/mount.c`)
   aceita `-t fat32|exfat|ext2|ext3|ext4|xfs|iso9660|udf|cd|auto` e as opções `ro`, `rw`, `uid=`, `gid=`.
 - **Discos e partições.** `kernel/fs/discos.c` e `kernel/fs/blocos.c` dão acesso aos setores e gerenciam a tabela de partições (decisões D040 e D179).
-- **Cache de blocos.** `kernel/fs/cache_disco.c` tem leitura antecipada e escrita diferida (decisão D281). O DMA do IDE é descrito no capítulo 9.
-- **ext2, ext3 e ext4.** `kernel/fs/ext2.c` e `kernel/fs/jbd2.c`. Ao montar, o diário JBD2 é reproduzido (decisão D326). A escrita com diário está escrita
-  mas desativada, segundo essa decisão. A raiz `SAGUI-RAIZ` é ext2 (decisão D379).
+- **Cache de blocos.** `kernel/fs/cache_disco.c` tem leitura antecipada e escrita diferida (decisão D281). O DMA do IDE é descrito no capítulo 9. Trabalha com blocos de 4 KB e uma única trava
+  (`trava_cache`, sempre tomado depois da trava do sistema de arquivos: a ordem das travas evita impasses, capítulo 7).
+  Quando uma leitura segue a anterior, traz até 8 blocos adiantados e dobra a janela até 32. Os blocos sujos são gravados na ordem
+  de modificação, para que uma queda de energia deixe um prefixo coerente do escrito, e os dados do cache vivem na memória alta
+  se houver (decisão D350) e são cedidos aos programas quando falta memória.
+- **ext2, ext3 e ext4.** `kernel/fs/ext2.c` e `kernel/fs/jbd2.c`. Ao montar, o diário JBD2 é reproduzido (decisão D326). A escrita com diário está ativa desde a decisão D337, que a validou cortando
+  a energia virtualmente após cada escrita e verificando o resultado com o `e2fsck` do Linux. A raiz `SAGUI-RAIZ` é ext2 (decisão D379).
 - **FAT32, exFAT, CD e DVD.** `kernel/fs/fat32.c`, `kernel/fs/exfat.c`, `kernel/fs/iso9660.c`, `kernel/fs/udf.c` (decisão D233, UDF somente leitura) e
   `kernel/fs/cdda.c` para CDs de áudio.
 - **SGFS (ramdisk).** `kernel/fs/sgfs.c` lê o formato do ramdisk: uma tabela ordenada de entradas com caminhos completos, seguida dos dados. É o sistema
@@ -161,8 +166,8 @@ o conteúdo do disco; o SaguiOS não o oferece na sua libc (os programas usam `o
 - **Decisão: montagens e `fstab`.** A decisão **D040** traz a camada de montagem (`kernel/fs/montagem.c`) e a persistência em ext2/ext4. A decisão **D179**
   gerencia as partições e um instalador.
 - **Decisão: cache de blocos com leitura antecipada e escrita diferida.** A decisão **D281** acrescenta o DMA do IDE e a cache que evita ler o disco a cada vez.
-- **Decisão: o diário é reproduzido ao montar.** A decisão **D326** reproduz o diário JBD2 de ext3/ext4. A escrita com diário está escrita mas **desativada**:
-  nesta versão o sistema de arquivos escreve sem diário.
+- **Decisão: o diário é reproduzido ao montar.** A decisão **D326** reproduz o diário JBD2 de ext3/ext4. A **D337** ativou a escrita com diário, depois de testar uma queda de energia em cada escrita de uma carga de trabalho e verificar cada
+  estado com o `e2fsck`. Os discos internos só são escritos com `mount -o rw` (D040).
 - **Decisão: raiz em ext2 e meio somente leitura com camada gravável.** A decisão **D379** (`SAGUI-RAIZ` e `kernel/fs/sobreposicao.c`).
 - **Limite: permissões `rwx` sem listas de controle de acesso.** A decisão **D282** dá dono, grupo e `rwx`, não ACL.
 - **Decisão: XFS próprio e somente leitura primeiro.** A decisão **D446** lê XFS sem escrevê-lo: é o que mais ajuda quem chega com um

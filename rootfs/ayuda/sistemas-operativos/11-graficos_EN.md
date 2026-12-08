@@ -78,6 +78,13 @@ can be split in two ways:
 The measured result (decision D457): on an Amilo with a Radeon X1400, the "world" scene went from 46 to **206** frames per
 second, and on a Dell laptop with Intel UHD 620, from 119 to **1666**; scenes that do not use vertex buffers do not change.
 
+### 1.10 Shaders: programming the GPU
+
+Modern GPUs are not limited to a fixed pipeline: they run **shaders**, small programs written by the programmer (in GLSL, with
+OpenGL ES 2.0) that run for every vertex and every pixel. Each GPU understands its own instruction set, so it is done as in a
+compiler with several targets: the shader is compiled to a common **intermediate representation** and a translator converts it
+into what each card understands. It can also be run by the CPU, with the same result and less speed.
+
 ## 2. How SaguiOS does it
 
 ![Graphics: framebuffer, window compositor, 2D and 3D acceleration on the GPU and fallback to the CPU](img/graficos.png)
@@ -107,13 +114,20 @@ second, and on a Dell laptop with Intel UHD 620, from 119 to **1666**; scenes th
     standard for the **v3 self-test**, which draws three scenes through the driver and through the CPU and compares the images.
     If they do not match, v3 turns itself off (`bits3` to 0), the 3D goes on through v2 and a note is made in the log. SaguiGL
     uses v3 draw by draw when all its arrays are in vertex buffers; `SAGUI_GL_V3=0` removes it. Drivers: Radeon R5xx, R6xx/R7xx
-    (it only announces itself on the tested card, an RV710) and Intel Gen9. The virtio and Virgil 3D interface (`gpu3d_virgl`,
-    foreseen for version 9) will be one more driver, not another version.
-- **Falling back to the CPU.** SaguiGL (the user-space OpenGL ES 1.1 library) draws in software if there is no 3D driver for the card, and
+    (it only announces itself on the tested card, an RV710) and Intel Gen9. The virtio-gpu (decision D472) and Virgil 3D (`gpu3d_virgl`, decisions D473 and D474) are one more driver: on
+    QEMU or Proxmox the host's GPU draws.
+  - **gpu3d v4** (decision **D480**): programmable shaders. SaguiGL 2.0 (decision D475) offers OpenGL ES 2.0: its GLSL ES 1.00
+    compiler generates the **intermediate representation** of `userland/libsgl/sgl_ri.h`, which the CPU runs by default. If the
+    driver announces v4, libsgl translates that representation (to TGSI for VirGL; to the native ISA on Radeon R5xx and R6xx/R7xx,
+    decisions D490 and D491, and on Intel Gen9 and Gen12, D518, experimental) and the GPU draws. A **self-test** compares scenes
+    against the CPU and turns off whatever does not match; `SAGUI_GL_V4=0` disables it.
+- **Falling back to the CPU.** SaguiGL (the user-space OpenGL ES 1.1 and 2.0 library) draws in software if there is no 3D driver for the card, and
   sends to the GPU whatever the driver can do. A driver can answer "I do not do that, continue in software". So the program does not notice.
 - **Presenting without going back to RAM.** With decision D432, the frame is presented without copying it back to RAM. Decision D391 covers
   how the GPU-written frame returns to RAM (on R5xx, through the GART).
 - **Game acceleration.** AoEN draws the terrain and sprites on the GPU optionally (decision D436): the CPU drawing mode stays the same.
+- **More detail on the hardware.** How the driver talks to the GPU (command rings, fences, microcode, the GART, clocks) and when it
+  pays off: [GPU appendix](anexo-gpu_EN.md).
 
 ### 2.1 Decisions, alternatives and current limits
 
@@ -136,7 +150,8 @@ second, and on a Dell laptop with Intel UHD 620, from 119 to **1666**; scenes th
 
 1. Type `gpu3d probar --ver` (if the image has 3D GPU) and look at the test stages. If there is no driver, the result says there is no
    support: that is the fallback to the CPU in action.
-2. Type `acel2d` to see which 2D accelerator is used, or why the CPU is used.
+2. Type `acel2d` to see which 2D accelerator is used, or why the CPU is used. With `es20demo --informe` you see the same for
+   OpenGL ES 2.0 (gpu3d v4): whether the GPU or the CPU draws, and how many ms per frame.
 3. Open the Event viewer (Visor de registros) and filter by "GPU" to see the `[GPU3D]` and `[ACEL2D]` messages.
 4. Open **Información del PC** and look for the detected graphics card.
 

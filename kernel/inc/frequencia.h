@@ -16,6 +16,10 @@ int32_t frequencia_info_nucleos(uint32_t ptr, uint32_t n);   /* INFO_FREQ_NUCLEO
  * le dejó algo, escribe ella misma su registro de P-state. */
 void    frequencia_tic_cpu(void);
 
+/* D613: la batería simulada de ocio (pruebas) también la ve la política automática: -1 = la real;
+ * 0 = sin batería, 1 = con batería sin cargador, 2 = con cargador. */
+void    frequencia_bateria_simulada(int estado);
+
 /* Del monitor (kernel/dispositivos/sensores.c): la mayor temperatura de la
  * CPU, leída ahora, sin escribir nada. false = no hay lectura. */
 bool sensores_temp_cpu(int *mc);

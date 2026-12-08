@@ -17,7 +17,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from qemu import Maquina, verificar, imagem_de_teste, extrair_particao, debugfs, particao_dados_img  # noqa: E402
+from qemu import Maquina, verificar, imagem_de_teste, extrair_particao, debugfs, particoes_img  # noqa: E402
 
 PW = "raiz2468"
 
@@ -138,7 +138,8 @@ def main():
         out = orden(m, "cat /home/doc.txt")
         verificar("DOC-SAGUI" in out.split("cat /home")[-1], "todo sigue tras otro arranque")
         orden(m, "sync")
-    ini = particao_dados_img(img)[0]
+    # D379: la primera partición no es la de /home (hay SAGUI-CONF y SAGUI-RAIZ antes): la de 32 MB (--home-mb 32)
+    ini = [q[2] for q in particoes_img(img) if q[3] == 32 * 2048][-1]
     part = extrair_particao(img, ini, 32)
     verificar(b"DOC-SAGUI" in debugfs(part, "cat /sagui/doc.txt"), "en el anfitrión: /sagui/doc.txt en la partición")
     verificar(b"DOC-SAGUI" not in debugfs(part, "cat /doc.txt"), "y no suelto en la raíz")

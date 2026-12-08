@@ -11,7 +11,7 @@ tokenizador BPE) en un pendrive. Comprueba:
      memoria en español antes de cargar nada;
   3. `llm --servidor` contesta a `ia` por 127.0.0.1;
   4. `llm --anunciar` pone el logo «IA Powered» abajo a la izquierda (captura);
-  5. con 1 GB: `llm` se niega («necesita más de 1,8 GB») y el logo no sale (captura)."""
+  5. con 1 GB: `llm` se niega («necesita más de 1,5 GB») y el logo no sale (captura)."""
 import os
 import re
 import subprocess
@@ -112,10 +112,10 @@ def main():
         time.sleep(1)
         m.comando("montar usb0")
         out = m.comando("llm -m /usb/sint.gguf -p hola", 60)
-        verificar("1,8 GB" in out and "Cargando" not in out, "con 1 GB, llm se niega con un mensaje claro")
+        verificar("1,5 GB" in out and "Cargando" not in out, "con 1 GB, llm se niega con un mensaje claro")
         antes = m.captura("H388-1gb-antes", guardar=False)
         out = m.comando("llm --anunciar -m /usb/sint.gguf", 60)
-        verificar("1,8 GB" in out, "con 1 GB, --anunciar no activa la IA local")
+        verificar("1,5 GB" in out, "con 1 GB, --anunciar no activa la IA local")
         time.sleep(1)
         depois = m.captura("H388-sin-ia-1gb")
         verificar(regiao(antes) == regiao(depois), "con 1 GB no sale el logo")

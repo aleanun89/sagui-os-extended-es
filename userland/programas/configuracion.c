@@ -113,7 +113,7 @@ typedef struct {
     unsigned char barra[BC_N];
     /* D407: el panel táctil (CP_* abajo). pnl_def = 1 si alguna clave está en el archivo. */
     int      pnl_def;
-    int      pnl[8];
+    int      pnl[9];
     int      cur_tema, cur_tam;      /* D482: cursor del ratón; -1 = la clave no está en el archivo */
 } conf_t;
 
@@ -145,17 +145,19 @@ static const char *const claves_barra[BC_N] = {
     "barra_posicion", "barra_altura", "barra_autoocultar", "barra_reloj", "barra_fecha", "barra_segundos",
     "bandeja_volumen", "bandeja_red", "bandeja_temperatura", "bandeja_bateria", "barra_agrupar", "barra_rotulos",
     "barra_iconos", "inicio_texto", "barra_tema", "inicio_menu", "inicio_buscador", "inicio_translucido",
+    "inicio_recientes", "inicio_nusados", "inicio_iconos", "inicio_animacion", "inicio_todos",
 };
 /* D407: las claves del panel táctil en sagui.conf (de la persona, como el teclado), sus valores de serie y sus topes.
  * En la orden «configuracion panel» y en «panel» van sin el «panel_» de delante. */
-enum { CP_TOQUE, CP_DOS_DEDOS, CP_BORDE, CP_NATURAL, CP_SENSIB, CP_ESCRIBIR, CP_SIN_USB, CP_PS2, CP_N };
+/* D624: panel_inercia (desplazamiento con inercia), al final para no mover las demás. */
+enum { CP_TOQUE, CP_DOS_DEDOS, CP_BORDE, CP_NATURAL, CP_SENSIB, CP_ESCRIBIR, CP_SIN_USB, CP_PS2, CP_INERCIA, CP_N };
 static const char *const claves_panel[CP_N] = {
     "panel_toque", "panel_dos_dedos", "panel_borde", "panel_natural", "panel_sensibilidad", "panel_escribir_ms",
-    "panel_sin_usb", "panel_ps2",
+    "panel_sin_usb", "panel_ps2", "panel_inercia",
 };
-static const int panel_padrao[CP_N] = { 1, 1, 0, 0, 5, 300, 0, 0 };
-static const int panel_minimo[CP_N] = { 0, 0, 0, 0, 1, 0, 0, 0 };
-static const int panel_maximo[CP_N] = { 1, 1, 1, 1, 10, 2000, 1, 1 };
+static const int panel_padrao[CP_N] = { 1, 1, 0, 0, 5, 300, 0, 0, 1 };
+static const int panel_minimo[CP_N] = { 0, 0, 0, 0, 1, 0, 0, 0, 0 };
+static const int panel_maximo[CP_N] = { 1, 1, 1, 1, 10, 2000, 1, 1, 1 };
 
 static void panel_poner(int k, int x)
 {
@@ -164,8 +166,8 @@ static void panel_poner(int k, int x)
     conf.pnl[k] = x < panel_minimo[k] ? panel_minimo[k] : x > panel_maximo[k] ? panel_maximo[k] : x;
 }
 
-static const unsigned char barra_padrao[BC_N] = { 0, 24, 0, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1 };
-static const unsigned char barra_maximo[BC_N] = { 1, 48, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 2, 4, 3, 1, 1 };
+static const unsigned char barra_padrao[BC_N] = { 0, 24, 0, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 5, 1, 1, 1 };
+static const unsigned char barra_maximo[BC_N] = { 1, 48, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 2, 4, 3, 1, 1, 1, 8, 1, 1, 1 };
 
 static int hex(int c)
 {
@@ -375,7 +377,7 @@ static int conf_gravar(void)
         if (conf.a_sdl >= 0) u += formatar_texto(ace2 + u, sizeof ace2 - (unsigned)u, "sdl2_gpu=%s\n", nt[conf.a_sdl]);
         if (conf.a_disco >= 0) formatar_texto(ace2 + u, sizeof ace2 - (unsigned)u, "disco_dma_cache=%s\n", nt[conf.a_disco]);
     }
-    char bar[700] = "";   /* D361: la barra y el menú Inicio */
+    char bar[900] = "";   /* D361: la barra y el menú Inicio */
     if (conf.barra_def) {
         int u = 0;
         for (int b = 0; b < BC_N; b++) u += formatar_texto(bar + u, sizeof bar - (unsigned)u, "%s=%d\n", claves_barra[b], conf.barra[b]);
@@ -615,6 +617,7 @@ static int aplicar_panel(void)
     ip.ms_teclado = (unsigned)conf.pnl[CP_ESCRIBIR];
     ip.sem_usb = (unsigned char)conf.pnl[CP_SIN_USB];
     ip.modo_ps2 = (unsigned char)conf.pnl[CP_PS2];
+    ip.inercia = (unsigned char)conf.pnl[CP_INERCIA];
     return info_sistema(INFO_PAINEL_GRAVAR, &ip, sizeof ip);
 }
 
@@ -627,6 +630,7 @@ static void panel_del_kernel(info_painel_t *ip)
     conf.pnl[CP_TOQUE] = ip->toque; conf.pnl[CP_DOS_DEDOS] = ip->dois_dedos; conf.pnl[CP_BORDE] = ip->borda;
     conf.pnl[CP_NATURAL] = ip->natural; conf.pnl[CP_SENSIB] = ip->sensib ? ip->sensib : 5;
     conf.pnl[CP_ESCRIBIR] = (int)ip->ms_teclado; conf.pnl[CP_SIN_USB] = ip->sem_usb; conf.pnl[CP_PS2] = ip->modo_ps2;
+    conf.pnl[CP_INERCIA] = ip->inercia;
 }
 
 static int aplicar_teclado(int l)
@@ -1442,6 +1446,16 @@ static int panel_cli(int argc, char **argv)
         for (int b = 0; b < CP_N; b++) imprimir("%s=%d\n", claves_panel[b] + 6, conf.pnl[b]);
         return -1;
     }
+    if (compara_texto(argv[2], "sondear") == 0) {   /* D624: sondeo crudo del ratón PS/2 (administrador) */
+        info_painel_t sp;
+        memset(&sp, 0, sizeof sp);
+        sp.versao = PAINEL_SONDEAR;
+        imprimir("panel: sondeo crudo del ratón PS/2 (unos segundos sin ratón)...\n");
+        int r = info_sistema(INFO_PAINEL_GRAVAR, &sp, sizeof sp);
+        if (r == ERRO_ACESSO) { imprimir_em(ERROS, "panel sondear: solo el administrador (root)\n"); return 1; }
+        imprimir("panel: sondeo hecho (%d); el resultado: dmesg | grep -E \"SONDA|PAINEL|I8042\"\n", r);
+        return r < 0 ? 1 : -1;   /* -1: no hay nada que guardar en sagui.conf */
+    }
     if (compara_texto(argv[2], "restablecer") == 0) {
         memcpy(conf.pnl, panel_padrao, sizeof panel_padrao);
         conf.pnl_def = 1;
@@ -1464,7 +1478,7 @@ static int panel_cli(int argc, char **argv)
                     if (compara_texto(k, claves_panel[c]) == 0 || compara_texto(k, claves_panel[c] + 6) == 0) b = c;
             }
             if (b < 0) {
-                imprimir_em(ERROS, "configuracion panel: %s no es CLAVE=N (toque, dos_dedos, borde, natural, sensibilidad, escribir_ms, sin_usb, ps2, modo=auto|ps2)\n", argv[i]);
+                imprimir_em(ERROS, "configuracion panel: %s no es CLAVE=N (toque, dos_dedos, borde, natural, sensibilidad, escribir_ms, sin_usb, ps2, inercia, modo=auto|ps2)\n", argv[i]);
                 return 2;
             }
             panel_poner(b, texto_para_int(eq + 1));
@@ -2014,9 +2028,9 @@ static int ui_parrafo(int x, int y, int l, const char *t, uint32_t cor)
 
 /* El registro de secciones. Está más abajo (seccoes[]); aquí los índices. */
 enum { S_SISTEMA, S_TELA, S_ACEL, S_ENERGIA, S_KERNEL, S_ZONA, S_IDIOMA, S_USUARIOS,
-       S_ESCRITORIO, S_COLORES, S_ESTILOS, S_BARRA, S_WIDGETS, S_FUENTES, S_CAPTURAS, S_SONIDOS, S_CURSORES,
-       S_DISPOSITIVOS, S_TECLADO, S_MANDOS, S_SONIDO,
-       S_REDES, S_INTERFACES, S_BLOQUEO, S_VPN, S_UNIDADES_RED, S_VNC,
+       S_ESCRITORIO, S_COLORES, S_ESTILOS, S_BARRA, S_WIDGETS, S_LINCE, S_FUENTES, S_CAPTURAS, S_SONIDOS, S_CURSORES,
+       S_DISPOSITIVOS, S_TECLADO, S_MANDOS, S_SONIDO, S_IMPRESORAS,
+       S_REDES, S_INTERFACES, S_BLOQUEO, S_VPN, S_UNIDADES_RED, S_VNC, S_TUNEL,
        S_IA, S_IA_LOCAL, S_QTD };
 
 static int pagina = S_TELA;      /* la sección abierta (índice de la tabla) */
@@ -3134,6 +3148,29 @@ static void acel_predet(void)
     elevacao_soltar();
 }
 
+/* D608: el interruptor del SDMA de las Radeon GCN 1.1-1.2 (kconfig sdma_gcn): -1 si este kernel no lo tiene, 0 apagado
+ * para el siguiente arranque, 1 encendido. Cambiarlo pide administrador y vale al reiniciar (el microcódigo se carga
+ * al arrancar). */
+static int acel_sdma_gcn(int *hueco)
+{
+    info_kconf_t kk[KCONF_MAX];
+    int nk = kconf_ler(kk, KCONF_MAX, NULL);
+    for (int i = 0; i < nk; i++)
+        if (compara_texto(kk[i].nome, "sdma_gcn") == 0) { if (hueco) *hueco = kk[i].hueco; return kk[i].proximo != 0; }
+    return -1;
+}
+
+static void acel_sdma_gcn_cambiar(void)
+{
+    int h = -1, v = acel_sdma_gcn(&h);
+    if (v < 0 || !acel_permiso(_("cambiar el SDMA de la Radeon GCN"))) return;
+    int r = kconf_fijar(h, v ? 0u : 1u);
+    registrar("configuracion: aceleracion sdma_gcn -> %d: %d", !v, r);
+    formatar_texto(estado, sizeof estado, r >= 0 ? _("SDMA de la Radeon GCN: %s; se aplica al reiniciar") : _("No se pudo: %s"),
+                   r >= 0 ? (v ? _("apagado") : _("encendido")) : _("no se pudo grabar en la cabecera de arranque"));
+    elevacao_soltar();
+}
+
 /* Dibuja (ui_ev == NULL) o trata un evento (ui_ev) de la sección. Los cuatro grupos de opciones van primero y miden
  * siempre lo mismo (88 de alto + 10 de separación, con sitio para dos líneas de resultado): así sus controles no se mueven
  * cuando aparece un resultado. Debajo, el estado de la tarjeta y los drivers. */
@@ -3194,6 +3231,13 @@ static void pg_acel(void)
     ey = ui_parrafo(XL, ey, w, t, COR_TEXTO);
     formatar_texto(t, sizeof t, _("2D (driver %s): %s"), ac2.nome, acel_texto_2d());
     ey = ui_parrafo(XL, ey, w, t, COR_TEXTO);
+    if (ac2.gcn_sdma) {   /* D608: solo con una Radeon GCN 1.1-1.2 (Carrizo, Kaveri, Bonaire, Hawaii, Tonga...) */
+        int v = acel_sdma_gcn(NULL);
+        if (v >= 0) {
+            if (ui_casilla(XL, ey + 2, N_("2D por el SDMA de esta Radeon GCN (al reiniciar)"), v != 0)) { acel_sdma_gcn_cambiar(); ui_mudou = true; }
+            ey += 24;
+        }
+    }
     formatar_texto(t, sizeof t, _("3D (driver %s): %s"), ac3.nome, acel_texto_3d());
     if (ac3.pontos) { formatar_texto(t2, sizeof t2, _("; puntuación %u"), ac3.pontos); junta_texto(t, t2, sizeof t); }
     ey = ui_parrafo(XL, ey, w, t, COR_TEXTO);
@@ -3596,6 +3640,7 @@ static int pg_panel(int g0)
     panel_casilla(&y, CP_DOS_DEDOS, N_("Desplazamiento con dos dedos (vertical y horizontal)"));
     panel_casilla(&y, CP_BORDE, N_("Desplazamiento por el borde derecho e inferior"));
     panel_casilla(&y, CP_NATURAL, N_("Sentido natural (el contenido sigue a los dedos)"));
+    panel_casilla(&y, CP_INERCIA, N_("Desplazamiento con inercia (sigue un momento al levantar los dedos)"));
     {
         bool lig = conf.pnl[CP_ESCRIBIR] > 0;
         if (ui_casilla(XL, y, N_("Desactivar mientras se escribe"), lig)) {
@@ -4028,7 +4073,6 @@ static void pg_bloqueo(void)
 /* Red > Interfaces (D445): todas las tarjetas a la vez, con su dirección, su enlace y la prioridad de su ruta
  * por defecto. Las órdenes van a la interfaz elegida (SIS_CONFIG_REDE con su nombre); las que cambian la red son
  * de root: si hace falta, el diálogo de administrador. La dirección fija se pone con ifconfig. */
-static int ifz_sel;
 
 static int ifz_config(int op, unsigned valor, const char *nome)
 {
@@ -4041,81 +4085,164 @@ static int ifz_config(int op, unsigned valor, const char *nome)
     return r;
 }
 
+/* D604: la prioridad, ahora y en los próximos arranques (rede.conf, por la MAC). */
+static int ifz_metrica(const info_rede_t *r, unsigned m)
+{
+    int x = ifz_config(REDE_METRICA, m, r->nome);
+    if (x == 0 && maquina_rede_metrica(r->nome, r->mac, m) < 0) registrar("configuracion: %s: metrica %u sin guardar", r->nome, m);
+    return x;
+}
+
 static int ifz_prefixo(uint32_t m) { int n = 0; while (m & 0x80000000u) { n++; m <<= 1; } return n; }
 
+/* D604: bytes con unidad (B, KB, MB, GB). */
+static void ifz_bytes(char *s, int max, unsigned long long n)
+{
+    if (n < 1024) formatar_texto(s, (size_t)max, "%u B", (unsigned)n);
+    else if (n < 1024ull * 1024) formatar_texto(s, (size_t)max, "%u KB", (unsigned)(n / 1024));
+    else if (n < 1024ull * 1024 * 1024) formatar_texto(s, (size_t)max, "%u,%u MB", (unsigned)(n >> 20), (unsigned)((n % (1u << 20)) * 10 >> 20));
+    else formatar_texto(s, (size_t)max, "%u,%u GB", (unsigned)(n >> 30), (unsigned)((n % (1u << 30)) * 10 >> 30));
+}
+
+/* D604: el estado de un adaptador Wi-Fi por el nombre de su interfaz (WIFI_ESTADO con el 4.º argumento). */
+static bool ifz_wifi(const char *nome, info_wifi_t *v)
+{
+    int r;
+    __asm__ volatile("int $0x80" : "=a"(r) : "a"(SIS_WIFI), "b"(WIFI_ESTADO), "c"(v), "d"(sizeof *v), "S"(nome), "D"(0) : "memory");
+    return r == 0;
+}
+
+/* D445/D604: Red > Interfaces. Una tarjeta por interfaz (cable, cada Wi-Fi y la VPN) con su estado, su dirección,
+ * su MAC, su tasa, su tráfico y su prioridad (editable); la principal, resaltada. Se refresca cada segundo. */
+#define IFZ_ALTO 112
 static void pg_interfaces(void)
 {
     static info_rede_t v[8];
     int n = info_sistema(INFO_INTERFACES, v, 8), q = 0;
     static int fis[8];
-    for (int i = 0; i < n; i++) if (!v[i].loopback && compara_texto(v[i].driver, "wireguard") != 0) fis[q++] = i;
+    int vpn = -1;
+    for (int i = 0; i < n; i++) {
+        if (v[i].loopback) continue;
+        if (!compara_texto(v[i].driver, "wireguard")) { vpn = i; continue; }
+        fis[q++] = i;
+    }
     int w = XR - XL;
-    char t[200], a[16], b[16];
+    char t[200], a[16], b[16], c[16], d[24], e[24];
     int y = 26;
-    if (!q) {
+    if (!q && vpn < 0) {
         y = ui_parrafo(XL, y, w, _("No hay ninguna tarjeta de red con driver."), COR_TEXTO);
         if (!ui_ev) ui_grupo(0, y + 4, N_("Interfaces"));
         cont_h = y + 12;
         return;
     }
-    if (ifz_sel >= q) ifz_sel = 0;
+    int r_ok = 1;
+    static int ultimo_n = -1;
+    if (!ui_ev && ultimo_n != q + (vpn >= 0)) {   /* D604: para las pruebas, cuando cambia */
+        ultimo_n = q + (vpn >= 0);
+        registrar("configuracion: interfaces: %d tarjetas%s", q, vpn >= 0 ? " y la VPN" : "");
+    }
     for (int k = 0; k < q; k++) {
         const info_rede_t *r = &v[fis[k]];
+        bool principal = r->rota_padrao || (q == 1);
+        int y0 = y;
+        if (!ui_ev) {   /* la tarjeta */
+            g_retangulo(jn, XL - 8, y0, w + 16, IFZ_ALTO, principal ? COR_CAMPO : COR_FUNDO);
+            g_moldura(jn, XL - 8, y0, w + 16, IFZ_ALTO, principal ? COR_DESTAQUE : COR_BORDA);
+            if (principal) g_retangulo(jn, XL - 8, y0, 4, IFZ_ALTO, COR_DESTAQUE);
+        }
+        info_wifi_t wf;
+        bool tem_wf = r->wifi && ifz_wifi(r->nome, &wf);
         const char *estado_if = r->desativada ? _("desactivada") : !r->pode_desativar ? (r->wifi ? _("sin conectar") : _("sin driver")) :
-                                !r->cabo ? (r->wifi ? _("sin conectar") : _("sin cable")) : NULL;
+                                !r->cabo ? (r->wifi ? _("sin conectar") : _("sin enlace")) :
+                                r->ip ? _("conectada") : _("pidiendo dirección (DHCP)...");
+        formatar_texto(t, sizeof t, "%s%s  %s  (%s)", principal ? "» " : "", r->nome, r->wifi ? "Wi-Fi" : _("Cable"),
+                       r->descricao[0] ? r->descricao : r->driver);
+        ui_texto(XL, y0 + 6, t, principal ? COR_DESTAQUE : COR_TEXTO);
+        if (tem_wf && wf.estado == WIFI_CONECTADO)
+            formatar_texto(t, sizeof t, _("Estado: %s, red %s (%d dBm, %u %%)%s"), estado_if, wf.ssid, wf.sinal, wf.qualidade,
+                           principal ? _(" - principal") : "");
+        else formatar_texto(t, sizeof t, _("Estado: %s%s"), estado_if, principal ? _(" - principal") : "");
+        ui_texto(XL, y0 + 24, t, r->cabo && !r->desativada ? COR_TEXTO : COR_TEXTO_FRACO);
         if (r->ip)
-            formatar_texto(t, sizeof t, "%s (%s): %s/%d, %s %s%s%s", r->nome, r->driver[0] ? r->driver : "-", ip_para_texto(r->ip, a),
-                           ifz_prefixo(r->mascara), r->metodo == REDE_POR_DHCP ? "DHCP" : _("fija"),
-                           r->roteador ? ip_para_texto(r->roteador, b) : "", estado_if ? ", " : "", estado_if ? estado_if : "");
-        else formatar_texto(t, sizeof t, "%s (%s): %s", r->nome, r->driver[0] ? r->driver : "-", estado_if ? estado_if : _("sin dirección"));
-        if (ui_opcion(XL, y, t, k == ifz_sel)) { ifz_sel = k; ui_mudou = true; return; }
-        y += 20;
-        formatar_texto(t, sizeof t, _("Prioridad (métrica) %u%s"), r->metrica, r->rota_padrao ? _(" - ruta por defecto") : "");
-        ui_texto(XL + 22, y, t, r->rota_padrao ? COR_DESTAQUE : COR_TEXTO_FRACO);
-        y += 24;
+            formatar_texto(t, sizeof t, _("IP %s/%d (%s), puerta %s, DNS %s"), ip_para_texto(r->ip, a), ifz_prefixo(r->mascara),
+                           r->metodo == REDE_POR_DHCP ? "DHCP" : _("fija"), r->roteador ? ip_para_texto(r->roteador, b) : "-",
+                           r->dns ? ip_para_texto(r->dns, c) : "-");
+        else copia_texto(t, _("Sin dirección IP"), sizeof t);
+        ui_texto(XL, y0 + 40, t, COR_TEXTO);
+        ifz_bytes(d, sizeof d, r->rx_bytes);
+        ifz_bytes(e, sizeof e, r->tx_bytes);
+        if (tem_wf && wf.estado == WIFI_CONECTADO && !wf.fullmac)
+            formatar_texto(t, sizeof t, _("MAC %02x:%02x:%02x:%02x:%02x:%02x, tasa %u,%u Mb/s; recibido %s, enviado %s"), r->mac[0],
+                           r->mac[1], r->mac[2], r->mac[3], r->mac[4], r->mac[5], wf.taxa_dec / 10, wf.taxa_dec % 10, d, e);
+        else formatar_texto(t, sizeof t, _("MAC %02x:%02x:%02x:%02x:%02x:%02x; recibido %s, enviado %s"), r->mac[0], r->mac[1],
+                            r->mac[2], r->mac[3], r->mac[4], r->mac[5], d, e);
+        ui_texto(XL, y0 + 56, t, COR_TEXTO_FRACO);
+        /* la prioridad: menor = preferida; «Preferir» la deja por delante de todas las demás */
+        formatar_texto(t, sizeof t, _("Prioridad %u"), r->metrica);
+        ui_texto(XL, y0 + 84, t, COR_TEXTO);
+        int bx = XL + 120;
+        if (ui_boton(bx, y0 + 78, 34, "-", false) && r->metrica > 0) { r_ok = ifz_metrica(r, r->metrica >= 10 ? r->metrica - 10 : 0); ui_mudou = true; }
+        if (ui_boton(bx + 40, y0 + 78, 34, "+", false) && r->metrica < 9999) {
+            r_ok = ifz_metrica(r, r->metrica + 10 > 9999 ? 9999 : r->metrica + 10);
+            ui_mudou = true;
+        }
+        if (ui_boton(bx + 84, y0 + 78, 120, N_("Preferir esta"), principal && q > 1)) {
+            unsigned menor = 9999;
+            for (int j = 0; j < q; j++) if (j != k && v[fis[j]].metrica < menor) menor = v[fis[j]].metrica;
+            unsigned m = menor > 0 ? menor - 1 : 0;
+            if (m > r->metrica) m = r->metrica;
+            r_ok = ifz_metrica(r, m);
+            ui_mudou = true;
+        }
+        if (ui_boton(bx + 214, y0 + 78, 110, N_("Renovar IP"), false)) { r_ok = ifz_config(REDE_RENOVAR, 0, r->nome); ui_mudou = true; }
+        if (ui_boton(bx + 334, y0 + 78, 110, r->desativada ? N_("Activar") : N_("Desactivar"), false)) {
+            r_ok = ifz_config(r->desativada ? REDE_ATIVAR : REDE_DESATIVAR, 0, r->nome);
+            ui_mudou = true;
+        }
+        y = y0 + IFZ_ALTO + 8;
     }
-    if (!ui_ev) ui_grupo(0, y + 2, N_("Interfaces"));
-    const info_rede_t *r = &v[fis[ifz_sel]];
-    int g2 = y + 14;
-    y = g2 + 26;
-    int r_ok = 1;
-    if (ui_boton(XL, y, 150, N_("Renovar DHCP"), false)) { r_ok = ifz_config(REDE_RENOVAR, 0, r->nome); ui_mudou = true; }
-    if (ui_boton(XL + 160, y, 150, r->desativada ? N_("Activar") : N_("Desactivar"), false)) {
-        r_ok = ifz_config(r->desativada ? REDE_ATIVAR : REDE_DESATIVAR, 0, r->nome);
-        ui_mudou = true;
+    if (vpn >= 0) {   /* D363: la VPN, con su par y su último saludo */
+        const info_rede_t *r = &v[vpn];
+        static info_wg_t wg;
+        bool tem = info_sistema(INFO_WG, &wg, sizeof wg) > 0;
+        int y0 = y, alto = 76;
+        bool padrao = r->rota_padrao;
+        if (tem) for (unsigned j = 0; j < wg.config.nrotas && j < sizeof wg.config.rotas / sizeof wg.config.rotas[0]; j++)
+            if (wg.config.rotas[j].bits == 0) padrao = true;
+        if (!ui_ev) {
+            g_retangulo(jn, XL - 8, y0, w + 16, alto, padrao ? COR_CAMPO : COR_FUNDO);
+            g_moldura(jn, XL - 8, y0, w + 16, alto, padrao ? COR_DESTAQUE : COR_BORDA);
+        }
+        formatar_texto(t, sizeof t, "%s%s  %s", padrao ? "» " : "", r->nome, _("VPN (WireGuard)"));
+        ui_texto(XL, y0 + 6, t, padrao ? COR_DESTAQUE : COR_TEXTO);
+        if (tem && wg.wg.npares) {
+            const info_wg_par_t *pr = &wg.wg.pares[0];
+            char hs[40];
+            if (!pr->ultimo_hs) copia_texto(hs, _("nunca"), sizeof hs);
+            else {
+                uint32_t ag = hora_utc(NULL), dd = ag > pr->ultimo_hs ? ag - pr->ultimo_hs : 0;
+                if (dd < 60) formatar_texto(hs, sizeof hs, _("hace %u s"), dd);
+                else formatar_texto(hs, sizeof hs, _("hace %u min"), dd / 60);
+            }
+            formatar_texto(t, sizeof t, _("Par %s:%u, último saludo %s%s"), ip_para_texto(pr->endpoint_ip, a), pr->endpoint_porta, hs,
+                           padrao ? _(" - lleva la ruta por defecto") : "");
+        } else formatar_texto(t, sizeof t, _("Estado: %s"), r->cabo ? _("conectada") : _("esperando al servidor"));
+        ui_texto(XL, y0 + 24, t, COR_TEXTO);
+        ifz_bytes(d, sizeof d, r->rx_bytes);
+        ifz_bytes(e, sizeof e, r->tx_bytes);
+        formatar_texto(t, sizeof t, _("IP %s/%d; recibido %s, enviado %s (dentro del túnel)"), ip_para_texto(r->ip, a), ifz_prefixo(r->mascara), d, e);
+        ui_texto(XL, y0 + 40, t, COR_TEXTO_FRACO);
+        if (ui_boton(XL, y0 + 52 - 2, 160, N_("Ventana de la VPN"), false)) {
+            char *argv[3] = { "wg", "--ventana", NULL };
+            executar("/bin/wg", argv);
+        }
+        y = y0 + alto + 8;
     }
-    y += 34;
-    /* la prioridad: menor = preferida; «Preferir» la deja por delante de todas las demás */
-    unsigned menor = 9999;
-    for (int k = 0; k < q; k++) if (k != ifz_sel && v[fis[k]].metrica < menor) menor = v[fis[k]].metrica;
-    if (ui_boton(XL, y, 150, N_("Preferir esta"), r->rota_padrao)) {
-        unsigned m = menor > 0 ? menor - 1 : 0;
-        if (m > r->metrica) m = r->metrica;
-        r_ok = ifz_config(REDE_METRICA, m, r->nome);
-        ui_mudou = true;
-    }
-    if (ui_boton(XL + 160, y, 70, "-", false) && r->metrica > 0) {
-        r_ok = ifz_config(REDE_METRICA, r->metrica >= 10 ? r->metrica - 10 : 0, r->nome);
-        ui_mudou = true;
-    }
-    if (ui_boton(XL + 240, y, 70, "+", false) && r->metrica < 9999) {
-        r_ok = ifz_config(REDE_METRICA, r->metrica + 10 > 9999 ? 9999 : r->metrica + 10, r->nome);
-        ui_mudou = true;
-    }
-    y += 34;
     if (r_ok < 0) {
         formatar_texto(t, sizeof t, _("No se pudo: %s"), nome_erro(r_ok));
         dizer(t);
     } else if (ui_mudou) dizer(_("Hecho."));
-    if (r->ip) {
-        formatar_texto(t, sizeof t, _("DNS %s, puerta de enlace %s."), r->dns ? ip_para_texto(r->dns, a) : _("ninguno"),
-                       r->roteador ? ip_para_texto(r->roteador, b) : _("ninguna"));
-        y = ui_parrafo(XL, y, w, t, COR_TEXTO);
-    }
-    formatar_texto(t, sizeof t, _("Interfaz %s"), r->nome);
-    if (!ui_ev) ui_grupo(g2, y - g2 + 6, t);
-    y += 18;
-    y = ui_parrafo(XL - 6, y, w + 6, _("La ruta por defecto sale por la interfaz con enlace de prioridad menor (cable 100, Wi-Fi 600). Si se cae, pasa a la siguiente. Dirección fija: ifconfig eth1 10.0.3.5/24 gw 10.0.3.1 en el Terminal."), COR_TEXTO_FRACO);
+    y = ui_parrafo(XL - 6, y, w + 6, _("La ruta por defecto y el DNS van por la interfaz con enlace de prioridad menor (cable 100, Wi-Fi 600); las demás quedan de respaldo y, si la principal se cae, pasa a la siguiente. La prioridad se guarda para los próximos arranques. Nunca se reenvía tráfico entre interfaces. Dirección fija: ifconfig eth1 10.0.3.5/24 gw 10.0.3.1 en el Terminal."), COR_TEXTO_FRACO);
     cont_h = y + 8;
 }
 
@@ -4877,6 +5004,19 @@ static void pg_barra(void)
     { static const char *const o_bus[2] = { N_("Arriba"), N_("Abajo") }; y = br_opciones(y, N_("Buscador"), BC_BUSCADOR, o_bus, 2); }
     y = br_casilla(y, N_("Translúcido"), BC_TRANSLUCIDO);
     if (!ui_ev) ui_grupo(gy, y - gy, N_("Menú Inicio"));
+    y += 8;
+    /* D540: lo que enseñan «Dos columnas» y «Moderno» (los programas anclados se eligen con el clic derecho en el menú) */
+    gy = y; y += 28;
+    y = br_casilla(y, N_("Documentos recientes (por programa y al buscar)"), BC_RECIENTES);
+    ui_texto(XL, y + 2, _("Programas más usados"), COR_TEXTO);
+    if (ui_boton(XL + 210, y - 2, 24, "-", false)) { int v = ib.v[BC_NUSADOS] - 1; barra_cambiar(BC_NUSADOS, v < 0 ? 0 : v); ui_mudou = true; }
+    { char t[16]; formatar_texto(t, sizeof t, "%d", ib.v[BC_NUSADOS]); ui_texto(XL + 210 + 30, y + 2, t, COR_TEXTO); }
+    if (ui_boton(XL + 210 + 64, y - 2, 24, "+", false)) { barra_cambiar(BC_NUSADOS, ib.v[BC_NUSADOS] + 1); ui_mudou = true; }
+    y += 30;
+    { static const char *const o_im[2] = { N_("Pequeños (16)"), N_("Grandes (32)") }; y = br_opciones(y, N_("Iconos del menú"), BC_ICONOS_MENU, o_im, 2); }
+    { static const char *const o_td[2] = { N_("Por grupos"), N_("Alfabético") }; y = br_opciones(y, N_("Ver programas"), BC_TODOS_VISTA, o_td, 2); }
+    y = br_casilla(y, N_("Animación al abrir"), BC_ANIM_INICIO);
+    if (!ui_ev) ui_grupo(gy, y - gy, N_("Contenido del menú (Dos columnas y Moderno)"));
     cont_h = y + 12;
 }
 
@@ -4891,6 +5031,44 @@ static void pg_widgets(void)
     }
     y += 44;
     if (!ui_ev) ui_grupo(0, y, N_("Widgets"));
+    cont_h = y + 12;
+}
+
+/* Escritorio > Lince (D575): aplicación opcional de /apps, deshabilitada de serie. Aquí solo se habilita, se deshabilita y se decide si
+ * arranca con la sesión; todo lo hace el propio programa («lince --habilitar», «--deshabilitar», «--arrancar-sesion si|no»). */
+static void lince_orden(const char *a1, const char *a2)
+{
+    char *av[4] = { "lince", (char *)a1, (char *)a2, NULL };
+    int pid = executar("/apps/bin/lince", av);
+    if (pid > 0) { int st = 0; esperar_pid(pid, &st, 0); }
+}
+
+static void pg_lince(void)
+{
+    char t[200];
+    bool hab = false, arr = false, hay = false;
+    int fd = abrir("/apps/bin/lince", ABRIR_LER);
+    if (fd >= 0) { fechar(fd); hay = true; }
+    fd = abrir("/home/.config/lince/ajustes", ABRIR_LER);
+    if (fd >= 0) {
+        int k = ler(fd, t, 40);
+        fechar(fd);
+        if (k > 0) { t[k] = 0; hab = !compara_texto_n(t, "habilitado=1", 12); arr = hab && acha_char(t, '\n') && !compara_texto_n(acha_char(t, '\n') + 1, "arrancar=1", 10); }
+    }
+    int y = ui_parrafo(XL, 26, XR - XL, _("Lince muestra el estado de tus repositorios de GitHub (CI, issues, PR, versiones y commits) en un icono de la bandeja, un widget y una ventana. Es una aplicación opcional: deshabilitada no arranca, no usa la red y no aparece en ninguna parte."), COR_TEXTO);
+    if (!hay) {
+        y = ui_parrafo(XL, y + 8, XR - XL, _("Lince no está instalada (la aplicación va en la partición de aplicaciones)."), COR_TEXTO_FRACO);
+    } else {
+        if (ui_casilla(XL, y + 12, N_("Habilitar Lince"), hab)) { lince_orden(hab ? "--deshabilitar" : "--habilitar", NULL); if (!hab) { char *av[3] = { "lince", "--servicio", NULL }; executar("/apps/bin/lince", av); } ui_mudou = true; }
+        ui_gris = !hab;
+        if (ui_casilla(XL, y + 38, N_("Abrir al iniciar la sesión"), arr)) { lince_orden("--arrancar-sesion", arr ? "no" : "si"); ui_mudou = true; }
+        ui_gris = false;
+        if (hab) {
+            if (ui_boton(XL, y + 68, 200, N_("Abrir Lince..."), false)) { char *av[3] = { "lince", "--ventana", NULL }; executar("/apps/bin/lince", av); ui_mudou = true; }
+        }
+        y += 110;
+    }
+    if (!ui_ev) ui_grupo(0, y, N_("Lince"));
     cont_h = y + 12;
 }
 
@@ -4917,6 +5095,204 @@ static void pg_vpn(void)
     cont_h = y + 12;
 }
 
+
+/* ------------------------------------------------ Red > Acceso remoto de pruebas (D603) */
+
+/* «Llamar a casa»: el servicio tunel mantiene un ssh -N -R hacia un servidor de pruebas, que entra por él en el sshd
+ * de esta máquina. Apagado de serie y con el servidor y el usuario vacíos: la casilla no activa nada hasta que se
+ * escriben y hay clave. Lo de root (guardar, activar) lo hace «tunel --ajustar/--activar/--desactivar» con el diálogo
+ * de permisos (D269), como el escritorio remoto. */
+static caixa_t tn_c[4];            /* servidor, puerto, usuario, puerto remoto */
+static int tn_cx = -1;
+static bool tn_activado, tn_chave, tn_marcha;
+static char tn_servidor[128], tn_usuario[64], tn_porta[8] = "22", tn_remota[8] = "2222";
+static char tn_estado[24], tn_detalhe[200], tn_redir[160];
+static int tn_canais;
+
+static void tn_ler(void)
+{
+    tn_activado = false;
+    tn_servidor[0] = tn_usuario[0] = 0;
+    copia_texto(tn_porta, "22", sizeof tn_porta);
+    copia_texto(tn_remota, "2222", sizeof tn_remota);
+    static char t[2048];
+    int fd = abrir("/etc/ssh/tunel.conf", ABRIR_LER);
+    int n = fd >= 0 ? ler(fd, t, sizeof t - 1) : 0;
+    if (fd >= 0) fechar(fd);
+    t[n > 0 ? n : 0] = 0;
+    for (char *p = t; *p;) {
+        char *fim = acha_char(p, '\n');
+        if (fim) *fim = 0;
+        char *eq = acha_char(p, '=');
+        if (p[0] != '#' && eq) {
+            *eq = 0;
+            char *v = eq + 1;
+            size_t tv = tam_texto(v);
+            while (tv && (v[tv - 1] == '\r' || v[tv - 1] == ' ')) v[--tv] = 0;
+            if (compara_texto(p, "activado") == 0) tn_activado = compara_texto(v, "si") == 0 || compara_texto(v, "1") == 0;
+            else if (compara_texto(p, "servidor") == 0) copia_texto(tn_servidor, v, sizeof tn_servidor);
+            else if (compara_texto(p, "usuario") == 0) copia_texto(tn_usuario, v, sizeof tn_usuario);
+            else if (compara_texto(p, "puerto") == 0 && v[0]) copia_texto(tn_porta, v, sizeof tn_porta);
+            else if (compara_texto(p, "puerto_remoto") == 0 && v[0]) copia_texto(tn_remota, v, sizeof tn_remota);
+        }
+        if (!fim) break;
+        p = fim + 1;
+    }
+    tn_chave = vnc_existe("/etc/ssh", "tunel_ed25519");
+}
+
+static void tn_valor(const char *t, const char *k, char *dst, unsigned max)
+{
+    dst[0] = 0;
+    size_t kl = tam_texto(k);
+    for (const char *p = t; *p;) {
+        const char *fim = acha_char((char *)p, '\n');
+        unsigned l = fim ? (unsigned)(fim - p) : (unsigned)tam_texto(p);
+        if (l > kl && compara_texto_n(p, k, kl) == 0 && p[kl] == '=') {
+            unsigned n = l - (unsigned)kl - 1;
+            if (n >= max) n = max - 1;
+            memcpy(dst, p + kl + 1, n);
+            dst[n] = 0;
+            return;
+        }
+        if (!fim) return;
+        p = fim + 1;
+    }
+}
+
+/* El estado del servicio (gestor) y del túnel (/tmp/.tunel/estado). true = cambió. */
+static bool tn_refrescar_estado(void)
+{
+    char antes[24], c[16];
+    copia_texto(antes, tn_estado, sizeof antes);
+    int canais0 = tn_canais;
+    servico_info_t sv[48];
+    int n = servicos_ler_estado(sv, 48);
+    tn_marcha = false;
+    for (int i = 0; i < n && i < 48; i++)
+        if (compara_texto(sv[i].nome, "tunel") == 0) tn_marcha = compara_texto(sv[i].estado, SERV_E_MARCHA) == 0;
+    static char t[1024];
+    int fd = abrir("/tmp/.tunel/estado", ABRIR_LER);
+    int k = fd >= 0 ? ler(fd, t, sizeof t - 1) : 0;
+    if (fd >= 0) fechar(fd);
+    t[k > 0 ? k : 0] = 0;
+    tn_valor(t, "estado", tn_estado, sizeof tn_estado);
+    tn_valor(t, "detalle", tn_detalhe, sizeof tn_detalhe);
+    tn_valor(t, "redirecciones", tn_redir, sizeof tn_redir);
+    tn_valor(t, "canales", c, sizeof c);
+    tn_canais = texto_para_int(c);
+    if (!tn_marcha) copia_texto(tn_estado, tn_activado ? "desconectado" : "desactivado", sizeof tn_estado);
+    return compara_texto(antes, tn_estado) != 0 || canais0 != tn_canais;
+}
+
+static void p_tunel(void)
+{
+    tn_ler();
+    tn_refrescar_estado();
+    caixa_definir(&tn_c[0], tn_servidor);
+    caixa_definir(&tn_c[1], tn_porta);
+    caixa_definir(&tn_c[2], tn_usuario);
+    caixa_definir(&tn_c[3], tn_remota);
+    for (int k = 0; k < 4; k++) tn_c[k].foco = false;
+    tn_cx = -1;
+    registrar("configuracion: tunel activado=%d servidor=[%s] usuario=[%s] clave=%d estado=%s", tn_activado, tn_servidor, tn_usuario,
+              tn_chave, tn_estado);
+}
+
+static bool tq_tunel(void) { return tn_refrescar_estado(); }
+static int iv_tunel(void) { return 1000; }
+
+static int tn_ejecutar(char **av)
+{
+    return vnc_ejecutar("/bin/tunel", av);
+}
+
+static void tn_guardar(void)
+{
+    if (!vnc_permiso(_("cambiar el acceso remoto de pruebas"))) return;
+    static char a[4][160];
+    formatar_texto(a[0], sizeof a[0], "servidor=%s", tn_c[0].texto);
+    formatar_texto(a[1], sizeof a[1], "puerto=%s", tn_c[1].texto[0] ? tn_c[1].texto : "22");
+    formatar_texto(a[2], sizeof a[2], "usuario=%s", tn_c[2].texto);
+    formatar_texto(a[3], sizeof a[3], "puerto_remoto=%s", tn_c[3].texto[0] ? tn_c[3].texto : "2222");
+    char *av[] = { "tunel", "--ajustar", a[0], a[1], a[2], a[3], NULL };
+    int r = tn_ejecutar(av);
+    if (r == 0 && tn_marcha) { char *av2[] = { "servicio", "reiniciar", "tunel", NULL }; vnc_ejecutar("/bin/servicio", av2); }
+    dizer(r == 0 ? _("Guardado.") : _("No se pudo guardar: revisa el servidor, el usuario y los puertos."));
+    elevacao_soltar();
+    tn_ler();
+}
+
+static void tn_alternar(void)
+{
+    if (!tn_activado) {
+        if (!tn_servidor[0] || !tn_usuario[0]) { dizer(_("Antes de activarlo, escribe el servidor y el usuario y pulsa Guardar.")); return; }
+        if (!tn_chave) { dizer(_("Falta la clave del túnel: instálala con «tunel --instalar-clave ARCHIVO».")); return; }
+    }
+    if (!vnc_permiso(_("cambiar el acceso remoto de pruebas"))) return;
+    char *av[] = { "tunel", tn_activado ? "--desactivar" : "--activar", NULL };
+    int r = tn_ejecutar(av);
+    if (tn_activado) dizer(r == 0 ? _("Acceso remoto de pruebas desactivado.") : _("No se pudo desactivar."));
+    else dizer(r == 0 ? _("Activado: este equipo llamará al servidor y le abrirá la entrada a su SSH.")
+                      : _("No se pudo activar (mira /logs/servicios/tunel.log)."));
+    elevacao_soltar();
+    tn_ler();
+    tn_refrescar_estado();
+    registrar("configuracion: tunel activado=%d", tn_activado);
+}
+
+static int tn_campo(int y, const char *rot, caixa_t *c, int idx, int largo)
+{
+    ui_texto(XL, y + 4, idioma_traducir_sl(rot), COR_TEXTO);
+    c->x = XL + 170; c->y = y; c->l = largo;
+    if (!ui_ev) caixa_desenhar(jn, c);
+    else if (ui_ev->tipo == EV_CLIQUE && dentro(ui_ev, c->x, c->y, c->l, LETRA_A + 8)) {
+        tn_cx = idx;
+        for (int k = 0; k < 4; k++) tn_c[k].foco = (k == idx);
+        caixa_tratar(jn, c, ui_ev);
+        ui_mudou = true;
+    } else if (ui_ev->tipo == EV_TECLA && tn_cx == idx) {
+        caixa_tratar(jn, c, ui_ev);
+        ui_mudou = true;
+    }
+    return y + 30;
+}
+
+static void pg_tunel(void)
+{
+    char t[300];
+    int y = 0, gy = 0;
+    gy = y; y += 28;
+    y = ui_parrafo(XL, y, XR - XL, _("Abre un túnel SSH inverso hacia un servidor de pruebas: desde ese servidor podrán entrar en el SSH de "
+                                    "este equipo (que sigue pidiendo su clave) aunque esté en otra red, para probar en el hardware real. "
+                                    "Actívalo solo si te lo han pedido y confías en quien administra ese servidor."), COR_TEXTO) + 6;
+    if (ui_casilla(XL, y, N_("Permitir acceso remoto de pruebas (túnel a casa)"), tn_activado)) { tn_alternar(); ui_mudou = true; return; }
+    y += 28;
+    bool con = compara_texto(tn_estado, "conectado") == 0;
+    if (con) formatar_texto(t, sizeof t, _("Estado: conectado a %s (%d conexiones por el túnel ahora)."), tn_servidor, tn_canais);
+    else if (compara_texto(tn_estado, "desactivado") == 0) copia_texto(t, _("Estado: desactivado. No se conecta a nada."), sizeof t);
+    else if (compara_texto(tn_estado, "conectando") == 0) formatar_texto(t, sizeof t, _("Estado: conectando con %s..."), tn_servidor);
+    else formatar_texto(t, sizeof t, _("Estado: desconectado. %s"), tn_detalhe);
+    y = ui_parrafo(XL, y, XR - XL, t, con ? 0x2E9E44 : tn_activado ? 0xC8372D : COR_TEXTO_FRACO);
+    if (con && tn_redir[0]) y = ui_parrafo(XL, y, XR - XL, tn_redir, COR_TEXTO_FRACO);
+    y += 6;
+    if (!ui_ev) ui_grupo(gy, y - gy, N_("Acceso remoto de pruebas"));
+    y += 8;
+    gy = y; y += 28;
+    y = tn_campo(y, N_("Servidor"), &tn_c[0], 0, XR - XL - 170);
+    y = tn_campo(y, N_("Puerto"), &tn_c[1], 1, 80);
+    y = tn_campo(y, N_("Usuario"), &tn_c[2], 2, 200);
+    y = tn_campo(y, N_("Puerto en el servidor"), &tn_c[3], 3, 80);
+    formatar_texto(t, sizeof t, _("Clave del túnel (/etc/ssh/tunel_ed25519): %s"), tn_chave ? _("puesta") : _("no hay"));
+    y = ui_parrafo(XL, y, XR - XL, t, tn_chave ? COR_TEXTO : COR_TEXTO_FRACO) + 4;
+    if (ui_boton(XL, y, 110, N_("Guardar"), false)) { tn_guardar(); ui_mudou = true; }
+    y += 34;
+    y = ui_parrafo(XL, y, XR - XL, _("El servidor escucha en su 127.0.0.1 y ese puerto, y lo lleva al SSH de este equipo: nada más. La clave se "
+                                    "instala con «tunel --instalar-clave ARCHIVO»; el registro está en /logs/servicios/tunel.log."),
+                   COR_TEXTO_FRACO);
+    if (!ui_ev) ui_grupo(gy, y + 6 - gy, N_("Servidor de pruebas"));
+    cont_h = y + 18;
+}
 
 /* ------------------------------------------------ Red > Unidades de red (D485) */
 
@@ -5168,11 +5544,14 @@ static void pg_unidades(void)
 /* La lista sale de /etc/ia/modelos.lista. La descarga la hace `ia descargar ID --estado FICHERO` en otro
  * proceso (así la ventana no se queda parada con 1 GB por bajar y la descarga es la misma que la del
  * terminal); la página lee ese fichero cada medio segundo y pinta la barra. Cancelar mata el proceso: lo
- * bajado se queda en NOMBRE.gguf.parte y la próxima vez sigue desde ahí. */
+ * bajado se queda en NOMBRE.gguf.parte y la próxima vez sigue desde ahí.
+ * D616: un modelo de licencia no libre (con términos en la lista) enseña el aviso con el enlace al
+ * elegirlo, y «Descargar» hay que pulsarlo dos veces: la segunda acepta los términos. */
 static ia_modelo_cat_t il_cat[IA_CAT_MAX];
 static int  il_n, il_sel = -1, il_pid, il_pct;
 static unsigned il_ult_cambio;
-static char il_estado_arq[64], il_linha[200], il_msg[200], il_ativo[256];
+static char il_estado_arq[64], il_linha[200], il_msg[400], il_ativo[256];
+static int  il_lic_ok = -1;   /* D616: el modelo cuyos términos se aceptan con el próximo «Descargar» */
 static unsigned long long il_livre_kb;
 static unsigned il_ram_mb;
 static bool il_pos_dita;   /* las posiciones de las filas y los botones, una vez al registro (para las pruebas) */
@@ -5236,12 +5615,33 @@ static bool il_ler_estado(void)
     return true;
 }
 
+/* D616: el aviso de un modelo de licencia no libre, al elegirlo */
+static void il_aviso_licenca(void)
+{
+    il_lic_ok = -1;
+    if (il_sel < 0 || !il_cat[il_sel].termos[0]) return;
+    const ia_modelo_cat_t *m = &il_cat[il_sel];
+    formatar_texto(il_msg, sizeof il_msg, _("%s usa la licencia %s, que no es libre: sus pesos no van con SaguiOS. "
+                                            "Léela en %s antes de bajarlo."),
+                   m->nome, m->licenca[0] ? m->licenca : _("propia"), m->termos);
+    registrar("configuracion: ia local licencia %s %s", m->id, m->termos);
+}
+
 static void il_descargar(void)
 {
     if (il_pid || il_sel < 0) return;
+    const ia_modelo_cat_t *m = &il_cat[il_sel];
+    if (m->termos[0] && il_lic_ok != il_sel) {
+        il_lic_ok = il_sel;
+        formatar_texto(il_msg, sizeof il_msg, _("Para bajar %s hay que aceptar la licencia %s (%s). "
+                                                "Pulsa «Descargar» otra vez para aceptarla y bajarlo."),
+                       m->nome, m->licenca[0] ? m->licenca : _("propia"), m->termos);
+        registrar("configuracion: ia local licencia pendiente %s", m->id);
+        return;
+    }
     formatar_texto(il_estado_arq, sizeof il_estado_arq, "/tmp/ia-descarga-%d.estado", meu_pid());
     apagar(il_estado_arq);
-    char *av[] = { "ia", "descargar", il_cat[il_sel].id, "--estado", il_estado_arq, NULL };
+    char *av[] = { "ia", "descargar", il_cat[il_sel].id, "--estado", il_estado_arq, m->termos[0] ? "--acepto-licencia" : NULL, NULL };
     int pid = executar("/apps/bin/ia", av);   /* `ia` va en /apps (D306); en una imagen sin /apps, en /bin */
     if (pid < 0) pid = executar("/bin/ia", av);
     registrar("configuracion: ia local descarga %s -> %d", il_cat[il_sel].id, pid);
@@ -5306,7 +5706,7 @@ static void pg_ialocal(void)
         if (e == 2) copia_texto(est, _(" - bajado"), sizeof est);
         else if (e == 1) formatar_texto(est, sizeof est, _(" - a medias (%u MB)"), (unsigned)(f >> 20));
         formatar_texto(t, sizeof t, "%s, %u MB%s", m->nome, (unsigned)(m->bytes >> 20), est);
-        if (ui_opcion(XL, y, t, il_sel == i) && !il_pid) { il_sel = i; ui_mudou = true; }
+        if (ui_opcion(XL, y, t, il_sel == i) && !il_pid) { if (il_sel != i) { il_sel = i; il_msg[0] = 0; il_aviso_licenca(); } ui_mudou = true; }
         y += 18;
         bool falta_ram = il_ram_mb && il_ram_mb < m->ram_mb;
         formatar_texto(t, sizeof t, "%s%s%s", falta_ram ? _("¡Necesita más memoria! ") : "", m->nota,
@@ -5573,10 +5973,22 @@ PAGINA_UI(bloqueo)
 PAGINA_UI(interfaces)
 PAGINA_UI(barra)
 PAGINA_UI(widgets)
+PAGINA_UI(lince)
 PAGINA_UI(vpn)
+PAGINA_UI(tunel)
 PAGINA_UI(unidades)
 PAGINA_UI(ialocal)
 PAGINA_UI(energia)
+
+/* Dispositivos > Impresoras (D540): SaguiOS todavía no imprime; la página existe para que el menú Inicio tenga adónde llevar. */
+static void pg_impresoras(void)
+{
+    int y = ui_parrafo(XL, 26, XR - XL, _("No hay impresoras instaladas. SaguiOS todavía no tiene soporte de impresión: de momento los documentos se pueden exportar a PDF desde los programas que lo ofrecen."), COR_TEXTO);
+    y += 8;
+    if (!ui_ev) ui_grupo(0, y, N_("Impresoras"));
+    cont_h = y + 12;
+}
+PAGINA_UI(impresoras)
 
 /* Escritorio > Cursor del ratón (D482): tema y tamaño, aplicados al momento y guardados en sagui.conf (cursor_tema=,
  * cursor_tamano=). Es de la persona. La vista previa dibuja con cursor_pixel(), lo mismo que usa el kernel. */
@@ -5644,7 +6056,7 @@ static const char *const sn_nombres[SON_EV_N] = {
     N_("Arranque del sistema"), N_("Apagar el equipo"), N_("Reiniciar el equipo"), N_("Aviso"), N_("Error"),
     N_("Pregunta o confirmación"), N_("Conectar un USB"), N_("Desconectar un USB"), N_("Batería baja"), N_("Borrar archivos"),
     N_("Abrir una ventana"), N_("Cerrar una ventana"), N_("Minimizar una ventana"), N_("Maximizar una ventana"),
-    N_("Correo nuevo"), N_("Captura de pantalla"),
+    N_("Correo nuevo"), N_("Captura de pantalla"), N_("Mensaje nuevo (Abubilla)"),
 };
 static int sn_vista;                   /* 0 acciones, 1 presets, 2 elegir el sonido de una acción */
 static int sn_ev;                      /* la acción que se está eligiendo */
@@ -6209,6 +6621,7 @@ static const seccao_t seccoes[S_QTD] = {
     [S_ESTILOS]   = { "estilos", N_("Estilos"), "Estilos", 1, p_estilos, NULL, d_estilos, t_estilos, est_predet, NULL, NULL, NULL },
     [S_BARRA]     = { "barra", N_("Barra y menú Inicio"), "Barra y menú Inicio", 1, p_barra, NULL, d_barra, t_barra, barra_predet, NULL, NULL, NULL },
     [S_WIDGETS]   = { "widgets", N_("Widgets"), "Widgets", 1, NULL, NULL, d_widgets, t_widgets, NULL, NULL, NULL, NULL },
+    [S_LINCE]     = { "lince", N_("Lince (GitHub)"), "Lince", 1, NULL, NULL, d_lince, t_lince, NULL, NULL, NULL, NULL },
     [S_FUENTES]   = { "fuentes", N_("Fuentes"), "Fuentes", 1, p_fuentes, NULL, d_fuentes, t_fuentes, fuentes_predet, NULL, NULL, NULL },
     [S_CAPTURAS]  = { "capturas", N_("Capturas"), "Capturas", 1, p_capturas, cap_sair, d_capturas, t_capturas, cap_predet, cap_aplicar, NULL, NULL },
     [S_SONIDOS]   = { "sonidos", N_("Sonidos del sistema"), "Sonidos del sistema", 1, p_sonidos, NULL, d_sonidos, t_sonidos, sn_predet, NULL, NULL, NULL },
@@ -6217,12 +6630,14 @@ static const seccao_t seccoes[S_QTD] = {
     [S_TECLADO]   = { "teclado", N_("Teclado"), "Teclado", 1, NULL, NULL, d_teclado, t_teclado, predet_teclado, NULL, NULL, NULL },
     [S_MANDOS]    = { "mandos", N_("Mandos"), "Mandos", 1, p_mandos, s_mandos, d_mandos, t_mandos, NULL, NULL, iv_mandos, tq_mandos },
     [S_SONIDO]    = { "sonido", N_("Sonido"), "Sonido", 1, p_sonido, s_sonido, d_sonido, t_sonido, snd_predet, NULL, iv_sonido, tq_sonido },
+    [S_IMPRESORAS] = { "impresoras", N_("Impresoras"), "Impresoras", 1, NULL, NULL, d_impresoras, t_impresoras, NULL, NULL, NULL, NULL },
     [S_REDES]     = { "redes", N_("Red"), "Red", 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
     [S_INTERFACES] = { "interfaces", N_("Interfaces"), "Red", 1, NULL, NULL, d_interfaces, t_interfaces, NULL, NULL, iv_interfaces, tq_interfaces },
     [S_BLOQUEO]   = { "red", N_("Publicidad (DNS)"), "Red", 1, NULL, NULL, d_bloqueo, t_bloqueo, NULL, NULL, NULL, NULL },
     [S_VPN]       = { "vpn", N_("VPN (WireGuard)"), "VPN", 1, NULL, NULL, d_vpn, t_vpn, NULL, NULL, NULL, NULL },
     [S_UNIDADES_RED] = { "unidades-red", N_("Unidades de red"), "Unidades de red", 1, p_unidades, NULL, d_unidades, t_unidades, NULL, NULL, iv_unidades, tq_unidades },
     [S_VNC]       = { "vnc", N_("Escritorio remoto"), "Escritorio remoto", 1, p_vnc, NULL, d_vnc, t_vnc, NULL, NULL, iv_vnc, tq_vnc },
+    [S_TUNEL]     = { "tunel", N_("Acceso remoto de pruebas"), "Acceso remoto de pruebas", 1, p_tunel, NULL, d_tunel, t_tunel, NULL, NULL, iv_tunel, tq_tunel },
     [S_IA]        = { "ia", N_("IA"), "IA", 0, p_ia, NULL, d_ia, t_ia, NULL, ia_guardar, NULL, NULL },
     [S_IA_LOCAL]  = { "ialocal", N_("IA local: modelos"), "IA local", 1, p_ialocal, NULL, d_ialocal, t_ialocal, NULL, NULL, iv_ialocal, tq_ialocal },
 };
@@ -6234,7 +6649,7 @@ static int seccion_por_nombre(const char *n)
         { "pantalla", S_TELA }, { "salvapantallas", S_ENERGIA }, { "bateria", S_ENERGIA }, { "resolucion", S_TELA }, { "aceleracion", S_ACEL }, { "gpu", S_ACEL }, { "fecha", S_ZONA },
         { "hora", S_ZONA }, { "fondo", S_COLORES }, { "colores", S_COLORES }, { "apariencia", S_ESTILOS }, { "esquemas", S_ESTILOS }, { "temas", S_ESTILOS }, { "fuente", S_FUENTES }, { "sonido", S_SONIDO },
         { "teclado", S_TECLADO }, { "mandos", S_MANDOS }, { "joystick", S_MANDOS }, { "usuarios", S_USUARIOS },
-        { "idioma", S_IDIOMA }, { "bloqueo", S_BLOQUEO }, { "interfaz", S_INTERFACES }, { "ifconfig", S_INTERFACES }, { "escritorio-remoto", S_VNC }, { "webdav", S_UNIDADES_RED }, { "dav", S_UNIDADES_RED }, { "kernel", S_KERNEL }, { "cursor", S_CURSORES }, { "raton", S_CURSORES }, { "sonidos-sistema", S_SONIDOS }, { "sonidos-del-sistema", S_SONIDOS },
+        { "idioma", S_IDIOMA }, { "bloqueo", S_BLOQUEO }, { "interfaz", S_INTERFACES }, { "ifconfig", S_INTERFACES }, { "escritorio-remoto", S_VNC }, { "llamar-a-casa", S_TUNEL }, { "acceso-remoto", S_TUNEL }, { "webdav", S_UNIDADES_RED }, { "dav", S_UNIDADES_RED }, { "kernel", S_KERNEL }, { "cursor", S_CURSORES }, { "raton", S_CURSORES }, { "sonidos-sistema", S_SONIDOS }, { "sonidos-del-sistema", S_SONIDOS },
     };
     for (int i = 0; i < S_QTD; i++) if (compara_texto(n, seccoes[i].chave) == 0) return i;
     for (unsigned i = 0; i < sizeof alias / sizeof alias[0]; i++) if (compara_texto(n, alias[i].alias) == 0) return alias[i].s;

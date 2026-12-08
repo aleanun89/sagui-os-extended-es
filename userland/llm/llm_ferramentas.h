@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/* llm_ferramentas.h - la plantilla de chat de LFM3 con herramientas e imágenes y la lectura
+/* llm_ferramentas.h - las plantillas de chat (LFM3; Qwen3.5 y Gemma 3, D616) con herramientas e imágenes y la lectura
  * de las llamadas a herramientas que escribe el modelo (D380, fase 2).
  *
  * El servidor (llm_servidor.c) recibe una petición de la API de OpenAI («messages», «tools»,
@@ -50,9 +50,10 @@ typedef struct {
     char prefixo[200];     /* lo que se le pone al principio de la respuesta (tool_choice forzado) */
 } llm_plantilla_t;
 
-/* Recorre la petición (tk[0] es el objeto) y saca la conversación por trozos. 0 = ok; si no, el
+/* Recorre la petición (tk[0] es el objeto) y saca la conversación por trozos, con la plantilla de
+ * la familia del modelo (LLM_ARQ_LFM3, LLM_ARQ_QWEN35 o LLM_ARQ_GEMMA3, D616). 0 = ok; si no, el
  * mensaje en erro. «sistema» (UTF-8, puede ser NULL) es el de --sistema si la petición no trae. */
-int  llm_plantilla(const char *corpo, const json_tok_t *tk, const char *sistema, llm_segs_t *s,
+int  llm_plantilla(int familia, const char *corpo, const json_tok_t *tk, const char *sistema, llm_segs_t *s,
                    llm_plantilla_t *info, char *erro, int max);
 
 /* Las llamadas que hay en la respuesta del modelo (UTF-8, con el prefijo ya delante).

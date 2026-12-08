@@ -165,7 +165,7 @@ def main():
         fim = time.time() + 15
         # (con el diálogo común de guardar, mejora 103, el aviso de la captura anterior aún puede estar
         # apilado: vale pulsar cualquiera de los dos)
-        pat_aviso = r"aviso pulsado: visor /tmp/(rec1|capturas/captura-\S+)\.png"
+        pat_aviso = r"aviso pulsado: visor (?:/tmp/rec1|/(?:home|tmp)/capturas/captura-\S+)\.png"   # la carpeta es /home/capturas si hay /home (la raíz en disco la trae)
         while time.time() < fim and not re.search(pat_aviso, m.serial()[marca:]):
             time.sleep(0.3)
         verificar(re.search(pat_aviso, m.serial()[marca:]) is not None, "pulsar el aviso abre el archivo en el Visor")

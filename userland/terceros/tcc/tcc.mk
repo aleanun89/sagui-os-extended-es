@@ -152,10 +152,12 @@ $(TCC_RAIZ)/.feito: $(TCC_X) $(TCC_B)/libtcc.o $(TCC_B)/tcc_libc_extra.o $(TCC_B
 
 # ---- los fuentes de AoEN, para compilarlo dentro (/apps/aoen/fuentes, mejora 142) ----
 TCC_AOEN := $(B)/aoen-fuentes
-$(TCC_AOEN)/.feito: $(AOEN_SRC) $(wildcard $(AOEN_DIR)/*.h) userland/terceros/stbimage/stb_image.h \
-                    $(TCC_DIR)/aoen/compilar.sh $(TCC_DIR)/aoen/Makefile $(TCC_DIR)/aoen/leeme.txt $(TCC_DIR)/tcc.mk
+$(TCC_AOEN)/.feito: $(AOEN_SRC) $(wildcard $(AOEN_DIR)/*.h) $(wildcard $(AOEN_DIR)/arte/*) userland/terceros/stbimage/stb_image.h \
+                    $(TCC_DIR)/aoen/compilar.sh $(TCC_DIR)/aoen/Makefile $(TCC_DIR)/aoen/leeme.txt $(TCC_DIR)/tcc.mk tools/aoen_arte_png_h.py
 	rm -rf $(TCC_AOEN) && mkdir -p $(TCC_AOEN)
 	cp $(AOEN_SRC) $(wildcard $(AOEN_DIR)/*.h) userland/terceros/stbimage/stb_image.h $(TCC_AOEN)/
+	cp -r $(AOEN_DIR)/arte $(TCC_AOEN)/arte   # arte.c incluye arte/arte_meta.h y los PNG libres (D495)
+	python3 tools/aoen_arte_png_h.py $(AOEN_DIR)/arte $(TCC_AOEN)/arte/arte_png.h   # los PNG como tablas de C (TCC no tiene .incbin)
 	sed 's/@FUENTES@/$(notdir $(AOEN_SRC))/' $(TCC_DIR)/aoen/compilar.sh > $(TCC_AOEN)/compilar.sh
 	sed 's/@FUENTES@/$(notdir $(AOEN_SRC))/' $(TCC_DIR)/aoen/Makefile > $(TCC_AOEN)/Makefile
 	cp $(TCC_DIR)/aoen/leeme.txt $(TCC_AOEN)/leeme.txt

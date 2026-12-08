@@ -42,7 +42,7 @@ Además de la temperatura, en `infopc` (pestaña CPU) y en Rendimiento del Admin
 
 | Dato | Fuente | Notas |
 | --- | --- | --- |
-| **Frecuencia real por núcleo** | MSR `IA32_APERF`/`IA32_MPERF` (Intel y AMD desde K10): frecuencia efectiva = TSC × ΔAPERF/ΔMPERF en un intervalo | en vivo, con gráfica; refleja turbo y ahorro |
+| **Frecuencia real por núcleo** | MSR `IA32_APERF`/`IA32_MPERF` (Intel y AMD desde K10): frecuencia efectiva = TSC × dAPERF/dMPERF en un intervalo | en vivo, con gráfica; refleja turbo y ahorro |
 | Frecuencia nominal y del TSC | medida con el PIT y RDTSC (ya existe, `INFO_CPU_MHZ`) y CPUID 0x16 si está | — |
 | Multiplicador y P-state actual | Intel: MSR `IA32_PERF_STATUS` (0x198); AMD: MSR `0xC0010063`/`0xC0010064+` (P-states) | — |
 | Turbo/Boost activo y máximos | Intel: MSR `0x1AD`/CPUID; AMD: CPB en `0xC0010015` | — |

@@ -53,16 +53,24 @@ typedef struct {
     bool     agm;             /* Synaptics: paquetes del segundo dedo (W = 2) */
     bool     boton_medio;     /* Synaptics: botón central */
     bool     passthrough;     /* Synaptics: palanca (trackpoint) por el puerto de paso (W = 3) */
+    bool     clickpad;        /* D624: el panel entero es el botón (Synaptics: bit 20 de 0x0C); el clic llega en el
+                               * bit del «central» y el botón (izquierdo o derecho) se decide por dónde está el dedo */
+    bool     intertouch;      /* D624: Synaptics que también habla RMI4 por SMBus (bit 14 de 0x0C; solo diagnóstico) */
     bool     crc;             /* Elantech v3/v4: variante de paquete «con CRC» */
     uint8_t  alps_b0, alps_m0;   /* ALPS v2: valor y máscara del primer byte */
     bool     alps_palanca;    /* ALPS v2 «dualpoint»: z = 127 es la palanca */
     uint32_t firmware;        /* Elantech: versión del firmware (3 bytes) */
     uint32_t capacidades;     /* Synaptics: capacidades (3 bytes) */
     uint32_t ext0c;           /* Synaptics: capacidades extendidas 0x0C */
+    uint8_t  firma;           /* D624: byte del medio de las consultas: 0x47 (Synaptics) o 0x46 (compatible, HP 745 G3) */
 } painel_modelo_t;
 
 /* Synaptics: respuesta a «identificar» (orden especial 0x00 + E9). byte 1 = 0x47 si es Synaptics;
  * byte 0 = versión menor; byte 2: bits 0-3 versión mayor, 4-7 código de modelo. */
+/* D624: la «firma» del byte del medio. 0x47 = Synaptics; 0x46 = un panel compatible (HP EliteBook 745 G3: contesta
+ * igual a todas las consultas, versión 2.0, con 0x46 donde Synaptics pone 0x47; el fabricante no se sabe). */
+static inline bool syn_firma_ok(uint8_t b) { return b == 0x47 || b == 0x46; }
+
 static inline bool syn_identificar(const uint8_t r[3], int *maior, int *menor)
 {
     if (r[1] != 0x47) return false;
@@ -82,6 +90,13 @@ static inline bool syn_identificar(const uint8_t r[3], int *maior, int *menor)
 #define SYN_E0C_AGM(c)         (((c) >> 19) & 1)
 #define SYN_E0C_MAXIMOS(c)     (((c) >> 17) & 1)
 #define SYN_E0C_IMAGEM(c)      (((c) >> 11) & 1)
+/* D624: más bits de 0x0C (los mismos que usa el driver de Linux, solo como hechos): clickpad de un botón (20),
+ * clickpad de dos botones (8), mínimos en la consulta 0x0F (13) e «intertouch» (14: el panel también habla RMI4
+ * por SMBus; por PS/2 sigue respondiendo igual). */
+#define SYN_E0C_CLICKPAD(c)    (((c) >> 20) & 1)
+#define SYN_E0C_CLICKPAD2(c)   (((c) >> 8) & 1)
+#define SYN_E0C_MINIMOS(c)     (((c) >> 13) & 1)
+#define SYN_E0C_INTERTOUCH(c)  (((c) >> 14) & 1)
 
 /* Byte de modo: absoluto, 80 paquetes/s, sin gestos del firmware (los hacemos aquí) y modo W. */
 #define SYN_MODO_ABSOLUTO 0x80
@@ -102,16 +117,31 @@ static inline void syn_argumentos(uint8_t arg, uint8_t a[4])
     a[0] = (arg >> 6) & 3; a[1] = (arg >> 4) & 3; a[2] = (arg >> 2) & 3; a[3] = arg & 3;
 }
 
-/* Rellena el modelo de un Synaptics. maximos = respuesta a 0x0D (NULL si no se pudo pedir). */
-static inline void syn_modelo(painel_modelo_t *m, int maior, int menor, uint32_t cap, uint32_t e0c, const uint8_t *maximos)
+/* Las coordenadas de las consultas 0x0D (máximos) y 0x0F (mínimos, D624): 12 bits pares. */
+static inline void syn_coord(const uint8_t r[3], int *x, int *y)
+{
+    *x = (r[0] << 5) | ((r[1] & 0x0F) << 1);
+    *y = (r[2] << 5) | ((r[1] & 0xF0) >> 3);
+}
+
+/* Rellena el modelo de un Synaptics. maximos = respuesta a 0x0D, minimos = a 0x0F (NULL si no se pudo pedir). */
+static inline void syn_modelo(painel_modelo_t *m, int maior, int menor, uint32_t cap, uint32_t e0c, const uint8_t *maximos,
+                              const uint8_t *minimos)
 {
     m->tipo = PAINEL_SYNAPTICS;
     m->versao = maior; m->menor = menor;
     m->capacidades = cap; m->ext0c = e0c;
+    if (!m->firma) m->firma = 0x47;
     int xmin = SYN_XMIN, xmax = SYN_XMAX, ymin = SYN_YMIN, ymax = SYN_YMAX;
+    if (minimos) {   /* D624: solo si son razonables (por debajo de los nominales) */
+        int x, y;
+        syn_coord(minimos, &x, &y);
+        if (x > 0 && x <= SYN_XMIN) xmin = x;
+        if (y > 0 && y <= SYN_YMIN) ymin = y;
+    }
     if (maximos) {
-        int x = (maximos[0] << 5) | ((maximos[1] & 0x0F) << 1);
-        int y = (maximos[2] << 5) | ((maximos[1] & 0xF0) >> 3);
+        int x, y;
+        syn_coord(maximos, &x, &y);
         if (x > xmin + 1000 && x < 8192) xmax = x;
         if (y > ymin + 1000 && y < 8192) ymax = y;
     }
@@ -125,6 +155,8 @@ static inline void syn_modelo(painel_modelo_t *m, int maior, int menor, uint32_t
     m->agm = SYN_E0C_AGM(e0c) || SYN_E0C_IMAGEM(e0c);
     m->boton_medio = SYN_CAP_MEIO(cap) != 0;
     m->passthrough = SYN_CAP_PASSO(cap) != 0;
+    m->clickpad = SYN_E0C_CLICKPAD(e0c) != 0;   /* el de dos botones manda izquierdo y derecho como siempre */
+    m->intertouch = SYN_E0C_INTERTOUCH(e0c) != 0;
 }
 
 /* ALPS: «informe E6» (E6 x3 + E9) = 00 00 0A o 00 00 64. */
@@ -228,6 +260,7 @@ typedef struct {
     bool    tem2;         /* hay posición del segundo dedo */
     int     x2, y2;
     uint8_t botoes;       /* botones físicos (PNL_*) */
+    bool    clique_pad;   /* D624: el clickpad está hundido (el botón lo deciden los gestos por la posición) */
     bool    relativo;     /* paquete de la palanca: rdx, rdy (y hacia abajo) */
     int     rdx, rdy;
 } painel_quadro_t;
@@ -236,6 +269,7 @@ typedef struct {
     painel_modelo_t m;
     bool    dedo;                  /* histéresis de la presión */
     bool    agm_valido; int agm_x, agm_y;   /* Synaptics: el último segundo dedo */
+    int     agm_contagem;          /* D624: dedos según el paquete AGM de tipo 2 (0 = no se sabe) */
     uint8_t bot_palanca;           /* botones de la palanca */
     uint8_t bot_painel;            /* botones del panel en el último paquete con dedo (para la palanca) */
     int     v3_x, v3_y; bool v3_cabeca;     /* Elantech v3: primera mitad de dos dedos */
@@ -318,23 +352,31 @@ static inline int synaptics_decodificar(painel_decod_t *d, const uint8_t p[6], p
     int y = ((p[3] & 0x20) << 7) | ((p[1] & 0xF0) << 4) | p[5];
     int z = p[2];
     if (w == 2 && m->agm) {
-        /* paquete del segundo dedo, a media resolución */
-        d->agm_x = (((p[4] & 0x0F) << 8) | p[1]) << 1;
-        d->agm_y = m->yinv - ((((p[4] & 0xF0) << 4) | p[2]) << 1);
-        d->agm_valido = true;
+        /* D624: el tipo del paquete AGM va en los bits 4-5 del byte 5: 1 = posición del segundo dedo (a media
+         * resolución), 2 = cuántos dedos hay (byte 1); los demás no dicen nada que usemos */
+        int tipo = (p[5] & 0x30) >> 4;
+        if (tipo == 1) {
+            d->agm_x = (((p[4] & 0x0F) << 8) | p[1]) << 1;
+            d->agm_y = m->yinv - ((((p[4] & 0xF0) << 4) | p[2]) << 1);
+            d->agm_valido = true;
+        } else if (tipo == 2) {
+            d->agm_contagem = p[1];
+        }
         return 0;
     }
     uint8_t b = p[0] & 3;   /* bit 0 izquierdo, bit 1 derecho */
-    if (m->boton_medio && ((p[0] ^ p[3]) & 1)) b |= PNL_MEIO;
-    d->bot_painel = b;
+    bool central = ((p[0] ^ p[3]) & 1) != 0;
+    if (m->clickpad) q->clique_pad = central;   /* D624: el clickpad hundido */
+    else if (m->boton_medio && central) b |= PNL_MEIO;
+    d->bot_painel = b | (q->clique_pad ? PNL_ESQ : 0);   /* para los botones de la palanca */
     q->botoes = b | d->bot_palanca;
     q->x = x; q->y = m->yinv - y; q->z = z;
     q->largura = -1;
     bool dedo = pnl_dedo_por_z(d, z);
-    if (!dedo) { q->dedos = 0; d->agm_valido = false; return 1; }
-    if (w >= 4) { q->dedos = 1; q->largura = w; d->agm_valido = false; }
+    if (!dedo) { q->dedos = 0; d->agm_valido = false; d->agm_contagem = 0; return 1; }
+    if (w >= 4) { q->dedos = 1; q->largura = w; d->agm_valido = false; d->agm_contagem = 0; }
     else if (w == 0 && m->multidedo) q->dedos = 2;
-    else if (w == 1 && m->multidedo) q->dedos = 3;
+    else if (w == 1 && m->multidedo) q->dedos = d->agm_contagem >= 3 ? (d->agm_contagem > 5 ? 5 : d->agm_contagem) : 3;
     else q->dedos = 1;
     if (q->dedos >= 2 && d->agm_valido) { q->tem2 = true; q->x2 = d->agm_x; q->y2 = d->agm_y; }
     return 1;
@@ -487,12 +529,13 @@ typedef struct {
     int  sensib;         /* 1-10 (5 = normal) */
     int  ms_teclado;     /* no hacer caso del panel durante estos ms tras una tecla (0 = nunca) */
     bool desligado;      /* el panel no mueve ni pulsa (ratón USB enchufado, o apagado) */
+    bool inercia;        /* D624: el desplazamiento con dos dedos sigue un momento al levantarlos deprisa */
 } painel_conf_t;
 
 static inline void painel_conf_padrao(painel_conf_t *c)
 {
     c->toque = true; c->dois_dedos = true; c->borda = false; c->natural = false;
-    c->sensib = 5; c->ms_teclado = 300; c->desligado = false;
+    c->sensib = 5; c->ms_teclado = 300; c->desligado = false; c->inercia = true;
 }
 
 /* Tiempos (ms) y distancias (en milésimas del ancho o del alto del panel). */
@@ -503,6 +546,13 @@ static inline void painel_conf_padrao(painel_conf_t *c)
 #define PNL_MIL_BORDA_I    90   /* franja del borde inferior */
 #define PNL_MIL_PASSO_V    55   /* desplazamiento por muesca de rueda */
 #define PNL_MIL_PASSO_H    45
+/* D624 */
+#define PNL_MIL_PULGAR    150   /* franja inferior de un clickpad donde descansa el pulgar para pulsar */
+#define PNL_MIL_BOTAO_D   200   /* clickpad: pulsar en el 20 % inferior de la mitad derecha = botón derecho */
+#define PNL_MS_PACOTE      12   /* intervalo de referencia de la aceleración (Synaptics: 80 paquetes/s) */
+#define PNL_INERCIA_ATRITO 246  /* la inercia pierde un 4 % de velocidad cada 10 ms (~250 ms de constante) */
+#define PNL_INERCIA_MS    2000  /* y nunca dura más que esto */
+#define PNL_INERCIA_JANELA  80  /* solo si el último desplazamiento fue hace menos de esto al levantar */
 
 enum { PNL_MOVER, PNL_ROLAR2, PNL_BORDA_V, PNL_BORDA_H };
 enum { PNL_T_NADA, PNL_T_PENDENTE, PNL_T_ARRASTE };
@@ -537,6 +587,17 @@ typedef struct {
     uint8_t  bot_fis;          /* botones físicos */
     uint8_t  bot_enviados;     /* lo último que se envió */
     uint32_t toques, rolagens, palmas, teclado;   /* contadores (diagnóstico) */
+    /* D624 */
+    uint32_t t_ant;            /* último cuadro del contacto (para la velocidad) */
+    bool     pulgar;           /* clickpad: el dedo está en la franja del pulgar desde que se apoyó: no mueve */
+    bool     pad_pulsado;      /* clickpad hundido: el botón ya se decidió */
+    uint8_t  bot_pad;          /* y cuál es */
+    int      vel_v, vel_h;     /* velocidad del desplazamiento con dos dedos (unidades/ms x256, media) */
+    uint32_t t_rol;            /* último cuadro con desplazamiento */
+    int      in_v, in_h;       /* inercia en marcha (unidades/ms x256) */
+    int      in_acc_v, in_acc_h, in_pv, in_ph, in_sinal;
+    uint32_t t_in, t_in_ini;
+    uint32_t inercias;         /* contador (diagnóstico) */
 } painel_gestos_t;
 
 static inline void painel_gestos_iniciar(painel_gestos_t *g)
@@ -565,11 +626,15 @@ static inline int pnl_abs(int v) { return v < 0 ? -v : v; }
 
 /* Movimiento con aceleración: lento, el ancho del panel son unos 700 píxeles; rápido, hasta el triple. */
 static inline void pnl_acelerar(painel_gestos_t *g, const painel_modelo_t *m, const painel_conf_t *c,
-                                int dx, int dy, int *px, int *py)
+                                int dx, int dy, uint32_t dt, int *px, int *py)
 {
     int larg = m->xmax - m->xmin;
     if (larg < 100) larg = 100;
-    int v = (pnl_abs(dx) + pnl_abs(dy)) * 1000 / larg;   /* milésimas del ancho por paquete */
+    /* D624: la velocidad, en milésimas del ancho por cada 12 ms (un paquete de Synaptics): los paneles que
+     * informan más a menudo (I2C-HID, ~7-10 ms) aceleran igual con el mismo gesto */
+    if (dt < 4) dt = 4;
+    if (dt > 40) dt = 40;
+    int v = (pnl_abs(dx) + pnl_abs(dy)) * 1000 / larg * PNL_MS_PACOTE / (int)dt;
     int f = v <= 5 ? 256 : v >= 40 ? 768 : 256 + (v - 5) * 512 / 35;
     int s = c->sensib < 1 ? 1 : c->sensib > 10 ? 10 : c->sensib;
     /* píxeles x256 por el ancho entero: 700 * 256, por el factor (f / 256) y la sensibilidad (s / 5).
@@ -612,11 +677,57 @@ static inline void pnl_fim_contato(painel_gestos_t *g, const painel_conf_t *c, u
         pnl_emitir(g, s, 0, 0, 0, 0);
     }
     g->contato = false;
+    g->pulgar = false;
+}
+
+/* D624: la inercia del desplazamiento con dos dedos. Empieza al levantar los dedos si se estaba desplazando
+ * deprisa (al menos una muesca cada 150 ms) y hace nada; sigue en painel_gestos_tique, frenando poco a poco. */
+static inline void pnl_inercia_parar(painel_gestos_t *g)
+{
+    g->in_v = g->in_h = 0;
+    g->in_acc_v = g->in_acc_h = 0;
+}
+
+static inline void pnl_inercia_iniciar(painel_gestos_t *g, const painel_conf_t *c, uint32_t agora, int pv, int ph)
+{
+    pnl_inercia_parar(g);
+    if (!c->inercia || g->ignorar || g->modo != PNL_ROLAR2 || !g->rolou || agora - g->t_rol > PNL_INERCIA_JANELA) return;
+    if (pnl_abs(g->vel_v) >= pnl_abs(g->vel_h)) {
+        if (pnl_abs(g->vel_v) * 150 >= pv * 256) g->in_v = g->vel_v;
+    } else {
+        if (pnl_abs(g->vel_h) * 150 >= ph * 256) g->in_h = g->vel_h;
+    }
+    if (!g->in_v && !g->in_h) return;
+    g->in_pv = pv; g->in_ph = ph;
+    g->in_sinal = c->natural ? -1 : 1;
+    g->t_in = g->t_in_ini = agora;
+    g->inercias++;
+}
+
+/* D624: el botón de un clickpad, decidido al hundirlo. Si el dedo más bajo está en el 20 % inferior (la zona de
+ * los botones), su mitad decide (derecha = derecho, izquierda = izquierdo: el pulgar que pulsa mientras el índice
+ * descansa arriba); si no, dos dedos o más = derecho y uno = izquierdo. */
+static inline uint8_t pnl_botao_clickpad_xy(int xmeio, int yzona, int dedos, int x, int y)
+{
+    if (dedos >= 1 && y >= yzona) return x >= xmeio ? PNL_DIR : PNL_ESQ;
+    return dedos >= 2 ? PNL_DIR : PNL_ESQ;
+}
+
+static inline uint8_t pnl_botao_clickpad(const painel_modelo_t *m, const painel_quadro_t *q, int larg, int alt)
+{
+    int x = q->x, y = q->y;
+    if (q->dedos >= 2 && q->tem2 && q->y2 > y) { x = q->x2; y = q->y2; }
+    return pnl_botao_clickpad_xy(m->xmin + larg / 2, m->ymax - alt * PNL_MIL_BOTAO_D / 1000, q->dedos, x, y);
+}
+
+static inline bool pnl_na_faixa_pulgar(const painel_modelo_t *m, int y, int alt)
+{
+    return m->clickpad && y >= m->ymax - alt * PNL_MIL_PULGAR / 1000;
 }
 
 /* Un cuadro del panel. agora y tecla en ms (tecla = cuándo se pulsó la última tecla). */
 static inline void painel_gestos_quadro(painel_gestos_t *g, const painel_modelo_t *m, const painel_conf_t *c,
-                                        const painel_quadro_t *q, uint32_t agora, uint32_t tecla, painel_saida_t *s)
+                                        const painel_quadro_t *q0, uint32_t agora, uint32_t tecla, painel_saida_t *s)
 {
     s->n = 0;
     g->t_ult = agora;
@@ -626,23 +737,47 @@ static inline void painel_gestos_quadro(painel_gestos_t *g, const painel_modelo_
     if (c->desligado) {
         /* el panel no hace nada; se sueltan los botones que quedasen */
         g->bot_fis = 0; g->bot_toque = 0; g->toque = PNL_T_NADA; g->contato = false;
+        g->pad_pulsado = false; g->bot_pad = 0;
+        pnl_inercia_parar(g);
         pnl_emitir(g, s, 0, 0, 0, 0);
         return;
     }
-    if (q->relativo) {   /* la palanca: tal cual */
-        g->bot_fis = q->botoes;
-        pnl_emitir(g, s, q->rdx, q->rdy, 0, 0);
+    if (q0->relativo) {   /* la palanca: tal cual */
+        g->bot_fis = q0->botoes;
+        pnl_emitir(g, s, q0->rdx, q0->rdy, 0, 0);
         return;
     }
-    g->bot_fis = q->botoes;
-    if (q->botoes && g->contato) g->fisico = true;   /* un clic de verdad (clickpad): al levantar no hay toque */
+    /* D624: en un clickpad, el pulgar que descansa en la franja de abajo (para pulsar) no cuenta como dedo si
+     * hay otro fuera de ella: así se mueve y se desplaza con el índice aunque el pulgar esté apoyado */
+    painel_quadro_t qe = *q0;
+    const painel_quadro_t *q = &qe;
+    if (m->clickpad && qe.dedos == 2 && qe.tem2) {
+        bool a = pnl_na_faixa_pulgar(m, qe.y, alt), b = pnl_na_faixa_pulgar(m, qe.y2, alt);
+        if (a && !b) { qe.x = qe.x2; qe.y = qe.y2; }
+        if (a != b) { qe.dedos = 1; qe.tem2 = false; }
+    }
+    /* D624: clickpad hundido: el botón se decide al hundirlo y se mantiene hasta soltarlo */
+    uint8_t bp = 0;
+    if (q0->clique_pad) {   /* con todos los dedos (también el pulgar que pulsa) */
+        if (!g->pad_pulsado) { g->bot_pad = pnl_botao_clickpad(m, q0, larg, alt); g->pad_pulsado = true; }
+        bp = g->bot_pad;
+    } else {
+        g->pad_pulsado = false; g->bot_pad = 0;
+    }
+    g->bot_fis = q->botoes | bp;
+    if (g->bot_fis) pnl_inercia_parar(g);
+    if (g->bot_fis && g->contato) g->fisico = true;   /* un clic de verdad (clickpad): al levantar no hay toque */
     /* un toque pendiente cuya espera ya pasó: se suelta antes de nada */
     if (g->toque == PNL_T_PENDENTE && agora - g->t_toque > PNL_MS_DUPLO) {
         g->bot_toque = 0; g->toque = PNL_T_NADA;
         pnl_emitir(g, s, 0, 0, 0, 0);
     }
     if (q->dedos == 0) {
-        if (g->contato) pnl_fim_contato(g, c, agora, s, larg);
+        if (g->contato) {
+            pnl_fim_contato(g, c, agora, s, larg);
+            int pv = alt * PNL_MIL_PASSO_V / 1000, ph = larg * PNL_MIL_PASSO_H / 1000;
+            pnl_inercia_iniciar(g, c, agora, pv < 1 ? 1 : pv, ph < 1 ? 1 : ph);
+        }
         pnl_emitir(g, s, 0, 0, 0, 0);   /* botones físicos */
         g->dedos_ant = 0;
         return;
@@ -652,9 +787,13 @@ static inline void painel_gestos_quadro(painel_gestos_t *g, const painel_modelo_
         g->contato = true;
         g->t_ini = agora;
         g->x_ini = g->x_ant = q->x; g->y_ini = g->y_ant = q->y;
-        g->desvio = 0; g->dedos_max = q->dedos; g->rolou = false; g->fisico = q->botoes != 0;
+        g->desvio = 0; g->dedos_max = q->dedos; g->rolou = false; g->fisico = g->bot_fis != 0;
         g->resto_x = g->resto_y = 0; g->acc_v = g->acc_h = 0;
         g->ignorar = false;
+        g->t_ant = agora;
+        g->vel_v = g->vel_h = 0;
+        pnl_inercia_parar(g);   /* apoyar un dedo para la inercia, como en un móvil */
+        g->pulgar = q->dedos == 1 && pnl_na_faixa_pulgar(m, q->y, alt);
         if (palma) { g->ignorar = true; g->palmas++; }
         else if (c->ms_teclado > 0 && agora - tecla < (uint32_t)c->ms_teclado) { g->ignorar = true; g->teclado++; }
         g->modo = PNL_MOVER;
@@ -671,10 +810,13 @@ static inline void painel_gestos_quadro(painel_gestos_t *g, const painel_modelo_
     }
     if (palma && !g->ignorar && !g->rolou && g->desvio <= larg * PNL_MIL_TOQUE / 1000) { g->ignorar = true; g->palmas++; }
     if (q->dedos > g->dedos_max) g->dedos_max = q->dedos;
+    uint32_t dt = agora - g->t_ant;
+    g->t_ant = agora;
     if (q->dedos != g->dedos_ant) {
         /* cambió el número de dedos: la posición del «primer dedo» puede saltar; se toma de nuevo */
         g->x_ant = q->x; g->y_ant = q->y;
         g->resto_x = g->resto_y = 0;
+        g->pulgar = q->dedos == 1 && pnl_na_faixa_pulgar(m, q->y, alt);
         if (q->dedos >= 2 && c->dois_dedos && g->toque != PNL_T_ARRASTE) { g->modo = PNL_ROLAR2; g->acc_v = g->acc_h = 0; }
         g->dedos_ant = q->dedos;
         pnl_emitir(g, s, 0, 0, 0, 0);
@@ -694,6 +836,13 @@ static inline void painel_gestos_quadro(painel_gestos_t *g, const painel_modelo_
     if (ph < 1) ph = 1;
     switch (g->modo) {
     case PNL_ROLAR2: {
+        if (dt > 0 && dt < 100) {   /* D624: la velocidad, para la inercia (media de los últimos cuadros) */
+            int lim = 2000;
+            int ddy = dy > lim ? lim : dy < -lim ? -lim : dy, ddx = dx > lim ? lim : dx < -lim ? -lim : dx;
+            g->vel_v = (g->vel_v + ddy * 256 / (int)dt) / 2;
+            g->vel_h = (g->vel_h + ddx * 256 / (int)dt) / 2;
+            if (dx || dy) g->t_rol = agora;
+        }
         g->acc_v += dy; g->acc_h += dx;
         /* un eje cada vez: el que más se movió */
         int nv = 0, nh = 0;
@@ -718,8 +867,14 @@ static inline void painel_gestos_quadro(painel_gestos_t *g, const painel_modelo_
         break;
     }
     default: {
+        if (g->pulgar) {
+            /* D624: el pulgar en la franja de un clickpad no mueve; si sale de ella hacia arriba, ya es un dedo */
+            if (q->y < m->ymax - alt * (PNL_MIL_PULGAR + 30) / 1000) g->pulgar = false;
+            pnl_emitir(g, s, 0, 0, 0, 0);
+            break;
+        }
         int px, py;
-        pnl_acelerar(g, m, c, dx, dy, &px, &py);
+        pnl_acelerar(g, m, c, dx, dy, dt, &px, &py);
         pnl_emitir(g, s, px, py, 0, 0);
         break;
     }
@@ -740,6 +895,28 @@ static inline void painel_gestos_tique(painel_gestos_t *g, uint32_t agora, paine
     if (g->toque == PNL_T_PENDENTE && !g->contato && agora - g->t_toque > PNL_MS_DUPLO) {
         g->bot_toque = 0; g->toque = PNL_T_NADA;
         pnl_emitir(g, s, 0, 0, 0, 0);
+    }
+    /* D624: la inercia del desplazamiento */
+    if ((g->in_v || g->in_h) && !g->contato) {
+        uint32_t dt = agora - g->t_in;
+        if (dt > 50) dt = 50;
+        g->t_in = agora;
+        if (agora - g->t_in_ini > PNL_INERCIA_MS) { pnl_inercia_parar(g); return; }
+        int nv = 0, nh = 0;
+        if (g->in_v) {
+            g->in_acc_v += g->in_v * (int)dt;
+            nv = g->in_acc_v / (g->in_pv * 256);
+            g->in_acc_v -= nv * g->in_pv * 256;
+        } else {
+            g->in_acc_h += g->in_h * (int)dt;
+            nh = g->in_acc_h / (g->in_ph * 256);
+            g->in_acc_h -= nh * g->in_ph * 256;
+        }
+        if (nv || nh) { pnl_emitir(g, s, 0, 0, nv * g->in_sinal, nh * g->in_sinal); g->rolagens++; }
+        /* frenar: el 4 % cada 10 ms */
+        for (uint32_t t = 0; t < dt; t += 10) { g->in_v = g->in_v * PNL_INERCIA_ATRITO / 256; g->in_h = g->in_h * PNL_INERCIA_ATRITO / 256; }
+        int lim_v = g->in_pv * 256 / 400, lim_h = g->in_ph * 256 / 400;   /* menos de una muesca cada 400 ms: parar */
+        if (pnl_abs(g->in_v) <= lim_v && pnl_abs(g->in_h) <= lim_h) pnl_inercia_parar(g);
     }
 }
 

@@ -148,6 +148,8 @@ void sgl2_destruir(sgl2_ctx_t *c)
         libera(c->obj[i]);
     }
     tex_soltar_niveis(&c->tex0[0]); tex_soltar_niveis(&c->tex0[1]);
+    for (int i = 0; i < c->nvao; i++) if (c->vao[i]) libera(c->vao[i]);
+    if (c->vao) libera(c->vao);
     if (c->tex) libera(c->tex);
     if (c->buf) libera(c->buf);
     if (c->rb) libera(c->rb);
@@ -271,7 +273,8 @@ void sgl2_glStencilOp(GLenum sf, GLenum zf, GLenum zp) { glStencilOpSeparate(GL_
 
 /* ------------------------------------------------------------ consultas */
 static const char *const EXTS = "GL_OES_standard_derivatives GL_OES_rgb8_rgba8 GL_OES_element_index_uint GL_OES_texture_npot "
-    "GL_OES_depth_texture GL_OES_mapbuffer GL_OES_depth24 GL_OES_packed_depth_stencil";   /* D486 */
+    "GL_OES_depth_texture GL_OES_mapbuffer GL_OES_depth24 GL_OES_packed_depth_stencil "
+    "GL_OES_vertex_array_object GL_EXT_instanced_arrays ";   /* D486; D639: con espacio final, como Mesa: raylib parte la lista por los espacios y perdía la última */
 const GLubyte *sgl2_glGetString(GLenum n)
 {
     switch (n) {
@@ -429,6 +432,12 @@ void sgl2_glDeleteBuffers(GLsizei n, const GLuint *ids)
         if (C->buf_array == ids[i]) C->buf_array = 0;
         if (C->buf_elem == ids[i]) C->buf_elem = 0;
         for (int k = 0; k < S2_MAX_ATRIB; k++) if (C->at[k].buf == ids[i]) C->at[k].buf = 0;
+        for (int v = 0; v < C->nvao; v++) if (C->vao[v]) {   /* D639: y en los VAO guardados */
+            for (int k = 0; k < S2_MAX_ATRIB; k++) if (C->vao[v]->at[k].buf == ids[i]) C->vao[v]->at[k].buf = 0;
+            if (C->vao[v]->elem == ids[i]) C->vao[v]->elem = 0;
+        }
+        for (int k = 0; k < S2_MAX_ATRIB; k++) if (C->vao0.at[k].buf == ids[i]) C->vao0.at[k].buf = 0;
+        if (C->vao0.elem == ids[i]) C->vao0.elem = 0;
         if (b->dados) libera(b->dados);
         libera(b); C->buf[ids[i]] = NULL;
     }
@@ -1252,6 +1261,80 @@ void glGetVertexAttribPointerv(GLuint i, GLenum p, void **r)
     if (i >= S2_MAX_ATRIB) { ERRO(GL_INVALID_VALUE); return; }
     if (p != GL_VERTEX_ATTRIB_ARRAY_POINTER) { ERRO(GL_INVALID_ENUM); return; }
     *r = (void *)C->at[i].ptr;
+}
+
+/* ------------------------------------------------------------ D639: GL_OES_vertex_array_object y GL_EXT_instanced_arrays */
+static s2_vao_t *vao_de(GLuint nome) { return C && nome && (int)nome < C->nvao ? C->vao[nome] : NULL; }
+void glGenVertexArraysOES(GLsizei n, GLuint *ids)
+{
+    if (!C) return;
+    if (n < 0) { ERRO(GL_INVALID_VALUE); return; }
+    for (int i = 0; i < n; i++) {
+        GLuint k = nome_livre((void **)C->vao, C->nvao);
+        void **p = tabela((void ***)&C->vao, &C->nvao, k, 1);
+        s2_vao_t *v = p ? aloca_zerado(sizeof *v) : NULL;
+        if (!v) { ERRO(GL_OUT_OF_MEMORY); return; }
+        v->nome = k; *p = v; ids[i] = k;
+    }
+}
+void glBindVertexArrayOES(GLuint id)
+{
+    if (!C) return;
+    if (id == C->vao_ligado) return;
+    if (id && !vao_de(id)) {    /* ligar un nombre sin generar lo crea (como los búferes) */
+        void **p = tabela((void ***)&C->vao, &C->nvao, id, 1);
+        s2_vao_t *v = p ? aloca_zerado(sizeof *v) : NULL;
+        if (!v) { ERRO(GL_OUT_OF_MEMORY); return; }
+        v->nome = id; *p = v;
+    }
+    s2_vao_t *viejo = C->vao_ligado ? vao_de(C->vao_ligado) : &C->vao0;
+    if (viejo) { memcpy(viejo->at, C->at, sizeof C->at); viejo->elem = C->buf_elem; }
+    s2_vao_t *nuevo = id ? vao_de(id) : &C->vao0;
+    memcpy(C->at, nuevo->at, sizeof C->at); C->buf_elem = nuevo->elem;
+    C->vao_ligado = id;
+}
+void glDeleteVertexArraysOES(GLsizei n, const GLuint *ids)
+{
+    if (!C) return;
+    if (n < 0) { ERRO(GL_INVALID_VALUE); return; }
+    for (int i = 0; i < n; i++) {
+        s2_vao_t *v = vao_de(ids[i]);
+        if (!v) continue;
+        if (C->vao_ligado == ids[i]) glBindVertexArrayOES(0);
+        libera(v); C->vao[ids[i]] = NULL;
+    }
+}
+GLboolean glIsVertexArrayOES(GLuint id) { return vao_de(id) ? GL_TRUE : GL_FALSE; }
+void glVertexAttribDivisorEXT(GLuint i, GLuint div)
+{
+    if (!C) return;
+    if (i >= S2_MAX_ATRIB) { ERRO(GL_INVALID_VALUE); return; }
+    C->at[i].div = (int)div;
+}
+static void instanciado(GLenum m, GLint p, GLsizei n, GLenum tipo, const void *idx, GLsizei veces)
+{
+    if (veces < 0) { ERRO(GL_INVALID_VALUE); return; }
+    C->inst_usa = 0;
+    for (int k = 0; k < S2_MAX_ATRIB; k++) if (C->at[k].ativo && C->at[k].div > 0) C->inst_usa = 1;
+    for (int k = 0; k < veces; k++) { C->inst_atual = k; sgl2_desenhar(C, m, p, n, tipo, idx); }
+    C->inst_atual = 0; C->inst_usa = 0;
+}
+void glDrawArraysInstancedEXT(GLenum m, GLint p, GLsizei n, GLsizei veces)
+{
+    if (!C) return;
+    if (!modo_ok(m)) { ERRO(GL_INVALID_ENUM); return; }
+    if (p < 0 || n < 0) { ERRO(GL_INVALID_VALUE); return; }
+    if (sgl2_fbo_estado(C) != GL_FRAMEBUFFER_COMPLETE) { ERRO(GL_INVALID_FRAMEBUFFER_OPERATION); return; }
+    instanciado(m, p, n, 0, NULL, veces);
+}
+void glDrawElementsInstancedEXT(GLenum m, GLsizei n, GLenum tipo, const void *idx, GLsizei veces)
+{
+    if (!C) return;
+    if (!modo_ok(m)) { ERRO(GL_INVALID_ENUM); return; }
+    if (tipo != GL_UNSIGNED_BYTE && tipo != GL_UNSIGNED_SHORT && tipo != GL_UNSIGNED_INT) { ERRO(GL_INVALID_ENUM); return; }
+    if (n < 0) { ERRO(GL_INVALID_VALUE); return; }
+    if (sgl2_fbo_estado(C) != GL_FRAMEBUFFER_COMPLETE) { ERRO(GL_INVALID_FRAMEBUFFER_OPERATION); return; }
+    instanciado(m, 0, n, tipo, idx, veces);
 }
 
 /* ------------------------------------------------------------ sombreadores */

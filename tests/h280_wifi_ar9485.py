@@ -133,9 +133,9 @@ def parte_fuentes():
     verificar("static int drv_enviar(" in wifi and "static int drv_receber(" in wifi and "static void drv_canal(" in wifi,
               "wifi.c usa funciones drv_* para los dos chips")
     verificar("ar9485_iniciar(&motivo)" in wifi and "void wifi_pci_iniciar(void)" in wifi, "wifi.c enciende el AR9485 desde su tarea")
-    verificar("ccmp_decifrar(cq, cab, n" in wifi and "ccmp_cifrar(tq, 24, k, sup.ptk + 32, ++pn_tx, 0)" in wifi,
+    verificar("ccmp_decifrar(W->cq, cab, n" in wifi and "ccmp_cifrar(W->tq, 24, k, W->sup.ptk + 32, ++W->pn_tx, 0)" in wifi,
               "CCMP por software en las dos direcciones para el AR9485")
-    verificar("if (via_pci) return false;" in wifi, "el AR9485 se asocia como b/g (sin HT)")
+    verificar("if (W->via_pci) return false;" in wifi, "el AR9485 se asocia como b/g (sin HT)")
     # el camino del RTL8188EU no cambia: sus llamadas siguen yendo a r88e_*
     for f in ("enviar", "receber", "canal", "iniciar", "ler_efuse", "associado"):
         verificar(f"r88e_{f}(" in wifi, f"wifi.c sigue llamando a r88e_{f}")

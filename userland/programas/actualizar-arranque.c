@@ -39,9 +39,16 @@
  * Seguridad: solo root; todo por SIS_DISCO_BLOCOS con la reserva del disco de arranque
  * (DBLOCO_CONF_ARRANQUE, D179; con particiones montadas, DBLOCO_CONF_SAGUI de D392: el kernel solo deja
  * escribir dentro de la partición de SaguiOS sin montar). Nunca se escribe el MBR (LBA 0) ni fuera de
- * la partición de SaguiOS; esto también se mira aquí antes de cada escritura. */
+ * la partición de SaguiOS; esto también se mira aquí antes de cada escritura.
+ *
+ * Discos GPT (D620: instalados por UEFI en el disco entero, D266/D270): la cabecera está en el primer sector de
+ * la partición de SaguiOS de la GPT (donde la busca el cargador UEFI), no en el LBA 1. La tabla del fichero
+ * (una imagen MBR) no se compara con la del disco: solo cambian kernel y ramdisk dentro de esa partición y la
+ * cabecera. La etapa 2 se conserva (un disco GPT no arranca por BIOS). La copia para --volver lleva el MBR
+ * protector y, como «LBA 1», la cabecera de la partición: así se lee igual que un extracto. */
 #include "sagui.h"
 #include "particoes.h"
+#include "gpt.h"
 #include "sha256.h"
 
 #define CAB_ASSIN    0x44484753u   /* 'SGHD' */
@@ -171,6 +178,8 @@ static struct {
     char        disco[16];
     char        part[16];          /* la partición de SaguiOS ("hda1") */
     uint32_t    p_ini, p_fim;      /* [p_ini, p_fim) absolutos */
+    uint32_t    cab_lba;           /* D620: la cabecera: 1 (MBR) o el primer sector de la partición (GPT) */
+    bool        gpt;
     uint8_t     mbr[512], cab[512];
     pt_tabela_t tab;
     info_arranque_t arr;
@@ -215,9 +224,39 @@ static bool abrir_disco(const char *pedido)
     D.reconhecido = real;
     info_bloco_t b;
     if (blocos_info(D.disco, &b) < 0 || b.inicio) { erro("%s no es un disco entero", D.disco); return false; }
-    if (b.gpt) { erro("%s tiene GPT: esto solo cambia discos con MBR (la imagen grabada, o instalados con MBR)", D.disco); return false; }
     if (b.bloco_fisico != 512) { erro("%s tiene bloques de %u bytes: solo discos de bloques de 512", D.disco, b.bloco_fisico); return false; }
-    if (blocos_ler(D.disco, 0, 1, D.mbr) < 0 || blocos_ler(D.disco, 1, 1, D.cab) < 0) { erro("no se puede leer %s", D.disco); return false; }
+    if (blocos_ler(D.disco, 0, 1, D.mbr) < 0) { erro("no se puede leer %s", D.disco); return false; }
+    if (b.gpt) {
+        /* D620: la partición de SaguiOS de la GPT, con la cabecera en su primer sector (como el cargador UEFI). */
+        char por[200];
+        uint32_t ini = 0, n = 0;
+        int num = 0;
+        if (gpt_particao_sagui(D.disco, &ini, &n, &num, por, sizeof por) < 0) { erro("%s", por); return false; }
+        if (ini < 2 || ini + n < ini) { erro("la partición de SaguiOS de %s no es coherente (sector %u, %u sectores)", D.disco, ini, n); return false; }
+        if (real && b.cab_lba && b.cab_lba != ini) {
+            erro("el kernel arrancó con la cabecera del sector %u de %s y la GPT dice %u: no se toca nada", b.cab_lba, D.disco, ini);
+            return false;
+        }
+        D.gpt = true;
+        D.cab_lba = ini;
+        D.p_ini = ini;
+        D.p_fim = ini + n;
+        pt_nome_particao(D.disco, num, D.part, sizeof D.part);
+        if (blocos_ler(D.disco, D.cab_lba, 1, D.cab) < 0) { erro("no se puede leer %s", D.disco); return false; }
+        if (le32(D.cab) != CAB_ASSIN) { erro("%s no tiene la cabecera de arranque de SaguiOS en el sector %u", D.disco, D.cab_lba); return false; }
+        if (le16(D.cab + CAB_OPCOES) & OPC_CD) { erro("el disco de arranque %s es un CD (solo lectura)", D.disco); return false; }
+        static const int partes_g[3] = { CAB_E2_LBA, CAB_K_LBA, CAB_R_LBA };
+        for (int k = 0; k < 3; k++) {
+            uint32_t pi = le32(D.cab + partes_g[k]), pn = le32(D.cab + partes_g[k] + 4);
+            if (!pn || pi <= D.cab_lba || pi >= D.p_fim || pn > D.p_fim - pi) {
+                erro("la cabecera de %s es incoherente (una parte fuera de %s)", D.disco, D.part);
+                return false;
+            }
+        }
+        return true;
+    }
+    D.cab_lba = 1;
+    if (blocos_ler(D.disco, 1, 1, D.cab) < 0) { erro("no se puede leer %s", D.disco); return false; }
     if (le32(D.cab) != CAB_ASSIN) { erro("%s no tiene la cabecera de arranque de SaguiOS en el LBA 1", D.disco); return false; }
     if (D.mbr[510] != 0x55 || D.mbr[511] != 0xAA) { erro("%s no tiene tabla de particiones MBR", D.disco); return false; }
     if (le16(D.cab + CAB_OPCOES) & OPC_CD) { erro("el disco de arranque %s es un CD (solo lectura)", D.disco); return false; }
@@ -249,6 +288,12 @@ static bool reservar(void)
 {
     int r = blocos_reservar(D.disco, DBLOCO_CONF_ARRANQUE);
     if (r == ERRO_OCUPADO) r = blocos_reservar(D.disco, DBLOCO_CONF_ARRANQUE | DBLOCO_CONF_MONTADO | DBLOCO_CONF_SAGUI);
+    if (r == ERRO_OCUPADO && D.gpt) {
+        erro("el kernel que corre no deja escribir en %s (GPT) con particiones montadas: es de antes de D620. Hace falta "
+             "arrancar una vez un kernel nuevo; sin nada montado de %s (el modo rescate: M al arrancar y «4») sí se puede",
+             D.disco, D.disco);
+        return false;
+    }
     if (r < 0) { erro("no se puede reservar %s: %s", D.disco, nome_erro(r)); return false; }
     D.reservado = true;
     return true;
@@ -260,10 +305,10 @@ static void soltar(void)
     D.reservado = false;
 }
 
-/* Escribe y relee para comparar. Solo dentro de la partición de SaguiOS y nunca el LBA 0. */
+/* Escribe y relee para comparar. Solo dentro de la partición de SaguiOS (o la cabecera) y nunca el LBA 0. */
 static bool escrever_conferido(uint32_t lba, uint32_t n, const uint8_t *dados)
 {
-    if (lba < 1 || lba < D.p_ini || lba >= D.p_fim || n > D.p_fim - lba) {
+    if (!n || lba < 1 || ((lba < D.p_ini || lba >= D.p_fim || n > D.p_fim - lba) && !(lba == D.cab_lba && n == 1))) {
         erro("escritura fuera de %s rechazada (sectores %u-%u)", D.part, lba, lba + n - 1);
         return false;
     }
@@ -522,6 +567,7 @@ static int usados(tramo_t *u)
 {
     int n = 0;
     u[n++] = (tramo_t){ 0, 2 };
+    if (D.cab_lba > 1) u[n++] = (tramo_t){ D.cab_lba, 1 };   /* D620: la cabecera, en la partición (GPT) */
     u[n++] = (tramo_t){ le32(D.cab + CAB_E2_LBA), le32(D.cab + CAB_E2_SET) };
     u[n++] = (tramo_t){ le32(D.cab + CAB_K_LBA), le32(D.cab + CAB_K_SET) };
     u[n++] = (tramo_t){ le32(D.cab + CAB_R_LBA), le32(D.cab + CAB_R_SET) };
@@ -586,11 +632,24 @@ static bool montado_em_disco(const char *ponto)
     return false;
 }
 
+/* D617: la raíz es un ext con escritura de un disco (instalado con todo en «/»): /home, sin montaje propio, está en él. */
+static bool raiz_em_disco(void)
+{
+    info_montagem_t m[24];
+    int n = info_sistema(INFO_MONTAGENS, m, 24);
+    for (int i = 0; i < n; i++)
+        if (compara_texto(m[i].ponto, "/") == 0)
+            return comeca_com(m[i].tipo, "ext") && !(m[i].opcoes & MONTAR_SO_LEITURA) && !comeca_com(m[i].dispositivo, "ram") &&
+                   !comeca_com(m[i].dispositivo, "rz") && montado_em_disco("/");
+    return false;
+}
+
 static bool pasta_copia(const char *pedida, char *saida, int max, bool criar)
 {
     char base[64] = "";
     if (pedida) copia_texto(base, pedida, sizeof base);
     else if (montado_em_disco("/home")) copia_texto(base, "/home", sizeof base);
+    else if (raiz_em_disco()) copia_texto(base, "/home", sizeof base);   /* D617: /home dentro de la raíz */
     else {
         info_disco_t d;
         for (int i = 0; listar_discos(i, &d) == 1; i++)
@@ -649,7 +708,9 @@ static bool guardar_copia(const char *pasta, char *nova, int max)
         if (blocos_ler(D.disco, pc[i].lba, pc[i].n, d + k * 512) < 0) { libera(d); erro("no se puede leer %s (sectores %u-%u) para la copia", D.disco, pc[i].lba, pc[i].lba + pc[i].n - 1); return false; }
         k += pc[i].n;
     }
-    /* la cabecera y el MBR, los que se leyeron al empezar (los que se comparan antes de escribir) */
+    /* la cabecera y el MBR, los que se leyeron al empezar (los que se comparan antes de escribir). D620: en un disco
+     * GPT la cabecera va como «LBA 1» de la copia (en el disco está en D.cab_lba; el LBA 1 es la cabecera de la GPT,
+     * que no se guarda ni se escribe nunca): la copia se lee igual que un extracto de una imagen. */
     memcpy(d, D.mbr, 512);
     memcpy(d + 512, D.cab, 512);
     uint8_t s[512];
@@ -809,7 +870,9 @@ static int cmd_actualizar(const char *caminho, const pedido_t *o, bool volver, c
     /* 1. La tabla de particiones. */
     tabela_t t;
     if (!fonte_tabela(mbr, &t, por, sizeof por)) return erro("%s", por);
-    bool tabla_igual = comparar_tabelas(&t, por, sizeof por);
+    /* D620: en un disco GPT la tabla del fichero (MBR) no tiene que ver con la del disco: no se compara (solo
+     * cambia lo de dentro de la partición de SaguiOS y la cabecera). */
+    bool tabla_igual = D.gpt || comparar_tabelas(&t, por, sizeof por);
     if (!tabla_igual && !o->tabla_distinta)
         return erro("la tabla de particiones del fichero no es la del disco %s: %s. No se ha escrito nada "
                     "(la zona nueva tiene que ser de una imagen con las mismas particiones; con --tabla-distinta se "
@@ -821,6 +884,7 @@ static int cmd_actualizar(const char *caminho, const pedido_t *o, bool volver, c
     peca_t p[3];
     memset(p, 0, sizeof p);
     bool com_r = !o->sin_ramdisk;
+    bool nova_e2 = com_r && !D.gpt;   /* D620: en GPT la etapa 2 no se usa: se conserva la del disco */
     if (!ler_pecas(ic, &p[0], &p[1], &p[2], com_r, kver, sizeof kver)) { liberar_pecas(p, 3); return 1; }
     /* 3. La versión: la raíz del sistema (live o instalada) solo la monta un kernel de su versión. */
     bool tem_raiz = primeira_linha("/sistema/raiz/versao", rver, sizeof rver);
@@ -838,12 +902,12 @@ static int cmd_actualizar(const char *caminho, const pedido_t *o, bool volver, c
     uint32_t l_e2 = le32(D.cab + CAB_E2_LBA), s_e2 = le32(D.cab + CAB_E2_SET);
     uint32_t l_r = le32(D.cab + CAB_R_LBA), s_r = le32(D.cab + CAB_R_SET);
     uint32_t l_k = 0, s_k = p[1].set;
-    if (com_r) {
+    if (nova_e2) {
         s_e2 = p[0].set;
         l_e2 = achar_livre(s_e2, u, nu, E2_LBA_MAX);
         if (l_e2) u[nu++] = (tramo_t){ l_e2, s_e2 };
     }
-    if (com_r && !l_e2) {
+    if (nova_e2 && !l_e2) {
         liberar_pecas(p, 3);
         return erro("no hay %u sectores libres seguidos para la etapa 2 en los primeros 8 MB de %s", s_e2, D.part);
     }
@@ -860,7 +924,8 @@ static int cmd_actualizar(const char *caminho, const pedido_t *o, bool volver, c
         liberar_pecas(p, 3);
         return erro("%s (%u KB) no tiene sitio libre para la zona nueva sin pisar la que arranca ahora: hacen falta %u sectores "
                     "(%s) y el hueco mayor es de %u. No se ha escrito nada", D.part, (D.p_fim - D.p_ini) / 2,
-                    (com_r ? p[0].set + p[2].set : 0) + p[1].set, com_r ? "etapa 2, kernel y ramdisk" : "kernel", maior_livre(u0, n0));
+                    (com_r ? (nova_e2 ? p[0].set : 0) + p[2].set : 0) + p[1].set,
+                    nova_e2 ? "etapa 2, kernel y ramdisk" : com_r ? "kernel y ramdisk" : "kernel", maior_livre(u0, n0));
     }
     /* 5. La cabecera nueva. */
     uint8_t nc[512];
@@ -888,14 +953,18 @@ static int cmd_actualizar(const char *caminho, const pedido_t *o, bool volver, c
     imprimir("Disco de arranque: %s, partición de SaguiOS %s (sectores %u-%u, %u KB)%s\n", D.disco, D.part, D.p_ini, D.p_fim - 1,
              (D.p_fim - D.p_ini) / 2, D.reconhecido ? "" : " [el kernel no la reconoce: ¿cambiada sin reiniciar?]");
     imprimir("Origen: %s (%s)%s%s\n", caminho, F.zona ? "extracto" : "imagen", F.nota[0] ? ", " : "", F.nota);
-    imprimir("Tabla de particiones: %s; %s\n", tabla_igual ? "la misma" : "DISTINTA", com_r ? "etapa 2, kernel y ramdisk nuevos" : "solo el kernel (--sin-ramdisk)");
+    if (D.gpt)
+        imprimir("Tabla de particiones: GPT (D620: cabecera en el sector %u; no se compara con la del fichero ni cambia); %s\n",
+                 D.cab_lba, com_r ? "kernel y ramdisk nuevos (la etapa 2 no se usa en GPT: se conserva)" : "solo el kernel (--sin-ramdisk)");
+    else
+        imprimir("Tabla de particiones: %s; %s\n", tabla_igual ? "la misma" : "DISTINTA", com_r ? "etapa 2, kernel y ramdisk nuevos" : "solo el kernel (--sin-ramdisk)");
     imprimir("Kernel nuevo: %s, %u bytes, sha256 %s\n", kver[0] ? kver : "(versión desconocida)", p[1].bytes, hk);
     if (tem_raiz) imprimir("Raíz del sistema: %s%s\n", rver, o->sin_version ? " (sin comprobar: --sin-comprobar-version)" : "");
-    if (com_r) imprimir("  etapa 2 -> LBA %u (%u sectores; ahora en el %u)\n", l_e2, s_e2, le32(D.cab + CAB_E2_LBA));
+    if (nova_e2) imprimir("  etapa 2 -> LBA %u (%u sectores; ahora en el %u)\n", l_e2, s_e2, le32(D.cab + CAB_E2_LBA));
     imprimir("  kernel  -> LBA %u (%u sectores; ahora en el %u)\n", l_k, s_k, le32(D.cab + CAB_K_LBA));
     if (com_r) imprimir("  ramdisk -> LBA %u (%u sectores, %u bytes; ahora en el %u)\n", l_r, s_r, p[2].bytes, le32(D.cab + CAB_R_LBA));
     mostrar_diferencias(nc);
-    if (memcmp(mbr, D.mbr, 440) != 0) imprimir("AVISO: el código del MBR (etapa 1) del fichero no es el del disco; el del disco no se cambia\n");
+    if (!D.gpt && memcmp(mbr, D.mbr, 440) != 0) imprimir("AVISO: el código del MBR (etapa 1) del fichero no es el del disco; el del disco no se cambia\n");
     if (D.arr_ok && D.arr.firmware) imprimir("Este arranque es por UEFI: el cargador lee el kernel del disco cuando no es el de la ESP (D270)\n");
     if (o->comprobar) {
         liberar_pecas(p, 3);
@@ -913,9 +982,9 @@ static int cmd_actualizar(const char *caminho, const pedido_t *o, bool volver, c
     /* 8. Las piezas en su sitio libre, releídas; la cabecera la última, en un sector. */
     if (!reservar()) { apagar(nova); liberar_pecas(p, 3); return 1; }
     uint8_t agora[512];
-    bool ok = (!com_r || escrever_conferido(l_e2, s_e2, p[0].b)) && escrever_conferido(l_k, s_k, p[1].b) &&
+    bool ok = (!nova_e2 || escrever_conferido(l_e2, s_e2, p[0].b)) && escrever_conferido(l_k, s_k, p[1].b) &&
               (!com_r || escrever_conferido(l_r, s_r, p[2].b));
-    if (ok && (blocos_ler(D.disco, 1, 1, agora) < 0 || memcmp(agora, D.cab, 512) != 0)) {
+    if (ok && (blocos_ler(D.disco, D.cab_lba, 1, agora) < 0 || memcmp(agora, D.cab, 512) != 0)) {
         erro("la cabecera de %s ha cambiado mientras tanto: no se toca (repite la orden)", D.disco);
         ok = false;
     }
@@ -925,7 +994,7 @@ static int cmd_actualizar(const char *caminho, const pedido_t *o, bool volver, c
         liberar_pecas(p, 3);
         return erro("no se ha cambiado la cabecera: el disco arranca como antes");
     }
-    if (!escrever_conferido(1, 1, nc)) {
+    if (!escrever_conferido(D.cab_lba, 1, nc)) {
         soltar();
         liberar_pecas(p, 3);
         return erro("¡la cabecera de arranque no se ha podido escribir! NO REINICIES: vuelve a intentarlo, o "
@@ -935,7 +1004,7 @@ static int cmd_actualizar(const char *caminho, const pedido_t *o, bool volver, c
     desmontar("*");   /* lo pendiente de la caché, a los discos (como «sync») */
     /* 9. Releído desde el disco: la cabecera y las sumas de lo que apunta. */
     uint8_t rc[512];
-    bool bem = blocos_ler(D.disco, 1, 1, rc) == 0 && memcmp(rc, nc, 512) == 0;
+    bool bem = blocos_ler(D.disco, D.cab_lba, 1, rc) == 0 && memcmp(rc, nc, 512) == 0;
     static const int partes[3] = { CAB_E2_LBA, CAB_K_LBA, CAB_R_LBA };
     for (int i = 0; i < 3 && bem; i++) {
         uint32_t n = le32(rc + partes[i] + 4);
@@ -973,6 +1042,7 @@ static int cmd_estado(const char *pasta_pedida)
 {
     imprimir("Disco de arranque: %s, partición de SaguiOS %s (sectores %u-%u, %u KB)\n", D.disco, D.part, D.p_ini, D.p_fim - 1,
              (D.p_fim - D.p_ini) / 2);
+    if (D.gpt) imprimir("Disco GPT (D620): la cabecera de arranque está en el sector %u (el primero de %s)\n", D.cab_lba, D.part);
     imprimir("Este arranque: %s\n", D.reconhecido ? "con la cabecera que hay ahora en el disco" :
              "con OTRA cabecera (se cambió y aún no se ha reiniciado, o no se sabe)");
     imprimir("  etapa 2 LBA %u (%u sectores), kernel LBA %u (%u sectores), ramdisk LBA %u (%u sectores)\n",

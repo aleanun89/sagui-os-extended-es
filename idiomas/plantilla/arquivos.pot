@@ -989,3 +989,11 @@ msgstr ""
 msgid "%d elementos selecionados"
 msgstr ""
 
+#: D590
+msgid "Aquí no se pueden soltar archivos"
+msgstr ""
+
+#: D590
+#, c-format
+msgid "%d elementos copiados a %s"
+msgstr ""

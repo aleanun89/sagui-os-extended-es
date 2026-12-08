@@ -140,8 +140,8 @@ int frequencia_nucleos(info_freq_nucleo_t *v, int max)
 
 const char *frequencia_politica(unsigned p)
 {
-    static const char *const n[] = { "rendimiento", "ahorro", "a demanda" };
-    return p <= 2 ? n[p] : "?";
+    static const char *const n[] = { "rendimiento", "ahorro", "a demanda", "automática" };
+    return p <= 3 ? n[p] : "?";
 }
 
 int frequencia_texto(const info_frequencia_t *f, char *buf, int max)
@@ -154,8 +154,10 @@ int frequencia_texto(const info_frequencia_t *f, char *buf, int max)
         return o.n;
     }
     static const char *const est[] = { "no disponible", "activo", "desactivado", "desactivado por un fallo" };
-    ad(&o, "Control de frec.:  %s, política %s (%s)\n", est[f->estado <= 3 ? f->estado : 0],
-       frequencia_politica(f->politica), f->mecanismo_txt);
+    ad(&o, "Control de frec.:  %s, política %s", est[f->estado <= 3 ? f->estado : 0], frequencia_politica(f->politica));
+    if (f->versao >= 3 && f->automatica)   /* D613: la automática dice por qué eligió esa */
+        ad(&o, " (automática: %s)", f->bateria == 1 ? "con batería, sin cargador" : f->bateria == 2 ? "con cargador" : "sin batería");
+    ad(&o, " (%s)\n", f->mecanismo_txt);
     if (f->estado == FREQ_EST_FALHOU) ad(&o, "                   %s\n", f->motivo);
     ad(&o, "Estados:           ");
     for (unsigned i = 0; i < f->qtd_estados && i < FREQ_MAX_ESTADOS; i++) {
@@ -166,13 +168,33 @@ int frequencia_texto(const info_frequencia_t *f, char *buf, int max)
         if ((int)i == f->bios) ad(&o, " (BIOS)");
     }
     ad(&o, "\n");
+    if (f->versao >= 3) {   /* D613: el boost solo se lee; la frecuencia efectiva es la única que lo ve */
+        if (f->cpb == FREQ_CPB_ATIVO) {
+            ad(&o, "Boost:             activo");
+            if (f->boost_khz) ad(&o, ", hasta %s", sensores_mhz(a, sizeof a, f->boost_khz));
+            ad(&o, " (lo hace el hardware por encima de %s si hay margen)\n", f->qtd_estados ? f->estado_nome[0] : "P0");
+        } else if (f->cpb == FREQ_CPB_DESLIGADO) {
+            ad(&o, "Boost:             desactivado por la BIOS\n");
+        }
+        if (f->real_khz)
+            ad(&o, "Frec. efectiva:    %s (APERF/MPERF%s)\n", sensores_mhz(a, sizeof a, f->real_khz),
+               f->mecanismo == FREQ_MEC_SIMULADO ? ", simulada" : f->cpus > 1 ? ", la mayor de las CPU" : "");
+    }
+    char lim[64] = "";
+    if (f->versao >= 3 && f->limite_max_mc > 79000) {
+        if (f->limite_mc == f->limite_max_mc)
+            formatar_texto(lim, sizeof lim, " (máximo para AMD %xh modelo %xh)", f->cpu_id >> 8, f->cpu_id & 0xFF);
+        else
+            formatar_texto(lim, sizeof lim, " (máximo de esta CPU: %d °C)", f->limite_max_mc / 1000);
+    }
+    const char *fonte = f->versao >= 3 && f->fonte_temp == FREQ_FONTE_ACPI ? ", zona ACPI de la CPU + 3 °C" : "";
     if (f->limitada)
         ad(&o, "Límite de temp.:   LIMITADA POR TEMPERATURA (%s; vuelve a subir por debajo de %d °C)\n",
            f->temp_mc != FREQ_TEMP_ND ? sensores_grau(a, sizeof a, f->temp_mc) : "sin lectura", f->retorno_mc / 1000);
     else
-        ad(&o, "Límite de temp.:   %d °C (ahora %s%s; %u veces desde el arranque)\n", f->limite_mc / 1000,
+        ad(&o, "Límite de temp.:   %d °C%s (ahora %s%s%s; %u veces desde el arranque)\n", f->limite_mc / 1000, lim,
            f->temp_mc != FREQ_TEMP_ND ? sensores_grau(a, sizeof a, f->temp_mc) : "sin lectura",
-           f->temp_simulada ? ", simulada" : "", f->vezes_limitada);
+           f->temp_simulada ? ", simulada" : "", fonte, f->vezes_limitada);
     if (f->temp_mc == FREQ_TEMP_ND && f->estado == FREQ_EST_ATIVO)
         ad(&o, "                   %s\n", f->forcado ? "FORZADO: sube sin poder leer la temperatura"
                                                      : "sin temperatura: no pasa del estado de la BIOS");
@@ -188,8 +210,14 @@ int frequencia_texto(const info_frequencia_t *f, char *buf, int max)
             ad(&o, "  CPU %u (núcleo %u): %s ", v[i].cpu, v[i].nucleo,
                at >= 0 && at < (int)f->qtd_estados ? f->estado_nome[at] : "?");
             if (v[i].khz) ad(&o, "%s", sensores_mhz(a, sizeof a, v[i].khz));
+            if (f->versao >= 3 && v[i].real_khz) ad(&o, " (efectiva %s)", sensores_mhz(a, sizeof a, v[i].real_khz));
             ad(&o, ", uso %u %%", v[i].uso);
-            if (p >= 0 && p != at && p < (int)f->qtd_estados) ad(&o, ", pide %s", f->estado_nome[p]);
+            if (f->versao >= 3 && v[i].rapido > 0 && v[i].rapido < (int)f->qtd_estados)
+                ad(&o, ", la plataforma no deja pasar de %s", f->estado_nome[v[i].rapido]);
+            if (f->versao >= 3 && v[i].estado_difere && v[i].pedido >= 0 && v[i].pedido < (int)f->qtd_estados)
+                ad(&o, ", pide %s (normal: el registro de estado de un núcleo en reposo o de un módulo compartido "
+                       "no lo dice; vale la efectiva)", f->estado_nome[v[i].pedido]);   /* D613 */
+            else if (p >= 0 && p != at && p < (int)f->qtd_estados) ad(&o, ", pide %s", f->estado_nome[p]);
             if (v[i].bios >= 0 && v[i].bios < (int)f->qtd_estados) ad(&o, ", BIOS %s", f->estado_nome[v[i].bios]);
             ad(&o, "%s\n", v[i].pendente ? " (aplicando)" : "");
         }

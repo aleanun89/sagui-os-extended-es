@@ -112,8 +112,8 @@ When the service is on another machine, message passing (chapter 7) crosses the 
 - **TCP and sockets.** `kernel/rede/tcp.c` and `kernel/rede/socket.c`. The program interface is in `kernel/inc/abi.h`, with the
   system's network calls.
 - **Card drivers.** `e1000.c`, `r8169.c`, `rtl8139.c`, `ne2000.c` and `alc.c` in `kernel/rede/`. The driver receives and
-  sends Ethernet frames; the stack does the rest. The Wi-Fi ones are `wifi.c` (802.11 client), `rtl8188eu.c`, `rt2870.c` and
-  `ar9485.c`, with WPA2 and WPA3 in `kernel/lib/wpa.c` and `kernel/lib/sae.c`. Realtek's USB Ethernet (RTL8152, RTL8153 and
+  sends Ethernet frames; the stack does the rest. The Wi-Fi ones are `wifi.c` (802.11 client), `rtl8188eu.c`, `rt2870.c`,
+  `ar9485.c`, `wifi_iwlwifi.c` (Intel) and `aic8800.c` (USB stick), with WPA2 and WPA3 in `kernel/lib/wpa.c` and `kernel/lib/sae.c`. Realtek's USB Ethernet (RTL8152, RTL8153 and
   RTL8156) is `ure.c` (decision **D433**, with OpenBSD's start-up sequence and a kernel task of its own).
 - **Tunnel and VPN.** `kernel/rede/tunel.c` is the WireGuard `wg0` interface (`docs/wireguard.md`).
 - **DNS ad blocking.** `kernel/rede/bloqueo.c` filters DNS queries to advertising domains (decision D218). The DNS server for the
@@ -164,7 +164,7 @@ link.
 3. A computer has an IP but cannot browse. What tests would you do, in order, to find the layer that fails?
 4. What does the socket `accept` do that `connect` does not?
 5. A 10 Mbit/s network and a 64 KB window with 10 ms RTT: what limits the speed? And with 200 ms RTT?
-6. Calculate the efficiency of an Ethernet frame with 500 bytes of data (without MSS, without TCP), with the same header count.
+6. Calculate the efficiency of an Ethernet frame with 500 bytes of data, counting the same headers (Ethernet, IP and TCP).
 7. Why is the MINIX 3 network stack safer against failures but slower than Linux's?
 8. With `eth0` (192.168.1.10/24, metric 100) and `wlan0` (10.0.0.7/24, metric 600), which way does a packet to 10.0.0.20 go? And one
    to 1.1.1.1? And if the cable of `eth0` is unplugged?

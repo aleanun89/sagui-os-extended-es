@@ -375,7 +375,7 @@ static sgl_ctx_t *gpu_ctx;        /* el contexto que tiene el motor (uno por pro
  *   SAGUI_GL_PRESENTAR=0   sin presentar directo en la pantalla (cada cuadro vuelve a la RAM)
  *   SAGUI_GL_V3=0          D457: sin gpu3d v3 (la CPU transforma los vértices aunque el driver sepa hacerlo) */
 static int gpu_v3 = 1;
-static int gpu_lote = GV_MAX, gpu_neb_cpu = 1, gpu_pres = 1, gpu_diag = 0;   /* gpu_diag: SAGUI_GL_DIAG (1 forzar v2, 2 sin prueba alfa en la GPU) */
+static int gpu_lote = GV_MAX, gpu_neb_cpu = 1, gpu_pres = 1, gpu_diag = 0;   /* gpu_diag: SAGUI_GL_DIAG (1 forzar v2, 2 sin prueba alfa en la GPU, 4 decir en el registro qué le falta al driver, D638) */
 
 static int env_int(const char *nome, int def)
 {

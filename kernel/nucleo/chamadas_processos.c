@@ -344,7 +344,7 @@ int32_t sis_info_sistema(uint32_t tipo, uint32_t ptr, uint32_t n, uint32_t d, ui
     }
     if (tipo == INFO_ACEL2D) return acel2d_info(ptr, n);         /* D195 */
     if (tipo == INFO_ACEL2D_CTL)   /* D244; D387: 2-4, el volcado por GPU; D391: 5-7, la vuelta */
-        return ptr == 0 ? acel2d_apagar() : ptr == 1 ? acel2d_acender() : ptr <= 35 || (ptr >= 50 && ptr <= 53) ? acel2d_volcado_ctl((int)ptr) : ERRO_INVALIDO;   /* D424: 50-53, prioridad */
+        return ptr == 0 ? acel2d_apagar() : ptr == 1 ? acel2d_acender() : ptr <= 35 || (ptr >= 50 && ptr <= 53) || (ptr >= 60 && ptr <= 75) ? acel2d_volcado_ctl((int)ptr) : ERRO_INVALIDO;   /* D424: 50-53, prioridad; D637: 60-69, energía de las APU GCN; D638: 70-75, la escena, la traza, las cuentas y la presentación del 3D */
     if (tipo == INFO_ACEL2D_PROVA) return acel2d_prova(ptr, n);  /* D195: acel2d probar */
     if (tipo == INFO_GPU3D) return gpu3d_info(ptr, n);           /* D285: 3D por la GPU */
     if (tipo == INFO_GPU3D_OP) return gpu3d_op(ptr, n);

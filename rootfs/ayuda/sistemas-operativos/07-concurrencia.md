@@ -267,6 +267,68 @@ cuatro procesos, según la carga (más con cálculo puro, menos con muchas llama
 ideales porque el cerrojo, y el paso de su línea de caché de una CPU a otra, ponen un techo. Es el argumento para repartir
 algún día el cerrojo en cerrojos por subsistema.
 
+### 1.17 Cómo se empieza a partir un cerrojo general
+
+El cerrojo general protege todo el núcleo a la vez, así que **cualquier** llamada espera a las demás aunque no comparta
+nada con ellas. Partirlo no consiste en repartirlo de golpe, sino en **sacar primero lo que no necesita el cerrojo** y medir
+cada paso. Una llamada puede salir del cerrojo si cumple cuatro condiciones, y cada una es necesaria:
+
+- **No tocar la memoria del programa.** Copiar desde o hacia la memoria de un proceso puede fallar, y otra CPU puede estar
+  cambiando esa misma memoria. El resultado va en un registro, no en un búfer del programa.
+- **Leer solo lo que no cambia a medias.** Datos del propio proceso (que solo cambian mientras él corre) o una palabra que
+  otra CPU escribe de una vez, como el contador de tics. Si se leyera una estructura que otra CPU está actualizando, se
+  vería un estado a medias.
+- **No bloquear, no despertar y no planificar.** Esas acciones cambian las colas del planificador y las listas de espera,
+  justo lo que el cerrojo protege.
+- **No depender de tablas compartidas.** Si la llamada está permitida a cualquier usuario, no hace falta consultar los
+  permisos (`kernel/nucleo/permisos.c`), que son una tabla que otra CPU podría estar cambiando.
+
+Dos detalles más: las interrupciones se apagan dentro de la llamada, así que el tic no entra en medio en esa CPU; y si la
+llamada anterior se estaba repitiendo o el proceso no corre con normalidad, se usa el camino de siempre.
+
+Ejemplo: el contador de tics de `SIS_TEMPO` cumple las cuatro condiciones; `SIS_ESCREVER` no cumple la primera ni la tercera
+(toca un búfer del programa y puede dormir al proceso), así que sigue bajo el cerrojo.
+
+El siguiente paso, según la decisión D633, es seguir con el mismo criterio: más llamadas rápidas (despertar un futex cuando
+nadie espera, la hora con una lectura coherente), un cerrojo propio para la memoria física (el primer subsistema que sale del
+general, para que los fallos de página no esperen a otra CPU), y después el VFS, la caché de bloques, la red y la GUI. El
+cerrojo general queda para lo que nadie haya sacado todavía.
+
+### 1.18 Ejemplo real: cómo se mide una mejora
+
+Una mejora así no se supone: se mide. El procedimiento de la D633 fue este:
+
+1. Compilar dos veces la misma versión: una con el camino rápido y otra con `-DSIN_RAPIDAS`, que lo quita. Así solo cambia una cosa.
+2. Correr las dos en la misma máquina, una detrás de otra, con un benchmark que hace muchas llamadas (`bench 4 s`: dos millones
+   de `SIS_PID` con algo de cálculo por proceso; `bench 4 y`: ceder la CPU).
+3. Calcular la **ganancia** como 4 × t(1 proceso) / t(4 procesos). Si cuatro procesos escalaran a la perfección, tardarían
+   lo mismo que uno y la ganancia sería 4. El tiempo dice cuánto tarda; la ganancia, cuánto escala.
+4. Comprobar que la prueba distingue: con `-DSIN_RAPIDAS` tiene que fallar (`tests/h629_smp_rapidas.py`).
+
+Con KVM, 4 CPU (decisión D633):
+
+| Versión | 1 proceso | 4 procesos | Ganancia |
+| --- | --- | --- | --- |
+| con el cerrojo (`-DSIN_RAPIDAS`) | 1110 ms | 2700 ms | 1,64x |
+| sin el cerrojo (D633) | 960 ms | 1010 ms | **3,80x** |
+
+Ceder la CPU (`bench 4 y`) pasó de 3770 a 1060 ms con un proceso, y de 2730 a 990 ms con cuatro. Aquí la ganancia no sirve
+(con el cerrojo, un proceso ya era lento), así que se compara el tiempo.
+
+Un portátil real, el HP EliteBook 745 G3 (AMD Carrizo, 4 núcleos), con la D633 (2026-12-08):
+
+| Prueba | 1 proceso | 4 procesos | Ganancia |
+| --- | --- | --- | --- |
+| `bench 4 s` (llamadas y cálculo) | 4150 ms | 5880 ms | **2,82x** |
+| `bench 4 y` (ceder la CPU) | 4880 ms | 5890 ms | **3,31x** |
+| `bench 4 c` (solo cálculo) | - | - | **2,56x** |
+| `bench 4` (copiar memoria) | - | - | **1,05x** |
+
+Lo que enseñan: ceder la CPU cuesta 1,18 veces lo que pedir el PID (4880 frente a 4150 ms), y antes de la D633 costaba 3,4
+veces. Con cálculo puro escala 2,56x, sin llamadas al sistema que medir. La copia de memoria apenas escala (1,05x): los
+núcleos comparten la memoria y el cuello está ahí, no en el cerrojo. Por eso una medida dice qué limita, no solo cuánto
+mejora. La máquina, la versión y el comando deben quedar anotados para poder repetirla.
+
 ## 2. Así lo hace SaguiOS
 
 ![Sincronización: dos hilos que escriben en la misma variable, cerrojo y espera](img/sincronizacion.png)
@@ -277,6 +339,9 @@ algún día el cerrojo en cerrojos por subsistema.
 - **Futex.** `kernel/nucleo/hilos.c` implementa `futex_esperar(&palabra, valor)`: duerme si la palabra aún vale `valor`,
   y `futex_acordar(&palabra, n)` despierta a `n` de los que duermen en ella (decisión D167). Un hilo que duerme se
   registra en un canal común y el propio valor de la palabra decide quién despierta.
+- **Camino rápido sin el cerrojo (D633).** `tratar_interrupcao()` (`kernel/arch/idt.c`) atiende `SIS_TEMPO`, `SIS_PID`,
+  `SIS_HILO_ID` y `SIS_CEDER` (si nadie espera CPU) en `sistema_rapida()` (`kernel/nucleo/sistema.c`), sin tomar el cerrojo y
+  con las condiciones del apartado 1.17. El resto de llamadas sigue bajo el cerrojo. La medida está en el apartado 1.18.
 - **Cerrojo general.** `kernel/nucleo/trava_geral.c` implementa el cerrojo general del kernel (decisión D165): cada CPU
   atiende sus llamadas al sistema, pero solo la CPU que tiene el cerrojo está dentro del núcleo. El kernel se escribió
   para un solo procesador, con las interrupciones apagadas dentro, y el cerrojo general es lo que lo hace seguro con
@@ -310,7 +375,8 @@ algún día el cerrojo en cerrojos por subsistema.
   programa con varios hilos no debe fiarse de él sin protegerlo.
 - **Límite: el cerrojo general limita el paralelismo.** Con varias CPU, las llamadas al sistema de todas pasan por un solo
   cerrojo (decisión D165): mientras una CPU hace un `exec` o dibuja una ventana, las demás esperan para entrar. Es seguro y
-  sencillo; es también el cuello de botella que habría que partir (apartado 1.16).
+  sencillo; es también el cuello de botella que habría que partir (apartado 1.16). La D633 ha empezado a partirlo para
+  cuatro llamadas (apartado 1.17); el resto sigue detrás del cerrojo.
 
 ## 3. Experimento en SaguiOS
 
@@ -346,6 +412,9 @@ programa falla o se queda bloqueado. Describe el orden de llamadas que lo produc
 11. Si el 20 % del tiempo se pasa dentro de un cerrojo general, ¿cuál es la ganancia máxima con 4 CPU?
 12. Un hilo de audio de prioridad alta espera un mutex que tiene un hilo normal, al que otro hilo medio no deja correr.
     ¿Cómo se llama el fenómeno y cómo se corrige?
+13. En el HP de 4 núcleos, `bench 4 c` (solo cálculo) da 2,56x y `bench 4` (copiar memoria) da 1,05x. Con la fórmula del
+    apartado 1.16, ¿qué fracción serializada s parece tener cada una? ¿Indica eso que el cerrojo es el cuello en la copia?
+14. Si `SIS_CEDER` se atendiera sin el cerrojo también cuando otro proceso está listo, ¿qué podría fallar?
 
 ## 5. Soluciones
 
@@ -379,3 +448,9 @@ programa falla o se queda bloqueado. Describe el orden de llamadas que lo produc
 12. Es una **inversión de prioridad**: el hilo medio retrasa indirectamente al de audio. Se corrige con herencia de prioridad
     (el hilo que tiene el mutex hereda la prioridad del que lo espera) o evitando que el hilo de audio espere cerrojos que
     tengan hilos corrientes.
+13. Con 4 CPU, 1 / (s + (1 - s) / 4) = 2,56 da s = 0,19 (cerca del 19 %) para el cálculo. Para la copia, 1 / (s + (1 - s) / 4)
+    = 1,05 da s = 0,94: la fórmula diría que casi todo el tiempo está serializado. No es el cerrojo: la copia apenas entra
+    al núcleo, y lo que limita es el ancho de banda de la memoria que comparten los núcleos. La fórmula mide cuánto escala,
+    no de dónde viene el límite; para eso hay que medir qué hace cada prueba.
+14. Porque el planificador elegiría proceso sin el cerrojo, y dos CPU podrían escoger el mismo, o uno quedaría listo y nadie
+    lo recogería hasta el siguiente tic. Por eso el camino rápido vuelve al normal cuando alguien espera CPU.

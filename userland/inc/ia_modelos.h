@@ -9,7 +9,12 @@
  * La descarga va por HTTPS con el TLS propio (libtls, D062), por trozos con «Range» (así
  * cada respuesta es pequeña y una descarga cortada sigue donde iba: el fichero a medias es
  * NOMBRE.gguf.parte), comprueba el espacio libre antes de empezar y la suma al acabar (si no
- * coincide, se borra lo bajado). Destino de serie: /home/compartido/modelos (D380). */
+ * coincide, se borra lo bajado). Destino de serie: /home/compartido/modelos (D380).
+ *
+ * D616: dos campos más, opcionales, al final de la línea: la licencia del modelo y, si no es libre,
+ * la URL de sus términos. Un modelo con términos no se baja sin aceptarlos: `ia descargar` pide
+ * --acepto-licencia y Configuración > IA enseña el aviso con el enlace y pide pulsar «Descargar»
+ * otra vez. Sus pesos nunca van dentro de SaguiOS (ni a git). */
 #ifndef SAGUI_IA_MODELOS_H
 #define SAGUI_IA_MODELOS_H
 #include "sagui.h"
@@ -29,6 +34,8 @@ typedef struct {
     unsigned ram_mb;              /* memoria recomendada para el equipo */
     char extra[32];               /* id de otro fichero que va con este (el mmproj de un VL) o vacío */
     char nota[160];
+    char licenca[64];             /* D616: «Apache-2.0», «Gemma Terms of Use»... o vacío */
+    char termos[200];             /* D616: URL de los términos que hay que aceptar; vacío = licencia libre */
 } ia_modelo_cat_t;
 
 /* Lee la lista (NULL = IA_CATALOGO, o la de IA_CATALOGO en el entorno). -> cuántos (<0 error) */

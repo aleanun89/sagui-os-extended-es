@@ -74,14 +74,32 @@ aproximadamente el 0,1 % de un procesador de 2 GHz. Por eso se cuida el número 
 | MS-DOS | `int 21h` (modo real) | No hay anillos: cualquier programa toca todo el hardware |
 | SaguiOS | solo `int 0x80` | No hay `sysenter` en el código del núcleo |
 
+### 1.8 Llamadas que no necesitan el núcleo entero
+
+Entrar al núcleo tiene dos costes: el cambio de anillo y, con varias CPU, esperar a que las demás salgan del núcleo.
+Si el núcleo se protege con un único cerrojo general (capítulo 7, apartado 1.5), cada llamada espera su turno aunque no
+toque nada compartido. Una optimización habitual es **responder en la propia puerta** las llamadas que cumplen tres
+condiciones:
+
+- solo leen datos que no cambian mientras se leen (la hora, el número del proceso);
+- no bloquean, no despiertan a otro proceso ni cambian la planificación;
+- no tocan la memoria del programa: el resultado va en un registro.
+
+Una llamada que devuelve los milisegundos desde el arranque cumple las tres. Escribir en una tubería no: modifica la
+tubería, puede dormir al proceso y lee un búfer del programa. El capítulo 7 explica por qué cada condición es necesaria.
+
 ## 2. Así lo hace SaguiOS
 
 - **GDT e IDT propias.** `kernel/arch/gdt.c` define los segmentos de núcleo (anillo 0) y de usuario (anillo 3). Tiene
-  también la **TSS** de cada CPU: el planificador cambia en ella la pila de núcleo de cada proceso (decisiones D157).
+  también la **TSS** de cada CPU: el planificador cambia en ella la pila de núcleo de cada proceso (decisión D157).
 - **IDT.** `kernel/arch/idt.c` tiene la tabla de interrupciones. Todas las entradas llaman a `tratar_interrupcao()`,
   que es el despachador general, y la puerta `0x80` es la de las llamadas.
 - **Excepciones con pantalla de error.** `kernel/arch/excecoes.c` muestra el estado del procesador cuando un programa
   falla de forma grave, en vez de colgar el sistema.
+- **Camino rápido sin el cerrojo (D633).** `tratar_interrupcao()` (`kernel/arch/idt.c`) ofrece la llamada a `sistema_rapida()`
+  (`kernel/nucleo/sistema.c`) antes de tomar el cerrojo general. La atiende ahí solo si es `SIS_TEMPO` (los milisegundos desde
+  el arranque), `SIS_PID`, `SIS_HILO_ID` o `SIS_CEDER` (ceder la CPU, y solo si nadie más espera CPU). Si no, sigue el camino
+  de siempre. Los números están en `kernel/inc/abi.h`.
 - **Llamada `int 0x80`.** La cabecera `kernel/inc/abi.h` dice el contrato: «int 0x80, número en EAX, argumentos en EBX,
   ECX, EDX (...), resultado en EAX». Por ejemplo, `SIS_ESCREVER` vale 12.
 - **Despachador.** `kernel/nucleo/sistema.c` tiene `tratar_sistema` y la función `usuario_ok`, que comprueba que los
@@ -118,8 +136,9 @@ kernel (anillo 0)    IDT, puerta 0x80         kernel/arch/idt.c -> tratar_interr
   cada CPU sin interferir con las demás (`kernel/arch/gdt.c`).
 - **Decisión: los MSR no derriban el núcleo.** La decisión **D092** lee los registros especiales de forma segura: si un
   MSR no existe, el monitor de hardware lo informa en vez de caer.
-- **Límite: sin llamadas rápidas.** Al no haber `sysenter`, cada llamada paga la puerta de interrupción completa. Es un
-  coste aceptable para un sistema educativo, y se puede medir con el experimento de abajo.
+- **Límite: sin `sysenter`.** Cada llamada paga la puerta de interrupción completa. El camino rápido de la D633 quita el
+  cerrojo, no la puerta: `int 0x80` sigue siendo la vía. Es un coste aceptable para un sistema educativo, y se puede medir
+  con el experimento de abajo.
 - **Límite: validación de punteros.** `usuario_ok` comprueba el rango de cada puntero; no comprueba el contenido, que es
   responsabilidad de cada llamada.
 
@@ -150,6 +169,7 @@ argumentos de una de ellas. Dibuja la tabla de registros (EAX, EBX, ECX, EDX) pa
    bytes (como en 64 bits)?
 6. ¿Por qué la puerta `0x80` puede llamarse desde el anillo 3 y las demás puertas de excepción normalmente no? Explica
    qué campo de la entrada lo controla.
+7. ¿Por qué `SIS_TEMPO` puede atenderse en la puerta sin el cerrojo general y `SIS_ESCREVER` no?
 
 ## 5. Soluciones
 
@@ -168,3 +188,6 @@ argumentos de una de ellas. Dibuja la tabla de registros (EAX, EBX, ECX, EDX) pa
    página. La diferencia es pequeña, pero muestra por qué las tablas de 64 bits crecen.
 6. El campo DPL (nivel de privilegio de la entrada) de la puerta: la puerta `0x80` tiene DPL 3, así que un programa de
    anillo 3 puede usar `int 0x80`. Las excepciones tienen DPL 0: un programa no puede lanzarlas a voluntad.
+7. `SIS_TEMPO` solo lee un contador que cambia a cada tic y devuelve un número: no toca la memoria del programa, no espera
+   y no cambia nada compartido. `SIS_ESCREVER` modifica el fichero o la tubería (estado compartido), puede dejar dormido al
+   proceso y lee un búfer de su memoria. Por eso necesita el cerrojo general y el camino normal.

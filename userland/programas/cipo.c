@@ -2292,7 +2292,7 @@ static void correr_scripts(void)
     /* o DOM da pagina: o script ve a arvore dos elementos (D160) */
     dom_construir();
     if (dom_texto_tam > 0) qjs_definir_dom(js, dom_texto, dom_texto_tam);
-    int i = 0, quantos = 0;
+    int i = 0, quantos = 0, quantos_ext = 0;
     while (i < doc_tam) {
         if (i + 7 <= doc_tam && doc[i] == '<' && igual_sem_caixa_e_tilde(doc + i + 1, "script", 6)) {
             int j = i + 7;
@@ -2303,6 +2303,34 @@ static void correr_scripts(void)
                    !(doc[k] == '<' && doc[k + 1] == '/' && igual_sem_caixa_e_tilde(doc + k + 2, "script", 6))) k++;
             int fim = (k + 8 <= doc_tam) ? k : doc_tam;
             int n = fim - (j + 1);
+            /* <script src>: lo bajaron los hilos en paralelo (cipo_rede.h) y aquí corre en el orden del documento (D635) */
+            char src[URL_MAX];
+            if (atributo_valor(doc + i + 7, j - i - 7, "src", src, sizeof src) && src[0]) {
+                char tp[48];
+                bool js_ok = !(atributo_valor(doc + i + 7, j - i - 7, "type", tp, sizeof tp) && tp[0] && !contem_sem_caixa(tp, "javascript") && !contem_sem_caixa(tp, "ecmascript"));
+                if (js_ok && quantos_ext < 24) {
+                    for (char *q = src; *q; q++) if (q[0] == '&' && igual_sem_caixa(q + 1, "amp;", 4)) memmove(q + 1, q + 5, tam_texto(q + 5) + 1);
+                    char abs[URL_MAX];
+                    unsigned tam = 0;
+                    motor_juntar_url(url_atual, src, abs, sizeof abs);
+                    uint8_t *d = motor_baixar(abs, &tam);
+                    quantos_ext++;
+                    if (d && tam > 0) {
+                        char *cod = aloca((size_t)tam + 1);
+                        if (cod) {
+                            memcpy(cod, d, tam);
+                            cod[tam] = 0;
+                            quantos++;
+                            if (qjs_executar(js, cod, (int)tam, abs) != 0) registrar("cipo: js: el script externo %s dio error\n", abs);
+                            else registrar("cipo: js: script externo %s (%u bytes)\n", abs, tam);
+                            libera(cod);
+                        }
+                    } else registrar("cipo: js: script externo %s no se pudo bajar\n", abs);
+                    libera(d);
+                }
+                i = (k + 8 <= doc_tam) ? k + 8 : doc_tam;
+                continue;
+            }
             char *codigo = aloca((size_t)n * 2 + 2);
             if (codigo) {
                 int m = latin1_para_utf8(doc + j + 1, n, codigo, n * 2 + 2);

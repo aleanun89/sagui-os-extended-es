@@ -20,6 +20,7 @@
 #include "caminho.h"
 #include "paginacao.h"
 #include "processo.h"
+#include "trava.h"
 #include "abi.h"
 #include "vfs.h"
 #include "video.h"
@@ -603,6 +604,86 @@ static void teste_troca(void)
     confere(memfisica_livres() + memfisica_livres_alta() + 1 >= livres0, "destruir devolve toda a memória");
 }
 
+/* D614 (h611 travas): tareas del kernel (con las interrupciones puestas, como el Wi-Fi, la del
+ * vaciado de la caché o la del USB: el tic puede quitarles la CPU en cualquier punto) toman y
+ * sueltan sin parar un mismo cerrojo (primero dos, luego tres), compitiendo como la sesión, la tarea Wi-Fi y la caché al
+ * arrancar el escritorio del HP 745 G3. Dentro, cada una comprueba que está sola. Si el tic se las
+ * lleva entre «está libre» y «es mío» (o entre «queda reservado» y la cuenta de los que esperan),
+ * otra lo toma también: dos dueños, y al soltarlo el primero («no es mío») queda tomado para
+ * siempre y todo lo que lo use se para. */
+static trava_t trava_prova;
+static volatile int prova_dentro, prova_violacoes, prova_vivas;
+static volatile uint32_t prova_voltas;
+
+static void tarefa_trava(void *arg)
+{
+    (void)arg;
+    uint32_t fim = relogio_tiques() + 3 * TIQUES_POR_SEGUNDO;
+    uint32_t semente = (uint32_t)processo_atual()->pid * 2654435761u;
+    while ((int32_t)(relogio_tiques() - fim) < 0) {
+        trava_pegar(&trava_prova);
+        if (prova_dentro++ != 0) prova_violacoes++;
+        semente = semente * 1103515245u + 12345u;
+        for (volatile uint32_t k = (semente >> 16) & 1023; k; k--) ;   /* un poco de trabajo dentro */
+        prova_dentro--;
+        trava_soltar(&trava_prova);
+        prova_voltas++;
+        semente = semente * 1103515245u + 12345u;
+        for (volatile uint32_t k = (semente >> 16) & 255; k; k--) ;    /* y un poco fuera */
+    }
+    prova_vivas--;
+}
+
+static void teste_travas(void)
+{
+    /* Dos y luego tres: con dos, quien llega a un cerrojo reservado y es expulsado mientras cuenta a los que
+     * esperan ve, al volver, que ya no espera nadie (el otro lo tomó) y lo tomaba también. */
+    for (int ronda = 2; ronda <= 3; ronda++) {
+        prova_vivas = ronda;
+        for (int i = 0; i < ronda; i++) tarefa_kernel("trava-prova", tarefa_trava, NULL);
+        uint32_t limite_r = relogio_tiques() + 30 * TIQUES_POR_SEGUNDO;
+        while (prova_vivas > 0 && (int32_t)(relogio_tiques() - limite_r) < 0)
+            cpu_espera();
+        if (prova_vivas) break;
+    }
+    klog("[TESTE] travas: %u vueltas, %d veces dos dentro, cerrojo al final: profundidad %d (pid %d)\n",
+         prova_voltas, prova_violacoes, trava_prova.profundidade, trava_prova.pid_dono);
+    confere(prova_vivas == 0, "las tareas terminan (nadie se queda esperando el cerrojo)");
+    confere(prova_violacoes == 0, "nunca hay dos dentro del cerrojo");
+    confere(trava_prova.profundidade == 0, "el cerrojo queda libre al final");
+    confere(prova_voltas > 1000, "las tareas avanzan");
+}
+
+/* D614 (h611 travas): el vigía de trava.c. Una tarea toma un cerrojo y se duerme sin plazo (como un dueño al que
+ * nadie despierta); otra lo espera. A los 30 s el vigía tiene que dejar en el registro el estado de los dos. */
+static trava_t trava_presa;
+static const char canal_presa = 0;
+
+static void tarefa_presa(void *arg)
+{
+    (void)arg;
+    trava_pegar(&trava_presa);
+    int_desliga();
+    bloquear(&canal_presa);   /* nadie llama nunca a acordar(&canal_presa) */
+    ceder();
+}
+
+static void tarefa_esperar_presa(void *arg)
+{
+    (void)arg;
+    trava_pegar(&trava_presa);
+}
+
+static void teste_vigia_travas(void)
+{
+    tarefa_kernel("trava-presa", tarefa_presa, NULL);
+    relogio_dormir_ms(100);
+    tarefa_kernel("trava-espera", tarefa_esperar_presa, NULL);
+    klog("[TESTE] vigia: cerrojo %p tomado por una tarea dormida; se espera al vigia (30 s)\n", (void *)&trava_presa);
+    relogio_dormir_ms(36000);
+    confere(trava_presa.profundidade == 1, "el cerrojo sigue tomado");
+}
+
 static const autoteste_t testes[] = {
     { "divisao", teste_divisao },
     { "relogio", teste_relogio },
@@ -619,6 +700,8 @@ static const autoteste_t testes[] = {
     { "usb_setores", teste_usb_setores },
     { "smp", teste_smp },
     { "troca", teste_troca },
+    { "travas", teste_travas },   /* D614 (h611) */
+    { "vigia_travas", teste_vigia_travas },   /* D614 (h611) */
 };
 
 void autoteste_executar(const char *nome)

@@ -65,6 +65,17 @@ int blocos_descartar(const char *nome, uint32_t lba, uint32_t n)
     return chamar_blocos(DBLOCO_DESCARTAR, nome, lba, n, 0);
 }
 
+/* D621: TRIM del espacio libre de un sistema de archivos montado (el kernel decide qué está libre). */
+int blocos_trim_fs(const char *ponto, unsigned min_kb, unsigned *tramos, unsigned *kb)
+{
+    trim_fs_t t;
+    t.min_kb = min_kb; t.tramos = 0; t.kb = 0; t.reservado = 0;
+    int r = chamar_blocos(DBLOCO_TRIM_FS, ponto, (unsigned)&t, 0, 0);
+    if (tramos) *tramos = t.tramos;
+    if (kb) *kb = t.kb;
+    return r;
+}
+
 int blocos_zerar(const char *nome, uint32_t lba, uint32_t n)
 {
     static uint8_t *zeros;   /* D378: 128 KB del malloc la primera vez, no de la BSS */

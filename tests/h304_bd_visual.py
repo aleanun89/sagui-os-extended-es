@@ -46,7 +46,7 @@ def janela(m, titulo, desde=0, tempo=60):
 def limpio(t):
     """El serial sin las líneas de órdenes del shell, que se cuelan en medio de lo que escribe un programa
     en segundo plano."""
-    return re.sub(r"(?:(?:root|sagui)@saguios|sagui):/[#$] \x1b?\[K\r?\n?", "", t)
+    return re.sub(r"(?:(?:root|sagui)@saguios|sagui):/[#$] \x1b?\[[JK]\r?\n?", "", t)
 
 
 def esperar(m, texto, desde=0, tempo=60):
@@ -72,6 +72,18 @@ def sonda(m, w):
     esperar(m, "sonda: fin", marca, 20)
     s = limpio(m.serial()[marca:])
     s = s[s.rfind("vps-sonda: inicio"):]
+    # El terminal parte a veces una línea de la sonda con un salto de línea (el texto de un proceso en segundo plano
+    # empieza en línea nueva, tv_escrever): «sonda: boton|Estr\nuctura|410|64». Se vuelve a unir.
+    barras = {"arbol": 4, "nodo": 4, "boton": 3, "rejilla": 2, "caja": 3}   # separadores «|» de una línea completa
+    unidas = []
+    for linea in s.splitlines():
+        previa = unidas[-1].rstrip("\r") if unidas else ""
+        clave = previa[len("sonda: "):].split("|")[0] if previa.startswith("sonda: ") else ""
+        if clave in barras and previa.count("|") < barras[clave] and not linea.startswith(("sonda: ", "vps-sonda")):
+            unidas[-1] = previa + linea
+        else:
+            unidas.append(linea)
+    s = "\n".join(unidas)
     r = {}
     rej = None
     for linea in s.splitlines():

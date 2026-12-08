@@ -30,7 +30,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from qemu import Maquina, verificar, RAIZ, SAIDA  # noqa: E402
+from qemu import Maquina, verificar, imagem_de_teste, opcoes_apps, RAIZ, SAIDA  # noqa: E402
 import h68_python_tk as tk68  # noqa: E402  (la sonda y los ayudantes de ventanas)
 
 # ---------------------------------------------------------------- servidor falso
@@ -95,7 +95,8 @@ def servidor():
 def parte_a(puerto):
     url = f"--url http://10.0.2.2:{puerto}/"
     cr = f"chip8-roms %s {url}"
-    with Maquina("h94a", "ide", extras=["-nic", "user,model=e1000"]) as m:
+    with Maquina("h94a", "ide", imagem=imagem_de_teste("", ["--vesa"], clasica=True),
+                 extras=["-nic", "user,model=e1000"]) as m:   # D379: sin /home (ramdisk de siempre), con escritorio
         m.esperar_serial("sagui:/$", 120)
         time.sleep(1)
         out = m.comando("chip8-roms")
@@ -185,7 +186,7 @@ def construir_imagen():
     subprocess.run(["python3", os.path.join(RAIZ, "tools", "mkimagem.py"),
                     "--mbr", os.path.join(b, "boot", "mbr.bin"), "--estagio2", os.path.join(b, "boot", "estagio2.bin"),
                     "--kernel", os.path.join(b, "kernel.bin"), "--kernel-elf", os.path.join(b, "kernel.elf"),
-                    "--ramdisk", sgfs, "--saida", img, "--vesa", "--dados-mb", "32"],
+                    "--ramdisk", sgfs, "--saida", img, "--vesa", "--dados-mb", "32"] + opcoes_apps(),   # D324: python y chip8-roms-gui viven en /apps
                    check=True, stdout=subprocess.DEVNULL)
     return img
 

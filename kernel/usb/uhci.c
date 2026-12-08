@@ -34,6 +34,9 @@
 #include "processo.h"
 #include "texto.h"
 #include "trava.h"
+#include "giro.h"
+
+static giro_t giro_uhci;   /* D614 (giro.h) */
 
 /* Registros (desplazamiento desde la base de E/S) */
 #define R_CMD    0x00
@@ -301,7 +304,7 @@ static int rodar(uhci_t *c, utd_t *t, int ini, int fim, uint32_t ms, int *curto)
             for (int i = ini; i <= fim; i++) if (t[i].ctrl & TD_ATIVO) { c->ultimo_td = t[i].ctrl; break; }   /* NAK sin fin */
             break;
         }
-        if (ehci_pode_dormir()) ceder();
+        if (ehci_pode_dormir()) giro_ceder(&giro_uhci, &giro_uhci);   /* D614: duerme si el tic se atrasa */
     }
     if (r || *curto >= 0) {
         q->elem = L_TERMINA;                             /* parar la cola y esperar a que el controlador la suelte */

@@ -57,6 +57,7 @@
 #include "servicos.h"
 #include "sshd_logica.h"
 #include "ssh_transporte.h"   /* D317: paquetes, H y claves, comunes con el cliente ssh */
+#include "ssh_tunel.h"         /* D603: lo común de los túneles con el cliente */
 #include "debug_app_logica.h" /* D362: la sesión temporal de DEBUG-APP */
 
 #define VERSAO_SSH     "SSH-2.0-SaguiOS_sshd_1.0"
@@ -69,7 +70,6 @@
 #define MAX_SESSOES    4                 /* canales «session» por conexión */
 #define MAX_TUNEIS     8                 /* canales «direct-tcpip» (ssh -L) por conexión */
 #define JANELA_TUNEL   (64u * 1024u)     /* ventana (y memoria) de cada túnel en el sentido cliente -> destino */
-#define TX_KERNEL      16384u            /* TX_TAM del kernel (tcp.c): lo que cabe en la cola de envío de un socket */
 #define CONECTAR_MS    3000u             /* plazo para conectar con el destino de un túnel */
 #define SEM_CANAL_MS   60000u            /* sesión sin ningún canal: se corta... */
 #define SEM_CANAL_TUNEL_MS (30u * 60000u)   /* ...o media hora si se pueden abrir túneles (ssh -N -L espera a que alguien conecte) */
@@ -1187,6 +1187,7 @@ static bool canal_lancar(canal_t *c, const char *comando)
     if (c->pty) {
         fechar(tv[1]);
         c->fd_tv = tv[0];
+        tv_tamanho(TV_TAM_FIJAR, tv[0], c->lins, c->cols);   /* D627 */
         c->err_fim = true;
     } else {
         fechar(pout[1]);
@@ -1376,16 +1377,7 @@ static unsigned tunel_abrir(canal_t *c, ssh_leitor_t *l, const char **motivo)
  * queda libre en la cola de envío de su socket (INFO_SOCKETS, D079). */
 static unsigned tunel_livre(const canal_t *c)
 {
-    static info_socket_t v[48];
-    int n = info_sistema(INFO_SOCKETS, v, 48);
-    int eu = meu_pid();
-    for (int i = 0; i < n; i++) {
-        const info_conexao_t *k = &v[i].c;
-        if (k->tipo != SOCK_TCP || k->pid != eu || k->porta_local != c->t_porta_local || k->porta_remota != c->t_porta ||
-            k->ip_remoto != c->t_ip) continue;
-        return k->na_fila_tx < TX_KERNEL ? TX_KERNEL - k->na_fila_tx : 0;
-    }
-    return 512;   /* no aparece (no debería): poco a poco, con el plazo del socket */
+    return ssh_sk_livre(c->t_ip, c->t_porta, c->t_porta_local);   /* ssh_tunel.h (compartido con el cliente, D603) */
 }
 
 /* Lo que mandó el cliente y aún espera, al destino. true = hizo algo. */
@@ -1483,9 +1475,12 @@ static void canal_pedido(canal_t *c, ssh_leitor_t *l)
             ok = true;
         }
     } else if (compara_texto(tipo, "window-change") == 0) {
-        /* la PTY de SaguiOS no tiene tamaño: se anota y nada más */
+        /* D627: la PTY guarda el tamaño (TIOCGWINSZ) y el kernel avisa con SIGWINCH al primer plano */
         uint32_t cols = sl_u32(l), lins = sl_u32(l);
-        if (!l->erro && cols < 1000 && lins < 1000) { c->cols = (int)cols; c->lins = (int)lins; ok = true; }
+        if (!l->erro && cols < 1000 && lins < 1000) {
+            c->cols = (int)cols; c->lins = (int)lins; ok = true;
+            if (c->pty && c->fd_tv >= 0 && cols > 0 && lins > 0) tv_tamanho(TV_TAM_FIJAR, c->fd_tv, (int)lins, (int)cols);
+        }
     } else if (compara_texto(tipo, "shell") == 0 && c->tipo == C_NOVO) {
         ok = canal_lancar(c, NULL);
         anotar("canal %d: shell%s%s", id, c->pty ? " con terminal" : " sin terminal", ok ? "" : " (falló)");

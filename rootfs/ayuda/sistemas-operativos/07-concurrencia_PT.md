@@ -260,6 +260,69 @@ CPUs é no máximo 1 / (*s* + (1 - *s*) / *n*). Com *s* = 0,1 e 4 CPUs: 1 / (0,1
 (mais com cálculo puro, menos com muitas chamadas ao sistema): abaixo das 4 vezes ideais porque a trava, e a passagem da sua linha de
 cache de uma CPU para outra, põem um teto. É o argumento para dividir algum dia a trava em travas por subsistema.
 
+### 1.17 Como se começa a partir uma trava geral
+
+A trava geral protege o núcleo inteiro de uma vez, então **qualquer** chamada espera as outras mesmo quando não compartilha
+nada com elas. Partir a trava não é reparti-la de uma vez, mas **tirar primeiro o que não precisa dela** e medir cada passo.
+Uma chamada pode sair da trava se cumprir quatro condições, e cada uma é necessária:
+
+- **Não tocar na memória do programa.** Copiar de ou para a memória de um processo pode falhar, e outra CPU pode estar mudando
+  essa mesma memória. O resultado vai num registrador, não num buffer do programa.
+- **Ler só o que não muda pela metade.** Dados do próprio processo (que só mudam enquanto ele roda) ou uma palavra que outra
+  CPU escreve de uma vez, como o contador de tiques. Se lesse uma estrutura que outra CPU está atualizando, veria um estado
+  pela metade.
+- **Não bloquear, não acordar ninguém e não escalonar.** Essas ações mudam as filas do escalonador e as listas de espera,
+  justamente o que a trava protege.
+- **Não depender de tabelas compartilhadas.** Se a chamada é permitida a qualquer usuário, não é preciso consultar as
+  permissões (`kernel/nucleo/permisos.c`), uma tabela que outra CPU poderia estar mudando.
+
+Dois detalhes a mais: as interrupções ficam desligadas dentro da chamada, então o tique não entra no meio dela nessa CPU; e
+se a chamada anterior estava sendo repetida ou o processo não roda normalmente, segue-se o caminho de sempre.
+
+Exemplo: o contador de tiques por trás de `SIS_TEMPO` cumpre as quatro condições; `SIS_ESCREVER` não cumpre a primeira nem a
+terceira (toca um buffer do programa e pode pôr o processo para dormir), então fica sob a trava.
+
+O passo seguinte, segundo a decisão D633, é manter o mesmo critério: mais chamadas rápidas (acordar um futex quando ninguém
+espera, a hora com uma leitura coerente), uma trava própria para a memória física (o primeiro subsistema a sair da trava
+geral, para que as falhas de página não esperem outra CPU), e depois o VFS, o cache de blocos, a rede e a GUI. A trava geral
+fica para o que ninguém ainda tiver tirado.
+
+### 1.18 Exemplo real: como se mede uma melhoria
+
+Uma melhoria assim não se supõe: mede-se. O procedimento da decisão D633 foi este:
+
+1. Compilar duas vezes a mesma versão: uma com o caminho rápido e outra com `-DSIN_RAPIDAS`, que o tira. Assim só muda uma
+   coisa.
+2. Rodar as duas na mesma máquina, uma depois da outra, com um benchmark que faz muitas chamadas (`bench 4 s`: dois milhões
+   de chamadas `SIS_PID` com algum cálculo por processo; `bench 4 y`: ceder a CPU).
+3. Calcular o **ganho** como 4 × t(1 processo) / t(4 processos). Se quatro processos escalassem perfeitamente, levariam o
+   mesmo tempo que um, e o ganho seria 4. O tempo diz quanto demora; o ganho diz quanto escala.
+4. Conferir que o teste distingue: com `-DSIN_RAPIDAS` tem que falhar (`tests/h629_smp_rapidas.py`).
+
+Com KVM, 4 CPUs (decisão D633):
+
+| Versão | 1 processo | 4 processos | Ganho |
+| --- | --- | --- | --- |
+| com a trava (`-DSIN_RAPIDAS`) | 1110 ms | 2700 ms | 1,64x |
+| sem a trava (D633) | 960 ms | 1010 ms | **3,80x** |
+
+Ceder a CPU (`bench 4 y`) passou de 3770 para 1060 ms com um processo, e de 2730 para 990 ms com quatro. Aqui o ganho não
+serve (com a trava, um processo já era lento), então compara-se o tempo.
+
+Um portátil real, o HP EliteBook 745 G3 (AMD Carrizo, 4 núcleos), com a D633 (2026-12-08):
+
+| Prova | 1 processo | 4 processos | Ganho |
+| --- | --- | --- | --- |
+| `bench 4 s` (chamadas e cálculo) | 4150 ms | 5880 ms | **2,82x** |
+| `bench 4 y` (ceder a CPU) | 4880 ms | 5890 ms | **3,31x** |
+| `bench 4 c` (só cálculo) | - | - | **2,56x** |
+| `bench 4` (copiar memória) | - | - | **1,05x** |
+
+O que mostram: ceder a CPU custa 1,18 vez o que pedir o PID (4880 contra 4150 ms), e antes da D633 custava 3,4 vezes. Com
+cálculo puro escala 2,56x, sem chamadas ao sistema para medir. Copiar memória quase não escala (1,05x): os núcleos
+compartilham a memória e o gargalo está aí, não na trava. Por isso uma medida diz o que limita um programa, não só quanto
+melhora. A máquina, a versão e o comando devem ficar anotados para que a medida possa ser repetida.
+
 ## 2. Como o SaguiOS faz
 
 ![Sincronização: duas threads escrevendo a mesma variável, uma trava e a espera](img/sincronizacion.png)
@@ -268,6 +331,9 @@ cache de uma CPU para outra, põem um teto. É o argumento para dividir algum di
   SMP e do multithreading (atômicas, travas, dados por CPU, mutex e semáforo) está na decisão D150.
 - **Futex.** `kernel/nucleo/hilos.c` implementa `futex_esperar(&palavra, valor)`: dorme se a palavra ainda vale `valor`, e `futex_acordar(&palavra, n)`
   acorda `n` dos que dormem nela (decisão D167). Uma thread que dorme se registra num canal comum e o próprio valor da palavra decide quem acorda.
+- **Caminho rápido sem a trava (D633).** `tratar_interrupcao()` (`kernel/arch/idt.c`) atende `SIS_TEMPO`, `SIS_PID`,
+  `SIS_HILO_ID` e `SIS_CEDER` (se ninguém espera CPU) em `sistema_rapida()` (`kernel/nucleo/sistema.c`), sem pegar a trava e
+  dentro das condições da seção 1.17. O resto das chamadas continua sob a trava. A medida está na seção 1.18.
 - **Trava geral.** `kernel/nucleo/trava_geral.c` implementa a trava geral do núcleo (decisão D165): cada CPU atende as suas chamadas ao sistema, mas
   só a CPU que tem a trava está dentro do núcleo. O núcleo foi escrito para um único processador, com as interrupções desligadas lá dentro, e a trava
   geral é o que o torna seguro com várias CPUs.
@@ -296,6 +362,7 @@ cache de uma CPU para outra, põem um teto. É o argumento para dividir algum di
 - **Limite: a trava geral limita o paralelismo.** Com várias CPUs, as chamadas ao sistema de todas passam por uma única trava
   (decisão D165): enquanto uma CPU faz um `exec` ou desenha uma janela, as demais esperam para entrar. É seguro e simples; é também o
   gargalo que teria de ser dividido (seção 1.16).
+  A D633 começou a quebrá-la para quatro chamadas (seção 1.17); o resto continua atrás dela.
 
 ## 3. Experimento no SaguiOS
 
@@ -323,6 +390,9 @@ cache de uma CPU para outra, põem um teto. É o argumento para dividir algum di
 11. Se 20 % do tempo é passado dentro de uma trava geral, qual é o ganho máximo com 4 CPUs?
 12. Uma thread de áudio de prioridade alta espera um mutex que tem uma thread comum, à qual outra thread média não deixa rodar. Como se
     chama o fenômeno e como se corrige?
+13. No HP de 4 núcleos, `bench 4 c` (só cálculo) dá 2,56x e `bench 4` (copiar memória) dá 1,05x. Com a fórmula da seção 1.16,
+    qual fração serializada s parece ter cada uma? Isso indica que a trava é o gargalo na cópia?
+14. Se `SIS_CEDER` fosse atendida sem a trava também quando outro processo está pronto, o que poderia falhar?
 
 ## 5. Respostas
 
@@ -343,3 +413,9 @@ cache de uma CPU para outra, põem um teto. É o argumento para dividir algum di
 11. 1 / (0,2 + 0,8 / 4) = 1 / 0,4 = **2,5**.
 12. É uma **inversão de prioridade**: a thread média atrasa indiretamente a de áudio. Corrige-se com herança de prioridade (a thread
     que tem o mutex herda a prioridade da que o espera) ou evitando que a thread de áudio espere travas que threads comuns tenham.
+13. Com 4 CPUs, 1 / (s + (1 - s) / 4) = 2,56 dá s = 0,19 (cerca de 19 %) para o cálculo. Para a cópia, 1 / (s + (1 - s) / 4)
+    = 1,05 dá s = 0,94: a fórmula diria que quase todo o tempo está serializado. Não é a trava: a cópia quase não entra no
+    núcleo, e o que limita é a largura de banda da memória que os núcleos compartilham. A fórmula mede quanto escala, não de
+    onde vem o limite; para isso é preciso medir o que faz cada teste.
+14. Porque o escalonador escolheria um processo sem a trava, e duas CPUs poderiam escolher o mesmo, ou um ficaria pronto e
+    ninguém o pegaria até o próximo tique. Por isso o caminho rápido volta ao normal quando alguém espera CPU.

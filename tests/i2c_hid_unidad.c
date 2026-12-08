@@ -628,6 +628,15 @@ static void prova_informes(void)
     quadro(dd, 2, 2, 1, &q);
     CHECA(q.botoes == PNL_DIR, "clic con dos dedos = derecho");
     quadro(dd, 2, 2, 0, &q);
+    /* D624: el índice descansa arriba y el pulgar pulsa abajo a la izquierda: izquierdo (no «dos dedos») */
+    dedo_t pg[2] = { { 1, 1, 0, 1800, 600 }, { 1, 1, 1, 600, 1800 } };
+    quadro(pg, 2, 2, 1, &q);
+    CHECA(q.botoes == PNL_ESQ, "pulgar abajo a la izquierda con el índice apoyado = izquierdo (%u)", q.botoes);
+    quadro(pg, 2, 2, 0, &q);
+    pg[1].x = 2800;
+    quadro(pg, 2, 2, 1, &q);
+    CHECA(q.botoes == PNL_DIR, "pulgar abajo a la derecha con el índice apoyado = derecho (%u)", q.botoes);
+    quadro(pg, 2, 2, 0, &q);
     /* informe con contactos absurdos */
     uint8_t b[20];
     int n = informe_ptp(b, dd, 2, 0, 200, 0);

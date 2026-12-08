@@ -1,5 +1,5 @@
-<!-- categoria: Conoce SaguiOS/Sistemas operativos; orden: 92; titulo: Appendix: x86 assembler -->
-# Appendix: x86 assembler in SaguiOS
+<!-- categoria: Conoce SaguiOS/Sistemas operativos; orden: 92; titulo: Appendix, x86 assembler -->
+# Appendix, x86 assembler in SaguiOS
 
 Assembly is the language closest to the machine: each instruction is an operation the processor executes
 directly. This appendix explains what is needed to understand how SaguiOS boots, how it moves from one processor
@@ -26,8 +26,8 @@ language cannot express:
 | **Boot** | When powered on, the CPU is in real mode and there is no stack or C | `boot/mbr.asm`, `boot/estagio2.asm` |
 | **Mode change** | Processor tables (GDT) must be loaded and control registers (CR0) written | `boot/estagio2.asm:294-300` |
 | **Interrupts** | The processor pushes a specific frame and the code must return with `iret` | `kernel/arch/vetores.asm` |
-| **Context switch** | Switching stacks and page tables between processes | `kernel/arch/vetores.asm:51-53`, `kernel/mem/paginacao.c:490-492` |
-| **Privileged instructions** | Only the kernel may use `cli`, `lgdt` or write CR3 | `kernel/inc/cpu.h:81-82`, `kernel/arch/anel3_testes.asm:46` |
+| **Context switch** | Switching stacks and page tables between processes | `kernel/arch/vetores.asm:51-53`, `kernel/mem/paginacao.c:497-499` |
+| **Privileged instructions** | Only the kernel may use `cli`, `lgdt` or write CR3 | `kernel/inc/cpu.h:83-84`, `kernel/arch/anel3_testes.asm:46` |
 
 ### Privilege rings
 
@@ -245,9 +245,9 @@ interrupt has a fixed format that the C code knows (see the next section).
 The **interrupt descriptor table** (IDT) has 256 entries, one per vector. Each entry gives the address of the handler,
 the code selector and the **DPL**, which decides whether a ring 3 program may call it with `int n`:
 
-- `kernel/arch/idt.c:70` sets all the entries with `0x8E`: a 32-bit interrupt gate, DPL 0. A user program that runs
+- `kernel/arch/idt.c:72` sets all the entries with `0x8E`: a 32-bit interrupt gate, DPL 0. A user program that runs
   `int 0x20`, for example, receives #GP.
-- `kernel/arch/idt.c:72` sets the system call, `VETOR_SISTEMA` (`kernel/inc/cpu.h:27`, value `0x80`), with `0xEE`:
+- `kernel/arch/idt.c:74` sets the system call, `VETOR_SISTEMA` (`kernel/inc/cpu.h:27`, value `0x80`), with `0xEE`:
   DPL 3, so that ring 3 can use it.
 
 When the processor receives an interrupt, it pushes the frame that the entry code must respect, and if there was a
@@ -258,7 +258,7 @@ makes the frame always the same size:
 - `kernel/arch/vetores.asm:27-36` is a `%rep` loop of 256 iterations that pushes a 0 if the processor did not push an
   error code (the `%if` condition, lines 30-32), pushes the vector number and jumps to the common stub.
 - `entrada_comum` (lines 38-59) saves all the registers with `pushad`, loads the kernel segments and calls
-  `tratar_interrupcao` (`kernel/arch/idt.c:297`).
+  `tratar_interrupcao` (`kernel/arch/idt.c:334`).
 - `retomar_quadro` (lines 63-70) restores the registers and ends with `iretd`, which pops EIP, CS and EFLAGS, and if
   the frame belongs to another ring, also ESP and SS.
 
@@ -280,7 +280,7 @@ bit.
 
 ### Ring 3: how a program starts
 
-`processo_preparar_usuario` (`kernel/nucleo/processos.c:714-728`) prepares the frame of a new program as if it came
+`processo_preparar_usuario` (`kernel/nucleo/processos.c:741-756`) prepares the frame of a new program as if it came
 from a ring 3 interrupt. It sets the user selectors (`SEL_UCODIGO` 0x1B and `SEL_UDADOS` 0x23,
 `kernel/inc/cpu.h:11-12`), the program's stack and the entry point. EFLAGS is `0x202`: IF set and IOPL 0, so the program
 cannot use `cli`, `sti` or the I/O ports. Then `retomar_quadro` runs the `iretd` and the CPU goes to ring 3 without
@@ -291,7 +291,7 @@ any special "lower the privilege" instruction.
 Paging gives each process its own address space. The CPU controls it with three registers:
 
 - **CR3** points to the directory table (the page tables). Changing CR3 changes the address space. This is what
-  `espaco_ativar` does (`kernel/mem/paginacao.c:490-492`): `mov %0, %%cr3`.
+  `espaco_ativar` does (`kernel/mem/paginacao.c:497-499`): `mov %0, %%cr3`.
 - **CR0.PG** (bit 31) turns paging on. The SaguiOS loader turns it on in the secondary processors
   (`kernel/arch/ap_trampolim.asm:145`, `mov cr0, eax`, with the table already in CR3 from line 136).
 - **CR4** enables extensions: PSE (4 MB pages, used by the kernel map), PAE (64-bit entries) and PGE (global pages).
@@ -370,8 +370,8 @@ reads the given port and leaves the value in `v`. `porta_escreve8` (lines 7-9) d
 | `cpuid` | Queries the CPU's capabilities (leaf in EAX) | `kernel/arch/msr.c:105-107`, `kernel/dispositivos/sensores.c:74`, `userland/programas/simd.c:26` |
 | `rdtsc` | Reads the cycle counter (TSC) into EDX:EAX | `kernel/dispositivos/ahci.c:167`, `kernel/dispositivos/sensores.c:80` |
 | `in` / `out` | Read and write an I/O port | `kernel/inc/portas.h:7-15` (`outb`, `inb`) |
-| `cli` / `sti` | Disable and enable interrupts | `kernel/inc/cpu.h:81-82` (`int_liga`, `int_desliga`) |
-| `cli; hlt` | Halt the CPU for good | `kernel/arch/excecoes.c:34` (after a fatal fault) |
+| `cli` / `sti` | Disable and enable interrupts | `kernel/inc/cpu.h:83-84` (`int_liga`, `int_desliga`) |
+| `cli; hlt` | Halt the CPU for good | `kernel/arch/excecoes.c:38` (after a fatal fault) |
 | `sti; nop; nop; cli` | Let an interrupt in through a specific window | `kernel/dispositivos/ata.c:594` |
 | `rep insw` | Read a block of words from a port | `kernel/dispositivos/ata.c:317` |
 | `wbinvd` | Write back and flush the CPU cache | `kernel/dispositivos/acel_radeon.c:825` |
@@ -405,7 +405,7 @@ in bit 23 of EDX of leaf 1 (`R_MMX`, line 19), FXSR in bit 24 (`R_FXSR`, line 20
 ### Where SaguiOS uses SIMD
 
 - **Large copies and fills in the graphical interface**: `kernel/lib/sse2.c` (a 16-byte copy per instruction; the
-  header comment explains why the destination is aligned). The accelerator example is `kernel/dispositivos/gpu3d_r600.c:1193`,
+  header comment explains why the destination is aligned). The accelerator example is `kernel/dispositivos/gpu3d_r600.c:1200`,
   which reads the card's window 16 bytes at a time: that window is uncached memory
   (`kernel/dispositivos/gpu3d_evergreen.c:775`) and each read is slow. The function `sse2_copiar` is declared in
   `kernel/inc/sse2.h:13`.
@@ -413,9 +413,9 @@ in bit 23 of EDX of leaf 1 (`R_MMX`, line 19), FXSR in bit 24 (`R_FXSR`, line 20
   save them on every process change because that would be expensive. Instead, the switch is **lazy**
   (`kernel/arch/fpu.c:9-20`): the scheduler sets CR0.TS and the first floating-point instruction of the new process
   raises exception 7 (#NM); the handler saves the state of the previous owner and loads the new one.
-- **Enabling SSE**: `kernel/arch/fpu.c:295` sets CR4.OSFXSR, without which the processor raises #UD on any SSE
-  instruction, and `fpu.c:296` adds CR4.OSXMMEXCPT (SSE errors go to exception 19). The state is saved with `fxsave`
-  (`kernel/arch/fpu.c:107`), or with `xsave` if there is AVX (D381: 832 bytes, the whole YMM registers,
+- **Enabling SSE**: `kernel/arch/fpu.c:324` sets CR4.OSFXSR, without which the processor raises #UD on any SSE
+  instruction, and `fpu.c:325` adds CR4.OSXMMEXCPT (SSE errors go to exception 19). The state is saved with `fxsave`
+  (`kernel/arch/fpu.c:114`), or with `xsave` if there is AVX (D381: 832 bytes, the whole YMM registers,
   `kernel/arch/fpu.c:28-33`).
 - **Kernel rules**: the kernel is compiled with `-mgeneral-regs-only` (`kernel/arch/fpu.c:18-19`), so normal C does
   not use XMM; `sse2.c` does, and that is why it is only called between `fpu_kernel_inicio()` and `fpu_kernel_fim()`,
@@ -589,7 +589,7 @@ registers. In QEMU without KVM it prints `GenuineIntel` (EBX = `756e6547`, EDX =
 
 5. **Why does `int 0x80` have DPL 3 (`0xEE`) and `int 0x20` does not?**
    Solution: the DPL of the gate says which ring may call it with `int`. System calls must be callable by programs,
-   and IRQs are fired by the hardware (`kernel/arch/idt.c:66-72`).
+   and IRQs are fired by the hardware (`kernel/arch/idt.c:66-74`).
 
 6. **Who cleans up the stack in cdecl?**
    Solution: the caller, with an `add esp, N` after the `call` (`kernel/arch/vetores.asm:60` is an example).

@@ -635,3 +635,51 @@ msgstr "Message-signalled interrupts (MSI)"
 #: D519
 msgid "El USB 3.0 y el sonido avisan con un mensaje al procesador, sin línea de interrupción (los portátiles UEFI recientes no les dan una). Cada uno solo lo usa si su autoprueba pasa; con «no», todo como antes (línea o sondeo)."
 msgstr "USB 3.0 and sound signal the processor with a message, without an interrupt line (recent UEFI laptops do not give them one). Each one only uses it if its self-test passes; with «no», everything works as before (line or polling)."
+
+#: userland/libsagui/galeria_dialogo.c:90
+msgid "Licencia"
+msgstr "License"
+
+#: userland/libsagui/galeria_dialogo.c:94
+msgid "Elige un elemento"
+msgstr "Pick an item"
+
+#: userland/libsagui/galeria_dialogo.c:94
+msgid "Sin resultados"
+msgstr "No results"
+
+#: userland/libsagui/galeria_dialogo.c:130
+msgid "La galería no está instalada."
+msgstr "The gallery is not installed."
+
+#: userland/libsagui/galeria_dialogo.c:133
+msgid "Todas"
+msgstr "All"
+
+#: userland/libsagui/galeria_dialogo.c:141
+msgid "Buscar por nombre o palabra clave"
+msgstr "Search by name or keyword"
+
+#: userland/libsagui/opcoes_kernel.c
+msgid "2D por el SDMA de las Radeon GCN 1.1-1.2"
+msgstr "2D through the SDMA of Radeon GCN 1.1-1.2"
+
+#: userland/libsagui/opcoes_kernel.c
+msgid "Carrizo, Kaveri, Kabini, Bonaire, Hawaii, Tonga, Fiji...: la tarjeta copia y rellena con su SDMA y el microcódigo de linux-firmware. Solo se usa si su autoprueba pasa; con «no», la tarjeta no se toca y copia la CPU."
+msgstr "Carrizo, Kaveri, Kabini, Bonaire, Hawaii, Tonga, Fiji...: the card copies and fills with its SDMA and the linux-firmware microcode. Only used if its self-test passes; with «no», the card is not touched and the CPU copies."
+
+#: userland/libsagui/opcoes_kernel.c
+msgid "Reloj de la GPU de Carrizo/Stoney (SMU)"
+msgstr "Carrizo/Stoney GPU clock (SMU)"
+
+#: userland/libsagui/opcoes_kernel.c
+msgid "EXPERIMENTAL: «alto» sube la SCLK al nivel más alto mientras el 2D usa la GPU (y la deja como estaba al apagarlo); «dpm» además enciende el DPM de la SCLK; «libre» solo enciende el DPM y deja que el SMU suba y baje el reloj (menos calor); «ahorro» es «libre» y además apaga el decodificador y el codificador de vídeo (UVD y VCE) y deja que la GPU pare sus relojes en reposo. Automático o «no»: el reloj se queda como lo dejó la BIOS. Un fallo del SMU solo se arregla apagando el equipo."
+msgstr "EXPERIMENTAL: «alto» raises the SCLK to the highest level while the 2D uses the GPU (and leaves it as it was when turned off); «dpm» also turns on the SCLK DPM; «libre» only turns on the DPM and lets the SMU raise and lower the clock (less heat); «ahorro» is «libre» and also turns off the video decoder and encoder (UVD and VCE) and lets the GPU stop its clocks when idle. Automatic or «no»: the clock stays as the BIOS left it. An SMU failure can only be fixed by turning the computer off."
+
+#: userland/libsagui/opcoes_kernel.c
+msgid "Anillo GFX de Carrizo (3D, en pruebas)"
+msgstr "Carrizo GFX ring (3D, experimental)"
+
+#: userland/libsagui/opcoes_kernel.c
+msgid "EXPERIMENTAL: «anillo» carga el microcódigo del procesador de órdenes (CP) al encender el 2D y prueba el anillo GFX; si algo falla, se para y todo sigue como antes; «triangulo» además dibuja un triángulo de prueba con la GPU y lo comprueba (el resultado, en dmesg); «3d» pone en marcha el anillo, dibuja una escena de prueba y deja que SaguiGL dibuje por la GPU (si falla, sigue por software). Automático o «no»: el CP no se toca."
+msgstr "EXPERIMENTAL: «anillo» loads the command processor (CP) microcode when the 2D starts and tests the GFX ring; if anything fails, it stops and everything stays as before; «triangulo» also draws a test triangle with the GPU and checks it (the result, in dmesg); «3d» starts the ring, draws a test scene and lets SaguiGL draw with the GPU (if it fails, it continues in software). Automatic or «no»: the CP is not touched."

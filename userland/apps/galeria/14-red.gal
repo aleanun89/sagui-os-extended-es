@@ -1,0 +1,22 @@
+GAL1|red|Red e infraestructura|GPL-3.0-or-later|SaguiOS-Extended (formas propias, GPL v3)|21
+I|pc|Red|PC de sobremesa|computer desktop pc ordenador|1000|1000|0,760,1000,1000|0|537
+I|portatil|Red|Portátil|laptop portatil notebook|1000|1000|0,760,1000,1000|537|378
+I|servidor|Red|Servidor|server servidor|1000|1000|0,760,1000,1000|915|966
+I|router|Red|Router|router encaminador wifi|1000|1000|0,760,1000,1000|1881|636
+I|switch|Red|Conmutador (switch)|switch conmutador|1000|1000|0,760,1000,1000|2517|1515
+I|hub|Red|Concentrador (hub)|hub concentrador|1000|1000|0,760,1000,1000|4032|1173
+I|cortafuegos|Red|Cortafuegos (firewall)|firewall cortafuegos muro|1000|1000|0,760,1000,1000|5205|567
+I|nube-red|Red|Nube / Internet|cloud internet nube|1000|700|140,285,880,914|5772|221
+I|internet|Red|Internet (globo)|globe world internet mundo|1000|1000|0,760,1000,1000|5993|359
+I|impresora|Red|Impresora|printer impresora|1000|1000|0,760,1000,1000|6352|451
+I|movil|Red|Teléfono móvil|mobile phone smartphone movil|560|1000|0,810,1000,1000|6803|431
+I|tablet|Red|Tableta|tablet|1000|1000|0,760,1000,1000|7234|444
+I|base-datos|Red|Base de datos|database db|1000|1000|0,760,1000,1000|7678|340
+I|punto-acceso|Red|Punto de acceso Wi-Fi|access point wifi inalambrico|1000|1000|0,760,1000,1000|8018|644
+I|modem|Red|Módem|modem|1000|1000|0,760,1000,1000|8662|581
+I|nas|Red|Almacenamiento en red (NAS)|nas storage almacenamiento|1000|1000|0,760,1000,1000|9243|826
+I|camara-ip|Red|Cámara IP|camera ip camara vigilancia|1000|1000|0,760,1000,1000|10069|343
+I|usuario|Red|Usuario|user person usuario|1000|1000|0,760,1000,1000|10412|195
+I|antena|Red|Antena|antenna antena radio|1000|1000|0,760,1000,1000|10607|346
+I|balanceador|Red|Balanceador de carga|load balancer balanceador|1000|1000|0,760,1000,1000|10953|277
+I|cable|Red|Cable de red|cable ethernet rj45|1000|400|60,60,940,940|11230|351

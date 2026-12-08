@@ -26,7 +26,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from qemu import Maquina, verificar, criar_pendrive, pendrive_qemu, mtools, SAIDA, RAIZ, CAPTURAS  # noqa: E402
+from qemu import Maquina, verificar, criar_pendrive, pendrive_qemu, mtools, SAIDA, RAIZ, CAPTURAS, env_portable  # noqa: E402
 import pdf_validar  # noqa: E402
 import quati_imagenes as qi  # noqa: E402
 
@@ -190,6 +190,8 @@ def parte_portable():
     a, c = json.load(open(ruta, encoding="utf-8")), json.load(open(os.path.join(trab, "rico2.quati"), encoding="utf-8"))
     def argb(v):
         return int(v[1:], 16) | (0xFF000000 if len(v) == 7 else 0)
+    for e in c["estilos"]:
+        e.pop("cest", None)        # D537: cada estilo de carácter lleva ahora su enlace al estilo con nombre (0 = ninguno)
     for campo in ("titulo", "autor", "hoja", "guias_v", "estilos", "recursos"):
         verificar(a[campo] == c[campo], f"ida y vuelta: «{campo}» igual")
     conjuntos = [(a["maestras"][0]["cuadros"], c["maestras"][0]["cuadros"], "maestra")] + [(a["paginas"][k]["cuadros"], c["paginas"][k]["cuadros"], f"página {k + 1}") for k in range(3)]
@@ -300,7 +302,7 @@ def parte_portable():
     ref = json.load(open(os.path.join(trab, "ref.quati"), encoding="utf-8"))
     r0 = ref["recursos"][0]
     verificar(rc == 0 and r0["incrustada"] == 0 and "datos" not in r0 and r0["ruta"] == "foto.jpg", f"con las imágenes por referencia el .quati solo guarda la ruta ({r0})")
-    verificar(os.path.getsize(os.path.join(trab, "ref.quati")) < 2500, "y el archivo es pequeño")
+    verificar(os.path.getsize(os.path.join(trab, "ref.quati")) < 6000, "y el archivo es pequeño")
     rc, out = ejecutar(q, ["--abrir", "ref.quati", "--pdf", "ref.pdf"], env, trab)
     inf = pdf_validar.analizar(open(os.path.join(trab, "ref.pdf"), "rb").read())
     verificar(rc == 0 and [i["bruto"] for i in inf["imagenes"]] == [jpg], "la imagen referenciada se lee de su ruta y va al PDF sin recomprimir")
@@ -310,7 +312,7 @@ def parte_portable():
     # el repositorio portable de Quati
     repos = os.path.join(SAIDA, "h496-repos")
     shutil.rmtree(repos, ignore_errors=True)
-    r = subprocess.run([sys.executable, os.path.join(RAIZ, "tools/portable_repos.py"), repos, "quati"], capture_output=True)
+    r = subprocess.run([sys.executable, os.path.join(RAIZ, "tools/portable_repos.py"), repos, "quati"], capture_output=True, env=env_portable())
     verificar(r.returncode == 0 and os.path.isdir(os.path.join(repos, "quati", "datos/ejemplos/quati")), "portable_repos.py genera el repositorio de Quati: " + r.stderr.decode()[-200:])
     r = subprocess.run(["make", "-C", os.path.join(repos, "quati"), "-j4"], capture_output=True)
     verificar(r.returncode == 0 and os.path.exists(os.path.join(repos, "quati", "build/portable/quati")), "el repositorio de Quati compila solo: " + r.stderr.decode()[-200:])

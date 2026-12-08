@@ -5,9 +5,10 @@
  * Sin acceso al hardware, para probarlo en el anfitrión (tests/h78_frecuencia.py
  * lo compila con -DSAGUI_HOST). Las reglas de seguridad van después de la
  * política y siempre ganan:
- *   1. con la CPU a 79 °C (o al límite que haya puesto el usuario, que solo
- *      puede ser menor) se pide el estado más lento, y no se vuelve a subir
- *      hasta que baje 7 °C por debajo del límite (72 °C con el de serie);
+ *   1. con la CPU a 79 °C (82 °C en AMD 15h modelo 60h, D613; o al límite que
+ *      haya puesto el usuario, que solo puede ser menor) se pide el estado más
+ *      lento, y no se vuelve a subir hasta que baje 7 °C por debajo del límite
+ *      (72 °C con el de serie);
  *   2. sin una lectura válida de temperatura no se pasa del estado que dejó
  *      la BIOS (salvo que el usuario lo fuerce);
  *   3. nunca más rápido que lo que permite la plataforma (PStateCurLim). */
@@ -21,6 +22,8 @@ void fpol_iniciar(fpol_t *p, int qtd, int bios)
     p->limite_mc = FPOL_LIMITE_MAX_MC;
     p->forcado = false;
     p->coordenacao = FPOL_POR_NUCLEO;
+    p->limite_max_mc = FPOL_LIMITE_MAX_MC;
+    p->desce_periodos = FPOL_DESCE_PERIODOS;
     p->qtd = qtd;
     p->rapido = 0;
     p->bios = bios;
@@ -31,9 +34,31 @@ void fpol_iniciar(fpol_t *p, int qtd, int bios)
     p->vezes_limitada = 0;
 }
 
+int fpol_limite_maximo_cpu(bool amd, uint32_t fam, uint32_t mod)
+{
+    /* D613: en 15h el sensor da el Tctl, una temperatura de control (no exactamente la del
+     * silicio); el mantenedor admite 82 °C en el Carrizo y no más, aunque la CPU aguante más. */
+    if (amd && fam == 0x15 && mod >= 0x60 && mod <= 0x6F) return 82000;
+    return FPOL_LIMITE_MAX_MC;
+}
+
+void fpol_definir_maximo(fpol_t *p, int max_mc)
+{
+    if (max_mc < FPOL_LIMITE_MIN_MC || max_mc > FPOL_LIMITE_TETO_MC) max_mc = FPOL_LIMITE_MAX_MC;
+    p->limite_max_mc = max_mc;
+    p->limite_mc = max_mc;
+}
+
+int fpol_politica_automatica(bool tem_bateria, bool no_cargador)
+{
+    return tem_bateria && !no_cargador ? FPOL_DEMANDA : FPOL_RENDIMENTO;
+}
+
 bool fpol_mudar_limite(fpol_t *p, int limite_mc)
 {
-    if (limite_mc > FPOL_LIMITE_MAX_MC || limite_mc < FPOL_LIMITE_MIN_MC) return false;
+    int max = p->limite_max_mc >= FPOL_LIMITE_MIN_MC && p->limite_max_mc <= FPOL_LIMITE_TETO_MC ? p->limite_max_mc
+                                                                                              : FPOL_LIMITE_MAX_MC;
+    if (limite_mc > max || limite_mc < FPOL_LIMITE_MIN_MC) return false;
     p->limite_mc = limite_mc;
     return true;
 }
@@ -79,7 +104,7 @@ static void passo_politica(const fpol_t *p, int rapido, int lento, int *alvo_pol
             *alvo_pol = rapido;
             *calmos = 0;
         } else if (uso < FPOL_DESCE_USO) {
-            if (++*calmos >= FPOL_DESCE_PERIODOS) {
+            if (++*calmos >= (p->desce_periodos > 0 ? p->desce_periodos : FPOL_DESCE_PERIODOS)) {
                 if (*alvo_pol < lento) (*alvo_pol)++;
                 *calmos = 0;
             }

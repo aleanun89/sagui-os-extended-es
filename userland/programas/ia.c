@@ -40,7 +40,8 @@ static const char *AJUDA =
     "  --config              mostra a configuracao\n"
     "  descargar [ID...]     IA local (D380): baja modelos de la lista /etc/ia/modelos.lista\n"
     "                        (sin ID, la lista). Opciones: --carpeta DIR, --activar, -k,\n"
-    "                        --estado FICHERO (para Configuración), --catalogo FICHERO\n"
+    "                        --estado FICHERO (para Configuración), --catalogo FICHERO,\n"
+    "                        --acepto-licencia (los modelos de licencia no libre, D616)\n"
     "  --ajuda               esta ajuda\n"
     "\n"
     "A configuracao tambem vem do ambiente: IA_URL, IA_MODELO, IA_CHAVE,\n"
@@ -280,7 +281,7 @@ static int descargar(int argc, char **argv)
 {
     const char *pasta = IA_PASTA_MODELOS, *catalogo = NULL, *ids[8];
     int nids = 0;
-    bool inseguro = false, activar = false;
+    bool inseguro = false, activar = false, acepto = false;
     for (int i = 0; i < argc; i++) {
         const char *a = argv[i];
         if (compara_texto(a, "--carpeta") == 0 && i + 1 < argc) pasta = argv[++i];
@@ -288,6 +289,7 @@ static int descargar(int argc, char **argv)
         else if (compara_texto(a, "--catalogo") == 0 && i + 1 < argc) catalogo = argv[++i];
         else if (compara_texto(a, "-k") == 0 || compara_texto(a, "--inseguro") == 0) inseguro = true;
         else if (compara_texto(a, "--activar") == 0) activar = true;
+        else if (compara_texto(a, "--acepto-licencia") == 0) acepto = true;
         else if (compara_texto(a, "--lista") == 0) ;
         else if (a[0] == '-') { imprimir_em(ERROS, "ia descargar: opción desconocida %s\n", a); return 2; }
         else if (nids < 8) ids[nids++] = a;
@@ -309,6 +311,10 @@ static int descargar(int argc, char **argv)
             imprimir("  %-20s %-44s %5s MB  RAM %u MB%s\n", cat[i].id, cat[i].nome, t, cat[i].ram_mb,
                      e == 2 ? "  [bajado]" : e == 1 ? "  [a medias]" : "");
             if (cat[i].nota[0]) imprimir("  %-20s %s\n", "", cat[i].nota);
+            if (cat[i].termos[0])
+                imprimir("  %-20s Licencia: %s (no libre; hay que aceptar sus términos: %s)\n", "",
+                         cat[i].licenca[0] ? cat[i].licenca : "propia", cat[i].termos);
+            else if (cat[i].licenca[0]) imprimir("  %-20s Licencia: %s\n", "", cat[i].licenca);
         }
         return 0;
     }
@@ -324,6 +330,16 @@ static int descargar(int argc, char **argv)
             if (!ya && nf < 16) fila[nf++] = m;
             m = m->extra[0] ? ia_catalogo_buscar(cat, n, m->extra) : NULL;
         }
+    }
+    /* D616: un modelo de licencia no libre solo se baja si se aceptan sus términos */
+    for (int q = 0; q < nf; q++) {
+        if (!fila[q]->termos[0] || acepto) continue;
+        imprimir_em(ERROS, "ia: «%s» usa la licencia %s, que no es libre: sus pesos no van con SaguiOS.\n"
+                    "    Léela en %s\n"
+                    "    y, si la aceptas, repite con: ia descargar %s --acepto-licencia\n",
+                    fila[q]->nome, fila[q]->licenca[0] ? fila[q]->licenca : "propia", fila[q]->termos, fila[q]->id);
+        estado_escrever("error hay que aceptar la licencia del modelo\n");
+        return 4;
     }
     ctrl_c_antes = interrupcoes();
     int grupo_antes = primeiro_plano(0);

@@ -56,6 +56,21 @@ USB solo se usaba sin tarjeta PCI.
 - **Con una sola tarjeta nada cambia**: mismos nombres, mismos mensajes del registro y de `ifconfig`
   (la métrica y la ruta por defecto solo se enseñan con más de una interfaz).
 
+## Varios adaptadores Wi-Fi y la prioridad guardada (D604)
+
+- Cada adaptador Wi-Fi (la tarjeta interna y los pinchos USB, uno por driver, hasta cuatro) tiene su interfaz `wlanN`, con su MAC,
+  su DHCP y su IP, y su propia tarea en el kernel. `wifi adaptadores` los lista; `wifi -i wlan1 buscar|conectar|desconectar|estado`
+  elige uno (sin `-i`, el principal: el conectado o, si no, el de mejor métrica).
+- La prioridad (métrica) de cada interfaz se guarda en `rede.conf` (`/etc/rede.conf` con la configuración de la máquina separada,
+  si no `/home/.config/rede.conf`): `metrica <MAC> <N>`. La escriben `ifconfig eth1 metric 50` y Configuración > Red > Interfaces;
+  el kernel la aplica al aparecer la interfaz.
+- La ruta por defecto y el DNS van por la interfaz de mejor métrica con enlace; las demás quedan de respaldo y la ruta pasa a la
+  siguiente si la principal se cae. Nunca se reenvía tráfico entre interfaces.
+- Las redes Wi-Fi recordadas valen para cualquier adaptador o solo para uno (`wifi conectar --ligar`, `wifi ligar SSID wlanN|todos`);
+  un adaptador que no se ha usado nunca a mano no se conecta solo a una red abierta.
+- La bandeja, con más de una interfaz, las lista todas (con la VPN) y abre Configuración > Red > Interfaces, que enseña una tarjeta
+  por interfaz.
+
 ## Recepción (D437)
 
 - Cada vuelta (`processar_chegadas`) vacía la tarjeta hasta **64 tramas** (`RX_POR_VOLTA`, un
@@ -102,3 +117,72 @@ USB solo se usaba sin tarjeta PCI.
   quiere decir que la tarjeta entrega de una en una.
 - En QEMU: `tests/h437_velocidad_red.py` (con `SAGUI_VAZAO_MEDIR=1` solo mide y saca la tabla) y
   el programa `/testes/vazao baixar|subir|escutar`.
+
+## Broadcom BCM5762 (`bge`, D611): qué mirar en el registro
+
+La Ethernet del HP EliteBook 745 G3 (PCI `14e4:1687`) la lleva `kernel/rede/bge.c` (la parte pura,
+probada en el anfitrión por `h608`, en `bge_logica.h`). **Probada en el HP 745 G3** (ASIC 5762 B0, chip id
+`05762100`, 2026-12-03: 1000 Mb/s, DHCP y tráfico sin errores): esa revisión **se enciende sola** al arrancar.
+Otra revisión de la 5762 sigue **experimental**: al arrancar solo se detecta (sin escribir nada en la tarjeta) y se
+enciende con `ifconfig eth0 experimental`. Funciona **por sondeo**
+(sin IRQ: el 745 G3 no le da línea INTx), como las demás tarjetas sin interrupción.
+
+**Antes de encender una revisión experimental en un equipo cuya única conexión es la Wi-Fi**, comprobar que `ifconfig` enseña la `eth0`
+Broadcom «sin activar» (si no la hay, `eth0` es un alias de la única interfaz, la `wlan0`) y bajar su prioridad para que
+la ruta por defecto siga en `wlan0`: `ifconfig eth0 metric 900` (vale también con la tarjeta aún sin activar; con esa
+métrica, la `wlan0` gana también si el cable va a la misma red local). Las
+conexiones TCP abiertas siguen por su interfaz pase lo que pase (D445).
+
+Cada paso deja una línea `[BGE]` en `dmesg`, en este orden:
+
+| Línea | Qué dice | Si falla |
+|---|---|---|
+| `[BGE] 01:00.0 (14e4:1687 rev 10) ... chip id 05762xxx (ASIC 5762 A0) ...` | detección (al arrancar) | `ASIC` distinto de `5762`: el driver no se encenderá |
+| `[BGE] estado de la BIOS: ... APE firma 41504521 estado ...` | lo que dejó la BIOS, solo leído | firma `41504521` («APE!») = hay firmware de gestión |
+| `[BGE] PCI: D0 -> D0, comando ... DevCtl ... (carga N, lectura N bytes)` | encendido de la parte PCI | `la tarjeta no responde`: registros a `ffffffff` |
+| `[BGE] APE: firma ..., estado ... -> en marcha (se usan sus cerrojos); firmware DASH v...` | firmware de gestión (APE) | `con firma pero no listo` o `sin firmware`: no se usan sus cerrojos |
+| `[BGE] MAC xx:xx:... (de la SRAM (firmware))` | la MAC | `(inventada)`: ni la SRAM ni la BIOS la tenían |
+| `[BGE] reinicio del nucleo en N us; firmware de arranque listo en N us ...` | reinicio del chip y respuesta del firmware de la NVRAM (≤ 1 s) | `SIN RESPUESTA`: el firmware no terminó (la tarjeta puede quedar a medias); `la tarjeta no vuelve` |
+| `[BGE] programada: MAC_MODE ... RX_MODE ... TX_MODE ...` | motores encendidos | `... no se enciende (valor)`: el bloque nombrado no arranca |
+| `[BGE] PHY id 600d:878x (el integrado de la 5762)` | el PHY responde por MDIO | `NO responde por MDIO`: sin enlace posible |
+| `[BGE] enlace: 1000 Mb/s full-duplex (registro auxiliar; ...)` | autonegociación con el cable | `sin enlace tras 10 s: BMCR ... BMSR ...` |
+| `[BGE] trama descartada`, `error de DMA`, `envio atascado 5 s`, `reinicio N de 3` | problemas con tráfico | tras 3 reinicios el driver se apaga (sin tocar más la tarjeta) |
+| `[BGE] el bloque de estado no se actualiza ... se usan los registros` | la tarjeta no escribe el bloque de estado con la interrupción enmascarada | el driver sigue con los índices de los registros: no es un fallo |
+| `[BGE] el MDIO no responde en 3 sondeos seguidos` | el PHY no contesta (o el APE retiene su cerrojo) | el enlace se mira cada 10 s para no tener las interrupciones apagadas |
+| `[BGE] la tarjeta no responde (registros a ffffffff ...)` | la tarjeta salió del bus PCIe | driver apagado |
+
+`ifconfig eth0` (con la tarjeta encendida) añade el diagnóstico: chip y firmware, enlace con los
+registros del PHY, `MAC_MODE`/`GRC`/`PCISTATE`, motores DMA, los índices de los anillos (bloque de
+estado frente a registros: si el bloque de estado no se mueve, el driver pasa a leer los registros y lo
+dice), PCIe y los contadores. Con `dmesg > /home/bge.txt` y la salida de `ifconfig eth0` se ve dónde falla.
+
+## Intel I219 y 82574L: el driver e1000e (D619)
+
+`kernel/rede/e1000e.c` (lógica pura en `e1000e_logica.h`, prueba `tests/h617_red_e1000e.py`) lleva las
+Intel **I219** de los PCH de Tiger Lake, Alder Lake y Raptor Lake (la `8086:15fb` I219-LM del Fujitsu
+LIFEBOOK U7411) y la **82574L** (`8086:10d3`, la `-nic user,model=e1000e` del QEMU). Es **experimental**:
+el arranque solo detecta la tarjeta (leyendo, sin escribir nada) y se enciende con
+`ifconfig eth0 experimental`; después, `dhcp`. Funciona por sondeo (sin IRQ), como el bge.
+
+Líneas del klog (`dmesg | grep E1000E`), en el orden en que salen:
+
+- `[E1000E] 00:1f.6 (8086:15fb rev 20) Intel I219-LM (13, Tiger Lake), BAR0 ..., D0 con memoria, MAC ...`:
+  la detección. Si dice «dormida o sin memoria», la BIOS la dejó apagada y no se leyó nada.
+- `[E1000E] estado de la BIOS: CTRL ... STATUS ... CTRL_EXT ... (SMBus forzado) RCTL ... TCTL ...`: cómo
+  la dejó la UEFI. `RCTL`/`TCTL` con el bit 1 encendido = la UEFI dejó la recepción o el envío en marcha
+  (sale además un aviso, con el maestro de bus PCI «ENCENDIDO» o «apagado»: encendido = la tarjeta pudo escribir
+  en memoria del kernel desde el arranque).
+- `[E1000E] ME: FWSM ... (firmware del ME en marcha|sin ME, ULP_CFG_DONE n, RSPCIPHY n) H2ME ...
+  EXTCNF_CTRL ... (semaforo libre|COGIDO) ... 0xE4 ... (habra que vaciar los anillos|anillos limpios)`:
+  con el ME, la salida del ULP la hace él; `RSPCIPHY 0` = el ME no deja reiniciar el PHY.
+- Al encender: `la BIOS dejo la recepcion/el envio encendidos: parados antes de dar el maestro de bus` (si la
+  UEFI los dejó en marcha), `ULP: ...` (y en cuántos ms), `LANPHYPC conmutado ...`, `PHY 0154:00ax contesto ...`
+  (si dice «NO contesta por MDIO», el driver no se enciende: envío y recepción parados y el comando PCI como
+  estaba, sin maestro de bus si la BIOS lo tenía apagado), `el ME no deja reiniciar el PHY`,
+  `la tarjeta pide vaciar los anillos` / `anillos vaciados`, `LAN_INIT_DONE no llego`,
+  `aviso: la NVM pide configurar el PHY por software` (no está hecho: si sale, el PHY puede quedar mal),
+  `MAC ... (de RAL/RAH ...)` y, con el cable, `enlace: 1000 Mb/s full-duplex`.
+- `envio atascado: TDH ... TDT ...`: hay tramas en la cola y la tarjeta no las manda en 3 s.
+
+`ifconfig` (mientras el driver sea experimental) añade el diagnóstico del driver: registros, estado del ME, lo que dejó la BIOS,
+cómo fue el arranque y los contadores.

@@ -64,7 +64,7 @@ los micronúcleos lo reducen evitando cambios de proceso innecesarios.
 | FreeBSD | monolítico con módulos del núcleo | en el núcleo | sí |
 | Windows NT | híbrido por capas | en modo núcleo, con el modelo de controladores | sí |
 | MINIX 3 | micronúcleo | procesos de usuario | sí (se reinician) |
-| SaguiOS | monolítico en una sola imagen | dentro de `kernel/dispositivos/`, compilados en el núcleo | no es el objetivo del curso |
+| SaguiOS | monolítico en una sola imagen | dentro de `kernel/dispositivos/`, compilados en el núcleo | no: todo va compilado en la imagen |
 
 ### 1.7 Otras estructuras: capas, máquinas virtuales y cliente-servidor
 
@@ -155,11 +155,11 @@ Algunos puntos concretos:
 
 ## 3. Experimento en SaguiOS
 
-1. Abre el **Terminal** (Inicio > Accesorios) y escribe `ps`. Verás los procesos con su PID, estado y memoria. Cada
+1. Abre el **Terminal** (Inicio > Sistema > Terminal) y escribe `ps`. Verás los procesos con su PID, estado y memoria. Cada
    línea es un **proceso** del modelo de la teoría.
 2. Escribe `uname` y `uptime`. Son programas de usuario que piden datos al núcleo con llamadas al sistema.
 3. Abre el **Administrador de tareas** (Inicio > Sistema > Administrador de tareas). Compara lo que muestra con `ps`.
-4. Escribe `ayuda ps` para ver la documentación del programa dentro del propio sistema.
+4. Escribe `ayuda ps` para ver la documentación del programa dentro del propio sistema, y `ps -u` para ocultar los procesos del núcleo y ver solo los de usuario.
 
 ![Terminal con la orden ps mostrando procesos del sistema](img/cap-terminal-ps.png)
 

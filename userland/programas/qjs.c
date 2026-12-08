@@ -17,7 +17,7 @@
  */
 #include "sagui.h"
 #include "quickjs.h"
-#include "qjs_prelude.h"
+#include "qjs_cli_prelude.h"
 
 size_t strlen(const char *s);
 int strcmp(const char *a, const char *b);

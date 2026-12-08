@@ -51,7 +51,7 @@ static uint16_t modo_de(bool pasta, const char *de, const char *para)
     if (vfs_meta(de, &m) == 0) modo = (uint16_t)(m.modo & 0755);
     if (pasta) modo |= 0700;
     if (txt_comeca_com(para, "/etc/sombra") || txt_comeca_com(para, "/etc/ssh/ssh_host_") ||
-        txt_comeca_com(para, "/etc/vnc/vncd.passwd"))
+        txt_comeca_com(para, "/etc/vnc/vncd.passwd") || txt_comeca_com(para, "/etc/ssh/tunel_ed25519"))
         modo &= 0700;
     return modo;
 }

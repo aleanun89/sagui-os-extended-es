@@ -53,6 +53,22 @@ static int arrancar(void)
     for (int i = 0; i < widget_qtd; i++)
         if (widget_ativo(widget_lista[i].chave)) { lancar(&widget_lista[i]); n++; }
     registrar("[WIDGETS] arranque de la sesión: %d activos\n", n);
+    /* D542: Abubilla, si la persona marcó «Abrir al iniciar la sesión» (solo entonces se lanza el programa: así no cuesta nada si está apagado). */
+    int fd = abrir("/home/.config/abubilla/ajustes", ABRIR_LER);
+    if (fd >= 0) {
+        char t[64];
+        int k = ler(fd, t, sizeof t - 1);
+        fechar(fd);
+        if (k > 0) { t[k] = 0; if (acha_char(t, '1') && !compara_texto_n(t, "arrancar=1", 10)) { char *av[] = { "abubilla", NULL }; executar("/apps/bin/abubilla", av); } }
+    }
+    /* D575: Lince, solo si está habilitado Y marcado «Abrir al iniciar la sesión» (el fichero empieza siempre por esas dos líneas) */
+    fd = abrir("/home/.config/lince/ajustes", ABRIR_LER);
+    if (fd >= 0) {
+        char t[40];
+        int k = ler(fd, t, sizeof t - 1);
+        fechar(fd);
+        if (k > 0) { t[k] = 0; if (!compara_texto_n(t, "habilitado=1\narrancar=1\n", 24)) { char *av[] = { "lince", "--servicio", NULL }; executar("/apps/bin/lince", av); } }
+    }
     return 0;
 }
 

@@ -28,6 +28,9 @@
 #include "sistema.h"
 #include "teclado.h"
 #include "texto.h"
+#include "painel_reconhecer.h"
+#include "processo.h"
+#include "info_hardware.h"
 
 uint32_t hid_ratos(void);   /* usb/hid.c */
 
@@ -58,37 +61,18 @@ static char            nome_i2c[40];
 
 /* ------------------------------------------------------------ órdenes al panel */
 
+/* D624: las órdenes van por painel_reconhecer.h (puro, probado en el PC con paneles simulados). */
+static int  io_cmd(void *c, uint8_t b) { (void)c; return i8042_rato_cmd(b); }
+static int  io_ler(void *c, uint32_t ms) { (void)c; return i8042_rato_ler_ms(ms); }
+static int  io_purgar(void *c) { (void)c; return i8042_rato_purgar(); }
+static uint32_t io_ms(void *c) { (void)c; return i8042_ms(); }
+static void io_log(void *c, const char *l) { (void)c; klog("%s\n", l); }
+static const pnl_ps2_t io = { NULL, io_cmd, io_ler, io_purgar, io_ms, io_log };
+static pnl_rec_t rec;
+
 static bool cmd(uint8_t c) { return i8042_rato_cmd(c) == 0xFA; }
-
-/* E9 (estado): ACK y tres bytes. */
-static bool estado3(uint8_t r[3])
-{
-    if (!cmd(0xE9)) return false;
-    for (int i = 0; i < 3; i++) {
-        int v = i8042_rato_ler();
-        if (v < 0) return false;
-        r[i] = (uint8_t)v;
-    }
-    return true;
-}
-
-/* Orden especial de Synaptics (y Elantech v2): el argumento en cuatro E8 de dos bits. */
-static bool especial(uint8_t arg)
-{
-    uint8_t a[4];
-    syn_argumentos(arg, a);
-    for (int i = 0; i < 4; i++)
-        if (!cmd(0xE8) || !cmd(a[i])) return false;
-    return true;
-}
-
-static bool consulta_syn(uint8_t q, uint8_t r[3]) { return especial(q) && estado3(r); }
-
-/* La misma orden tres veces y E9 (informes E6 y E7 de ALPS, golpe mágico de Elantech). */
-static bool tres_vezes(uint8_t c, uint8_t r[3]) { return cmd(c) && cmd(c) && cmd(c) && estado3(r); }
-
-/* Consulta de Elantech v3/v4: F8, la consulta, E9. */
-static bool consulta_elan(uint8_t q, uint8_t r[3]) { return cmd(0xF8) && cmd(q) && estado3(r); }
+static bool especial(uint8_t arg) { return pnl_respecial(&io, &rec, arg); }
+static bool consulta_syn(uint8_t q, uint8_t r[3]) { return pnl_rconsulta_syn(&io, &rec, q, r); }
 
 /* Escribir un registro de Elantech (según la versión del hardware). */
 static bool elan_registro(int hw, uint8_t reg, uint8_t val)
@@ -100,10 +84,15 @@ static bool elan_registro(int hw, uint8_t reg, uint8_t val)
     return cmd(0xF8) && cmd(0x00) && cmd(0xF8) && cmd(reg) && cmd(0xF8) && cmd(0x00) && cmd(0xF8) && cmd(val) && cmd(0xE6);
 }
 
-/* El ratón como tras 0xF6; con «forte», antes un reinicio (0xFF: deja el panel en relativo). */
+/* El ratón como tras 0xF6; con «forte», antes un reinicio (0xFF: deja el panel en relativo; D624: con la espera
+ * larga de AA 00). */
 static void restaurar(bool forte)
 {
-    if (forte && cmd(0xFF)) { i8042_rato_ler(); i8042_rato_ler(); }   /* AA 00 */
+    if (forte) {
+        char l[160];
+        pnl_rreiniciar(&io, &rec, l, sizeof l);
+        i8042_rato_purgar();
+    }
     cmd(0xF6);
 }
 
@@ -111,66 +100,19 @@ static void restaurar(bool forte)
 
 static void reconhecer(void)
 {
-    uint8_t r6[3], r[3];
-    bool e6 = tres_vezes(0xE6, r6);
-    if (e6 && elan_magico(r6)) {
-        uint8_t fw[3], id[3];
-        if (!consulta_syn(0x01, fw)) { klog("[PAINEL] Elantech: no responde a la version del firmware\n"); return; }
-        uint32_t f = (uint32_t)fw[0] << 16 | (uint32_t)fw[1] << 8 | fw[2];
-        int hw = elan_versao_hw(f);
-        bool tem_id = hw >= 3 && consulta_elan(0x00, id);
-        if (hw && elan_modelo(&modelo, f, tem_id ? id : NULL)) {
-            reconhecido = PAINEL_ELANTECH;
-            snformatar(nome, sizeof nome, "Elantech v%d (fw %06x)", hw, f);
-        } else {
-            snformatar(nome, sizeof nome, "Elantech fw %06x (no soportado)", f);
-        }
-        klog("[PAINEL] Elantech: firmware %06x, hardware v%d, %dx%d%s\n", f, hw, modelo.xmax, modelo.ymax,
-             reconhecido ? "" : ": se queda como raton PS/2 (v1 o desconocido)");
-        return;
-    }
-    int ma, me;
-    if (consulta_syn(0x00, r) && syn_identificar(r, &ma, &me)) {
-        uint8_t c[3], e[3] = { 0, 0, 0 }, mx[3], mo[3] = { 0, 0, 0 };
-        if (ma < 4 || !consulta_syn(0x02, c)) {
-            snformatar(nome, sizeof nome, "Synaptics %d.%d (antiguo)", ma, me);
-            klog("[PAINEL] Synaptics %d.%d: version anterior a la 4, se queda como raton PS/2\n", ma, me);
-            return;
-        }
-        uint32_t cap = (uint32_t)c[0] << 16 | (uint32_t)c[1] << 8 | c[2];
-        if (!SYN_CAP_EXTENDIDA(cap)) {
-            snformatar(nome, sizeof nome, "Synaptics %d.%d (sin W)", ma, me);
-            klog("[PAINEL] Synaptics %d.%d: capacidades %06x sin modo W, se queda como raton PS/2\n", ma, me, cap);
-            return;
-        }
-        uint32_t e0c = 0;
-        if (SYN_CAP_N_CONSULTAS(cap) >= 4 && consulta_syn(0x0C, e))
-            e0c = (uint32_t)e[0] << 16 | (uint32_t)e[1] << 8 | e[2];
-        bool tem_max = SYN_E0C_MAXIMOS(e0c) && consulta_syn(0x0D, mx);
-        consulta_syn(0x03, mo);
-        syn_modelo(&modelo, ma, me, cap, e0c, tem_max ? mx : NULL);
-        reconhecido = PAINEL_SYNAPTICS;
-        snformatar(nome, sizeof nome, "Synaptics %d.%d", ma, me);
-        klog("[PAINEL] Synaptics %d.%d: modelo %02x%02x%02x, capacidades %06x, ext0c %06x, x %d-%d y 0-%d%s%s%s%s\n",
-             ma, me, mo[0], mo[1], mo[2], cap, e0c, modelo.xmin, modelo.xmax, modelo.ymax,
-             modelo.multidedo ? ", varios dedos" : "", modelo.agm ? ", AGM (dos dedos)" : "",
-             modelo.boton_medio ? ", boton central" : "", modelo.passthrough ? ", palanca" : "");
-        return;
-    }
-    if (e6 && alps_e6(r6)) {
-        uint8_t e7[3];
-        cmd(0xF6);   /* lo de Synaptics cambió la resolución */
-        if (!tres_vezes(0xE7, e7)) { klog("[PAINEL] ALPS: sin informe E7\n"); return; }
-        alps_firma = (uint32_t)e7[0] << 16 | (uint32_t)e7[1] << 8 | e7[2];
-        if (alps_modelo(&modelo, e7)) {
-            reconhecido = PAINEL_ALPS;
-            snformatar(nome, sizeof nome, "ALPS v2 (%02x %02x %02x)", e7[0], e7[1], e7[2]);
-        } else {
-            snformatar(nome, sizeof nome, "ALPS %02x %02x %02x (no soportado)", e7[0], e7[1], e7[2]);
-        }
-        klog("[PAINEL] ALPS: E6 %02x %02x %02x, E7 %02x %02x %02x%s\n", r6[0], r6[1], r6[2], e7[0], e7[1], e7[2],
-             reconhecido ? ": protocolo v2" : ": no es un v2 conocido, se queda como raton PS/2");
-    }
+    reconhecido = pnl_reconhecer(&io, &modelo, &rec);
+    txt_copia_n(nome, rec.nome, sizeof nome);
+    alps_firma = rec.alps_firma;
+}
+
+/* D624: la palanca (trackpoint) de un Synaptics por el puerto de paso: en modo absoluto sus paquetes llegan
+ * dentro de los del panel (W = 3), pero solo si la palanca está «enviando». Se le manda F4 por el puerto de paso
+ * (orden especial con el byte y tasa 0x28) y se tira su respuesta. Si no contesta, el panel sigue igual. */
+static void ligar_palanca(void)
+{
+    bool ok = especial(0xF4) && cmd(0xF3) && cmd(0x28);
+    int n = i8042_rato_purgar();
+    klog("[PAINEL] Synaptics: palanca por el puerto de paso %s (%d bytes de respuesta)\n", ok ? "activada" : "sin respuesta", n);
 }
 
 /* Al modo absoluto. false = algo no respondió (quien llama reinicia el ratón). */
@@ -185,10 +127,11 @@ static bool ligar_absoluto(void)
         }
         uint8_t r[3];
         /* «leer modos» (0x01): 3B 47 y el byte de modo. Si responde y no es el pedido, no entró. */
-        if (consulta_syn(0x01, r) && r[1] == 0x47 && r[2] != SYN_MODO_SAGUI) {
+        if (consulta_syn(0x01, r) && r[1] == modelo.firma && r[2] != SYN_MODO_SAGUI) {
             klog("[PAINEL] Synaptics: modo leido %02x en vez de %02x\n", r[2], SYN_MODO_SAGUI);
             return false;
         }
+        if (modelo.passthrough) ligar_palanca();
         return true;
     }
     case PAINEL_ALPS:
@@ -215,7 +158,11 @@ bool painel_detectar(bool permitir)
     alps_firma = 0;
     snformatar(nome, sizeof nome, "nenhum");
     reconhecer();
-    if (!reconhecido) { restaurar(false); return false; }
+    if (!reconhecido) {
+        restaurar(false);
+        klog("[PAINEL] sin panel tactil reconocido (%s, %d intento(s)): sigue el raton PS/2\n", nome, rec.tentativas);
+        return false;
+    }
     if (!permitir || forcar_ps2) {
         restaurar(false);
         klog("[PAINEL] %s: modo PS/2 de siempre (%s)\n", nome, forcar_ps2 ? "lo pidio la persona" : "sin modo absoluto");
@@ -230,8 +177,10 @@ bool painel_detectar(bool permitir)
     painel_gestos_iniciar(&ges);
     pacotes = bytes_ok = bytes_mal = 0;
     ativo = true;
-    klog("[PAINEL] %s en modo absoluto: toque %d, dos dedos %d, borde %d, natural %d, sensibilidad %d, al escribir %d ms\n",
-         nome, conf.toque, conf.dois_dedos, conf.borda, conf.natural, conf.sensib, conf.ms_teclado);
+    klog("[PAINEL] %s en modo absoluto: toque %d, dos dedos %d, borde %d, natural %d, sensibilidad %d, al escribir %d ms, inercia %d\n",
+         nome, conf.toque, conf.dois_dedos, conf.borda, conf.natural, conf.sensib, conf.ms_teclado, conf.inercia);
+    if (!modelo.multidedo)   /* D624: sin cuenta de dedos no hay desplazamiento con dos dedos */
+        klog("[PAINEL] %s no dice cuantos dedos hay: para desplazar, el borde (panel borde=1)\n", nome);
     return true;
 }
 
@@ -324,6 +273,86 @@ void painel_tique(void)
     entregar(&s);
 }
 
+/* ------------------------------------------------------------ D624: sondeo crudo («panel sondear», root) */
+
+static uint64_t sonda_tsc(void)
+{
+    uint32_t lo, hi;
+    __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi));
+    return ((uint64_t)hi << 32) | lo;
+}
+
+/* Una secuencia: las órdenes con lo que contesta cada una, nler bytes después (k = vino del teclado, no del
+ * ratón) y lo que siga llegando en 60 ms (+xx: un byte de más delata un desfase), con el tiempo. */
+static void sonda_passo(const char *nome, const uint8_t *c, int n, int nler)
+{
+    char l[400];
+    int u = snformatar(l, sizeof l, "[SONDA] %s:", nome);
+    uint64_t t0 = sonda_tsc();
+    for (int i = 0; i < n && u < (int)sizeof l - 16; i++) {
+        int r = i8042_rato_cmd(c[i]);
+        u += snformatar(l + u, sizeof l - (size_t)u, " %02x>%s", c[i], r < 0 ? "--" : "");
+        if (r >= 0) u += snformatar(l + u, sizeof l - (size_t)u, "%02x", (unsigned)r);
+    }
+    u += snformatar(l + u, sizeof l - (size_t)u, " |");
+    for (int i = 0; i < nler && u < (int)sizeof l - 16; i++) {
+        bool aux = true;
+        int v = i8042_ler_cru(i == 0 && n && c[0] == 0xFF ? 2000 : 500, &aux);
+        if (v < 0) u += snformatar(l + u, sizeof l - (size_t)u, " --");
+        else u += snformatar(l + u, sizeof l - (size_t)u, " %02x%s", (unsigned)v, aux ? "" : "k");
+    }
+    for (int i = 0; i < 16 && u < (int)sizeof l - 16; i++) {
+        bool aux = true;
+        int v = i8042_ler_cru(60, &aux);
+        if (v < 0) break;
+        u += snformatar(l + u, sizeof l - (size_t)u, " +%02x%s", (unsigned)v, aux ? "" : "k");
+    }
+    uint32_t khz = hw_tsc_khz();
+    uint32_t us = khz ? (uint32_t)((sonda_tsc() - t0) * 1000u / khz) : 0;
+    snformatar(l + u, sizeof l - (size_t)u, " (%u us)", us);
+    klog("%s\n", l);
+}
+
+static void sonda_especial(const char *nome, uint8_t q, bool e6)
+{
+    uint8_t a[4], c[10];
+    int n = 0;
+    syn_argumentos(q, a);
+    if (e6) c[n++] = 0xE6;
+    for (int i = 0; i < 4; i++) { c[n++] = 0xE8; c[n++] = a[i]; }
+    c[n++] = 0xE9;
+    sonda_passo(nome, c, n, 3);
+}
+
+static void sonda(void)
+{
+    static const uint8_t f6[] = { 0xF6 }, ff[] = { 0xFF }, f2[] = { 0xF2 }, e9[] = { 0xE9 };
+    static const uint8_t e6x3[] = { 0xF6, 0xE6, 0xE6, 0xE6, 0xE9 }, e7x3[] = { 0xF6, 0xE7, 0xE7, 0xE7, 0xE9 };
+    sonda_passo("estado antes de nada (E9)", e9, 1, 3);
+    sonda_especial("identificar sin FF, sin E6", 0x00, false);
+    sonda_passo("reinicio (FF: FA AA 00)", ff, 1, 2);
+    sonda_passo("id (F2)", f2, 1, 1);
+    sonda_passo("estado (E9)", e9, 1, 3);
+    sonda_passo("por defecto (F6)", f6, 1, 0);
+    sonda_especial("identificar sin E6 (00)", 0x00, false);
+    static const uint8_t qs[] = { 0x00, 0x01, 0x02, 0x03, 0x08, 0x09, 0x0C, 0x0D, 0x0F, 0x10 };
+    for (unsigned i = 0; i < sizeof qs; i++) {
+        char nm[32];
+        snformatar(nm, sizeof nm, "consulta %02x (E6+E8x4+E9)", qs[i]);
+        sonda_especial(nm, qs[i], true);
+    }
+    sonda_passo("informe E6 (F6 E6x3 E9)", e6x3, 5, 3);
+    sonda_passo("informe E7 (F6 E7x3 E9)", e7x3, 5, 3);
+    sonda_passo("por defecto (F6)", f6, 1, 0);
+    sonda_especial("identificar otra vez (E6+00)", 0x00, true);
+    /* tras un segundo de calma (algunos firmwares tardan en cambiar de modo tras el reinicio) */
+    uint64_t fim = sonda_tsc() + (uint64_t)hw_tsc_khz() * 1000u;
+    while (hw_tsc_khz() && sonda_tsc() < fim) __asm__ volatile("pause");
+    sonda_passo("por defecto (F6) tras 1 s", f6, 1, 0);
+    sonda_especial("identificar tras 1 s (E6+00)", 0x00, true);
+    klog("[SONDA] fin del sondeo; el raton se reinicia y se reconoce otra vez\n");
+}
+
 /* ------------------------------------------------------------ INFO_PAINEL */
 
 int32_t painel_info(uint32_t ptr, uint32_t n)
@@ -335,6 +364,7 @@ int32_t painel_info(uint32_t ptr, uint32_t n)
     i.versao = 1;
     i.toque = conf.toque; i.dois_dedos = conf.dois_dedos; i.borda = conf.borda; i.natural = conf.natural;
     i.sensib = (unsigned char)conf.sensib; i.sem_usb = sem_usb; i.modo_ps2 = forcar_ps2;
+    i.inercia = conf.inercia;
     i.ms_teclado = (unsigned)conf.ms_teclado;
     i.tipo = ativo ? (unsigned)reconhecido : PAINEL_TIPO_NENHUM;
     i.reconhecido = (unsigned)reconhecido;
@@ -373,6 +403,13 @@ int32_t painel_gravar(uint32_t ptr, uint32_t n)
     info_painel_t i;
     if (n < sizeof i || !usuario_ok((void *)ptr, sizeof i, false)) return ERRO_ENDERECO;
     memcpy(&i, (void *)ptr, sizeof i);
+    if (i.versao == PAINEL_SONDEAR) {   /* D624: sondeo crudo, solo el administrador */
+        if (processo_recursos()->uid != 0) return ERRO_ACESSO;
+        klog("[SONDA] panel sondear: pedido por el administrador\n");
+        bool ok = i8042_rato_sondear(sonda, !forcar_ps2);
+        klog("[SONDA] raton otra vez %s (%s)\n", ok ? "en marcha" : "SIN respuesta", ativo ? "panel en modo absoluto" : "raton PS/2");
+        return ok ? 0 : ERRO_NAO_EXISTE;
+    }
     if (i.versao != 1) return ERRO_INVALIDO;
     bool ints = int_salva_desliga();
     if (!conf_pronta) { painel_conf_padrao(&conf); conf_pronta = true; }
@@ -380,14 +417,15 @@ int32_t painel_gravar(uint32_t ptr, uint32_t n)
     conf.dois_dedos = i.dois_dedos != 0;
     conf.borda = i.borda != 0;
     conf.natural = i.natural != 0;
+    conf.inercia = i.inercia != 0;
     conf.sensib = i.sensib < 1 ? 1 : i.sensib > 10 ? 10 : i.sensib;
     conf.ms_teclado = i.ms_teclado > 2000 ? 2000 : (int)i.ms_teclado;
     sem_usb = i.sem_usb != 0;
     bool ps2 = i.modo_ps2 != 0, mudou_modo = ps2 != forcar_ps2;
     forcar_ps2 = ps2;
     int_restaura(ints);
-    klog("[PAINEL] opciones: toque %d, dos dedos %d, borde %d, natural %d, sensibilidad %d, al escribir %d ms, sin USB %d, PS/2 %d\n",
-         conf.toque, conf.dois_dedos, conf.borda, conf.natural, conf.sensib, conf.ms_teclado, sem_usb, forcar_ps2);
+    klog("[PAINEL] opciones: toque %d, dos dedos %d, borde %d, natural %d, sensibilidad %d, al escribir %d ms, sin USB %d, PS/2 %d, inercia %d\n",
+         conf.toque, conf.dois_dedos, conf.borda, conf.natural, conf.sensib, conf.ms_teclado, sem_usb, forcar_ps2, conf.inercia);
     /* el modo: solo si hay un panel reconocido y cambia lo que se usa */
     if (mudou_modo && reconhecido && ((ps2 && ativo) || (!ps2 && !ativo))) {
         bool ok = i8042_rato_reiniciar(!ps2);

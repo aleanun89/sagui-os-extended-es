@@ -271,7 +271,7 @@ static int ler_conversa(llm_sessao_t *s, int fd, const char *corpo, const json_t
     c.t = llm_aloca(TOKS_MAX * sizeof(int));
     if (!c.t) { erro_json(fd, 400, "sin memoria"); return -1; }
     llm_segs_t sg = { ao_seg, &c };
-    if (llm_plantilla(corpo, tk, sistema, &sg, info, erro, sizeof erro)) { coletor_libera(&c); erro_json(fd, 400, erro); return -1; }
+    if (llm_plantilla(s->m.arq, corpo, tk, sistema, &sg, info, erro, sizeof erro)) { coletor_libera(&c); erro_json(fd, 400, erro); return -1; }
     if (c.demasiadas) { coletor_libera(&c); erro_json(fd, 400, "demasiadas imagenes en la conversacion (como mucho 4)"); return -1; }
     int n = c.n;
     if (n >= TOKS_MAX || n + 8 > s->e.kv.ctx) {

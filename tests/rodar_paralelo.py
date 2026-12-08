@@ -34,7 +34,13 @@ NAO_SE_APLICA = 77   # código de saída de uma prova que não se aplica a esta 
 TEMPO_MAX = 900   # por prova (a serial usa 600; com várias em paralelo o TCG vai mais lento)
 # D379 (M1): las que instalan varias veces copian la raíz por ficheros (y la releen): más tiempo.
 TEMPO_LENTAS = {"h149_instalador.py": 2400, "h387_raiz_disco.py": 2400, "h207_instalar_cd.py": 1800,
-                "h270_uefi_gpt.py": 1800}
+                "h270_uefi_gpt.py": 1800,
+                # En el servidor (Ryzen 5 5500U) la unidad de h326 tarda ~1130 s sola (ext4-1k: 7362 escrituras, cada
+                # corte con e2fsck y ASan) y h389 tiene 16 partes con varios arranques: con 900 s se cortaban sin fallar.
+                "h326_ext34.py": 2400, "h389_aoen.py": 2400,
+                # v8.5.9.1: h615 (7 partes, cada una instala y arranca el disco) y h626 (instala con ext2/3/4) pasan
+                # sin KVM, pero en 900 s se cortaban a media parte G / parte B («TEMPO ESGOTADO»).
+                "h615_reparto_instalar.py": 2400, "h626_instalar_ext34.py": 2400}
 
 # Provas que não podem rodar com outras ao mesmo tempo, e o motivo.
 EXCLUSIVAS = {

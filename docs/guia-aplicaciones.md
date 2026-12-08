@@ -47,6 +47,26 @@ decisión D109): su código es GPL de terceros y se aísla. Ver [`terceros.md`](
 El menú Inicio se define en la tabla `programas[]` de `kernel/gui/barra.c`. Hay siete grupos.
 Las tablas de esta sección salen de esa tabla: cada fila es una entrada del menú, en el mismo orden.
 
+### 2.0 Menús «Dos columnas» y «Moderno» (D540)
+
+Con los estilos **Dos columnas** y **Moderno** (Configuración > Escritorio > Barra y menú Inicio) el menú Inicio hace más:
+
+- **Anclar programas:** clic derecho en un programa (en la lista, en «Todos los programas» o en un resultado de buscar) > «Anclar a Inicio» o
+  «Quitar de Inicio». Los anclados salen arriba en una cuadrícula de iconos de 32 píxeles; debajo, los **más usados** (cuenta automática por
+  programa; se puede cambiar cuántos salen, de 0 a 8). Se guarda por cuenta en `~/.config/inicio.conf`.
+- **Buscar:** escribe con el menú abierto. Encuentra programas, **páginas de Configuración** (por nombre y palabras clave: «wallpaper» lleva a Colores y fondo),
+  **documentos recientes** y **acciones** (apagar, reiniciar, bloquear, cerrar sesión, captura de pantalla...), agrupados por tipo. Intro abre el primero; las
+  flechas se mueven; Esc borra la búsqueda y otro Esc cierra.
+- **Todos los programas:** alfabético con una cabecera por letra, o por grupos (se cambia con la línea «Todos los programas»; el de serie se elige en Configuración).
+- **Columna derecha:** Archivos, las carpetas de la persona (Documentos, Imágenes, Descargas, Música, Vídeos; se crean en la carpeta personal la primera vez),
+  las unidades de red, Impresoras, Configuración, Ayuda y el administrador de tareas.
+- **Cuenta y apagado:** el botón de la cuenta (con su imagen) abre «Cuentas de usuario», cambiar de usuario, bloquear y cerrar sesión; el botón de apagado, apagar y reiniciar.
+- **Documentos recientes por programa:** el ratón quieto sobre un programa con documentos (flechita a la derecha) o la tecla Derecha abre su lista. Los diálogos de abrir y guardar de
+  la biblioteca común los anotan en `~/.config/recientes`.
+- **Clic derecho:** abrir, anclar o quitar, crear (o quitar) un acceso directo en el escritorio y abrir la carpeta del programa. **F10** abre ese menú con el teclado y **Supr** quita un anclado.
+- **Teclado:** la tecla Windows abre y cierra el menú; Tab recorre la lista, los lugares, el apagado y la cuenta.
+- **Aspecto:** animación de apertura de 120 ms (se desactiva en Configuración) y los colores de la selección y de las cabeceras siguen el **acento** del sistema (también el automático).
+
 ### 2.1 Accesorios
 
 | Nombre en el menú | Orden (ruta) | Qué hace | Código | Decisión |
@@ -168,6 +188,7 @@ también sirven para programar.
 | Compilador de Pascal | `/apps/bin/pascal` | compila programas en Pascal | `userland/programas/pascal.c`, `userland/programas/pascal_biblioteca.h` | D085-D087 |
 | TCC (Tiny C Compiler) | `/apps/bin/tcc` | compilador de C rápido, en el propio sistema | `userland/terceros/tcc/` | — |
 | GNU make | `/apps/bin/make` | construye proyectos según un `Makefile` | `userland/terceros/make/` | — |
+| Vim | `/apps/bin/vim` | editor de texto en el terminal (modos, sintaxis, ratón, `:help`) | `userland/terceros/vim/` | — |
 | git | `/apps/bin/git` | control de versiones, sobre libgit2 | `userland/terceros/git/` | D400 |
 | MicroPython | `/apps/bin/python` | Python 3 reducido (la orden `python` de SaguiOS) | `userland/micropython/` | D034 |
 | miniJVM (`java`, `javac`) | `/apps/bin/java`, `/apps/bin/javac` | intérprete de Java y su compilador | `userland/terceros/minijvm/` | D376 |
@@ -478,6 +499,7 @@ origen, está en [`terceros.md`](terceros.md).
 | Entrada común de emuladores | `userland/terceros/emucomun/` | el punto de entrada que comparten los emuladores de consolas (código propio) | — | D321 |
 | TCC 0.9.28rc | `userland/terceros/tcc/` | compilador de C; también es la libtcc que usa el Laboratorio de C | `/apps/bin/tcc` | — |
 | GNU make 4.4.1 | `userland/terceros/make/` | construcción de proyectos | `/apps/bin/make` | — |
+| Vim 9.1.2148 | `userland/terceros/vim/` | editor de texto en modo terminal | `/apps/bin/vim` | D627 |
 | git (libgit2) | `userland/terceros/git/` | control de versiones | `/apps/bin/git` | D400 |
 | MicroPython | `userland/micropython/` | Python | `/apps/bin/python` | D034 |
 | GNU Prolog 1.5.0 | `userland/terceros/gprolog/` | Prolog | `/apps/bin/gprolog`, `/apps/bin/pl2wam` | D189 |

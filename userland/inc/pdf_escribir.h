@@ -125,6 +125,7 @@ void    pdfw_perfil_rgb(pdfw_t *w, const uint8_t *icc, int n);                  
 void    pdfw_negro_sobreimpreso(pdfw_t *w, bool si);                                  /* X-1a: el texto en negro puro (K 100 %) se sobreimprime */
 void    pdfw_fecha(pdfw_t *w, uint32_t utc);                                          /* creación y modificación (0 = ahora, solo en PDF/X) */
 void    pdfw_rgb_a_cmyk(int r, int g, int b, int *c, int *m, int *y, int *k);         /* 0..255 -> 0..1000, la conversión del X-1a */
+void    pdfw_tinta(pdfw_t *w, int tac_pct, bool negro_rico);                          /* X-1a: límite de tinta total (% de C+M+Y+K; 0 = sin límite) y negro enriquecido (D537) */
 
 /* Cierra el documento; *dados se reserva con aloca (libera(*dados)). false = sin memoria
  * o sin páginas. */

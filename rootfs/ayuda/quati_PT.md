@@ -58,11 +58,40 @@ Quando o texto não cabe, o quadro mostra um quadradinho vermelho com «+». Há
 arrastando e somem ao arrastá-las para fora. *Exibir > Páginas opostas* mostra as páginas duplas de um livro (a primeira página sozinha à direita). O
 zoom «Tamanho real» mostra a folha a 96 pontos por polegada.
 
+## Parágrafos, listas, tabulações e estilos
+
+A formatação é **por parágrafo** (o que fica entre dois Enter): o menu **Formatar** e a barra de formato a aplicam aos parágrafos da seleção (ou ao do cursor) e, com o quadro selecionado
+(sem digitar), a todos. **Enter** copia o formato do parágrafo para o novo.
+
+- **Parágrafo...** (o mesmo diálogo do Pluma) e a seção *Parágrafo* do inspetor: alinhamento, espaçamento entre linhas, espaço antes e depois e recuos (esquerdo, direito e da primeira linha).
+- **Marcadores e numeração**: os botões `*` e `1.` da barra ou o menu *Formatar* (disco, círculo, quadrado, traço, seta; `1.`, `1)`, `a)`, `A.`, `i.`, `I.`). **Tab** desce de nível e
+  **Shift+Tab** sobe (quatro níveis); em um parágrafo sem lista, o Tab escreve uma tabulação. A numeração continua de um quadro encadeado para o seguinte e recomeça se a espécie muda.
+- **Tabulações...**: escreva a posição em mm e o tipo (`i` esquerda, `c` centro, `d` direita, `p` decimal) e, se quiser preenchimento, um ponto, um hífen ou um sublinhado: `50c 120d.`
+  Sem tabulações, o salto é a cada 12,5 mm.
+- **Estilos com nome**: de parágrafo (Título, Subtítulo, Corpo, Legenda, Citação, Marcadores...) e de caractere (Ênfase, Importante, Código). Escolha um no combo **Estilo** da barra (ou no
+  inspetor). *Formatar > Criar estilo de parágrafo a partir do parágrafo* guarda a aparência do parágrafo com um nome; *Atualizar o estilo do parágrafo* **muda o documento todo** (todos os
+  parágrafos com esse estilo). Os de caractere são criados, aplicados e atualizados da mesma forma a partir do texto. Os estilos viajam no `.quati` e nos modelos.
+
+## Tabelas
+
+Clique duas vezes numa célula para escrever o texto (**¶** é uma quebra de linha; o texto se ajusta sozinho à largura e **a linha cresce** com ele). Em *Formatar*: **mesclar células** (linha,
+coluna, linhas e colunas), **dividir células** e **fundo e borda de uma célula**. Se a tabela for mais alta que o quadro, a barra de estado e a verificação prévia avisam.
+
 ## Páginas mestras
 
 Uma **mestra** é uma página de fundo com o que se repete: cabeçalho, rodapé, moldura, cor. *Página > Editar a página mestra* a abre (o painel lista as
 mestras); ponha um quadro de texto, escreva e use *Inserir > Número de página* para o **número automático**. *Voltar às páginas* retorna. Na página, o
 inspetor tem a lista **Mestra** para aplicar uma (ou nenhuma) a cada página.
+
+## Formas, ícones e imagens prontas
+
+O menu **Inserir** traz três entradas que abrem o seletor da **galeria comum** do SaguiOS (D538), a mesma do Arara: **Formas...** (fluxo, UML, BPMN, rede, plantas, elétrico, organograma e
+mapas mentais), **Ícones...** (Tabler, Lucide e Material Symbols) e **Imagens prontas...** (ilustrações livres do Openclipart, CC0). O seletor tem uma **busca** (nome, categoria e palavras-chave, em espanhol ou inglês),
+a lista de bibliotecas e uma grade de miniaturas com roda e barra; **duplo clique**, **Enter** ou *Inserir* colocam no centro da página e **Esc** cancela. É um quadro como os outros: move, gira, agrupa,
+muda de tamanho e de cor (preenchimento e linha no inspetor).
+
+São **vetoriais**: no PDF (inclusive o de gráfica) saem como traçados com suas curvas, sem nenhuma imagem, então não perdem nitidez em nenhum tamanho. Na tela e no PNG são desenhados a 200 dpi. No arquivo
+`.quati` o quadro é `"tipo": "galeria"` com seu `"galeria": "tabler:home"` (biblioteca e elemento). Se a galeria (`/apps/galeria`) faltar, aparece uma caixa riscada.
 
 ## Modelos
 
@@ -94,6 +123,10 @@ O perfil do Quati, «Quati CMYK sencillo», é gerado pelo próprio projeto (pap
 imagens que faltam, transparência que será achatada, objetos fora da sangria ou da folha, fundos que chegam à borda sem sangria, texto menor que 5 pt ou pequeno em quadricromia e linhas finas demais.
 Não há validador livre de PDF/X: a conferência final é da gráfica (Acrobat Preflight, callas...).
 
+No PDF/X-1a, **só se achata a área transparente que tem algo por baixo** (uma transparência sobre papel em branco é só uma cor misturada, em vetores). O diálogo pergunta o
+**limite de tinta total** (soma de C+M+Y+K, 300 % por padrão) e, com um `r`, o **preto enriquecido** (K 100 % recebe C60 M40 Y40). **Arquivo > Verificar um PDF já escrito...** verifica o arquivo
+escrito (estrutura, `xref`, comprimentos dos fluxos, fontes, perfil e, no PDF/X, sem RGB nem transparência); também roda após exportar para a gráfica.
+
 ## Mala direta
 
 Escreva campos com **chaves duplas** em qualquer texto, tabela ou WordArt: `{{nombre}}`, `{{correo}}`. *Arquivo > Mala direta...* pede os dados: um
@@ -112,7 +145,7 @@ O resultado é **um único PDF**. Há um `contactos.csv` de exemplo em `/ejemplo
 
 ## Limites
 
-Até 64 páginas, 120 quadros por página e 96 textos; um quadro de texto tem um só alinhamento e espaçamento para todo o seu texto; o texto é Latin-1
+Até 64 páginas, 120 quadros por página e 96 textos; o texto é Latin-1
 (outros alfabetos não podem ser digitados). Imagens PNG com transparência são misturadas com branco.
 
 ## Versão portátil

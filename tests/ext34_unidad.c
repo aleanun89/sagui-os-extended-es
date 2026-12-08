@@ -84,6 +84,22 @@ int disco_sincronizar(disco_t *d)
     return 0;
 }
 
+/* TRIM simulado (D621, D622): lo descartado se pone a CEROS en la imagen, así que si el kernel descarta algo en
+ * uso, el archivo sale roto o e2fsck lo ve. */
+static uint64_t trim_bytes;
+int trim_fs_sincronizar(disco_t *vol) { (void)vol; return 0; }
+int trim_fs_tramo(disco_t *vol, uint32_t lba, uint32_t n, trim_est_t *est)
+{
+    (void)vol;
+    if ((uint64_t)(lba + (uint64_t)n) * 512 > mem_tam) return -1;
+    if (n < est->min_setores) return 0;
+    memset(mem + (size_t)lba * 512, 0, (size_t)n * 512);
+    est->tramos++;
+    est->bytes += (uint64_t)n * 512;
+    trim_bytes += (uint64_t)n * 512;
+    return 0;
+}
+
 static bool falando;
 void klog(const char *fmt, ...)
 {
@@ -93,6 +109,17 @@ void klog(const char *fmt, ...)
     vfprintf(stderr, fmt, a);
     va_end(a);
 }
+
+void kprintf(const char *fmt, ...)
+{
+    if (!falando) return;
+    va_list a;
+    va_start(a, fmt);
+    vfprintf(stderr, fmt, a);
+    va_end(a);
+}
+
+void console_cor(int frente, int fundo) { (void)frente; (void)fundo; }
 
 void disco_avisar(int tipo, const char *fmt, ...)
 {
@@ -118,7 +145,13 @@ int snformatar(char *dst, size_t max, const char *fmt, ...)
 static uint32_t hora_falsa = 1700000000u, tiques;
 uint32_t hora_utc(void) { return hora_falsa; }
 /* Cada consulta avanza 0,37 s: terminar_dados confirma más o menos cada tres escrituras. */
-uint32_t relogio_tiques(void) { tiques += 37; return tiques; }
+static int tiques_paso = -1;
+uint32_t relogio_tiques(void)
+{
+    if (tiques_paso < 0) tiques_paso = getenv("RELOJ_LENTO") ? 0 : 37;   /* RELOJ_LENTO: el tiempo no avanza, solo se confirma al llenarse */
+    tiques += (uint32_t)tiques_paso;
+    return tiques;
+}
 
 void permisos_dono_novo(bool pasta, uint32_t *uid, uint32_t *gid, uint16_t *modo)
 {
@@ -408,6 +441,12 @@ static void carga(void)
         op_apagar("lista/e123");
         op_renomear("lista/e200", "lista/e200-renombrado");
     }
+    /* GRANDE=1 (D622): un archivo de varios MB escrito de golpe: la transacción se llena varias veces; antes se
+     * confirmaba a mitad de una operación y un corte dejaba un bloque asignado sin dueño. */
+    if (getenv("GRANDE")) {
+        for (uint32_t pos = 0; pos < 12u << 20; pos += 1u << 18) op_escrever("grande2.bin", pos, 1u << 18, 77, false);
+        op_escrever("grande3.bin", 0, 3u << 20, 78, true);
+    }
     verificar_modelo("al final");
 }
 
@@ -574,6 +613,110 @@ static int modo_cortes(const char *img, bool cortar, uint32_t passo)
     free(regs);
     for (int k = 0; k < MAX_ARQ; k++) free(modelo[k].d);
     fflush(stdout);
+    printf("RESULTADO: %d verificaciones, %d fallos\n", verificacoes, falhas);
+    return falhas ? 1 : 0;
+}
+
+/* ------------------------------------------------------------ modo htree (D622) */
+
+/* Monta la imagen (con una carpeta indexada), añade "n" archivos vacíos con nombres de largo variable, borra
+ * uno de cada tres de los nuevos y unos cuantos de los que había, renombra algunos, y guarda el resultado. */
+static int modo_htree(const char *img, const char *saida, const char *pasta, uint32_t n)
+{
+    FILE *f = fopen(img, "rb");
+    if (!f) { perror(img); return 2; }
+    fseek(f, 0, SEEK_END);
+    mem_tam = (size_t)ftell(f);
+    fseek(f, 0, SEEK_SET);
+    mem = malloc(mem_tam);
+    if (fread(mem, 1, mem_tam, f) != mem_tam) { fclose(f); return 2; }
+    fclose(f);
+    falando = getenv("EXT34_LOG") != NULL;
+    bool rw = false;
+    vol = montar(&rw, 0);
+    checar(vol && rw, "montar con escritura");
+    if (!vol || !rw) { printf("RESULTADO: no se monta con escritura\n"); return 1; }
+    char nome[160], novo[160];
+    for (uint32_t i = 0; i < n; i++) {
+        snprintf(nome, sizeof nome, "%s/nuevo%05u%.*s", pasta, i, (int)(i % 40), "_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF");
+        uint32_t tam;
+        int r = fs_ext2.abrir(vol, nome, ABRIR_CRIAR | ABRIR_ESCREVER, arq_buf, &tam);
+        checar(r >= 0, "crear %s: %d", nome, r);
+        if (r < 0) break;
+        fs_ext2.fechar(vol, arq_buf);
+    }
+    for (uint32_t i = 0; i < n; i += 3) {
+        snprintf(nome, sizeof nome, "%s/nuevo%05u%.*s", pasta, i, (int)(i % 40), "_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF");
+        int r = fs_ext2.apagar(vol, nome);
+        checar(r == 0, "borrar %s: %d", nome, r);
+    }
+    for (uint32_t i = 1; i < n; i += 7) {
+        snprintf(nome, sizeof nome, "%s/nuevo%05u%.*s", pasta, i, (int)(i % 40), "_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF");
+        snprintf(novo, sizeof novo, "%s/renombrado-%05u", pasta, i);
+        if (i % 3 == 0) continue;
+        int r = fs_ext2.renomear(vol, nome, novo);
+        checar(r == 0, "renombrar %s: %d", nome, r);
+    }
+    for (int i = 0; i < 50; i += 5) {
+        snprintf(nome, sizeof nome, "%s/e%03d", pasta, i);
+        fs_ext2.apagar(vol, nome);   /* puede no existir */
+    }
+    checar(fs_ext2.desmontar(vol, true) == 0, "desmontar");
+    vol = NULL;
+    if (!gravar_arquivo(saida, mem, mem_tam)) return 2;
+    printf("RESULTADO: %d verificaciones, %d fallos\n", verificacoes, falhas);
+    return falhas ? 1 : 0;
+}
+
+/* ------------------------------------------------------------ modo trim (D622) */
+
+/* Monta la imagen, escribe archivos, borra la mitad SIN desmontar (lo liberado sigue en la transacción abierta),
+ * hace el TRIM de todos los grupos (los descartes ponen a cero), escribe más, y comprueba lo que queda. */
+static int modo_trim(const char *img, const char *saida)
+{
+    FILE *f = fopen(img, "rb");
+    if (!f) { perror(img); return 2; }
+    fseek(f, 0, SEEK_END);
+    mem_tam = (size_t)ftell(f);
+    fseek(f, 0, SEEK_SET);
+    mem = malloc(mem_tam);
+    if (fread(mem, 1, mem_tam, f) != mem_tam) { fclose(f); return 2; }
+    fclose(f);
+    falando = getenv("EXT34_LOG") != NULL;
+    bool rw = false;
+    vol = montar(&rw, 0);
+    checar(vol && rw, "montar con escritura");
+    if (!vol || !rw) { printf("RESULTADO: no se monta con escritura\n"); return 1; }
+    char n[64];
+    for (int k = 0; k < 12; k++) {
+        snprintf(n, sizeof n, "t%02d.bin", k);
+        op_escrever(n, 0, 200000 + (uint32_t)k * 777, (uint32_t)k + 40, true);
+    }
+    for (int k = 0; k < 12; k += 2) { snprintf(n, sizeof n, "t%02d.bin", k); op_apagar(n); }
+    for (int vuelta = 0; vuelta < 2; vuelta++) {
+        trim_est_t est;
+        memset(&est, 0, sizeof est);
+        est.min_setores = 2;
+        uint32_t cursor = 0;
+        int x;
+        while ((x = fs_ext2.trim(vol, &cursor, &est)) > 0) ;
+        checar(x == 0, "trim devuelve 0 al terminar (%d)", x);
+        printf("trim %d: %u tramos, %llu KB\n", vuelta, est.tramos, (unsigned long long)(est.bytes / 1024));
+        checar(est.tramos > 0, "el trim descarta algo");
+        verificar_modelo(vuelta ? "tras el segundo trim" : "tras el primer trim");
+        /* escribir y borrar entre medias, sin desmontar */
+        snprintf(n, sizeof n, "u%02d.bin", vuelta);
+        op_escrever(n, 0, 150000, 90 + (uint32_t)vuelta, true);
+        snprintf(n, sizeof n, "t%02d.bin", 1 + vuelta * 2);
+        op_apagar(n);
+    }
+    verificar_modelo("al final");
+    checar(fs_ext2.desmontar(vol, true) == 0, "desmontar");
+    vol = NULL;
+    if (!gravar_arquivo(saida, mem, mem_tam)) return 2;
+    vol = montar(&rw, MONTAR_SO_LEITURA);
+    checar(vol != NULL, "volver a montar");
+    if (vol) { verificar_modelo("tras volver a montar"); fs_ext2.desmontar(vol, false); vol = NULL; }
     printf("RESULTADO: %d verificaciones, %d fallos\n", verificacoes, falhas);
     return falhas ? 1 : 0;
 }
@@ -777,10 +920,17 @@ int main(int argc, char **argv)
         bool rw = false;
         vol = montar(&rw, 0);
         if (!vol) return 1;
+        if (argc >= 4 && getenv("GUARDAR_MONTADO")) gravar_arquivo(argv[3], mem, mem_tam);   /* la imagen justo tras montar */
         printf("rw %d, errores al leer: %d\n", rw, recorrer("", leitura));
+        if (argc >= 4 && rw && !getenv("SIN_ESCRIBIR")) {   /* recuperar <imagen> <salida>: escribe un archivo tras reproducir y guarda la imagen */
+            op_escrever("despues.txt", 0, 8, 7, true);
+        }
         fs_ext2.desmontar(vol, true);
+        if (argc >= 4 && !gravar_arquivo(argv[3], mem, mem_tam)) return 2;
         return 0;
     }
+    if (argc >= 4 && !strcmp(argv[1], "trim")) return modo_trim(argv[2], argv[3]);
+    if (argc >= 6 && !strcmp(argv[1], "htree")) return modo_htree(argv[2], argv[3], argv[4], (uint32_t)atoi(argv[5]));
     if (argc >= 5 && !strcmp(argv[1], "cortes")) {
         tmpdir = argv[3];
         e2fsck_bin = argv[4];
@@ -788,6 +938,6 @@ int main(int argc, char **argv)
         uint32_t passo = argc >= 7 ? (uint32_t)atoi(argv[6]) : 1;
         return modo_cortes(argv[2], !sem, passo ? passo : 1);
     }
-    fprintf(stderr, "uso: %s unidad | cortes <imagen> <carpeta> <e2fsck> [sin-cortes|cortes] [paso]\n", argv[0]);
+    fprintf(stderr, "uso: %s unidad | htree <imagen> <salida> <carpeta> <n> | cortes <imagen> <carpeta> <e2fsck> [sin-cortes|cortes] [paso]\n", argv[0]);
     return 2;
 }

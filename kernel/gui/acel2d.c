@@ -9,7 +9,7 @@
  *
  * Al arrancar:
  *   1. se busca en el PCI una tarjeta de la tabla (VMware SVGA II, Intel Gen3 a
- *      Gen8 (D359), Radeon R100-R500, R6xx/R7xx, HD 5000-6000 y GCN 1.0, 3dfx Banshee/Voodoo3/VSA-100, ATI Mach64/Rage, S3 Trio64/ViRGE); la cabecera de arranque puede pedir la CPU
+ *      Gen8 (D359), Radeon R100-R500, R6xx/R7xx, HD 5000-6000 y GCN 1.0-1.2 (D360, D608), 3dfx Banshee/Voodoo3/VSA-100, ATI Mach64/Rage, S3 Trio64/ViRGE); la cabecera de arranque puede pedir la CPU
  *      (--sin-acel2d) o forzar un acelerador concreto (--acel2d=...);
  *   2. el acelerador se inicia y se pone a prueba: copias solapadas en las
  *      cuatro direcciones y rellenos en una zona de la memoria de vídeo (debajo
@@ -46,6 +46,7 @@
 #include "kconf.h"
 #include "../dispositivos/volcado_logica.h"   /* D387 */
 #include "rastro.h"
+#include "acel_modo.h"   /* D608: la elección del modo (GPU, volcado, rellenos, CPU) */
 
 #define ZONA_A        ACEL2D_ZONA_A   /* filas de la zona de prueba */
 #define ZONA_BOOT_A   48     /* la autoprueba del arranque usa solo las primeras */
@@ -349,17 +350,23 @@ static const acel_placa_t placas[] = {
     { 0x1002, 0x6760, 0x677B, &acel_r600, 8, "Radeon HD 6400 (Caicos)" },
     { 0x1002, 0x6700, 0x671F, &acel_r600, 9, "Radeon HD 6900 (Cayman)" },
     /* D360: Radeon GCN por el motor DMA (acel_gcn.c; la lista exacta en gcn_dma.c). Generación 10 = GCN 1.0
-     * (Southern Islands, sin microcódigo): se elige sola, con la autoprueba completa. 11-13 (GCN 1.1, 1.2-4 y
-     * Vega) solo dicen en el log la familia y por qué copia la CPU, sin tocar la tarjeta. Sin Hainan ni
-     * Topaz (sin pantalla), sin las APU y sin 1002:684C (cae en la fila de Turks). */
+     * (Southern Islands, sin microcódigo): se elige sola, con la autoprueba completa. D608: GCN 1.1 (11) y 1.2 (12),
+     * dedicadas y APU, por el SDMA con su microcódigo (acel_gcn_sdma.c), igual: autoprueba completa. Polaris y
+     * Vega M (12) y Vega (13) solo dicen en el log la familia y por qué copia la CPU, sin tocar la tarjeta. Sin
+     * Hainan ni Topaz (sin pantalla) y sin 1002:684C (cae en la fila de Turks). */
     { 0x1002, 0x6780, 0x679F, &acel_gcn, 10, "Radeon HD 7900 / R9 280 (Tahiti)" },
     { 0x1002, 0x6800, 0x6819, &acel_gcn, 10, "Radeon HD 7800 / R9 270 (Pitcairn)" },
     { 0x1002, 0x6820, 0x683F, &acel_gcn, 10, "Radeon HD 7700 / R7 250X (Cape Verde)" },
     { 0x1002, 0x6600, 0x6631, &acel_gcn, 10, "Radeon R7 240/250 (Oland)" },
-    { 0x1002, 0x6640, 0x665F, &acel_gcn, 11, "Radeon HD 7790 / R7 260 (Bonaire)" },
-    { 0x1002, 0x67A0, 0x67BE, &acel_gcn, 11, "Radeon R9 290/390 (Hawaii)" },
-    { 0x1002, 0x6920, 0x6939, &acel_gcn, 12, "Radeon R9 285/380 (Tonga)" },
-    { 0x1002, 0x7300, 0x730F, &acel_gcn, 12, "Radeon R9 Fury/Nano (Fiji)" },
+    { 0x1002, 0x6640, 0x665F, &acel_gcn_sdma, 11, "Radeon HD 7790 / R7 260 (Bonaire)" },
+    { 0x1002, 0x67A0, 0x67BE, &acel_gcn_sdma, 11, "Radeon R9 290/390 (Hawaii)" },
+    { 0x1002, 0x1304, 0x131D, &acel_gcn_sdma, 11, "Radeon R5/R7 integrada (Kaveri)" },
+    { 0x1002, 0x9830, 0x983F, &acel_gcn_sdma, 11, "Radeon R2/R3/HD 8000 integrada (Kabini)" },
+    { 0x1002, 0x9850, 0x985F, &acel_gcn_sdma, 11, "Radeon R2/R3/R4 integrada (Mullins)" },
+    { 0x1002, 0x6920, 0x6939, &acel_gcn_sdma, 12, "Radeon R9 285/380 (Tonga)" },
+    { 0x1002, 0x7300, 0x730F, &acel_gcn_sdma, 12, "Radeon R9 Fury/Nano (Fiji)" },
+    { 0x1002, 0x9870, 0x9877, &acel_gcn_sdma, 12, "Radeon R5/R6/R7 integrada (Carrizo)" },
+    { 0x1002, 0x98E4, 0x98E4, &acel_gcn_sdma, 12, "Radeon R2/R3/R4/R5 integrada (Stoney)" },
     { 0x1002, 0x67C0, 0x67DF, &acel_gcn, 12, "Radeon RX 470/480/570/580 (Polaris 10)" },
     { 0x1002, 0x6FDF, 0x6FDF, &acel_gcn, 12, "Radeon RX 580 2048SP (Polaris 10)" },
     { 0x1002, 0x67E0, 0x67FF, &acel_gcn, 12, "Radeon RX 460/560 (Polaris 11)" },
@@ -410,6 +417,11 @@ static bool ativo, iniciado;
  * sabe volcar el búfer de atrás (D387): el motor queda encendido solo para eso. Las copias y los rellenos los hace la CPU
  * y, para el resto del sistema (video.c, janelas.c, la orden «acel2d»), el 2D está en la CPU (acel2d_ativo() = false). */
 static bool copias_cpu;
+/* D608 (modo mixto, 2026-12-03): las copias de la GPU pierden con la CPU (SDMA de Carrizo: ~3,5 GB/s frente a ~5,6 de
+ * la CPU por WC) pero sus rellenos ganan (~8,7 GB/s, solo escriben). Los rellenos de la pantalla van por la GPU y las
+ * copias por la CPU; para el resto del sistema acel2d_ativo() = false (copias por la CPU, como siempre) y solo los dos
+ * caminos de relleno de video.c miran acel2d_modo_mixto(). */
+static bool so_rellenos;
 static uint8_t modo;                 /* CAB_ACEL2D */
 static char motivo[160] = "sin iniciar";
 static uint32_t vram_real_kb;          /* D387: la memoria de vídeo real (0 = no se sabe) */
@@ -440,7 +452,7 @@ static uint8_t *zona;                /* zona de prueba en la memoria de vídeo (
 static uint32_t px_mascara = 0x00FFFFFF;   /* D305: los bits de un píxel de la tarjeta (0xFFFF en RGB565) */
 static int zona_y;                   /* su primera fila */
 static uint32_t cmd_original;        /* registro de órdenes del PCI de la tarjeta antes de tocarla */
-static uint32_t us_autoprova, us_gpu_boot, us_cpu_boot;   /* medidas del arranque (infopc, acel2d) */
+static uint32_t us_autoprova, us_gpu_boot, us_cpu_boot, us_rel_boot;   /* medidas del arranque (infopc, acel2d) */
 
 /* D387: el volcado del búfer de atrás por la GPU (más abajo). */
 static int  vg_estado = VOLCADO_NO;
@@ -821,13 +833,15 @@ static void medir_tandas(info_acel2d_prova_t *r)
  * máquina virtual con la memoria de vídeo mapeada directamente (KVM) la GPU
  * emulada puede ser más lenta que la CPU. */
 #define VOLTAS_BOOT 8
-static bool comparar_velocidade(uint32_t *ug, uint32_t *uc)
+/* D608 (745 G3, 2026-12-03): la CPU dio 339 us en un arranque y ~500 en otros dos con el mismo rectángulo (las dos
+ * medidas dependen del estado de la memoria y del reloj de ese momento). Se repite 3 veces, alternando GPU y CPU, y
+ * vale la mejor de cada una; las tres salen en el registro. */
+#define RONDAS_VELOC 3
+static uint32_t veloc_gpu[RONDAS_VELOC], veloc_cpu[RONDAS_VELOC];
+static bool comparar_velocidade_1(uint32_t *ram, uint32_t *ug, uint32_t *uc)
 {
     int L = tela.larg, A = ZONA_BOOT_A, l = L - 8, a = A - 4;
     uint32_t khz = hw_tsc_khz();
-    uint32_t *ram = kmalloc((uint32_t)(L * A) * 4);
-    if (!ram || !khz) { if (ram) kfree(ram); return false; }
-    memset(ram, 0, (uint32_t)(L * A) * 4);
     uint64_t t0 = tsc();
     bool ok = true;
     for (int k = 0; k < VOLTAS_BOOT && ok; k++)
@@ -845,10 +859,53 @@ static bool comparar_velocidade(uint32_t *ug, uint32_t *uc)
     vaciar_wc();
     if (ok && drv->atualizar) ok = drv->esperar();
     uint64_t t2 = tsc();
-    kfree(ram);
     *ug = (uint32_t)sconv_div64((t1 - t0) * 1000, khz);
     *uc = (uint32_t)sconv_div64((t2 - t1) * 1000, khz);
     return ok;
+}
+
+static bool comparar_velocidade(uint32_t *ug, uint32_t *uc)
+{
+    int L = tela.larg, A = ZONA_BOOT_A;
+    uint32_t khz = hw_tsc_khz();
+    uint32_t *ram = kmalloc((uint32_t)(L * A) * 4);
+    if (!ram || !khz) { if (ram) kfree(ram); return false; }
+    memset(ram, 0, (uint32_t)(L * A) * 4);
+    bool ok = true;
+    *ug = *uc = 0xFFFFFFFFu;
+    for (int r = 0; r < RONDAS_VELOC && ok; r++) {
+        ok = comparar_velocidade_1(ram, &veloc_gpu[r], &veloc_cpu[r]);
+        if (veloc_gpu[r] < *ug) *ug = veloc_gpu[r];
+        if (veloc_cpu[r] < *uc) *uc = veloc_cpu[r];
+    }
+    kfree(ram);
+    return ok;
+}
+
+/* D608: los rellenos de la GPU con el mismo rectángulo y el mismo número de vueltas que las copias de la medida; la
+ * CPU, sin acelerador, haría lo mismo que con una copia (rellenar el búfer de atrás, igual en los dos casos, y escribir
+ * el rectángulo en la pantalla), así que se compara con us_cpu de comparar_velocidade. 3 rondas, vale la mejor. */
+static uint32_t veloc_rel[RONDAS_VELOC];
+static bool medir_rellenos(uint32_t *ur)
+{
+    int l = tela.larg - 8, a = ZONA_BOOT_A - 4;
+    uint32_t khz = hw_tsc_khz();
+    if (!khz || !drv->preencher) return false;
+    *ur = 0xFFFFFFFFu;
+    for (int r = 0; r < RONDAS_VELOC; r++) {
+        uint64_t t0 = tsc();
+        bool ok = true;
+        for (int k = 0; k < VOLTAS_BOOT && ok; k++) {
+            int x = (k & 1) ? 0 : 4, y = zona_y + ((k & 1) ? 0 : 2);
+            ok = drv->preencher(x, y, l, a, cor_placa((k & 1) ? 0x00203040u : 0x00405060u));
+            if (ok && drv->atualizar) ok = drv->atualizar(x, y, l, a);
+        }
+        if (ok) ok = drv->esperar();
+        if (!ok) return false;
+        veloc_rel[r] = (uint32_t)sconv_div64((tsc() - t0) * 1000, khz);
+        if (veloc_rel[r] < *ur) *ur = veloc_rel[r];
+    }
+    return true;
 }
 
 /* Los BAR de memoria (de 32 bits, o de 64 por debajo de 4 GB) de una tarjeta. */
@@ -1148,6 +1205,7 @@ void acel2d_iniciar(void)
     }
     iniciado = true;
     copias_cpu = false;
+    so_rellenos = false;
     uint32_t khz = hw_tsc_khz();
     klog("[ACEL2D] %s iniciado en %u ms\n", drv->nome, (uint32_t)sconv_div64(tsc() - t0, khz));
     bool sim = int_salva_desliga();   /* la autoprueba, sin que nada más toque la pantalla */
@@ -1178,13 +1236,31 @@ void acel2d_iniciar(void)
             snformatar(m, sizeof m, "tiempo agotado al medir la velocidad");
         } else {
             lenta = us_gpu_boot > us_cpu_boot + us_cpu_boot / 2;
-            klog("[ACEL2D] velocidad: %d copias de %dx%d: GPU %u us, CPU %u us: %s\n", VOLTAS_BOOT, tela.larg - 8,
-                 ZONA_BOOT_A - 4, us_gpu_boot, us_cpu_boot, lenta ? "la GPU es mas lenta, se queda la CPU" : "compensa la GPU");
+            klog("[ACEL2D] velocidad: %d copias de %dx%d: GPU %u us, CPU %u us: %s (la mejor de %d: GPU %u/%u/%u, CPU "
+                 "%u/%u/%u)\n", VOLTAS_BOOT, tela.larg - 8, ZONA_BOOT_A - 4, us_gpu_boot, us_cpu_boot,
+                 lenta ? "la GPU es mas lenta, se queda la CPU" : "compensa la GPU", RONDAS_VELOC, veloc_gpu[0], veloc_gpu[1],
+                 veloc_gpu[2], veloc_cpu[0], veloc_cpu[1], veloc_cpu[2]);
         }
     }
+    /* D608: con las copias lentas y sin volcado (D434), se miden también los rellenos: si ganan, modo mixto. */
+    bool pode_volcado = drv->volcado && !(kconf_cab(CAB_ACEL_OPC) & CAB_ACEL_SIN_VOLCADO);
+    bool rel_medidos = false;
+    us_rel_boot = 0;
+    if (ok && lenta && !pode_volcado && drv->preencher) {
+        rel_medidos = medir_rellenos(&us_rel_boot);
+        if (rel_medidos)
+            klog("[ACEL2D] velocidad de los rellenos: %d de %dx%d: GPU %u us, CPU %u us (escribir el rectangulo en la "
+                 "pantalla, lo mismo que en una copia): %s (la mejor de %d: GPU %u/%u/%u)\n", VOLTAS_BOOT, tela.larg - 8,
+                 ZONA_BOOT_A - 4, us_rel_boot, us_cpu_boot, us_rel_boot <= us_cpu_boot ? "ganan los de la GPU" :
+                 "tambien gana la CPU", RONDAS_VELOC, veloc_rel[0], veloc_rel[1], veloc_rel[2]);
+        else
+            klog("[ACEL2D] velocidad de los rellenos: la GPU no los termino; todo por la CPU\n");
+    }
     zona_restaurar(completa ? ZONA_A : ZONA_BOOT_A);
-    bool so_volcado = ok && lenta && drv->volcado && !(kconf_cab(CAB_ACEL_OPC) & CAB_ACEL_SIN_VOLCADO);
-    if (!ok || (lenta && !so_volcado)) {
+    acel_modo_t md = !ok ? ACEL_MODO_CPU : pedido != ACEL2D_AUTO ? ACEL_MODO_GPU
+                   : acel_decidir_modo(us_gpu_boot, us_cpu_boot, pode_volcado, rel_medidos, us_rel_boot);
+    bool so_volcado = md == ACEL_MODO_VOLCADO;
+    if (md == ACEL_MODO_CPU) {
         soltar();
         int_restaura(sim);
         video_mostrar_tudo();
@@ -1199,8 +1275,12 @@ void acel2d_iniciar(void)
     }
     ativo = true;
     copias_cpu = so_volcado;
+    so_rellenos = md == ACEL_MODO_RELLENOS;
     int_restaura(sim);
-    if (so_volcado)
+    if (so_rellenos)
+        snformatar(motivo, sizeof motivo, "%s: modo mixto, rellenos por la GPU (%u us) y copias por la CPU (GPU %u us, CPU "
+                   "%u us)", placa->nome, us_rel_boot, us_gpu_boot, us_cpu_boot);
+    else if (so_volcado)
         snformatar(motivo, sizeof motivo, "%s: copias por la CPU (GPU %u us, CPU %u us); el motor queda para el volcado (D434)",
                    placa->nome, us_gpu_boot, us_cpu_boot);
     else if (us_gpu_boot)
@@ -1215,7 +1295,8 @@ void acel2d_iniciar(void)
     video_mostrar_tudo();
 }
 
-bool acel2d_ativo(void) { return ativo && !copias_cpu; }
+bool acel2d_ativo(void) { return ativo && !copias_cpu && !so_rellenos; }
+bool acel2d_modo_mixto(void) { return ativo && so_rellenos; }
 
 /* D285: la tarjeta que tiene la pantalla y su familia, para la capa 3D (aunque el
  * 2D haya quedado en la CPU). «suspeito»: el 2D falló o lo apagó el vigilante. */
@@ -1299,7 +1380,7 @@ static bool recortar(int *ox, int *oy, int *dx, int *dy, int *l, int *a)
  * escribir en la FIFO de la VMware a la vez la estropearían. */
 bool acel_copiar(int ox, int oy, int dx, int dy, int l, int a)
 {
-    if (!ativo || copias_cpu) return false;
+    if (!ativo || copias_cpu || so_rellenos) return false;
     if (!recortar(&ox, &oy, &dx, &dy, &l, &a)) return true;
     /* D246: una copia pequeña sale más cara por el motor (paquete, valla, espera) que por la CPU:
      * se devuelve false sin apagar nada y quien llama la hace con el búfer de atrás. */
@@ -1400,6 +1481,7 @@ int32_t acel2d_info(uint32_t ptr, uint32_t n)
     txt_copia_n(v->nome, acel2d_nome(), sizeof v->nome);
     txt_copia_n(v->motivo, motivo, sizeof v->motivo);
     if (placa) txt_copia_n(v->placa, placa->nome, sizeof v->placa);   /* issue #43: infopc nombra la tarjeta con esta tabla */
+    v->gcn_sdma = placa && placa->drv == &acel_gcn_sdma;   /* D608 */
     v->copias = n_copias; v->rellenos = n_rellenos; v->falhas = n_falhas;
     v->arrastos = n_arrastos; v->quadros = n_quadros;
     v->kciclos_quadro = n_quadros ? (uint32_t)sconv_div64(ciclos_arrasto, n_quadros * 1000u) : 0;
@@ -2241,6 +2323,17 @@ int32_t acel2d_volcado_ctl(int op)
     }
     if (op == 4) return volcado_medir();
     if (op >= 5 && op <= 7) return acel2d_retorno_ctl(op);   /* D391 */
+    if (op >= 60 && op <= 69) {   /* D637: «acel2d gcn …»: la energía de las APU GCN (Carrizo) */
+        extern bool gcn_energia_op(int op);
+        if (!ativo || drv != &acel_gcn_sdma) { klog("[ACEL2D] gcn: solo con el 2D gcnsdma en marcha\n"); return ERRO_INVALIDO; }
+        return gcn_energia_op(op - 60) ? 0 : ERRO_INVALIDO;
+    }
+    if (op >= 70 && op <= 75) {   /* D638: «acel2d gcn escena | escena-pasos | traza | cuentas»: el 3D de Carrizo */
+        extern bool gpu3d_gcn_op(int op);
+        if (!ativo || drv != &acel_gcn_sdma) { klog("[ACEL2D] gcn: solo con el 2D gcnsdma en marcha\n"); return ERRO_INVALIDO; }
+        extern bool gpu3d_gcn_medidas(int op);
+        return (op >= 72 ? gpu3d_gcn_medidas(op - 70) : gpu3d_gcn_op(op - 70)) ? 0 : ERRO_INVALIDO;
+    }
     if (op >= 50 && op <= 53) {   /* D424: «acel2d prioridad [leer | alta | bios | estres]» (Evergreen/NI) */
         extern bool r600_prioridade_tela(int op);
         if (!ativo || drv != &acel_r600) { klog("[ACEL2D] prioridad: solo con el 2D r600dma en marcha\n"); return ERRO_INVALIDO; }
@@ -2363,9 +2456,14 @@ static int retorno_copiar(espaco_t e, bool usuario, const acel_origem_t *o, int 
     retorno_destino_t d = { 0x1000u, (uint32_t)dest & 0xFFFu, (uint32_t)passo_px * 4u };
     if (passo_px <= 0 || !retorno_destino_ok(&d, l, a, &porque)) { snformatar(m, (size_t)nm, "%s", passo_px <= 0 ? "paso nulo" : porque); return 0; }
     /* La GPU de verdad lee el origen por su dirección del MC: alineada a 1 KB, paso múltiplo de 64. */
-    if (!vg_sim && o->gpu != ACEL_ORIGEM_TELA && (!o->gpu || (o->gpu & 0x3FFu) || o->gpu > 0xFFFFFFFFull || (o->passo & 63u) ||
-                                                   o->passo > 255u * 64u)) {
+    if (!vg_sim && o->gpu != ACEL_ORIGEM_TELA && !vops->origem_mc40 &&
+        (!o->gpu || (o->gpu & 0x3FFu) || o->gpu > 0xFFFFFFFFull || (o->passo & 63u) || o->passo > 255u * 64u)) {
         snformatar(m, (size_t)nm, "el origen (MC %x, paso %u) no sirve al motor 2D", (uint32_t)o->gpu, o->passo);
+        return 0;
+    }
+    /* Con direcciones de 40 bits (GCN), el driver comprueba el rango; aquí solo que no sea nulo ni pase de 40 bits. */
+    if (!vg_sim && o->gpu != ACEL_ORIGEM_TELA && vops->origem_mc40 && (!o->gpu || (o->gpu >> 40) || !o->passo)) {
+        snformatar(m, (size_t)nm, "el origen (MC %x:%x, paso %u) no vale", (uint32_t)(o->gpu >> 32), (uint32_t)o->gpu, o->passo);
         return 0;
     }
     uint32_t np = (retorno_bytes(&d, l, a) + 4095u) >> 12, v0 = (uint32_t)dest & ~0xFFFu;

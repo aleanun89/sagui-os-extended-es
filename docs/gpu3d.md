@@ -136,6 +136,7 @@ la variante del driver) e `INFO_*` 71 a 74.
 | 2026-11-16 | D358 (se amplía, nada incompatible): bit `0x40` de `CAB_GPU3D` (`GPU3D_CAB_GTT`, RAM del sistema en el GTT) que llega al driver en `variante` (los que no lo usan lo ignoran); `INFO_GPU3D_CTL` acepta 3 (lotes + GTT) y 4 (anillo + GTT); `info_gpu3d_t.variante` pasa a bits `GPU3D_VAR_*` de `abi.h` (el 1 sigue siendo «anillo») con lo que de verdad quedó, y `reservado[0]` = KB de RAM en el GTT; `gpu3d_intel_estado()` en `gpu3d.h`. `gpu3d_driver_t` no cambia |
 | 2026-11-20 | D432 (se amplía, nada incompatible): **presentar sin volver a la RAM**: operación 14 (`GPU3D_OP_APRESENTAR`, `gpu3d_apresentar_t`), bit `G3D_CAP_APRESENTAR` (0x00400000), una función más al final de `gpu3d_driver_t` (`apresentar`, puede ser `NULL`), `info_gpu3d_t.reservado[3..5]`. Ver «Presentar sin volver a la RAM» |
 | 2026-11-21 | D438 (sin cambio de interfaz): driver `gpu3d_intel9` (Intel Gen9 por el RCS con execlists), apagado hasta `gpu3d probar`; `--gpu3d=intel` (modo 3) también lo deja «sin probar» en estas tarjetas |
+| 2026-12-04 | D630 (sin cambio de interfaz): las Intel con el 3D ya probado en hardware (`intel3d_confirmadas` en `kernel/gui/gpu3d.c`: Iris Xe `8086:9a49`, UHD 620 `8086:3ea0`) arrancan «sin probar» en vez de apagadas: se encienden con el primer uso y la autoprueba decide |
 | 2026-11-22 | D457 (se amplía, nada incompatible): **gpu3d v3** (operaciones 15-18: búferes de vértices residentes, transformación por la GPU), `gpu3d_capas_t.bits3`, dos funciones más al final de `gpu3d_driver_t` (`vbuf`, `desenhar3`, pueden ser `NULL`). Ver «gpu3d v3» |
 | 2026-11-20 | D425 (se amplía, nada incompatible): **gpu3d v2** (operaciones 8-13, estado de varias unidades, esténcil, DXT, cubos, destino = textura) y bits de capacidad; cinco funciones nuevas al final de `gpu3d_driver_t` que pueden ser `NULL`. Ver «gpu3d v2» |
 
@@ -475,6 +476,7 @@ que transformar con la CPU. `ESTADO2` y `TRANSF` solo se mandan cuando cambian. 
 | **Radeon R6xx/R7xx** (`gpu3d_r600.c`, HD 4500 del HP) | `V3`, `NEBLINA`, `TEX_MAT`, `INDICES`, `TIRAS`, `COR_FLOAT` | ✅ **probado en el HP** (RV710 `1002:9553`, 2026-11-22): autoprueba v3 con 0 píxeles distintos en las tres escenas. Solo se anuncia sola en esa tarjeta; en otra R6xx/R7xx, `inicio 28ffc 2` en `/sistema/conf/gpu3d-r600.conf` (y decide la autoprueba). Ver abajo |
 | **Intel Gen9** (`gpu3d_intel9.c`, UHD 620 del Dell) | `V3`, `NEBLINA`, `TEX_MAT`, `INDICES`, `TIRAS`, `COR_FLOAT` (`0x23b`) | ✅ **probado en el Dell** (2026-11-22): autoprueba v3 con 0 píxeles distintos en las tres escenas. Ver «Intel Gen9: cómo está hecho» abajo |
 | Evergreen, Intel Gen3 | — | sin hacer: siguen con v2 o v1 (la CPU transforma) |
+| **Radeon GCN 1.2** (Carrizo del HP 745 G3) | — | 🔨 en curso (D618, r3c): anillo GFX con su prueba (`kconfig gfx_gcn=anillo`, apagado de serie, sin probar en hardware); sin dibujo todavía (nada se anuncia). Ver «Radeon GCN 1.2» abajo |
 
 ### Radeon R5xx: cómo está hecho y qué probar en el Amilo
 
@@ -908,6 +910,9 @@ hardware, en Gen12** (Tiger, Rocket y Alder Lake; D500, sección «Intel Gen12 (
 
 - **No se enciende sola**, como las Radeon: `gpu3d` la muestra «apagado»; `gpu3d probar` o `gpu3d encender` la ponen en marcha con la
   autoprueba; `--gpu3d=intel` al grabar la imagen la deja «sin probar» (se prueba con el primer programa que abra el motor).
+  **Salvo las tarjetas confirmadas (D630)**: la UHD 620 `8086:3ea0` y la Iris Xe `8086:9a49` ya pasaron la autoprueba en hardware y
+  arrancan «sin probar»: el primer programa que abre el motor la enciende y la autoprueba decide (si falla, SaguiGL sigue por software).
+  `--gpu3d=no` o el modo seguro de la aceleración lo evitan. La lista es `intel3d_confirmadas` en `kernel/gui/gpu3d.c`.
 - **Cómo dibuja:** por el **motor de render (RCS)** con execlists (el mismo envío que el 2D de D434, que va por el BCS: motores distintos).
   Por **lotes** (D448): cada tanda lleva el estado fijo una vez (`PIPELINE_SELECT`, `STATE_BASE_ADDRESS`, URB, L3, `3DSTATE_*`), tantos
   dibujos como quepan (de cada uno solo el estado que cambia) y acaba con un PIPE_CONTROL que vacía color, Z y datos y escribe la marca.
@@ -1002,7 +1007,7 @@ No hace todavía: cubos, anisótropo, DXT, coordenadas proyectivas ni dibujar en
 
 El mismo driver, con lo que cambia en Gen12 (D500: instrucciones con SWSB, `L3ALLOC`, Z y esténcil, cierre en dos `PIPE_CONTROL`,
 envío por ELSQ, MOCS globales, PAT por índice, workarounds de Tiger Lake). `gpu3d` dice `Intel Gen12 8086:xxxx: 3D EXPERIMENTAL (D500)
-apagado`. Validado en el PC contra Mesa (`tests/h500_gpu3d_intel12.py`) y **probado en el portátil i5-1135G7 (Iris Xe `8086:9a49`) el
+apagado` (la Iris Xe `8086:9a49`, confirmada, arranca «sin probar» y se enciende con el primer uso: D630). Validado en el PC contra Mesa (`tests/h500_gpu3d_intel12.py`) y **probado en el portátil i5-1135G7 (Iris Xe `8086:9a49`) el
 2026-11-28**: `gpu3d probar --detalle` BIEN (8 de 8, 35 265 puntos, 4,58 M triángulos/s; el Dell Gen9 da 27 069), `es11demo -n 300`
 lightmap 3333 fps, partículas 2727, sombra 3750, reflejo 103, mundo 1500. Hacía falta leer el puntero de escritura del CSB de la página
 de estado (palabra 0x2F), como i915: el del MMIO va por detrás en Tiger Lake (D500). gpu3d v1, v2 y v3; sin v4 (OpenGL ES 2.0 sigue
@@ -1408,6 +1413,40 @@ medida, `apagado: <motivo>` y, con un fallo o `--detalle`, los registros del rin
 
 **Puntuación 3D** (provisional): `triángulos/s ÷ 200 + kpíxeles/s ÷ 200`; 100 000 triángulos
 pequeños por segundo y 100 Mpíxeles/s con mezcla dan 1000 puntos. Se ajustará con medidas reales.
+
+## Radeon GCN 1.2 (Carrizo, Stoney; el HP EliteBook 745 G3) — D618, en curso
+
+El 3D de GCN va por el **anillo GFX** (CP con su microcódigo PFP/ME/CE y el RLC), no por registros como la R5xx: todo
+estado es un paquete PM4 y los sombreadores son programas en la ISA de GCN 3 (gfx8). Se apoya en la r3a (la GART del
+contexto 0: el anillo, los sombreadores y los vértices pueden estar en la RAM) y en el SDMA de la r2 (borrar y la vuelta
+del cuadro). Lo hecho y el plan de puesta en marcha, paso a paso, en la **D618** («r3c»).
+
+- `kernel/dispositivos/gcn_pm4.c` (`gcn_pm4.h`): cabeceras `PACKET3` y los paquetes que hacen falta (`SET_CONTEXT_REG`,
+  `SET_SH_REG`, `SET_UCONFIG_REG`, `CONTEXT_CONTROL`, `CLEAR_STATE`, `PREAMBLE_CNTL`, `DRAW_INDEX_AUTO`, `NUM_INSTANCES`,
+  `INDEX_TYPE`, `EVENT_WRITE`, `EVENT_WRITE_EOP`, `WRITE_DATA`, `NOP`), con los mismos campos que `vid.h` de Linux.
+- `kernel/dispositivos/gcn_isa.c` (`gcn_isa.h`): codificador de las instrucciones que usan los sombreadores fijos (SOPP,
+  SOP1, VOP1, VOP2, VOP3, VINTRP, EXP, SMEM, MUBUF, MIMG), comprobado byte a byte con las pruebas de MC de LLVM 17
+  (`tests/gcn3d_unidad.c`, h616), y los dos sombreadores del triángulo de prueba (VS: posición y color de un búfer de
+  vértices; PS: color interpolado).
+- `kernel/dispositivos/acel_gcn_gfx.c` (`gcn_gfx.h`): el anillo GFX en el driver del 2D (`kconfig gfx_gcn=anillo`): carga del
+  CP, anillo 0 y tres pruebas (registro, WRITE_DATA, valla EOP). Líneas `[GPU3D] gcn: …`; qué probar en `docs/gpus.md`, paso 8.
+
+### El driver `gpu3d_gcn` (D638, `kconfig gfx_gcn=3d`, EXPERIMENTAL)
+
+- `kernel/dispositivos/gcn_3d.c` (`gcn_3d.h`): la lógica pura: sombreadores fijos (VS que transforma de píxeles a
+  recorte; PS de color o textura × color con especular, prueba de alfa y niebla), descriptores V#/T#/S#, el estado por
+  destino y por dibujo, y la escena de la autoprueba con su referencia.
+- `kernel/dispositivos/gpu3d_gcn.c`: el driver: memoria (escribe por el BAR 0, lee por la RAM con caché), lotes con valla,
+  esperas con plazo y sin dormir, v1 y de v2 una unidad de textura con cualquier combinación menos DOT3 (los modos
+  clásicos con el PS corto; `GL_COMBINE` con sus fuentes, operandos y escala, generado por variante), alfa, niebla,
+  tijera, máscaras, funciones de Z, mezcla extendida, `LIMPAR2`, texturas NPOT. Sin mipmaps, sin esténcil, sin destino =
+  textura, sin v3 ni v4 todavía. Presentar directo (D432) está hecho pero **apagado de serie** (`acel2d gcn presentar-si`).
+  Tras escribir un sombreador se invalida la caché de instrucciones (`SH_ICACHE`): sin eso las CU corren el viejo.
+- Probado en el 745 G3 (addenda de la D638): escena, 8 pruebas comunes, `sgldemo -g`, paisaje 5-10 veces más rápido que
+  por software, Cube 8 fps por software y 150-195 por la GPU.
+- Líneas `[GPU3D] gcn: 3d: …` y `[GPU3D] gcn: escena …`; `acel2d gcn escena | escena-pasos | traza | cuentas`,
+  `/testes/g3dprueba`; ajustes en
+  `/sistema/conf/gpu3d-gcn.conf`. Qué ejecutar en el 745 G3: `docs/gpus.md`, «3D de Carrizo». Prueba: h634.
 
 ## Qué probar en una máquina con 945/G33 (para el mantenedor)
 

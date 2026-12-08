@@ -26,7 +26,7 @@
 #include "contas.h"   /* meu_uid */
 #endif
 
-#define RAM_MINIMA (18ull * 1024 * 1024 * 1024 / 10)    /* 1,8 GB: por debajo, la IA local no se activa */
+#define RAM_MINIMA (15ull * 1024 * 1024 * 1024 / 10)    /* 1,5 GB (D616; antes 1,8 GB): por debajo, la IA local no se activa */
 #define CTX_MIN_NORMAL (12 * 1024)    /* con SSSE3 o mejor: 12k-48k */
 #define CTX_MIN_ANTIGO (4 * 1024)     /* sin SSSE3 (Core Duo, Pentium 4, Athlon 64): 4k-48k (D380) */
 #define CTX_MAX (48 * 1024)
@@ -57,7 +57,7 @@ static const char AYUDA[] =
 "  --mmproj FICHERO     el proyector de imágenes del modelo VL (sin él: el mmproj-*.gguf que esté\n"
 "                       junto al modelo con su mismo nombre; «--mmproj no» no lo carga)\n"
 "  --imagen-max N       vectores por imagen como mucho (144 de serie, ~384x384; hasta 1024, más lento)\n"
-"La IA local necesita más de 1,8 GB de memoria y que el modelo y la caché quepan en el\n"
+"La IA local necesita más de 1,5 GB de memoria y que el modelo y la caché quepan en el\n"
 "proceso (llm --info lo calcula). Los modelos nunca van dentro del sistema: se bajan en\n"
 "Configuración > IA (o se copian) a " PASTA_MODELOS " o a ~/modelos.\n";
 
@@ -388,7 +388,7 @@ static int modo_ativar(const char *modelo)
 
 /* ------------------------------------------------------------ comprobaciones */
 
-/* La regla de la memoria (D380): más de 1,8 GB de RAM en el equipo. */
+/* La regla de la memoria (D380, D616): más de 1,5 GB de RAM en el equipo. */
 bool llm_ram_suficiente(char *msg, size_t max)
 {
 #ifdef LLM_ANFITRIAO
@@ -399,7 +399,7 @@ bool llm_ram_suficiente(char *msg, size_t max)
     if (ram > RAM_MINIMA) return true;
     char b[32];
     llm_mb(b, sizeof b, ram);
-    llm_formatar(msg, max, "La IA local necesita más de 1,8 GB de memoria; este equipo tiene %s.", b);
+    llm_formatar(msg, max, "La IA local necesita más de 1,5 GB de memoria; este equipo tiene %s.", b);
     return false;
 #endif
 }
@@ -559,32 +559,65 @@ static void estatisticas(const llm_sessao_t *s)
                 s->e.kv.pos, s->e.kv.ctx, llm_quant_rota());
 }
 
-/* ------------------------------------------------------------ plantilla de chat (LFM3) */
+/* ------------------------------------------------------------ plantillas de chat (LFM3, Qwen3.5, Gemma 3) */
 
-/* El principio de una conversación: <|startoftext|> y el sistema, si hay. */
+/* El principio de una conversación: <|startoftext|> (LFM3) o <bos> (Gemma 3) y el sistema, si hay.
+ * En Gemma 3 el sistema se guarda para ponerlo delante de la primera pregunta. */
 static void inicio_chat(llm_sessao_t *s, const char *sistema, char *buf, int max)
 {
-    int n = llm_formatar(buf, (size_t)max, "<|startoftext|>");
-    if (sistema && *sistema) {
-        char u[4096];
-        llm_latin1_utf8(sistema, u, sizeof u);
-        llm_formatar(buf + n, (size_t)(max - n), "<|im_start|>system\n%s<|im_end|>\n", u);
+    char u[4096];
+    u[0] = 0;
+    if (sistema && *sistema) llm_latin1_utf8(sistema, u, sizeof u);
+    s->tem_sistema_pend = false;
+    if (s->m.arq == LLM_ARQ_GEMMA3) {
+        llm_formatar(buf, (size_t)max, "<bos>");
+        if (u[0]) { llm_formatar(s->sistema_pend, sizeof s->sistema_pend, "%s\n\n", u); s->tem_sistema_pend = true; }
+        return;
     }
-    (void)s;
+    int n = s->m.arq == LLM_ARQ_LFM3 ? llm_formatar(buf, (size_t)max, "<|startoftext|>") : (buf[0] = 0, 0);
+    if (u[0]) llm_formatar(buf + n, (size_t)(max - n), "<|im_start|>system\n%s<|im_end|>\n", u);
+}
+
+/* Lo que va después de la pregunta: el principio de la respuesta del asistente. */
+static const char *abrir_resposta(const llm_sessao_t *s, bool pensar)
+{
+    if (s->m.arq == LLM_ARQ_GEMMA3) return "<end_of_turn>\n<start_of_turn>model\n";
+    if (s->m.arq == LLM_ARQ_QWEN35)
+        return pensar ? "<|im_end|>\n<|im_start|>assistant\n<think>\n" : "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
+    return pensar ? "<|im_end|>\n<|im_start|>assistant\n<think>" : "<|im_end|>\n<|im_start|>assistant\n<think></think>";
+}
+
+/* El texto de la pregunta sin espacios a los lados (el «| trim» de las plantillas de Qwen3.5 y Gemma 3). */
+static int pergunta(llm_sessao_t *s, const char *texto_utf8)
+{
+    if (s->m.arq == LLM_ARQ_LFM3) return llm_alimentar_texto(s, texto_utf8, false);
+    size_t a = 0, b = llm_strlen(texto_utf8);
+    while (a < b && (texto_utf8[a] == ' ' || texto_utf8[a] == '\n' || texto_utf8[a] == '\t' || texto_utf8[a] == '\r')) a++;
+    while (b > a && (texto_utf8[b - 1] == ' ' || texto_utf8[b - 1] == '\n' || texto_utf8[b - 1] == '\t' || texto_utf8[b - 1] == '\r')) b--;
+    int max = (int)(b - a) + 8;
+    int *t = llm_aloca((size_t)max * sizeof(int));
+    if (!t) return -2;
+    int k = llm_tokenizar(&s->t, texto_utf8 + a, b - a, false, t, max);
+    int r = llm_alimentar(s, t, k);
+    llm_libera(t);
+    return r;
 }
 
 int llm_turno_usuario(llm_sessao_t *s, const char *texto_utf8, bool pensar)
 {
-    int r = llm_alimentar_texto(s, "<|im_start|>user\n", true);
-    if (!r) r = llm_alimentar_texto(s, texto_utf8, false);
-    if (!r) r = llm_alimentar_texto(s, pensar ? "<|im_end|>\n<|im_start|>assistant\n<think>"
-                                              : "<|im_end|>\n<|im_start|>assistant\n<think></think>", true);
+    int r;
+    if (s->m.arq == LLM_ARQ_GEMMA3) {
+        r = llm_alimentar_texto(s, "<start_of_turn>user\n", true);
+        if (!r && s->tem_sistema_pend) { r = llm_alimentar_texto(s, s->sistema_pend, false); s->tem_sistema_pend = false; }
+    } else r = llm_alimentar_texto(s, "<|im_start|>user\n", true);
+    if (!r) r = pergunta(s, texto_utf8);
+    if (!r) r = llm_alimentar_texto(s, abrir_resposta(s, pensar), true);
     return r;
 }
 
 int llm_fim_turno(llm_sessao_t *s)
 {
-    return llm_alimentar_texto(s, "<|im_end|>\n", true);
+    return llm_alimentar_texto(s, s->m.arq == LLM_ARQ_GEMMA3 ? "<end_of_turn>\n" : "<|im_end|>\n", true);
 }
 
 /* ------------------------------------------------------------ modos */
@@ -618,8 +651,15 @@ static int modo_info(const char *caminho, int ctx)
     char b1[32], b2[32], b3[32], b4[32];
     llm_printf("Modelo:         %s\n", m.nome[0] ? m.nome : caminho);
     llm_printf("Fichero:        %s (GGUF v%u, %u tensores)\n", caminho, m.g.versao, (unsigned)m.g.n_tensores);
-    llm_printf("Arquitectura:   %s, %d bloques (%d de convolución corta, %d de atención: %d completas y %d con ventana de %d)\n",
-               m.arquitetura, m.n_camadas, m.n_conv, m.n_atencao, m.n_completas, m.n_janelas, m.n_janela);
+    if (m.arq == LLM_ARQ_QWEN35)
+        llm_printf("Arquitectura:   %s, %d bloques (%d de atención lineal Gated DeltaNet, %d de atención completa; RoPE en %d de %d)\n",
+                   m.arquitetura, m.n_camadas, m.n_delta, m.n_atencao, m.n_rot, m.dim_cab);
+    else if (m.arq == LLM_ARQ_GEMMA3)
+        llm_printf("Arquitectura:   %s, %d bloques de atención (%d de atención completa y %d con ventana de %d)\n",
+                   m.arquitetura, m.n_camadas, m.n_completas, m.n_janelas, m.n_janela);
+    else
+        llm_printf("Arquitectura:   %s, %d bloques (%d de convolución corta, %d de atención: %d completas y %d con ventana de %d)\n",
+                   m.arquitetura, m.n_camadas, m.n_conv, m.n_atencao, m.n_completas, m.n_janelas, m.n_janela);
     llm_printf("Dimensiones:    embedding %d, FFN %d, %d cabezas de %d, vocabulario %d\n",
                m.n_embd, m.n_ff, m.n_cab, m.dim_cab, m.n_vocab);
     llm_printf("Contexto:       %d tokens (entrenado hasta %d; este equipo: de %dk a 48k)\n", ctx, m.ctx_treino,
@@ -634,7 +674,8 @@ static int modo_info(const char *caminho, int ctx)
     bool cabe = llm_memoria_cabe(&m, ctx, &c, msg, sizeof msg);
     llm_mb(b1, sizeof b1, c.pesos); llm_mb(b2, sizeof b2, c.cache); llm_mb(b3, sizeof b3, c.trabalho + c.tokens);
     llm_mb(b4, sizeof b4, c.total);
-    llm_printf("Memoria:        pesos %s + caché K/V Q8_0 %s + trabajo %s = %s\n", b1, b2, b3, b4);
+    llm_printf("Memoria:        pesos %s + caché K/V Q8_0%s %s + trabajo %s = %s\n", b1,
+               m.n_delta ? " y estado de DeltaNet" : "", b2, b3, b4);
     for (int k = 12; k <= 48; k += 12) {
         int cx = k * 1024 > m.ctx_treino ? m.ctx_treino : k * 1024;
         llm_mb(b1, sizeof b1, llm_memoria_cache(&m, cx));
@@ -646,27 +687,33 @@ static int modo_info(const char *caminho, int ctx)
     unsigned long long ram = llm_ram_fisica();
     if (ram) { llm_mb(b3, sizeof b3, ram); llm_printf("; RAM %s", b3); }
     llm_printf("\n");
-    /* Estimación (D380, perfil de equipos antiguos): ~0,3 s de productos Q4_K con la ruta elegida;
-     * cada token pasa por todos los pesos, así que tok/s ~ elementos por segundo / parámetros. */
+    /* Estimación (D380, perfil de equipos antiguos): ~0,3 s de productos con la ruta elegida, por
+     * tipo de cuantización (D616: Q4_0 y Q8_0 no van al ritmo de Q4_K); cada token pasa por todos
+     * los pesos (el embedding solo si también es la salida) y, en Qwen3.5, por el estado de DeltaNet. */
     {
-        unsigned long long params = 0;
-        for (uint64_t i = 0; i < m.g.n_tensores; i++)
-            if (m.g.t[i].ne[1] > 1) params += m.g.t[i].ne[0] * m.g.t[i].ne[1];
-        static bloco_q4_K w[8 * 16];
-        static bloco_q8_K x[8];
-        float xf[8 * QK_K];
-        for (int i = 0; i < 8 * QK_K; i++) xf[i] = (float)((i * 37) % 17) - 8.0f;
-        llm_quant_q8_K(xf, x, 8 * QK_K);
-        for (unsigned i = 0; i < sizeof w; i++) ((uint8_t *)w)[i] = (uint8_t)(i * 151 + 7);
-        unsigned t0 = llm_ms(), feitos = 0;
-        volatile float acum = 0;
-        while (llm_ms() - t0 < 300) {
-            for (int r = 0; r < 16; r++) acum += llm_dot_q4_K(w + r * 8, x, 8 * QK_K);
-            feitos += 16;
+        static const uint32_t tipos[4] = { T_Q4_K, T_Q6_K, T_Q8_0, T_Q4_0 };
+        unsigned long long params[4] = { 0 }, el_s[4] = { 0 };
+        for (uint64_t i = 0; i < m.g.n_tensores; i++) {
+            const gguf_tensor_t *t = &m.g.t[i];
+            if (t->ne[1] <= 1 || (t == m.emb && m.saida != m.emb)) continue;
+            int k = 2;   /* F32 y F16 (pocos y pequeños): como Q8_0 */
+            for (int q = 0; q < 4; q++) if (t->tipo == tipos[q]) k = q;
+            params[k] += t->ne[0] * t->ne[1];
         }
-        unsigned ms = llm_ms() - t0;
-        unsigned long long el_s = ms ? (unsigned long long)feitos * 8 * QK_K * 1000 / ms : 0;
-        unsigned long long tok10 = params ? el_s * 10 / params : 0;   /* décimas de tok/s, un hilo */
+        unsigned ms_tipo = 0;
+        for (int q = 0; q < 4; q++) ms_tipo += params[q] != 0;
+        ms_tipo = 300 / (ms_tipo ? ms_tipo : 1);
+        double seg_tok = 0;
+        for (int q = 0; q < 4; q++) {
+            if (!params[q]) continue;
+            el_s[q] = llm_medir_dot(tipos[q], ms_tipo);
+            if (el_s[q]) seg_tok += (double)params[q] / (double)el_s[q];
+        }
+        if (m.n_delta) {
+            unsigned long long d_s = llm_medir_delta(m.dn_dk, 60);
+            if (d_s) seg_tok += (double)m.n_delta * m.dn_hv * m.dn_dv * m.dn_dk / (double)d_s;
+        }
+        unsigned long long tok10 = seg_tok > 0 ? (unsigned long long)(10.0 / seg_tok) : 0;   /* décimas de tok/s, un hilo */
         llm_printf("Estimación:     unos %u,%u tok/s con un hilo (%d CPU)", (unsigned)(tok10 / 10), (unsigned)(tok10 % 10), llm_cpus());
         if (tok10) {
             unsigned long long seg = (unsigned long long)ctx * 10 / tok10;
@@ -706,6 +753,9 @@ static void seg_imprimir(void *ctx, int tipo, const char *t, int n)
 
 static void seg_nada(void *ctx, int tipo, const char *t, int n) { (void)ctx; (void)tipo; (void)t; (void)n; }
 
+/* --familia lfm3|qwen35|gemma3 (D616): la plantilla de --probar-plantilla y --probar-respuesta */
+static int familia_probar = LLM_ARQ_LFM3;
+
 static int modo_probar(const char *peticao, const char *resposta)
 {
     static json_tok_t tk[16384];
@@ -718,13 +768,13 @@ static int modo_probar(const char *peticao, const char *resposta)
     llm_plantilla_t info;
     char erro[200];
     if (!resposta) {
-        int e = llm_plantilla(c, tk, NULL, &sg, &info, erro, sizeof erro);
+        int e = llm_plantilla(familia_probar, c, tk, NULL, &sg, &info, erro, sizeof erro);
         if (e) llm_eprintf("llm: %s\n", erro);
         llm_libera(c);
         return e ? 1 : 0;
     }
     llm_segs_t nada = { seg_nada, NULL };
-    if (llm_plantilla(c, tk, NULL, &nada, &info, erro, sizeof erro)) { llm_eprintf("llm: %s\n", erro); llm_libera(c); return 1; }
+    if (llm_plantilla(familia_probar, c, tk, NULL, &nada, &info, erro, sizeof erro)) { llm_eprintf("llm: %s\n", erro); llm_libera(c); return 1; }
     r = ler_ficheiro(resposta, &nr, 1u << 20);
     if (!r) { llm_eprintf("llm: no se puede leer %s\n", resposta); llm_libera(c); return 1; }
     llm_buf_t todo = { 0 }, cont = { 0 }, ch = { 0 };
@@ -883,8 +933,7 @@ static int turno(llm_sessao_t *s, const char *u, bool pensar)
     if (nt < 0) { llm_eprintf("llm: %s\n", erro); return -3; }
     r = llm_alimentar_texto(s, "<|vision_end|>", true);
     if (!r) r = llm_alimentar_texto(s, u, false);
-    if (!r) r = llm_alimentar_texto(s, pensar ? "<|im_end|>\n<|im_start|>assistant\n<think>"
-                                              : "<|im_end|>\n<|im_start|>assistant\n<think></think>", true);
+    if (!r) r = llm_alimentar_texto(s, abrir_resposta(s, pensar), true);
     return r;
 }
 
@@ -1027,6 +1076,13 @@ int main(int argc, char **argv)
             probar_resp = argv[++i];
         }
         else if (igual(a, "--volcar-imagen")) { VALOR(); volcar_imagem = v; }
+        else if (igual(a, "--familia")) {
+            VALOR();
+            if (igual(v, "lfm3")) familia_probar = LLM_ARQ_LFM3;
+            else if (igual(v, "qwen35")) familia_probar = LLM_ARQ_QWEN35;
+            else if (igual(v, "gemma3")) familia_probar = LLM_ARQ_GEMMA3;
+            else { llm_eprintf("llm: --familia lfm3, qwen35 o gemma3\n"); return 2; }
+        }
         else if (igual(a, "--probar-servidor")) { VALOR(); probar_srv = v; }
         else { llm_eprintf("llm: opción desconocida: %s (llm --ayuda)\n", a); return 2; }
 #undef VALOR
@@ -1077,7 +1133,8 @@ int main(int argc, char **argv)
     if (!hilos) hilos = llm_cpus() > 8 ? 8 : llm_cpus();   /* de serie, un hilo por CPU (D380) */
     if (hilos > 1) hilos = llm_hilos_iniciar(hilos);
     /* fase 2: el proyector de imágenes, si hace falta y lo hay */
-    if ((imagem || servidor || volcar_imagem) && !(mmproj && igual(mmproj, "no"))) {
+    /* (solo LFM3-VL: el proyector de Qwen3.5 es otro y aún no está, D616) */
+    if ((imagem || servidor || volcar_imagem) && !(mmproj && igual(mmproj, "no")) && (s.m.arq == LLM_ARQ_LFM3 || mmproj)) {
         char mp[300];
         bool tem = mmproj != NULL;
         if (tem) llm_formatar(mp, sizeof mp, "%s", mmproj);

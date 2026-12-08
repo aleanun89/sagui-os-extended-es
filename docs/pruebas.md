@@ -299,7 +299,7 @@ Las pruebas que graban el sonido del QEMU se ejecutan en serie (sección 2).
 
 | Prueba | Qué comprueba |
 | --- | --- |
-| `h19_mouse`, `h36_vmmouse`, `h408_panel_tactil` | Ratón y touchpad PS/2; ratón con posición absoluta en una máquina virtual; Synaptics, ALPS y Elantech. |
+| `h19_mouse`, `h36_vmmouse`, `h408_panel_tactil`, `h622_panel_tactil2` | Ratón y touchpad PS/2; ratón con posición absoluta en una máquina virtual; Synaptics, ALPS y Elantech; reconocimiento con paneles simulados, clickpad, pulgar e inercia (D624). |
 | `h07_teclado` | Teclado PS/2 con ABNT2 y ES. |
 | `h29_ehci`, `h30_conexao`, `h267_usb11` | EHCI, enumeración USB y hubs; UHCI y OHCI (USB 1.1). |
 | `h214_xhci`, `h227_usb_caliente`, `h468_usb_rapido`, `h73_usb_rapido` | xHCI (USB 3.0) de verdad; USB en caliente; pendrives rápidos. |
@@ -324,6 +324,7 @@ Las pruebas que graban el sonido del QEMU se ejecutan en serie (sección 2).
 | `h87_sqlite`, `h88_litemonkey`, `h304_bd_visual`, `h335_explorador_sqlite`, `h336_explorador_lmk` | SQLite, lite-monkey y sus exploradores; la biblioteca `basedatos`. |
 | `h76_compresor`, `h76b_archivos_comprimir`, `h343_fechas`, `h92_discos` | Compresor tar/gzip/zip; fechas de archivos; la utilidad «Discos». |
 | `h86_musica`, `h72_saguimark`, `h371_usuarios_seguridad` | Reproductor de música; SaguiMark; auditoría de usuarios. |
+| `h538_galeria` | la galería de formas e iconos (D538) en el anfitrión sin QEMU: datos y conversor de SVG, búsqueda, dibujo a varios tamaños comparado por píxeles, Arara (formas, conectores, SVG y PDF, paleta con ratón), Quati (Insertar > Iconos, vectores en el PDF) y licencias; `tools/galeria_datos.sh` baja los iconos y las ilustraciones (sin ellos, solo las formas propias). |
 | `h368_htop`, `h466_vps_toast`, `h463_visorlogs_snake`, `h465_arara`, `h469_grafico` | htop, notificaciones toast, visor de registros y Snake; Arara (diagramas); el componente de gráficos. |
 | `h414_labc` | Laboratorio de C: editor, compilación con libtcc y errores. |
 | `h372_generador` | El generador de imágenes con ventana (`tools/generador`). |
@@ -345,6 +346,8 @@ Las pruebas que graban el sonido del QEMU se ejecutan en serie (sección 2).
 | `h13_elf`, `h385_dlopen`, `h386_dinamico`, `h462_dinamico_3b` | Cargador ELF; enlace dinámico; `/bin` dinámico salvo lo esencial. |
 | `h98_componentes_v61`, `h454_componentes_editor`, `h162_fuentes` | Componentes de la libsagui; fuentes vectoriales (D196). |
 | `h413_make` | GNU make dentro de SaguiOS (`docs/make.md`). |
+| `h625_vim` | Vim 9.1 en modo terminal (`docs/vim.md`): termios, TIOCGWINSZ y SIGWINCH, sesión en el Terminal y por ssh. |
+| `h627_intel3d_confirmadas` | D630: las Intel con el 3D ya probado (Iris Xe `8086:9a49`, UHD 620 `8086:3ea0`) arrancan «sin probar» y se encienden con el primer uso; las demás siguen apagadas (fuentes y docs, sin QEMU). |
 | `h402_git` | La orden `git`. |
 
 ### 3.12 Inteligencia artificial y chats

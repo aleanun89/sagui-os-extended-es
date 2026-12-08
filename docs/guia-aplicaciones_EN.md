@@ -47,6 +47,22 @@ decision D109): their code is third-party GPL and it is isolated. See [`terceros
 The Start menu is defined in the table `programas[]` of `kernel/gui/barra.c`. There are seven groups.
 The tables of this section come from that table: each row is an entry of the menu, in the same order.
 
+### 2.0 "Two columns" and "Modern" menus (D540)
+
+With the **Two columns** and **Modern** styles (Settings > Desktop > Taskbar and Start menu) the Start menu does more:
+
+- **Pinning programs:** right-click a program (in the list, in "All programs" or in a search result) > "Pin to Start" or "Unpin from Start". Pinned programs
+  appear at the top in a grid of 32-pixel icons; below them the **most used** ones (counted per program; how many show can be set from 0 to 8). Saved per account in `~/.config/inicio.conf`.
+- **Search:** type with the menu open. It finds programs, **Settings pages** (by name and keywords: "wallpaper" leads to Colors and background), **recent documents** and
+  **actions** (shut down, restart, lock, sign out, screenshot...), grouped by type. Enter opens the first one; arrow keys move; Esc clears the search and a second Esc closes.
+- **All programs:** alphabetical with one header per letter, or by groups (toggle on the "All programs" line; the default is chosen in Settings).
+- **Right column:** Files, the user's folders (Documents, Pictures, Downloads, Music, Videos; created in the home folder the first time), network drives, Printers, Settings, Help and the task manager.
+- **Account and power:** the account button (with its picture) opens "User accounts", switch user, lock and sign out; the power button, shut down and restart.
+- **Recent documents per program:** hold the mouse over a program with documents (small arrow on the right) or press Right to open its list. The common library's open and save dialogs record them in `~/.config/recientes`.
+- **Right-click:** open, pin or unpin, create (or remove) a desktop shortcut and open the program's folder. **F10** opens that menu from the keyboard and **Del** unpins.
+- **Keyboard:** the Windows key opens and closes the menu; Tab cycles the list, the places, the power button and the account button.
+- **Look:** a 120 ms opening animation (can be turned off in Settings); the selection and header colors follow the system **accent** (also the automatic one).
+
 ### 2.1 Accessories
 
 | Name in the menu | Command (path) | What it does | Code | Decision |

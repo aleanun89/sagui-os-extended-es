@@ -86,7 +86,7 @@ Cadeia de referências: **7, 0, 1, 2, 0, 3, 0, 4**, com 3 quadros de memória. U
 | Referência | 7 | 0 | 1 | 2 | 0 | 3 | 0 | 4 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | FIFO (sai a mais antiga) | 7 | 7,0 | 7,0,1 | 0,1,2 | (acerto) | 1,2,3 | 2,3,0 | 3,0,4 |
-| LRU (sai a menos usada recentemente) | 7 | 7,0 | 7,0,1 | 0,1,2 | 1,2,0 | 2,0,3 | 2,3,0 | 3,0,4 |
+| LRU (sai a menos usada recentemente) | 7 | 7,0 | 7,0,1 | 0,1,2 | 1,2,0 (acerto) | 2,0,3 | 2,3,0 (acerto) | 3,0,4 |
 
 Falhas: **FIFO = 7** e **LRU = 6**. O LRU acerta mais porque a página 0 é usada repetidamente, mas precisa saber a ordem de uso a cada acesso,
 o que é caro. O algoritmo do **relógio** (*clock*, ou segunda chance) é a aproximação barata: uma página com o bit de referência ativo recebe
@@ -172,18 +172,22 @@ resolve descomprimindo uma página da RAM em cerca de 20 µs (números ilustrati
 
 ### 2.1 Decisões, alternativas e limites atuais
 
-- **Decisão: três zonas de memória física.** As decisões **D008** e **D348** separam a zona baixa, a zona alta (memória alta para janelas temporárias)
-  e a zona superior (com PAE, a RAM acima de 4 GB). Cada zona tem seu próprio mapa de bits (`kernel/mem/fisica.c`).
+- **Decisão: três zonas de memória física.** As decisões **D008** e **D348** separam a zona baixa (até cerca de 1,9 GB,
+  com endereço próprio dentro do núcleo), a zona alta (o resto da RAM abaixo de 4 GB) e a zona superior (com PAE, a RAM acima
+  de 4 GB). As duas últimas só servem aos programas; o núcleo as toca por janelas temporárias (`kernel/mem/memalta.c`).
+  Cada zona tem seu próprio mapa de bits (`kernel/mem/fisica.c`).
 - **Decisão: PAE com modo duplo.** A decisão **D349** suporta até 64 GB de RAM física e o bit NX. Um computador antigo de 32 bits continua usando o modo clássico.
-- **Decisão: a fronteira em 2 GB.** A decisão **D049** divide o espaço de cada processo com o núcleo; um processo não enxerga mais de cerca de 2 GB de RAM
-  gerenciada. É o limite prático desta versão.
+- **Decisão: a fronteira em 2 GB.** A decisão **D049** divide os 4 GB virtuais em duas metades: o núcleo fica com os 2 GB
+  baixos (vê a RAM baixa como está, com endereço físico igual ao virtual) e cada programa tem os 2 GB altos (de `0x80000000`
+  a `0xFFC00000`, com a pilha no alto). É o mapa de `kernel/inc/paginacao.h`.
 - **Decisão: swap comprimida na RAM.** A decisão **D352** comprime as páginas na própria RAM (ao estilo do zram) em vez de gravá-las
   num disco; escolhe a vítima com um relógio de segunda chance sobre as tabelas de páginas (`kernel/mem/troca.c`).
 - **Decisão: `/bin` dinâmico por padrão.** A decisão **D462** economiza disco e deixa os essenciais estáticos; o preço é um pouco
   mais de RAM por processo. Pode ser desfeita com `DINAMICO=0`.
 - **Limite: não há ASLR.** A disposição dos endereços dos programas é fixa. O plano de ligação dinâmica a deixa como fase opcional
   (`docs/enlace-dinamico.md`, seção 9). Linux e Windows a randomizam para dificultar ataques por estouro.
-- **Limite: o processo continua vendo 4 GB.** Com PAE o sistema tem mais RAM, mas cada processo mantém um espaço de 32 bits. Mais de 4 GB por programa exigiria 64 bits, que o SaguiOS não usa.
+- **Limite: cada processo tem um espaço de 32 bits, com cerca de 2 GB úteis.** Com PAE o sistema tem mais RAM, mas cada processo
+  continua limitado pelos seus endereços. Mais memória por programa exigiria 64 bits, que o SaguiOS ainda não usa.
 
 ![Ligação dinâmica: o núcleo carrega o interpretador, que carrega as bibliotecas compartilhadas de /lib](img/dinamico.png)
 

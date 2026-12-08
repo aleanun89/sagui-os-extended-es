@@ -47,7 +47,8 @@ Con varias CPU, el planificador decide también **dónde** corre cada proceso:
 El modelo **maestro/esclavo** (el núcleo solo corre en una CPU) es el más sencillo de validar. El modelo simétrico (SMP
 completo) permite que el núcleo entero corra en varias CPU a la vez, con mucha más complejidad. Entre los dos hay un punto
 intermedio muy usado: **todas las CPU pueden atender llamadas al sistema, pero entran al núcleo de una en una bajo un cerrojo
-general** (el *big kernel lock* del Linux antiguo). Es lo que hace SaguiOS (capítulo 7).
+general** (el *big kernel lock* del Linux antiguo). Es lo que hace SaguiOS (capítulo 7), y partir ese cerrojo es el paso
+siguiente: el capítulo 7 (apartados 1.17 y 1.18) explica cómo se empieza y cómo se mide.
 
 ### 1.5 Medir
 
@@ -158,6 +159,10 @@ conviene tener varios procesos listos, pero cada uno ocupa memoria (capítulo 6)
   ociosa duerme con `hlt` hasta que otra le manda una IPI de despertar. Las IRQ de los dispositivos se reparten entre las
   CPU secundarias (decisión D168). La elección de la CPU para cada proceso está en `kernel/nucleo/planificadores.c`, que
   también trata la topología SMT (los dos hilos de un mismo núcleo físico) (decisión D174).
+- **Planificar con el cerrojo.** Elegir el proceso que corre a continuación, despertar a otro o cambiarlo de CPU necesita
+  el cerrojo general, porque las colas son compartidas. La excepción es `SIS_CEDER` cuando nadie espera CPU (decisión D633,
+  `kernel/nucleo/sistema.c`): ceder entonces no cambia nada y se atiende sin el cerrojo. Las interrupciones por mensaje (MSI)
+  van a la CPU 0 (decisión D519).
 - **Medir.** `userland/programas/benchmark.c` mide monoprocesador y multiprocesador con una puntuación (decisión D176).
   Para ver la carga en vivo: `top` (muestra CPU y memoria) y el Administrador de tareas.
 
@@ -177,6 +182,8 @@ conviene tener varios procesos listos, pero cada uno ocupa memoria (capítulo 6)
   pedía el núcleo.
 - **Límite: no hay garantías de tiempo real.** `PLAN_AUDIO` mejora la respuesta, pero no garantiza plazos (un sistema de
   tiempo real garantiza el plazo con un análisis previo).
+- **Límite: el planificador sigue bajo el cerrojo general.** Cada decisión de qué proceso corre a continuación pasa por él
+  (decisión D165). Es el cuello de botella que el capítulo 7 empieza a partir.
 - **Límite: `nice` solo cuenta en la política `prioridad`.** En las otras políticas se ignora.
 - **Límite: medir es caro.** El benchmark (D176) mide rendimiento, no latencia de cada interacción. Un estudio de latencia
   necesitaría trazas del planificador que el curso no incluye.
@@ -186,8 +193,9 @@ conviene tener varios procesos listos, pero cada uno ocupa memoria (capítulo 6)
 1. Escribe `planificador`. Verás la política activa (por ejemplo `rr`) y la lista de las cuatro con su explicación.
 2. Abre `top` y déjalo un momento. Usa `top -n 3 -b` para una salida fija de tres vueltas. Anota qué proceso gasta
    más CPU.
-3. Lanza el benchmark con `benchmark` y apunta la puntuación. Repite con otra política (si la imagen se ha arrancado con
-   `--smp`, `planificador` permite cambiar en caliente) y compara.
+3. Lanza el benchmark con `benchmark` y apunta la puntuación. Repite con otra política (por ejemplo `planificador equilibrio`;
+   se cambia en caliente, aunque las diferencias solo se notan con varias CPU, es decir, con la imagen `--smp`) y compara.
+   Con `planificador nice PID N` cambias el `nice` de un proceso (solo cuenta en la política `prioridad`).
 4. Con `ps -c` ordena por CPU y compara con `top`.
 
 **Qué observar:** con dos programas que trabajan a la vez, cada uno recibe la mitad de la CPU, en turnos de 20 ms. Si

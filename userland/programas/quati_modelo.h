@@ -17,16 +17,17 @@
 #define MAXGUIA  24
 #define TXT_WA   64
 #define TXT_TABLA 480
+#define TXT_TABX 240
 #define COLS_MAX 6
 
-enum { Q_TEXTO, Q_IMAGEN, Q_FORMA, Q_LINEA, Q_WORDART, Q_TABLA, Q_N };
+enum { Q_TEXTO, Q_IMAGEN, Q_FORMA, Q_LINEA, Q_WORDART, Q_TABLA, Q_GAL, Q_N };      /* Q_GAL: elemento de la galería (D538) */
 enum { F_RECT, F_REDOND, F_ELIPSE, F_TRIANGULO, F_ROMBO, F_ESTRELLA, F_FLECHA, F_N };
 enum { AJ_RELLENAR, AJ_AJUSTAR, AJ_ESTIRAR };                 /* imagen: cómo se acomoda en su cuadro */
 enum { AL_IZQ, AL_CEN, AL_DER, AL_JUST };
 #define TOKEN_PAG '\x01'                                      /* el número de página automático en una historia */
 
 static const char *const FORMA_CLAVE[F_N] = { "rect", "redond", "elipse", "triangulo", "rombo", "estrella", "flecha" };
-static const char *const TIPO_CLAVE[Q_N] = { "texto", "imagen", "forma", "linea", "wordart", "tabla" };
+static const char *const TIPO_CLAVE[Q_N] = { "texto", "imagen", "forma", "linea", "wordart", "tabla", "galeria" };
 
 typedef struct {
     int id, tipo, sub;              /* sub: forma (F_*), ajuste de imagen (AJ_*) o línea (0 baja, 1 sube) */
@@ -42,16 +43,36 @@ typedef struct {
     int west, wfam, wsty;           /* WordArt: estilo de la galería, familia y estilo (negrita/cursiva) */
     int nf, nc, tam;                /* tabla: filas, columnas y cuerpo en puntos */
     bool cabecera;                  /* tabla: la primera fila en negrita y con fondo */
-    char celdas[TXT_TABLA];         /* tabla: texto por filas (\n) y columnas (\t) */
+    char celdas[TXT_TABLA];         /* tabla: texto por filas (\n) y columnas (\t); \v = salto de línea dentro de la celda */
+    char tabx[TXT_TABX];            /* tabla: celdas unidas, fondos y bordes por celda (ver quati_dibujo.h) */
 } cuadro_t;
 
 typedef struct { cuadro_t *c; int n, cap; int maestra; char nombre[24]; } pagina_t;
 
-typedef struct { char fam[40]; uint8_t est, sub; int tam; uint32_t color; int famid; } estilo_t;     /* famid: lo resuelve el sistema (no se guarda) */
-typedef struct { char *t; uint8_t *s; int n, cap; int alin, inter; } historia_t;                    /* inter: interlineado en % */
+typedef struct { char fam[40]; uint8_t est, sub; int tam; uint32_t color; int famid; int cest; } estilo_t;     /* famid: lo resuelve el sistema (no se guarda); cest: estilo de carácter con nombre (k + 1) */
+/* Formato de un párrafo (D537). Todo a cero = «el de la historia». Medidas en dmm. */
+#define MAXTAB 6
+enum { TAB_IZQ, TAB_CEN, TAB_DER, TAB_DEC };                  /* tipos de tabulador */
+enum { REL_NADA, REL_PUNTOS, REL_GUIONES, REL_LINEA };        /* relleno (guía) del tabulador */
+enum { LI_NADA, LI_DISCO, LI_CIRCULO, LI_CUADRADO, LI_GUION, LI_FLECHA, LI_NUM, LI_NUMPAR, LI_ALFA, LI_ALFA_M, LI_ROMANO, LI_ROMANO_M, LI_N };
+typedef struct { int pos; uint8_t tipo, rell; } tab_t;
+typedef struct {
+    uint8_t alin1;                  /* 0 = la de la historia; 1 + AL_* */
+    uint8_t lista, nivel, ntab;     /* viñeta o numeración (LI_*), nivel 0..3 y tabuladores */
+    int inter;                      /* % (0 = el de la historia) */
+    int antes, desp;                /* espacio antes y después (dmm) */
+    int sang1, sangi, sangd;        /* sangría de primera línea (relativa), izquierda y derecha (dmm) */
+    int estilo;                     /* estilo de párrafo con nombre: 0 ninguno, k + 1 = D.pest[k] */
+    tab_t tab[MAXTAB];              /* ordenados por posición (dmm, desde el borde izquierdo de la columna) */
+} par_t;
+typedef struct { char *t; uint8_t *s; int n, cap; int alin, inter; par_t *par; int npar, parcap; } historia_t;     /* inter: interlineado en % */
 typedef struct { char nombre[64]; uint8_t *datos; int n; int formato, ancho, alto; char ruta[160]; bool incrustar; } recurso_t;
 enum { RF_JPEG, RF_PNG, RF_GIF, RF_BMP, RF_OTRO };
 
+#define MAXPEST 24           /* estilos de párrafo con nombre */
+#define MAXCEST 16           /* estilos de carácter con nombre */
+typedef struct { char nombre[32]; par_t p; estilo_t e; } pestilo_t;     /* p y e: lo que fija el estilo (tamaño, fuente, color, alineación...) */
+typedef struct { char nombre[32]; estilo_t e; } cestilo_t;
 typedef struct {
     char titulo[80], autor[48];
     int ancho, alto, mt, mb, mi, md;            /* hoja y márgenes en dmm */
@@ -61,6 +82,8 @@ typedef struct {
     pagina_t mae[MAXMAE]; int nmae;
     historia_t his[MAXHIS]; int nhis;
     estilo_t est[MAXEST]; int nest;
+    pestilo_t pest[MAXPEST]; int npest;         /* estilos con nombre (D537) */
+    cestilo_t cest[MAXCEST]; int ncest;
     recurso_t res[MAXRES]; int nres;            /* solo crece: los datos se comparten entre copias del historial */
     int gv[MAXGUIA], ngv, gh[MAXGUIA], ngh;    /* guías (dmm) */
     int sig_id;
@@ -111,7 +134,7 @@ static int est_buscar(const estilo_t *e)       /* busca o crea; devuelve el índ
 {
     for (int i = 0; i < D.nest; i++) {
         const estilo_t *o = &D.est[i];
-        if (o->est == e->est && o->sub == e->sub && o->tam == e->tam && o->color == e->color && compara_texto(o->fam, e->fam) == 0) return i;
+        if (o->est == e->est && o->sub == e->sub && o->tam == e->tam && o->color == e->color && o->cest == e->cest && compara_texto(o->fam, e->fam) == 0) return i;
     }
     if (D.nest >= MAXEST) return 0;
     estilo_t *n = &D.est[D.nest];
@@ -135,6 +158,7 @@ typedef struct { const char *fam; int tam; int pon, quita; int sub; int color; }
 static estilo_t est_aplicar(const estilo_t *o, const fmt_t *f)
 {
     estilo_t e = *o;
+    e.cest = 0;                                  /* un cambio local deja de ser «el estilo de carácter» */
     if (f->fam && f->fam[0]) copia_texto(e.fam, f->fam, sizeof e.fam);
     if (f->tam > 0) e.tam = f->tam;
     e.est = (uint8_t)((e.est | f->pon) & ~f->quita);
@@ -155,7 +179,7 @@ static void his_limpiar(void)
     int nuevo[MAXHIS], m = 0;
     for (int i = 0; i < D.nhis; i++) {
         if (usada[i]) { nuevo[i] = m; if (m != i) D.his[m] = D.his[i]; m++; }
-        else { nuevo[i] = -1; libera(D.his[i].t); libera(D.his[i].s); }
+        else { nuevo[i] = -1; libera(D.his[i].t); libera(D.his[i].s); libera(D.his[i].par); }
     }
     for (int i = m; i < D.nhis; i++) memset(&D.his[i], 0, sizeof D.his[0]);
     for (int k = 0; k < D.npag; k++) for (int i = 0; i < D.pag[k].n; i++) { cuadro_t *c = &D.pag[k].c[i]; if (c->tipo == Q_TEXTO && c->his >= 0 && c->his < D.nhis) c->his = nuevo[c->his]; }
@@ -182,6 +206,53 @@ static int his_nueva(const char *texto)
     h->t[n] = 0; h->n = n;
     return D.nhis++;
 }
+/* ---- formato por párrafo: el párrafo k es el que va tras k saltos de línea (\n). Los que no están en h->par tienen el formato por defecto. */
+static const par_t PAR_VACIO;
+static int his_saltos(const historia_t *h, int a, int b)         /* número de \n en [a, b) */
+{
+    int n = 0;
+    if (a < 0) a = 0;
+    if (b > h->n) b = h->n;
+    for (int i = a; i < b; i++) if (h->t[i] == '\n') n++;
+    return n;
+}
+static int his_par_de(const historia_t *h, int off) { return his_saltos(h, 0, off); }
+static int his_npar(const historia_t *h) { return his_saltos(h, 0, h->n) + 1; }
+static const par_t *par_ver(const historia_t *h, int k) { return k >= 0 && k < h->npar ? &h->par[k] : &PAR_VACIO; }
+static par_t *par_mod(historia_t *h, int k)                       /* crece la tabla hasta k */
+{
+    if (k < 0) return NULL;
+    if (k >= h->parcap) {
+        int nc = k + 16;
+        par_t *np = realoca(h->par, sizeof(par_t) * (size_t)nc);
+        if (!np) return NULL;
+        h->par = np; h->parcap = nc;
+    }
+    while (h->npar <= k) memset(&h->par[h->npar++], 0, sizeof(par_t));
+    return &h->par[k];
+}
+static void par_tabs_ordenar(par_t *p)
+{
+    for (int i = 1; i < p->ntab; i++) for (int j = i; j > 0 && p->tab[j].pos < p->tab[j - 1].pos; j--) { tab_t t = p->tab[j]; p->tab[j] = p->tab[j - 1]; p->tab[j - 1] = t; }
+}
+/* Tras sustituir [a, b) por un texto con ni saltos y nr saltos quitados: los párrafos que se unen desaparecen y los nuevos heredan el del punto de corte. */
+static void par_ajustar(historia_t *h, int p0, int nr, int ni)
+{
+    if (h->npar <= p0 || (nr == 0 && ni == 0)) return;
+    if (p0 + 1 + nr <= h->npar) { memmove(&h->par[p0 + 1], &h->par[p0 + 1 + nr], sizeof(par_t) * (size_t)(h->npar - (p0 + 1 + nr))); h->npar -= nr; }
+    else h->npar = p0 + 1;
+    if (ni > 0) {
+        if (h->npar + ni > h->parcap) {
+            int nc = h->npar + ni + 16;
+            par_t *np = realoca(h->par, sizeof(par_t) * (size_t)nc);
+            if (!np) return;
+            h->par = np; h->parcap = nc;
+        }
+        memmove(&h->par[p0 + 1 + ni], &h->par[p0 + 1], sizeof(par_t) * (size_t)(h->npar - (p0 + 1)));
+        for (int i = 0; i < ni; i++) h->par[p0 + 1 + i] = h->par[p0];
+        h->npar += ni;
+    }
+}
 static bool his_asegurar(historia_t *h, int mas)
 {
     if (h->n + mas + 1 <= h->cap) return true;
@@ -201,6 +272,11 @@ static bool his_reemplazar(historia_t *h, int a, int b, const char *t, int n, in
     if (b > h->n) b = h->n;
     if (a > b) a = b;
     if (!his_asegurar(h, n)) return false;
+    if (h->npar > 0) {
+        int nr = his_saltos(h, a, b), ni = 0;
+        for (int i = 0; i < n; i++) if (t[i] == '\n') ni++;
+        if (nr || ni) par_ajustar(h, his_par_de(h, a), nr, ni);
+    }
     memmove(h->t + a + n, h->t + b, (size_t)(h->n - b + 1));
     memmove(h->s + a + n, h->s + b, (size_t)(h->n - b));
     memcpy(h->t + a, t, (size_t)n);
@@ -217,7 +293,7 @@ static void his_formato(historia_t *h, int a, int b, const fmt_t *f)
         h->s[i] = (uint8_t)est_buscar(&e);
     }
 }
-static void his_liberar(historia_t *h) { libera(h->t); libera(h->s); memset(h, 0, sizeof *h); }
+static void his_liberar(historia_t *h) { libera(h->t); libera(h->s); libera(h->par); memset(h, 0, sizeof *h); }
 
 /* ------------------------------------------------------------ cuadros y páginas */
 static int pag_iniciar(pagina_t *p, const char *nombre)
@@ -397,6 +473,148 @@ static uint8_t *b64_leer(const char *s, int *n)
     return o;
 }
 
+/* ------------------------------------------------------------ estilos de párrafo y de carácter con nombre (D537) */
+/* Límites del párrafo k de la historia: [ini, fin) sin el \n final. */
+static void par_limites(const historia_t *h, int k, int *ini, int *fin)
+{
+    int p = 0, i = 0;
+    while (p < k && i < h->n) { if (h->t[i] == '\n') p++; i++; }
+    int j = i;
+    while (j < h->n && h->t[j] != '\n') j++;
+    *ini = i; *fin = j;
+}
+static int pest_buscar(const char *nombre)
+{
+    for (int i = 0; i < D.npest; i++) if (compara_texto(D.pest[i].nombre, nombre) == 0) return i;
+    return -1;
+}
+static int cest_buscar(const char *nombre)
+{
+    for (int i = 0; i < D.ncest; i++) if (compara_texto(D.cest[i].nombre, nombre) == 0) return i;
+    return -1;
+}
+/* Pone en el párrafo k el estilo idx: su formato de párrafo y el de carácter de todo el texto del párrafo. */
+static void pest_aplicar(historia_t *h, int k, int idx)
+{
+    if (idx < 0 || idx >= D.npest) return;
+    par_t *p = par_mod(h, k);
+    if (!p) return;
+    *p = D.pest[idx].p;
+    p->estilo = idx + 1;
+    estilo_t e = D.pest[idx].e;
+    e.cest = 0;
+    int st = est_buscar(&e), a, b;
+    par_limites(h, k, &a, &b);
+    for (int i = a; i < b; i++) h->s[i] = (uint8_t)st;
+}
+/* Define el estilo desde un párrafo (formato de párrafo y el carácter con el que empieza). Devuelve el índice o -1. */
+static int pest_definir(const char *nombre, const par_t *p, const estilo_t *e)
+{
+    int i = pest_buscar(nombre);
+    if (i < 0) {
+        if (D.npest >= MAXPEST) return -1;
+        i = D.npest++;
+        memset(&D.pest[i], 0, sizeof D.pest[i]);
+        copia_texto(D.pest[i].nombre, nombre, sizeof D.pest[i].nombre);
+    }
+    D.pest[i].p = *p; D.pest[i].p.estilo = 0; D.pest[i].p.alin1 = p->alin1 ? p->alin1 : 1;     /* un estilo siempre fija la alineación */
+    D.pest[i].e = *e; D.pest[i].e.cest = 0;
+    return i;
+}
+/* Cambia el estilo idx y vuelve a aplicarlo a todos los párrafos del documento que lo usan. Devuelve cuántos. */
+static int pest_propagar(int idx)
+{
+    int n = 0;
+    for (int i = 0; i < D.nhis; i++) {
+        historia_t *h = &D.his[i];
+        for (int k = 0; k < h->npar; k++) if (h->par[k].estilo == idx + 1) { pest_aplicar(h, k, idx); n++; }
+    }
+    lay_invalidar();
+    return n;
+}
+static void pest_borrar(int idx)
+{
+    if (idx < 0 || idx >= D.npest) return;
+    for (int i = 0; i < D.nhis; i++) for (int k = 0; k < D.his[i].npar; k++) {
+        par_t *p = &D.his[i].par[k];
+        if (p->estilo == idx + 1) p->estilo = 0; else if (p->estilo > idx + 1) p->estilo--;
+    }
+    memmove(&D.pest[idx], &D.pest[idx + 1], sizeof(pestilo_t) * (size_t)(D.npest - idx - 1));
+    D.npest--;
+}
+static int cest_definir(const char *nombre, const estilo_t *e)
+{
+    int i = cest_buscar(nombre);
+    if (i < 0) {
+        if (D.ncest >= MAXCEST) return -1;
+        i = D.ncest++;
+        memset(&D.cest[i], 0, sizeof D.cest[i]);
+        copia_texto(D.cest[i].nombre, nombre, sizeof D.cest[i].nombre);
+    }
+    D.cest[i].e = *e; D.cest[i].e.cest = 0;
+    return i;
+}
+/* Aplica el estilo de carácter idx a [a, b) de la historia. */
+static void cest_aplicar(historia_t *h, int a, int b, int idx)
+{
+    if (idx < 0 || idx >= D.ncest) return;
+    if (a < 0) a = 0;
+    if (b > h->n) b = h->n;
+    estilo_t e = D.cest[idx].e;
+    e.cest = idx + 1;
+    int st = est_buscar(&e);
+    for (int i = a; i < b; i++) h->s[i] = (uint8_t)st;
+}
+/* Cambia el estilo de carácter idx: todo el texto que lo usa cambia a la vez (las entradas de la tabla de estilos que lo llevan). */
+static int cest_propagar(int idx)
+{
+    int n = 0;
+    for (int i = 0; i < D.nest; i++) if (D.est[i].cest == idx + 1) {
+        const estilo_t *e = &D.cest[idx].e;
+        copia_texto(D.est[i].fam, e->fam, sizeof D.est[i].fam);
+        D.est[i].est = e->est; D.est[i].sub = e->sub; D.est[i].tam = e->tam; D.est[i].color = e->color;
+        D.est[i].famid = fam_resolver(D.est[i].fam);
+        n++;
+    }
+    lay_invalidar();
+    return n;
+}
+static void cest_borrar(int idx)
+{
+    if (idx < 0 || idx >= D.ncest) return;
+    for (int i = 0; i < D.nest; i++) { if (D.est[i].cest == idx + 1) D.est[i].cest = 0; else if (D.est[i].cest > idx + 1) D.est[i].cest--; }
+    memmove(&D.cest[idx], &D.cest[idx + 1], sizeof(cestilo_t) * (size_t)(D.ncest - idx - 1));
+    D.ncest--;
+}
+/* Los estilos con que nace un documento (y todas las plantillas). */
+static void estilos_base(void)
+{
+    static const struct { const char *n; const char *fam; int tam, est; uint32_t col; int alin, inter, antes, desp, si, sd, lista; } B[] = {
+        { "Título",     "DejaVu Sans",  28, 1, 0x1f4e79, 0, 100, 0, 150, 0, 0, 0 },
+        { "Subtítulo",  "DejaVu Sans",  18, 2, 0x4f81bd, 0, 100, 0, 100, 0, 0, 0 },
+        { "Cuerpo",     "DejaVu Sans",  11, 0, 0x000000, 0, 115, 0, 80, 0, 0, 0 },
+        { "Pie de foto", "DejaVu Sans",  9, 2, 0x595959, 1, 100, 30, 80, 0, 0, 0 },
+        { "Cita",       "DejaVu Serif", 13, 2, 0x404040, 0, 115, 80, 80, 150, 150, 0 },
+        { "Viñetas",    "DejaVu Sans",  11, 0, 0x000000, 0, 115, 0, 30, 0, 0, LI_DISCO },
+    };
+    for (unsigned i = 0; i < sizeof B / sizeof B[0]; i++) {
+        if (pest_buscar(B[i].n) >= 0) continue;
+        par_t p;
+        memset(&p, 0, sizeof p);
+        p.alin1 = (uint8_t)(B[i].alin + 1); p.inter = B[i].inter; p.antes = B[i].antes; p.desp = B[i].desp; p.sangi = B[i].si; p.sangd = B[i].sd; p.lista = (uint8_t)B[i].lista;
+        estilo_t e = est_defecto();
+        copia_texto(e.fam, B[i].fam, sizeof e.fam);
+        e.tam = B[i].tam; e.est = (uint8_t)B[i].est; e.color = B[i].col;
+        pest_definir(B[i].n, &p, &e);
+    }
+    if (D.ncest == 0) {
+        estilo_t e = est_defecto();
+        e.est = 1; cest_definir("Énfasis", &e);
+        e = est_defecto(); e.est = 1; e.color = 0xaa0000; cest_definir("Importante", &e);
+        e = est_defecto(); copia_texto(e.fam, "DejaVu Sans Mono", sizeof e.fam); e.tam = 10; cest_definir("Código", &e);
+    }
+}
+
 /* ------------------------------------------------------------ documento nuevo y vaciado */
 static void doc_vaciar(void)
 {
@@ -421,6 +639,7 @@ static bool doc_nuevo_con(int papel, bool horizontal, int margen)
     D.mt = D.mb = D.mi = D.md = margen;
     estilo_t e = est_defecto();
     est_buscar(&e);
+    estilos_base();
     if (!pag_iniciar(&D.pag[0], "1")) return false;
     D.npag = 1;
     return true;
@@ -434,6 +653,15 @@ static void pag_clonar(pagina_t *dst, const pagina_t *src)
     dst->c = aloca(sizeof(cuadro_t) * (size_t)(src->cap ? src->cap : 1));
     if (dst->c) memcpy(dst->c, src->c, sizeof(cuadro_t) * (size_t)src->n); else dst->n = dst->cap = 0;
 }
+static void par_copiar(historia_t *dst, const historia_t *src)      /* dst ya es copia de src: duplica la tabla de párrafos */
+{
+    dst->par = NULL; dst->parcap = 0;
+    if (src->npar > 0) {
+        dst->par = aloca(sizeof(par_t) * (size_t)src->npar);
+        if (dst->par) { memcpy(dst->par, src->par, sizeof(par_t) * (size_t)src->npar); dst->parcap = src->npar; }
+        else dst->npar = 0;
+    } else dst->npar = 0;
+}
 static snap_t *snap_tomar(void)
 {
     snap_t *s = aloca(sizeof *s);
@@ -445,6 +673,7 @@ static snap_t *snap_tomar(void)
         s->d.his[i].t = aloca((size_t)D.his[i].cap + 1); s->d.his[i].s = aloca((size_t)D.his[i].cap + 1);
         if (s->d.his[i].t && s->d.his[i].s) { memcpy(s->d.his[i].t, D.his[i].t, (size_t)D.his[i].n + 1); memcpy(s->d.his[i].s, D.his[i].s, (size_t)D.his[i].n); }
         else s->d.his[i].n = 0;
+        par_copiar(&s->d.his[i], &D.his[i]);
     }
     return s;
 }
@@ -454,7 +683,7 @@ static void snap_soltar(snap_t *s)
     if (!s || --s->refs > 0) return;
     for (int i = 0; i < s->d.npag; i++) libera(s->d.pag[i].c);
     for (int i = 0; i < s->d.nmae; i++) libera(s->d.mae[i].c);
-    for (int i = 0; i < s->d.nhis; i++) { libera(s->d.his[i].t); libera(s->d.his[i].s); }
+    for (int i = 0; i < s->d.nhis; i++) { libera(s->d.his[i].t); libera(s->d.his[i].s); libera(s->d.his[i].par); }
     libera(s);
 }
 /* Restaura el documento desde una copia (se queda con copias propias para poder seguir usando s). */
@@ -462,7 +691,7 @@ static void snap_aplicar(const snap_t *s)
 {
     for (int i = 0; i < D.npag; i++) libera(D.pag[i].c);
     for (int i = 0; i < D.nmae; i++) libera(D.mae[i].c);
-    for (int i = 0; i < D.nhis; i++) { libera(D.his[i].t); libera(D.his[i].s); }
+    for (int i = 0; i < D.nhis; i++) { libera(D.his[i].t); libera(D.his[i].s); libera(D.his[i].par); }
     recurso_t res[MAXRES];                     /* los recursos nunca retroceden: se conservan los actuales */
     int nres = D.nres;
     memcpy(res, D.res, sizeof res);
@@ -474,6 +703,7 @@ static void snap_aplicar(const snap_t *s)
         D.his[i].t = aloca((size_t)s->d.his[i].cap + 1); D.his[i].s = aloca((size_t)s->d.his[i].cap + 1);
         if (D.his[i].t && D.his[i].s) { memcpy(D.his[i].t, s->d.his[i].t, (size_t)s->d.his[i].n + 1); memcpy(D.his[i].s, s->d.his[i].s, (size_t)s->d.his[i].n); }
         else { D.his[i].n = 0; D.his[i].cap = 0; }
+        par_copiar(&D.his[i], &s->d.his[i]);
     }
     est_resolver_todos();
 }
@@ -493,9 +723,12 @@ static void json_cuadro(buf_t *b, const cuadro_t *c, bool ultimo)
     case Q_WORDART:
         buf_s(b, ", \"texto\": \""); jbuf_cadena(b, c->wtxt, true);
         buf_f(b, "\", \"estilo\": %d, \"fam\": %d, \"est\": %d", c->west, c->wfam, c->wsty); break;
+    case Q_GAL: buf_s(b, ", \"galeria\": \""); jbuf_cadena(b, c->wtxt, true); buf_s(b, "\""); break;
     case Q_TABLA:
         buf_f(b, ", \"filas\": %d, \"columnas\": %d, \"cuerpo\": %d, \"cabecera\": %d, \"celdas\": \"", c->nf, c->nc, c->tam, c->cabecera);
-        jbuf_cadena(b, c->celdas, true); buf_s(b, "\""); break;
+        jbuf_cadena(b, c->celdas, true); buf_s(b, "\"");
+        if (c->tabx[0]) { buf_s(b, ", \"formato_celdas\": \""); jbuf_cadena(b, c->tabx, true); buf_s(b, "\""); }
+        break;
     }
     buf_s(b, ultimo ? " }\n" : " },\n");
 }
@@ -507,10 +740,53 @@ static void json_pagina(buf_t *b, const pagina_t *p, bool es_maestra, bool ultim
     for (int i = 0; i < p->n; i++) json_cuadro(b, &p->c[i], i + 1 == p->n);
     buf_s(b, ultima ? "    ] }\n" : "    ] },\n");
 }
+static void json_par(buf_t *b, const par_t *p)
+{
+    buf_f(b, "{ \"al\": %d, \"inter\": %d, \"antes\": %d, \"desp\": %d, \"s1\": %d, \"si\": %d, \"sd\": %d, \"lista\": %d, \"nivel\": %d, \"estilo\": %d, \"tabs\": \"",
+          p->alin1, p->inter, p->antes, p->desp, p->sang1, p->sangi, p->sangd, p->lista, p->nivel, p->estilo);
+    for (int i = 0; i < p->ntab; i++) buf_f(b, "%s%d:%d:%d", i ? ";" : "", p->tab[i].pos, p->tab[i].tipo, p->tab[i].rell);
+    buf_s(b, "\" }");
+}
+static void par_leer(const jm_t *j, int q, par_t *p)
+{
+    memset(p, 0, sizeof *p);
+    p->alin1 = (uint8_t)limitar_i(jm_int(j, q, "al", 0), 0, 4);
+    p->inter = jm_int(j, q, "inter", 0); if (p->inter) p->inter = limitar_i(p->inter, 50, 400);
+    p->antes = limitar_i(jm_int(j, q, "antes", 0), 0, 2000); p->desp = limitar_i(jm_int(j, q, "desp", 0), 0, 2000);
+    p->sang1 = limitar_i(jm_int(j, q, "s1", 0), -2000, 2000); p->sangi = limitar_i(jm_int(j, q, "si", 0), 0, 4000); p->sangd = limitar_i(jm_int(j, q, "sd", 0), 0, 4000);
+    p->lista = (uint8_t)limitar_i(jm_int(j, q, "lista", 0), 0, LI_N - 1); p->nivel = (uint8_t)limitar_i(jm_int(j, q, "nivel", 0), 0, 3);
+    p->estilo = jm_int(j, q, "estilo", 0);
+    const char *t = jm_cad(j, q, "tabs", "");
+    while (*t && p->ntab < MAXTAB) {
+        int v[3] = { 0, 0, 0 }, k = 0;
+        while (*t && *t != ';') {
+            if (*t == ':') { if (k < 2) k++; }
+            else if (*t >= '0' && *t <= '9') v[k] = v[k] * 10 + (*t - '0');
+            t++;
+        }
+        if (*t == ';') t++;
+        p->tab[p->ntab].pos = v[0]; p->tab[p->ntab].tipo = (uint8_t)limitar_i(v[1], 0, 3); p->tab[p->ntab].rell = (uint8_t)limitar_i(v[2], 0, 3);
+        p->ntab++;
+    }
+    par_tabs_ordenar(p);
+}
+static void json_estilo(buf_t *b, const estilo_t *e)
+{
+    buf_s(b, "\"fam\": \""); jbuf_cadena(b, e->fam, true);
+    buf_f(b, "\", \"est\": %d, \"sub\": %d, \"tam\": %d, \"color\": \"#%06x\"", e->est, e->sub, e->tam, e->color & 0xFFFFFF);
+}
+static void estilo_leer(const jm_t *j, int q, estilo_t *e)
+{
+    memset(e, 0, sizeof *e);
+    copia_texto(e->fam, jm_cad(j, q, "fam", FAM_DEFECTO), sizeof e->fam);
+    e->est = (uint8_t)jm_int(j, q, "est", 0); e->sub = (uint8_t)jm_int(j, q, "sub", 0); e->tam = limitar_i(jm_int(j, q, "tam", 12), 1, 500);
+    e->color = jm_color(j, q, "color", 0xFF000000) & 0xFFFFFF;
+    e->famid = fam_resolver(e->fam);
+}
 /* El documento entero. */
 static void quati_serializar(buf_t *b)
 {
-    buf_s(b, "{\n  \"quati\": 1,\n  \"titulo\": \""); jbuf_cadena(b, D.titulo, true);
+    buf_s(b, "{\n  \"quati\": 2,\n  \"titulo\": \""); jbuf_cadena(b, D.titulo, true);
     buf_s(b, "\",\n  \"autor\": \""); jbuf_cadena(b, D.autor, true);
     buf_f(b, "\",\n  \"hoja\": { \"ancho\": %d, \"alto\": %d, \"mt\": %d, \"mb\": %d, \"mi\": %d, \"md\": %d, \"doble\": %d, \"sangrado\": %d, \"sig_id\": %d },\n",
           D.ancho, D.alto, D.mt, D.mb, D.mi, D.md, D.doble, D.sangrado, D.sig_id);
@@ -522,7 +798,19 @@ static void quati_serializar(buf_t *b)
     for (int i = 0; i < D.nest; i++) {
         const estilo_t *e = &D.est[i];
         buf_s(b, "    { \"fam\": \""); jbuf_cadena(b, e->fam, true);
-        buf_f(b, "\", \"est\": %d, \"sub\": %d, \"tam\": %d, \"color\": \"#%06x\" }%s\n", e->est, e->sub, e->tam, e->color & 0xFFFFFF, i + 1 < D.nest ? "," : "");
+        buf_f(b, "\", \"est\": %d, \"sub\": %d, \"tam\": %d, \"color\": \"#%06x\", \"cest\": %d }%s\n", e->est, e->sub, e->tam, e->color & 0xFFFFFF, e->cest, i + 1 < D.nest ? "," : "");
+    }
+    buf_s(b, "  ],\n  \"estilos_parrafo\": [\n");
+    for (int i = 0; i < D.npest; i++) {
+        const pestilo_t *e = &D.pest[i];
+        buf_s(b, "    { \"nombre\": \""); jbuf_cadena(b, e->nombre, true); buf_s(b, "\", \"par\": "); json_par(b, &e->p);
+        buf_s(b, ", \"car\": { "); json_estilo(b, &e->e); buf_s(b, i + 1 < D.npest ? " } },\n" : " } }\n");
+    }
+    buf_s(b, "  ],\n  \"estilos_caracter\": [\n");
+    for (int i = 0; i < D.ncest; i++) {
+        const cestilo_t *e = &D.cest[i];
+        buf_s(b, "    { \"nombre\": \""); jbuf_cadena(b, e->nombre, true); buf_s(b, "\", "); json_estilo(b, &e->e);
+        buf_s(b, i + 1 < D.ncest ? " },\n" : " }\n");
     }
     buf_s(b, "  ],\n  \"historias\": [\n");
     for (int i = 0; i < D.nhis; i++) {
@@ -536,7 +824,13 @@ static void quati_serializar(buf_t *b)
             buf_f(b, "%s%d*%d", k ? "," : "", h->s[k], j - k);
             k = j;
         }
-        buf_s(b, i + 1 < D.nhis ? "\" },\n" : "\" }\n");
+        buf_s(b, "\"");
+        if (h->npar > 0) {
+            buf_s(b, ", \"parrafos\": [\n");
+            for (int k = 0; k < h->npar; k++) { buf_s(b, "      "); json_par(b, &h->par[k]); buf_s(b, k + 1 < h->npar ? ",\n" : "\n"); }
+            buf_s(b, "    ]");
+        }
+        buf_s(b, i + 1 < D.nhis ? " },\n" : " }\n");
     }
     buf_s(b, "  ],\n  \"recursos\": [\n");
     for (int i = 0; i < D.nres; i++) {
@@ -583,10 +877,12 @@ static void cuadro_leer(const jm_t *j, int h, cuadro_t *c)
         copia_texto(c->wtxt, jm_cad(j, h, "texto", ""), sizeof c->wtxt);
         c->west = jm_int(j, h, "estilo", 0); c->wfam = jm_int(j, h, "fam", 0); c->wsty = jm_int(j, h, "est", 1);
         break;
+    case Q_GAL: copia_texto(c->wtxt, jm_cad(j, h, "galeria", ""), sizeof c->wtxt); break;
     case Q_TABLA:
         c->nf = limitar_i(jm_int(j, h, "filas", 3), 1, 12); c->nc = limitar_i(jm_int(j, h, "columnas", 3), 1, 8);
         c->tam = jm_int(j, h, "cuerpo", 11); c->cabecera = jm_int(j, h, "cabecera", 1) != 0;
         copia_texto(c->celdas, jm_cad(j, h, "celdas", ""), sizeof c->celdas);
+        copia_texto(c->tabx, jm_cad(j, h, "formato_celdas", ""), sizeof c->tabx);
         break;
     }
 }
@@ -610,7 +906,7 @@ static int quati_cargar(const char *texto)
 {
     jm_t j;
     int rc = 0;
-    if (!jm_leer(&j, texto) || jm_int(&j, j.raiz, "quati", 0) != 1 || jm_buscar(&j, j.raiz, "paginas") < 0) { jm_liberar(&j); return -1; }
+    if (!jm_leer(&j, texto) || jm_int(&j, j.raiz, "quati", 0) < 1 || jm_int(&j, j.raiz, "quati", 0) > 2 || jm_buscar(&j, j.raiz, "paginas") < 0) { jm_liberar(&j); return -1; }
     snap_t *respaldo = snap_tomar();
     if (!respaldo) { jm_liberar(&j); return -2; }
     recurso_t viejos[MAXRES];
@@ -633,14 +929,24 @@ static int quati_cargar(const char *texto)
     for (int q = jm_hijo(&j, jm_buscar(&j, r, "guias_h")); q >= 0 && D.ngh < MAXGUIA; q = jm_sig(&j, q)) D.gh[D.ngh++] = jm_valor(&j, q);
     for (int q = jm_hijo(&j, jm_buscar(&j, r, "estilos")); q >= 0 && D.nest < MAXEST; q = jm_sig(&j, q)) {
         estilo_t e;
-        memset(&e, 0, sizeof e);
-        copia_texto(e.fam, jm_cad(&j, q, "fam", FAM_DEFECTO), sizeof e.fam);
-        e.est = (uint8_t)jm_int(&j, q, "est", 0); e.sub = (uint8_t)jm_int(&j, q, "sub", 0); e.tam = limitar_i(jm_int(&j, q, "tam", 12), 1, 500);
-        e.color = jm_color(&j, q, "color", 0xFF000000) & 0xFFFFFF;
-        e.famid = fam_resolver(e.fam);
+        estilo_leer(&j, q, &e);
+        e.cest = limitar_i(jm_int(&j, q, "cest", 0), 0, MAXCEST);
         D.est[D.nest++] = e;                       /* sin buscar duplicados: los índices del archivo mandan */
     }
     if (D.nest == 0) { estilo_t e = est_defecto(); est_buscar(&e); }
+    for (int q = jm_hijo(&j, jm_buscar(&j, r, "estilos_parrafo")); q >= 0 && D.npest < MAXPEST; q = jm_sig(&j, q)) {
+        pestilo_t *e = &D.pest[D.npest++];
+        memset(e, 0, sizeof *e);
+        copia_texto(e->nombre, jm_cad(&j, q, "nombre", "?"), sizeof e->nombre);
+        par_leer(&j, jm_buscar(&j, q, "par"), &e->p);
+        estilo_leer(&j, jm_buscar(&j, q, "car"), &e->e);
+    }
+    for (int q = jm_hijo(&j, jm_buscar(&j, r, "estilos_caracter")); q >= 0 && D.ncest < MAXCEST; q = jm_sig(&j, q)) {
+        cestilo_t *e = &D.cest[D.ncest++];
+        memset(e, 0, sizeof *e);
+        copia_texto(e->nombre, jm_cad(&j, q, "nombre", "?"), sizeof e->nombre);
+        estilo_leer(&j, q, &e->e);
+    }
     for (int q = jm_hijo(&j, jm_buscar(&j, r, "historias")); q >= 0 && D.nhis < MAXHIS; q = jm_sig(&j, q)) {
         const char *t = jm_cad(&j, q, "texto", "");
         int ih = his_nueva("");
@@ -662,6 +968,13 @@ static int quati_cargar(const char *texto)
             while (cnt-- > 0 && k < n) h->s[k++] = (uint8_t)st;
         }
         while (k < n) h->s[k++] = 0;
+        int pr = jm_buscar(&j, q, "parrafos"), kp = 0;
+        for (int w = jm_hijo(&j, pr); w >= 0 && kp < 4000; w = jm_sig(&j, w), kp++) {
+            par_t *pp = par_mod(h, kp);
+            if (!pp) break;
+            par_leer(&j, w, pp);
+            if (pp->estilo > D.npest) pp->estilo = 0;
+        }
     }
     for (int q = jm_hijo(&j, jm_buscar(&j, r, "recursos")); q >= 0 && D.nres < MAXRES; q = jm_sig(&j, q)) {
         const char *b64 = jm_cad(&j, q, "datos", NULL), *ruta = jm_cad(&j, q, "ruta", "");
@@ -685,6 +998,7 @@ static int quati_cargar(const char *texto)
         if (!pagina_leer(&j, q, &D.pag[D.npag], false)) { rc = -2; break; }
         D.npag++;
     }
+    if (D.npest == 0 && D.ncest == 0 && jm_int(&j, r, "quati", 1) < 2) estilos_base();      /* un .quati anterior a los estilos con nombre: se ofrecen los básicos */
     if (rc == 0 && D.npag == 0) { if (pag_iniciar(&D.pag[0], "1")) D.npag = 1; else rc = -2; }
     int maxid = 0;                                   /* los identificadores nuevos nunca repiten uno del archivo */
     for (int k = 0; k < D.npag; k++) for (int i = 0; i < D.pag[k].n; i++) if (D.pag[k].c[i].id > maxid) maxid = D.pag[k].c[i].id;

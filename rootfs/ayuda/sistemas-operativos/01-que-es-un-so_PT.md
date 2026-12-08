@@ -63,7 +63,7 @@ desnecessárias.
 | FreeBSD | monolítico com módulos do núcleo | no núcleo | sim |
 | Windows NT | híbrido em camadas | em modo núcleo, com o modelo de controladores | sim |
 | MINIX 3 | microkernel | processos de usuário | sim (são reiniciados) |
-| SaguiOS | monolítico em uma única imagem | dentro de `kernel/dispositivos/`, compilados no núcleo | não é o objetivo do curso |
+| SaguiOS | monolítico em uma única imagem | dentro de `kernel/dispositivos/`, compilados no núcleo | não: tudo é compilado na imagem |
 
 ### 1.7 Outras estruturas: camadas, máquinas virtuais e cliente-servidor
 
@@ -146,11 +146,11 @@ Alguns pontos concretos:
 
 ## 3. Experimento no SaguiOS
 
-1. Abra o **Terminal** (Início > Acessórios) e digite `ps`. Você verá os processos com o PID, o estado e a memória. Cada linha é um
+1. Abra o **Terminal** (Início > Sistema > Terminal) e digite `ps`. Você verá os processos com o PID, o estado e a memória. Cada linha é um
    **processo** da teoria.
 2. Digite `uname` e `uptime`. São programas de usuário que pedem dados ao núcleo com chamadas ao sistema.
 3. Abra o **Administrador de tarefas** (Início > Sistema > Administrador de tarefas). Compare o que ele mostra com `ps`.
-4. Digite `ayuda ps` para ver a documentação do programa dentro do próprio sistema.
+4. Digite `ayuda ps` para ver a documentação do programa dentro do próprio sistema, e `ps -u` para ocultar os processos do núcleo e ver só os de usuário.
 
 ![Terminal com o comando ps mostrando processos do sistema](img/cap-terminal-ps.png)
 

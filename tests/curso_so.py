@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Curso de fundamentos de sistemas operativos en la Ayuda (v8.5.6, D456): prueba en el PC, sin QEMU.
 
-Comprueba la carpeta rootfs/ayuda/sistemas-operativos/ (índice y 12 capítulos, en español, _EN y _PT):
+Comprueba la carpeta rootfs/ayuda/sistemas-operativos/ (índice, 12 capítulos y los anexos de SDL y de GPU, en español, _EN y _PT):
   - cada capítulo tiene la cabecera «<!-- categoria: Conoce SaguiOS/Sistemas operativos; orden: N; titulo: ... -->»
     en la primera línea, con el orden del capítulo, y un primer título «# ...» sin dos puntos ni punto y coma
     (la Ayuda corta el título tras «:» y la cabecera se separa por «;»);
@@ -19,6 +19,7 @@ Uso: python3 tests/curso_so.py   (sale con 0 si todo bien, 1 si algo falla)
 import io
 import os
 import re
+import subprocess
 import sys
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -28,7 +29,7 @@ CAPITULOS = [
     "06-memoria", "07-concurrencia", "08-sistemas-de-archivos", "09-entrada-salida", "10-redes",
     "11-graficos", "12-seguridad-energia",
 ]
-BASES = ["indice"] + CAPITULOS + ["anexo-sdl"]
+BASES = ["indice"] + CAPITULOS + ["anexo-sdl", "anexo-gpu"]
 SUFIJOS = ["", "_EN", "_PT"]
 IMAGENES_PERMITIDAS = {
     "dinamico",
@@ -70,7 +71,16 @@ def leer(ruta):
 
 def decisiones_existentes():
     texto = leer(os.path.join(RAIZ, "docs", "decisoes.md"))
-    return set(re.findall(r"^## D(\d{3})\.", texto, re.M))
+    ds = set(re.findall(r"^## D(\d{3})\.", texto, re.M))
+    # El anexo de GPU cita D608 y D618 (r3 de las Radeon GCN), que aún viven en la rama v8.5.9r3-gcn3d: si esta rama no
+    # las trae, se leen de allí (cuando se fusione, esto ya no hará falta).
+    try:
+        r = subprocess.run(["git", "-C", RAIZ, "show", "v8.5.9r3-gcn3d:docs/decisoes.md"], capture_output=True, timeout=60)
+        if r.returncode == 0:
+            ds |= set(re.findall(r"^## D(\d{3})\.", r.stdout.decode("utf-8"), re.M))
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return ds
 
 
 def main():

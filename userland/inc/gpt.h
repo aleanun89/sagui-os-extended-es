@@ -71,4 +71,11 @@ bool gpt_validar(gpt_t *g, char *erro, int max);          /* fija primeiro/ultim
  * kernel releer la tabla. El disco tiene que estar reservado con DBLOCO_CONF_GPT. */
 int  gpt_gravar(gpt_t *g, bool reescrever_mbr, const uint8_t *codigo, char *erro, int max);
 
+/* D620: la partición de SaguiOS de un disco instalado con GPT (D266/D270), la que lleva la cabecera de arranque
+ * («SGHD») en su primer sector, como la busca el cargador UEFI. La GPT tiene que leerse bien (la principal) y ser
+ * de sectores de 512; tiene que haber UNA sola entrada de tipo GPT_TIPO_SAGUI con la cabecera, y el kernel tiene
+ * que verla como partición (una de las cuatro primeras: si no, no la protege ni deja escribir en ella). Devuelve
+ * 0 con su inicio, sectores y número de entrada (hda2 -> 2), o un error con el motivo. Solo lee. */
+int  gpt_particao_sagui(const char *disco, uint32_t *inicio, uint32_t *setores, int *num, char *erro, int max);
+
 #endif

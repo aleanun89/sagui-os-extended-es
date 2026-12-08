@@ -32,6 +32,10 @@ int  maquina_gravar_arquivo(const char *rel, const void *dados, int n, const cha
 /* La migración (root, al arrancar): pasa a /etc lo que había en /home y crea /etc/sistema.conf. No borra nada
  * de /home (una versión anterior lo seguiría leyendo). 1 = migrada ahora; 0 = no hacía falta; < 0 = error. */
 int  maquina_migrar(void);
+/* D604: guarda la prioridad (métrica) de una interfaz en rede.conf (/etc/rede.conf con la configuración de la máquina
+ * separada; si no, /home/.config/rede.conf), por su MAC (o su nombre si no tiene), para que el kernel la aplique en
+ * los arranques siguientes (formato en kernel/rede/rota_logica.h). 0 o ERRO_*. */
+int  maquina_rede_metrica(const char *nome, const unsigned char mac[6], unsigned metrica);
 /* D371 (fase 4): la cuenta principal (sagui) pasa de /home entero a /home/sagui, una vez y reanudable
  * (casa_migrar.c). 1 = migrada ahora; 0 = no hacía falta o no se puede (en vivo, /home en la RAM o FAT32);
  * < 0 = error (se reintenta en el siguiente arranque). */

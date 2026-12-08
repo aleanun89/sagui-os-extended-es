@@ -129,6 +129,22 @@ int sconv_amd_k10(uint32_t r)
     return (int)(r >> 21) * 125;
 }
 
+/* 15h modelos 60h-7Fh: el registro pasó del F3xA4 al espacio del SMU (D0F0xBC_xD820_0CA4, BKDG de 15h
+ * modelos 60h-6Fh). CurTmpTjSel = 11b pone la escala en -49 °C, como en los Zen (D613). */
+int sconv_amd_f15m60(uint32_t r)
+{
+    int t = (int)(r >> 21) * 125;
+    if (((r >> 16) & 3) == 3) t -= 49000;
+    return t;
+}
+
+uint32_t sconv_amd_estados_boost(uint32_t fam, uint32_t x7d, uint32_t hab, uint32_t pmax)
+{
+    if (fam != 0x10 && fam != 0x15 && fam != 0x16) return 0;
+    if (!((x7d >> 9) & 1) || hab <= pmax + 1) return 0;
+    return hab - (pmax + 1);
+}
+
 /* 17h/19h, SMN 0x59800: el mismo campo; con el bit 19 (CurTmpRangeSel) la
  * escala empieza en -49 °C. */
 int sconv_amd_zen(uint32_t r)

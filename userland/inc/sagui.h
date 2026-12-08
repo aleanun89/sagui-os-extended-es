@@ -141,6 +141,7 @@ int      modos_video(modo_video_t *v, int n);   /* lista de modos de vídeo (D05
 int      telas_sis(int op, unsigned a, unsigned b);   /* D290: TELAS_OP_INFO (&info_telas_t, sizeof), _CONFIG, _RESOLUCAO, _GUARDAR */
 int      trocar_modo_video(int largura, int altura, int op);   /* MUDAR_AGORA | MUDAR_GUARDAR (D059) -> lo que hizo */
 int      modo_terminal(int modo);
+int      tv_tamanho(int op, int fd, int lineas, int columnas);   /* D627: TV_TAM_LER (devuelve lineas<<16|columnas) o TV_TAM_FIJAR */
 int      bytes_aleatorios(void *buf, unsigned n);        /* bytes impredecibles del kernel (D061); devuelve n (hasta 4096) */
 int      info_aleatorio(info_aleatorio_t *i);
 int      limpar_tela(void);
@@ -303,8 +304,17 @@ int  teclado_layout(int layout);   /* TECLADO_ES, TECLADO_ABNT2 o -1 = sólo con
 int  fundo_enviar(int op, const uint32_t *px, int y, int n);   /* FUNDO_LINHAS/FIM/PADRAO; n líneas del ancho de la pantalla */
 int  acento_cor(int rgb);                                      /* -1 = sólo consultar; devuelve el color actual */
 void tema_ao_mudar(void (*repintar)(void));   /* D428: el programa dice cómo repintarse cuando llega EV_TEMA (tras recargar el esquema) */
+int  bandeja_lince(unsigned abiertos, unsigned semaforo);   /* D575: el icono de Lince (semáforo 0-3); abiertos = BANDEJA_APP_QUITAR (-1) lo quita */
+int  bandeja_app(unsigned no_leidos);   /* D542: el indicador de la bandeja (Abubilla): no leídos; BANDEJA_APP_QUITAR (-1) lo quita */
 int  cursor_op(unsigned op, unsigned tema, unsigned tamano);   /* D482: SIS_CURSOR (cursores.h): CURSOR_OP_LER / FIJAR */
 int  ponte_op(int op, unsigned a, unsigned b, unsigned c, unsigned d);   /* D485: SIS_PONTE (PONTE_* en abi.h): unidades de red */
+/* D590: arrastrar y soltar entre ventanas (abi.h: EV_ARRASTRE, ARRF_*, ARR_*). Origen: arrastre_iniciar en EV_MOVER con el
+ * botón pulsado; destino: arrastre_destino(1 << ARR_TIPO_URIS | ...) y, en EV_ARRASTRE con ARRF_SOLTAR, arrastre_datos. */
+int  arrastre_op(int op, int janela, unsigned a, unsigned b);
+void arrastre_destino(unsigned tipos);
+int  arrastre_iniciar(int janela, int tipo, const void *dados, int n);
+int  arrastre_datos(int janela, char *buf, int max);
+int  arrastre_ruta(const char *lista, int *pos, char *ruta, int max);
 int  chaveiro_op(int op, unsigned a, const void *b);   /* D485: SIS_CHAVEIRO (CHAVEIRO_*): la clave del llavero de la cuenta */
 int  esquema_op(unsigned op, void *ptr, unsigned n);   /* D428: SIS_ESQUEMA (esquemas.h): ESQ_OP_LER / VERSAO / FIJAR / FIJAR_LOGIN */
 

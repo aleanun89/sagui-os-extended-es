@@ -24,6 +24,7 @@
  * de verano aparece solo, sin reiniciar. */
 #include "aparencia.h"
 #include "gui.h"
+#include "bootinfo.h"   /* D617: cabecalho_boot (¿disco instalado?) */
 #include "idioma.h"
 #include "arte.h"
 #include "audio.h"
@@ -42,6 +43,7 @@
 #include "texto.h"
 #include "versao.h"
 #include "montagem.h"
+#include "memoria.h"
 #include "video.h"
 #include "telas.h"
 #include "vfs.h"
@@ -83,18 +85,19 @@ static const uint8_t cfg_padrao[BC_N] = {
     [BC_POSICION] = BC_POS_ARRIBA, [BC_ALTURA] = BARRA_ALT_PADRAO, [BC_AUTOOCULTAR] = 0, [BC_RELOJ] = 1, [BC_FECHA] = 0,
     [BC_SEGUNDOS] = 0, [BC_BAND_VOL] = 1, [BC_BAND_RED] = 1, [BC_BAND_TEMP] = 1, [BC_BAND_BAT] = 1, [BC_AGRUPAR] = 0,
     [BC_ROTULOS] = 0, [BC_ICONOS] = 0, [BC_INICIO_TXT] = 0, [BC_TEMA] = 0, [BC_MENU] = BC_MENU_SAGUI, [BC_BUSCADOR] = 1,
-    [BC_TRANSLUCIDO] = 1,
+    [BC_TRANSLUCIDO] = 1, [BC_RECIENTES] = 1, [BC_NUSADOS] = 5, [BC_ICONOS_MENU] = 1, [BC_ANIM_INICIO] = 1, [BC_TODOS_VISTA] = 1,
 };
 static uint8_t cfg[BC_N] = {
     [BC_POSICION] = BC_POS_ARRIBA, [BC_ALTURA] = BARRA_ALT_PADRAO, [BC_AUTOOCULTAR] = 0, [BC_RELOJ] = 1, [BC_FECHA] = 0,
     [BC_SEGUNDOS] = 0, [BC_BAND_VOL] = 1, [BC_BAND_RED] = 1, [BC_BAND_TEMP] = 1, [BC_BAND_BAT] = 1, [BC_AGRUPAR] = 0,
     [BC_ROTULOS] = 0, [BC_ICONOS] = 0, [BC_INICIO_TXT] = 0, [BC_TEMA] = 0, [BC_MENU] = BC_MENU_SAGUI, [BC_BUSCADOR] = 1,
-    [BC_TRANSLUCIDO] = 1,
+    [BC_TRANSLUCIDO] = 1, [BC_RECIENTES] = 1, [BC_NUSADOS] = 5, [BC_ICONOS_MENU] = 1, [BC_ANIM_INICIO] = 1, [BC_TODOS_VISTA] = 1,
 };
 static const uint8_t cfg_max[BC_N] = {
     [BC_POSICION] = 1, [BC_ALTURA] = 48, [BC_AUTOOCULTAR] = 1, [BC_RELOJ] = 1, [BC_FECHA] = 2, [BC_SEGUNDOS] = 1,
     [BC_BAND_VOL] = 1, [BC_BAND_RED] = 1, [BC_BAND_TEMP] = 1, [BC_BAND_BAT] = 1, [BC_AGRUPAR] = 1, [BC_ROTULOS] = 2,
     [BC_ICONOS] = 1, [BC_INICIO_TXT] = 2, [BC_TEMA] = 4, [BC_MENU] = 3, [BC_BUSCADOR] = 1, [BC_TRANSLUCIDO] = 1,
+    [BC_RECIENTES] = 1, [BC_NUSADOS] = 8, [BC_ICONOS_MENU] = 1, [BC_ANIM_INICIO] = 1, [BC_TODOS_VISTA] = 1,
 };
 
 static struct {
@@ -211,11 +214,11 @@ static struct {
     int ocultas[MAX_TAREFAS], nocultas;
     int fim_tarefas;             /* primer x libre después de las tareas */
     int band_x, band_l;          /* la bandeja (D114), a la izquierda del reloj */
-    int nic, ic_id[6], ic_x[6];  /* iconos visibles, de izquierda a derecha (D485: hasta seis) */
+    int nic, ic_id[8], ic_x[8];  /* iconos visibles, de izquierda a derecha (D485: hasta seis; D542: siete) */
 } lay;
 
 /* La bandeja del sistema (D114): volumen, red, temperatura y (D192) batería. */
-enum { IC_TEMP, IC_REDE, IC_VOL, IC_BAT, IC_VPN, IC_DAV };   /* IC_VPN: D363, solo con el túnel encendido; IC_DAV: D485, con unidades de red */
+enum { IC_TEMP, IC_REDE, IC_VOL, IC_BAT, IC_VPN, IC_DAV, IC_ABU, IC_LIN };   /* IC_ABU: D542, la aplicación de mensajes mientras corre */   /* IC_VPN: D363, solo con el túnel encendido; IC_DAV: D485, con unidades de red */
 #define IC_L      16      /* los iconos se dibujan en 16x16 */
 #define IC_ESP    4
 #define IC_Y      ((g.alt - 1 - IC_L) / 2)
@@ -223,6 +226,8 @@ static bool bandeja_temp_visivel(void);
 static bool bandeja_bat_visivel(void);
 static bool bandeja_vpn_visivel(void);
 static bool bandeja_dav_visivel(void);
+static bool bandeja_abu_visivel(void);
+static bool bandeja_lin_visivel(void);
 
 static bool inicio_aberto;
 static int minuto_mostrado = -1;
@@ -306,6 +311,8 @@ static void calcular(void)
     if (cfg[BC_BAND_BAT] && bandeja_bat_visivel()) lay.ic_id[lay.nic++] = IC_BAT;      /* D192: solo con una batería puesta */
     if (bandeja_vpn_visivel()) lay.ic_id[lay.nic++] = IC_VPN;   /* D363: el candado de la VPN, junto a la red; siempre que esté encendida */
     if (bandeja_dav_visivel()) lay.ic_id[lay.nic++] = IC_DAV;   /* D485: las unidades de red de la sesión, mientras haya alguna montada */
+    if (bandeja_abu_visivel()) lay.ic_id[lay.nic++] = IC_ABU;   /* D542: Abubilla, con sus no leídos */
+    if (bandeja_lin_visivel()) lay.ic_id[lay.nic++] = IC_LIN;   /* D575: Lince, con su semáforo (solo si está habilitado y corre) */
     if (cfg[BC_BAND_RED]) lay.ic_id[lay.nic++] = IC_REDE;
     if (cfg[BC_BAND_VOL]) lay.ic_id[lay.nic++] = IC_VOL;
     lay.band_l = lay.nic ? lay.nic * (IC_L + IC_ESP) - IC_ESP : 0;
@@ -395,7 +402,7 @@ static void registrar(void)
     k = snformatar(s, sizeof s, "[GUI] bandeja %d+%d:", lay.band_x, lay.band_l);
     for (int i = 0; i < lay.nic; i++)
         k += snformatar(s + k, sizeof s - (uint32_t)k, " %s@%d", lay.ic_id[i] == IC_VOL ? "vol" : lay.ic_id[i] == IC_REDE ? "red"
-                        : lay.ic_id[i] == IC_BAT ? "bat" : lay.ic_id[i] == IC_VPN ? "vpn" : lay.ic_id[i] == IC_DAV ? "dav" : "temp", lay.ic_x[i]);
+                        : lay.ic_id[i] == IC_BAT ? "bat" : lay.ic_id[i] == IC_VPN ? "vpn" : lay.ic_id[i] == IC_DAV ? "dav" : lay.ic_id[i] == IC_ABU ? "abu" : lay.ic_id[i] == IC_LIN ? "lin" : "temp", lay.ic_x[i]);
     klog("%s\n", s);
 }
 
@@ -548,6 +555,8 @@ static struct {
     char vpn_nome[16];
     int  dav, dav_sem;           /* D485: unidades de red de la sesión y cuántas sin conexión */
     char dav_nome[PONTE_NOME_MAX];
+    int  abu;                    /* D542: no leídos de Abubilla (-1 = no corre) */
+    int  lin, lin_est;           /* D575: issues y PR abiertos de Lince (-1 = no corre) y su semáforo (0 gris, 1 verde, 2 ámbar, 3 rojo) */
     info_bateria_t bat;
     uint32_t tique, hash, hash_log;
     bool lido_log;
@@ -555,6 +564,12 @@ static struct {
 static info_rede_t rd;
 static bool rd_tem;
 static info_wifi_t wf;           /* D215: el pincho Wi-Fi */
+/* D604: varias interfaces (cable, cada Wi-Fi, la VPN): con más de una, el panel de red las lista todas. */
+#define RL_MAX 8
+static rede_linha_t rl[RL_MAX];
+static int nrl;
+static struct { uint32_t estado; char ssid[33]; uint8_t qual; bool buscando; } rlw[RL_MAX];
+static bool rede_varias(void) { return nrl > 1; }
 
 static struct { int tipo, x, y, l, a; bool arrasta; } pop;
 static struct { int ic, x, y, l; char t[72]; } dica = { .ic = -1 };
@@ -563,6 +578,45 @@ static bool bandeja_temp_visivel(void) { return tb.temp_ok; }
 static bool bandeja_bat_visivel(void) { return tb.bat_ok; }
 static bool bandeja_vpn_visivel(void) { return tb.vpn != 0; }
 static bool bandeja_dav_visivel(void) { return tb.dav != 0; }
+
+/* D542: el indicador de la aplicación de mensajes. Un solo hueco: el proceso que lo pone y sus no leídos. Si el proceso
+ * ya no existe, el icono desaparece solo (el programa lo quita al salir, pero un fallo no lo deja colgado). */
+static struct { int pid; uint32_t uid, n; } abu_ind;
+/* D575: Lince usa la misma llamada con op = 1: n = issues y PR abiertos, c = semáforo (0 gris, 1 verde, 2 ámbar, 3 rojo). */
+static struct { int pid; uint32_t uid, n, est; } lin_ind;
+int32_t sis_bandeja_app(uint32_t op, uint32_t n, uint32_t c, uint32_t d, uint32_t e)
+{
+    (void)d; (void)e;
+    processo_t *p = processo_recursos();
+    if (op == 1) {   /* Lince: n es el contador y c el estado; BANDEJA_APP_QUITAR lo quita */
+        if (n == BANDEJA_APP_QUITAR) { if (lin_ind.pid == p->pid) lin_ind.pid = 0; }
+        else { lin_ind.pid = p->pid; lin_ind.uid = p->uid; lin_ind.n = n > 999 ? 999 : n; lin_ind.est = c > 3 ? 0 : c; }
+        barra_sujar();
+        return 0;
+    }
+    /* Abubilla (op = 0): n = no leídos */
+    if (n == BANDEJA_APP_QUITAR) { if (abu_ind.pid == p->pid) abu_ind.pid = 0; }
+    else { abu_ind.pid = p->pid; abu_ind.uid = p->uid; abu_ind.n = n > 999 ? 999 : n; }
+    barra_sujar();
+    return 0;
+}
+static int abu_ler(void)
+{
+    if (!abu_ind.pid) return -1;
+    processo_t *p = processo_por_pid(abu_ind.pid);
+    if (!p || p->estado == P_ZUMBI || p->estado == P_LIVRE || abu_ind.uid != permisos_uid_inicial()) return -1;
+    return (int)abu_ind.n;
+}
+static int lin_ler(int *est)
+{
+    if (!lin_ind.pid) return -1;
+    processo_t *p = processo_por_pid(lin_ind.pid);
+    if (!p || p->estado == P_ZUMBI || p->estado == P_LIVRE || lin_ind.uid != permisos_uid_inicial()) return -1;
+    *est = (int)lin_ind.est;
+    return (int)lin_ind.n;
+}
+static bool bandeja_abu_visivel(void) { return tb.lido && tb.abu >= 0; }
+static bool bandeja_lin_visivel(void) { return tb.lido && tb.lin >= 0; }
 
 /* Punto de enganche de la mejora 061 (frecuencia de la CPU): si la CPU está
  * reduciendo la frecuencia por temperatura, el icono lo marca. Hoy sale del
@@ -581,6 +635,21 @@ static uint32_t bandeja_ler(void)
     tb.rede = (!rd_tem || !rd.ativa) ? 0 : (rd.cabo && rd.ip && !rd.desativada) ? 2 : 1;
     wifi_info(&wf);
     if (!tb.rede && wf.estado != WIFI_SEM_PINCHO) tb.rede = 1;   /* solo el Wi-Fi, sin conectar */
+    nrl = rede_bandeja_lista(rl, RL_MAX);   /* D604 */
+    for (int w = 0; w < WIFI_MAX_ADAPTADORES && nrl < RL_MAX; w++) {   /* los adaptadores sin interfaz (fallaron, iniciando) */
+        uint32_t e; char ss[2]; uint8_t q; bool b;
+        bool ja = false;
+        for (int i = 0; i < nrl; i++) if (rl[i].wifi && rl[i].wslot == w) ja = true;
+        if (ja || !wifi_resumo(w, &e, ss, sizeof ss, &q, &b) || e == WIFI_SEM_PINCHO) continue;
+        memset(&rl[nrl], 0, sizeof rl[nrl]);
+        snformatar(rl[nrl].nome, sizeof rl[nrl].nome, "wlan%d", w);
+        rl[nrl].wifi = 1;
+        rl[nrl++].wslot = (int8_t)w;
+    }
+    for (int i = 0; i < nrl; i++) {
+        memset(&rlw[i], 0, sizeof rlw[i]);
+        if (rl[i].wifi) wifi_resumo(rl[i].wslot, &rlw[i].estado, rlw[i].ssid, sizeof rlw[i].ssid, &rlw[i].qual, &rlw[i].buscando);
+    }
     unsigned thr = 0;
     int mc = 0;
     tb.temp_ok = sensores_temp_bandeja(&mc, &thr);
@@ -590,12 +659,18 @@ static uint32_t bandeja_ler(void)
     bool vpn_con = false;
     tb.vpn = tunel_bandeja(&vpn_con, tb.vpn_nome, sizeof tb.vpn_nome) ? (vpn_con ? 2 : 1) : 0;
     tb.dav = ponte_bandeja(permisos_uid_inicial(), &tb.dav_sem, tb.dav_nome, sizeof tb.dav_nome);
+    tb.abu = abu_ler();
+    tb.lin = lin_ler(&tb.lin_est);
     tb.lido = true;
     uint32_t h = 2166136261u;
 #define MIST(v) (h = (h ^ (uint32_t)(v)) * 16777619u)
     MIST(tb.som); MIST(tb.vol); MIST(tb.mudo); MIST(tb.rede); MIST(tb.temp_ok); MIST(tb.temp_mc / 1000); MIST(tb.thr);
     MIST(rd.ip); MIST(rd.roteador); MIST(rd.dns); MIST(rd.dhcp_estado); MIST(rd.cabo); MIST(rd.desativada);
     MIST(wf.estado); MIST(wf.qualidade / 25); MIST(wf.seguranca);
+    MIST(tb.abu); MIST(tb.lin); MIST(tb.lin_est);
+    MIST(nrl);
+    for (int i = 0; i < nrl; i++) { MIST(rl[i].ligada | rl[i].enlace << 1 | rl[i].principal << 2 | rl[i].desativada << 3); MIST(rl[i].ip);
+                                    MIST(rlw[i].estado); MIST(rlw[i].qual / 25); MIST(rlw[i].buscando); }
     MIST(tb.vpn); MIST(tb.dav); MIST(tb.dav_sem); MIST(tb.bat_ok); MIST(tb.bat.porcentagem); MIST(tb.bat.estado); MIST(tb.bat.adaptador); MIST(tb.bat.minutos);
 #undef MIST
     return h;
@@ -629,7 +704,7 @@ static void ico_volume(superficie_t *s, int x, int y)
  * según la calidad de la señal; sin conectar, en gris con la cruz. */
 static bool bandeja_wifi(void)
 {
-    return wf.estado != WIFI_SEM_PINCHO && (txt_compara(rd.nome, "wlan0") == 0 || !rd_tem);
+    return wf.estado != WIFI_SEM_PINCHO && (rd.wifi || !rd_tem);   /* D604: la principal es una Wi-Fi (wlan0, wlan1...) */
 }
 
 static void ico_wifi(superficie_t *s, int x, int y)
@@ -712,6 +787,43 @@ static void ico_dav(superficie_t *s, int x, int y)
     if (tb.dav_sem)
         for (int i = 0; i < 5; i++) { R(i, i, 2, 1, COR_ICO_ERRO); R(i, 4 - i, 2, 1, COR_ICO_ERRO); }
 }
+/* D542: Abubilla: un globo de conversación (azul si no hay nada nuevo) y, con mensajes sin leer, la insignia roja con su cifra (3x5). */
+static void ico_abu(superficie_t *s, int x, int y)
+{
+    static const uint16_t dig[10] = { 0x7B6F, 0x2C92, 0x73E7, 0x73CF, 0x5BC9, 0x79CF, 0x79EF, 0x7249, 0x7BEF, 0x7BCF };
+    uint32_t c = tb.abu > 0 ? COR_ICO_OK : COR_ICO_CINZA;
+    R(1, 3, 12, 8, c); R(2, 2, 10, 1, c); R(2, 11, 10, 1, c);   /* el globo */
+    R(3, 12, 2, 3, c); R(4, 11, 1, 1, c);                       /* su rabito */
+    R(4, 5, 6, 1, COR_BARRA); R(4, 8, 4, 1, COR_BARRA);          /* líneas de texto */
+    if (tb.abu > 0) {
+        int v = tb.abu > 9 ? 9 : tb.abu;
+        R(9, 0, 7, 9, COR_ICO_ERRO);
+        for (int fy = 0; fy < 5; fy++)
+            for (int fx = 0; fx < 3; fx++)
+                if (dig[v] & (1 << (14 - (fy * 3 + fx)))) R(11 + fx, 2 + fy, 1, 1, 0xFFFFFF);
+        if (tb.abu > 9) R(15, 1, 1, 1, 0xFFFFFF);   /* «9+» */
+    }
+}
+/* D575: Lince: la cara de un lince (orejas con pincel) con el color del semáforo del CI (gris, verde, ámbar, rojo) y, con issues o PR
+ * abiertos, la insignia con su cifra (3x5, como la de Abubilla). */
+static void ico_lin(superficie_t *s, int x, int y)
+{
+    static const uint16_t dig[10] = { 0x7B6F, 0x2C92, 0x73E7, 0x73CF, 0x5BC9, 0x79CF, 0x79EF, 0x7249, 0x7BEF, 0x7BCF };
+    uint32_t c = tb.lin_est == 1 ? COR_ICO_OK : tb.lin_est == 2 ? COR_TEMP_QUENTE : tb.lin_est == 3 ? COR_ICO_ERRO : COR_ICO_CINZA;
+    R(1, 1, 2, 4, c); R(0, 0, 1, 2, c); R(2, 5, 1, 1, c);      /* oreja izquierda y su pincel */
+    R(9, 1, 2, 4, c); R(11, 0, 1, 2, c); R(10, 5, 1, 1, c);    /* oreja derecha */
+    R(2, 5, 9, 8, c); R(3, 13, 7, 1, c); R(1, 7, 1, 4, c); R(11, 7, 1, 4, c);   /* la cabeza */
+    R(4, 7, 2, 2, COR_BARRA); R(8, 7, 2, 2, COR_BARRA);        /* los ojos */
+    R(6, 10, 2, 1, COR_BARRA);                                 /* la nariz */
+    if (tb.lin > 0) {
+        int v = tb.lin > 9 ? 9 : tb.lin;
+        R(9, 7, 7, 9, 0x303030);
+        for (int fy = 0; fy < 5; fy++)
+            for (int fx = 0; fx < 3; fx++)
+                if (dig[v] & (1 << (14 - (fy * 3 + fx)))) R(11 + fx, 9 + fy, 1, 1, 0xFFFFFF);
+        if (tb.lin > 9) R(15, 8, 1, 1, 0xFFFFFF);   /* «9+» */
+    }
+}
 #undef R
 
 static void bandeja_desenhar(superficie_t *s)
@@ -723,6 +835,8 @@ static void bandeja_desenhar(superficie_t *s)
         else if (lay.ic_id[i] == IC_BAT) ico_bateria(s, x, IC_Y);
         else if (lay.ic_id[i] == IC_VPN) ico_vpn(s, x, IC_Y);
         else if (lay.ic_id[i] == IC_DAV) ico_dav(s, x, IC_Y);
+        else if (lay.ic_id[i] == IC_ABU) ico_abu(s, x, IC_Y);
+        else if (lay.ic_id[i] == IC_LIN) ico_lin(s, x, IC_Y);
         else ico_temp(s, x, IC_Y);
     }
 }
@@ -746,6 +860,12 @@ static void dica_texto(int id, char *t, int max)
     } else if (id == IC_DAV) {
         if (tb.dav == 1) snformatar(t, (uint32_t)max, tb.dav_sem ? _("Unidad de red %s: sin conexión") : _("Unidad de red %s: conectada"), tb.dav_nome);
         else snformatar(t, (uint32_t)max, _("Unidades de red: %d (%d sin conexión)"), tb.dav, tb.dav_sem);
+    } else if (id == IC_ABU) {
+        if (tb.abu > 0) snformatar(t, (uint32_t)max, _("Abubilla: %d mensajes sin leer"), tb.abu);
+        else snformatar(t, (uint32_t)max, _("Abubilla: sin mensajes nuevos"));
+    } else if (id == IC_LIN) {
+        const char *e = tb.lin_est == 1 ? _("CI bien") : tb.lin_est == 2 ? _("CI en curso") : tb.lin_est == 3 ? _("CI falla") : _("sin datos de CI");
+        snformatar(t, (uint32_t)max, _("Lince: %s, %d issues y PR abiertos"), e, tb.lin);
     } else if (id == IC_BAT) {
         char tm[24];
         int pct = tb.bat.porcentagem;
@@ -787,6 +907,10 @@ static void sujar_bandeja(void) { gui_redesenhar(lay.band_x - 3, barra_y0(), lay
 #define BTN_Y    54            /* "Silenciar" en el panel del volumen */
 #define BTN_A    18
 #define RED_BTN_L 132
+/* D604: el panel con varias interfaces: una fila de dos líneas por interfaz, con su botón a la derecha. */
+#define RM_Y0    28
+#define RM_FILA  38
+#define RM_BTN_L 104
 
 static void painel_fechar(void)
 {
@@ -801,8 +925,9 @@ static void painel_abrir(int id)
     painel_fechar();
     if (dica.ic >= 0) { sujar_dica(); dica.ic = -1; }
     pop.tipo = id == IC_VOL ? P_VOL : id == IC_REDE ? P_RED : id == IC_BAT ? P_BAT : P_TEMP;
-    pop.l = id == IC_VOL ? 190 : id == IC_REDE ? (rd_tem && tb.rede ? 376 : 190) : id == IC_BAT ? 300 : 220;
-    pop.a = id == IC_VOL ? 80 : id == IC_REDE ? (tb.rede ? 146 : 44) : id == IC_BAT ? 132 : (bandeja_limitada_termica() ? 62 : 44);
+    pop.l = id == IC_VOL ? 190 : id == IC_REDE ? (rede_varias() ? 420 : rd_tem && tb.rede ? 376 : 190) : id == IC_BAT ? 300 : 220;
+    pop.a = id == IC_VOL ? 80 : id == IC_REDE ? (rede_varias() ? RM_Y0 + RM_FILA * nrl + 34 : tb.rede ? 146 : 44) : id == IC_BAT ? 132 :
+            (bandeja_limitada_termica() ? 62 : 44);
     int L = largura_barra();
     pop.x = icone_x(id) + IC_L / 2 - pop.l / 2;
     if (pop.x > L - pop.l - 6) pop.x = L - pop.l - 6;
@@ -810,6 +935,13 @@ static void painel_abrir(int id)
     pop.y = cfg[BC_POSICION] == BC_POS_ABAJO ? barra_y0() - pop.a - 1 : barra_y0() + g.alt + 1;   /* D361: hacia arriba con la barra abajo */
     pop.arrasta = false;
     sujar_painel();
+    if (id == IC_REDE && rede_varias()) {   /* D604: lo que lista, para las pruebas */
+        char l[96];
+        int k = 0;
+        for (int i = 0; i < nrl && k < (int)sizeof l - 16; i++)
+            k += snformatar(l + k, sizeof l - (uint32_t)k, " %s%s", rl[i].nome, rl[i].principal ? "*" : "");
+        klog("[GUI] bandeja: red con %d interfaces:%s\n", nrl, l);
+    }
     klog("[GUI] bandeja: painel %s aberto em (%d,%d) %dx%d\n", id == IC_VOL ? "volume" : id == IC_REDE ? "rede"
          : id == IC_BAT ? "bateria" : "temperatura",
          pop.x, pop.y, pop.l, pop.a);
@@ -839,6 +971,96 @@ static void botao_painel(superficie_t *s, int x, int y, int l, int a, const char
     sup_texto(s, x + 6, y + (a - 16) / 2, t, 0xFFFFFF);
 }
 
+/* D604: el estado de una fila del panel con varias interfaces. */
+static const char *rm_estado(int i)
+{
+    const rede_linha_t *l = &rl[i];
+    if (l->vpn) return l->enlace ? _("conectada") : _("esperando al servidor");
+    if (l->wifi) {
+        uint32_t e = rlw[i].estado;
+        if (e == WIFI_CONECTADO) return l->ip ? _("conectada") : _("pidiendo dirección (DHCP)...");
+        if (e == WIFI_CONECTANDO || e == WIFI_SAUDACAO) return _("conectando...");
+        if (rlw[i].buscando) return _("buscando redes...");
+        if (e == WIFI_PRONTO) return _("sin conectar");
+        if (e == WIFI_INICIANDO) return _("iniciando...");
+        if (e == WIFI_SEM_FIRMWARE) return _("falta el firmware");
+        return _("no funciona (wifi adaptadores)");
+    }
+    if (l->desativada) return _("desactivada");
+    if (!l->ligada) return _("sin driver");
+    if (!l->enlace) return _("sin enlace");
+    return l->ip ? _("conectada") : _("pidiendo dirección (DHCP)...");
+}
+
+static const char *rm_botao(int i)
+{
+    if (rl[i].vpn) return _("VPN...");
+    if (rl[i].wifi) return rlw[i].estado == WIFI_CONECTADO || rlw[i].estado == WIFI_CONECTANDO || rlw[i].estado == WIFI_SAUDACAO
+                           ? _("Desconectar") : _("Redes...");
+    return _("Renovar IP");
+}
+
+static void painel_red_varias(superficie_t *s)
+{
+    char t[96], ip[20];
+    sup_texto(s, pop.x + 12, pop.y + 8, _("Red: interfaces"), 0xFFFFFF);
+    for (int i = 0; i < nrl; i++) {
+        const rede_linha_t *l = &rl[i];
+        int y = pop.y + RM_Y0 + RM_FILA * i;
+        if (l->principal) sup_retangulo(s, pop.x + 4, y - 2, pop.l - 8, RM_FILA - 4, COR_BOTAO_BAND);
+        const char *tipo = l->vpn ? _("VPN") : l->wifi ? "Wi-Fi" : _("Cable");
+        if (l->wifi && rlw[i].ssid[0])
+            snformatar(t, sizeof t, "%s%s  %s: %s (%u %%)", l->principal ? "» " : "", l->nome, tipo, rlw[i].ssid, rlw[i].qual);
+        else snformatar(t, sizeof t, "%s%s  %s", l->principal ? "» " : "", l->nome, tipo);
+        texto_cabe(t, pop.l - 36 - RM_BTN_L);
+        sup_texto(s, pop.x + 12, y, t, l->principal ? 0xFFFFFF : 0xD8DEE4);
+        ip_texto(ip, sizeof ip, l->ip);
+        snformatar(t, sizeof t, "%s%s%s%s", rm_estado(i), l->ip ? ", " : "", l->ip ? ip : "",
+                   l->principal ? (l->vpn ? _(" - lleva la ruta por defecto") : _(" - principal")) : "");
+        texto_cabe(t, pop.l - 36 - RM_BTN_L);
+        sup_texto(s, pop.x + 12, y + 16, t, COR_MIN_TEXTO);
+        botao_painel(s, pop.x + pop.l - 12 - RM_BTN_L, y + 6, RM_BTN_L, 20, rm_botao(i), false);
+    }
+    botao_painel(s, pop.x + 12, pop.y + pop.a - 30, 170, 20, _("Ventana de red..."), false);
+}
+
+static void red_varias_clique(int rx, int ry)
+{
+    if (ry >= pop.a - 30 && ry < pop.a - 10 && rx >= 12 && rx < 12 + 170) {
+        painel_fechar();
+        char *argv[4] = { "configuracion", "--ventana", "interfaces", NULL };
+        klog("[GUI] bandeja: rede -> ventana de red (interfaces)\n");
+        gui_abrir_unico("configuracion", "/bin/configuracion", 3, argv);
+        return;
+    }
+    int i = (ry - RM_Y0) / RM_FILA;
+    if (ry < RM_Y0 || i < 0 || i >= nrl) return;
+    int by = RM_Y0 + RM_FILA * i + 6;
+    if (rx < pop.l - 12 - RM_BTN_L || rx >= pop.l - 12 || ry < by || ry >= by + 20) return;
+    rede_linha_t *l = &rl[i];
+    if (l->vpn) {
+        painel_fechar();
+        char *argv[3] = { "wg", "--ventana", NULL };
+        klog("[GUI] bandeja: rede %s -> ventana de la VPN\n", l->nome);
+        gui_abrir_unico("wg", "/bin/wg", 2, argv);
+    } else if (l->wifi && (rlw[i].estado == WIFI_CONECTADO || rlw[i].estado == WIFI_CONECTANDO || rlw[i].estado == WIFI_SAUDACAO)) {
+        klog("[GUI] bandeja: rede %s -> desconectar\n", l->nome);
+        wifi_desconectar_n(l->wslot);
+        gui_aviso(_("Desconectando el Wi-Fi..."));
+    } else if (l->wifi) {
+        painel_fechar();
+        static char nome[8];
+        txt_copia_n(nome, l->nome, sizeof nome);
+        char *argv[5] = { "wifi", "-i", nome, "--ventana", NULL };
+        klog("[GUI] bandeja: rede %s -> ventana de redes\n", l->nome);
+        gui_abrir_unico("wifi", "/bin/wifi", 4, argv);
+    } else {
+        klog("[GUI] bandeja: rede %s -> renovar DHCP\n", l->nome);
+        rede_renovar_dhcp_de(l->nome);
+        gui_aviso(_("Renovando el DHCP..."));
+    }
+}
+
 static void painel_desenhar(superficie_t *s)
 {
     sup_retangulo(s, pop.x + 3, pop.y + 3, pop.l, pop.a, 0x0A0E12);   /* sombra */
@@ -864,6 +1086,8 @@ static void painel_desenhar(superficie_t *s)
         sup_moldura(s, pop.x + VOL_SX + 5, pop.y + BTN_Y + 3, 12, 12, 0x8A96A2);
         if (tb.mudo) sup_retangulo(s, pop.x + VOL_SX + 8, pop.y + BTN_Y + 6, 6, 6, COR_ICO_ERRO);
         sup_texto(s, pop.x + VOL_SX + 24, pop.y + BTN_Y + 1, _("Silenciar"), 0xFFFFFF);
+    } else if (pop.tipo == P_RED && rede_varias()) {
+        painel_red_varias(s);
     } else if (pop.tipo == P_RED) {
         sup_texto(s, pop.x + 12, pop.y + 10, _("Red"), 0xFFFFFF);
         if (!tb.rede) {
@@ -1002,6 +1226,8 @@ bool barra_popup_mouse(int x, int y, unsigned botoes, unsigned mudaram)
             klog("[GUI] bandeja: silencio %s\n", !tb.mudo ? "ligado" : "desligado");
             volume_mudou();
         }
+    } else if (pop.tipo == P_RED && rede_varias()) {
+        red_varias_clique(rx, ry);
     } else if (pop.tipo == P_RED && tb.rede && rx >= 12 && rx < 12 + RED_BTN_L && ry >= pop.a - 30 && ry < pop.a - 10) {
         klog("[GUI] bandeja: renovar DHCP\n");
         rede_renovar_dhcp();
@@ -1025,7 +1251,7 @@ bool barra_popup_tecla(int t)
 static void bandeja_clicar(int id)
 {
     if (id == IC_VOL && tb.som != AUDIO_FUNCIONANDO) { gui_aviso(_("No hay tarjeta de sonido.")); return; }
-    if (id == IC_REDE && bandeja_wifi()) {   /* D354: el icono Wi-Fi abre la ventana de redes (sin ser root) */
+    if (id == IC_REDE && bandeja_wifi() && !rede_varias()) {   /* D354: el icono Wi-Fi abre la ventana de redes (sin ser root); D604: con una sola */
         painel_fechar();
         char *argv[3] = { "wifi", "--ventana", NULL };
         klog("[GUI] bandeja: wifi -> ventana de redes\n");
@@ -1037,6 +1263,20 @@ static void bandeja_clicar(int id)
         char *argv[4] = { "configuracion", "--ventana", "unidades-red", NULL };
         klog("[GUI] bandeja: dav -> unidades de red\n");
         gui_abrir_unico("configuracion", "/bin/configuracion", 3, argv);
+        return;
+    }
+    if (id == IC_ABU) {   /* D542: pasa Abubilla al frente (o la abre) */
+        painel_fechar();
+        char *argv[2] = { "abubilla", NULL };
+        klog("[GUI] bandeja: abubilla\n");
+        gui_abrir_unico("abubilla", "/apps/bin/abubilla", 1, argv);
+        return;
+    }
+    if (id == IC_LIN) {   /* D575: la ventana de Lince */
+        painel_fechar();
+        char *argv[3] = { "lince", "--ventana", NULL };
+        klog("[GUI] bandeja: lince\n");
+        gui_abrir_unico("lince", "/apps/bin/lince", 2, argv);
         return;
     }
     if (id == IC_VPN) {   /* D363: la ventana de la VPN (wg --ventana) */
@@ -1056,7 +1296,7 @@ static void bandeja_tique(void)
     uint32_t agora = relogio_tiques();
     if (!tb.lido || agora - tb.tique >= TIQUES_POR_SEGUNDO) {
         tb.tique = agora;
-        bool tinha_temp = tb.temp_ok, tinha_bat = tb.bat_ok, tinha_vpn = tb.vpn != 0, tinha_dav = tb.dav != 0;
+        bool tinha_temp = tb.temp_ok, tinha_bat = tb.bat_ok, tinha_vpn = tb.vpn != 0, tinha_dav = tb.dav != 0, tinha_abu = tb.abu >= 0, tinha_lin = tb.lin >= 0;
         uint32_t h = bandeja_ler();
         if (h != tb.hash) {
             tb.hash = h;
@@ -1075,8 +1315,8 @@ static void bandeja_tique(void)
                  tb.mudo ? " (silencio)" : "", tb.rede, ip, tb.temp_ok ? tb.temp_mc / 1000 : -1,
                  tb.bat_ok ? tb.bat.porcentagem : -1, tb.bat.estado, tb.bat.adaptador);
             }
-            if (tinha_temp == tb.temp_ok && tinha_bat == tb.bat_ok && tinha_vpn == (tb.vpn != 0) && tinha_dav == (tb.dav != 0)) { sujar_bandeja(); sujar_painel(); }
-            else if (tinha_vpn != (tb.vpn != 0) || tinha_dav != (tb.dav != 0)) barra_sujar();   /* D363, D485: el candado o la unidad entran o salen */
+            if (tinha_temp == tb.temp_ok && tinha_bat == tb.bat_ok && tinha_vpn == (tb.vpn != 0) && tinha_dav == (tb.dav != 0) && tinha_abu == (tb.abu >= 0) && tinha_lin == (tb.lin >= 0)) { sujar_bandeja(); sujar_painel(); }
+            else if (tinha_vpn != (tb.vpn != 0) || tinha_dav != (tb.dav != 0) || tinha_abu != (tb.abu >= 0) || tinha_lin != (tb.lin >= 0)) barra_sujar();   /* D363, D485: el candado o la unidad entran o salen */
             else if (pop.tipo == P_BAT && !tb.bat_ok) painel_fechar();   /* se quitó la batería */
             if (dica.ic >= 0) { dica_texto(dica.ic, dica.t, sizeof dica.t); sujar_dica(); }
         }
@@ -1206,6 +1446,7 @@ static void autoocultar_tique(void)
 /* A cada tic de la tarea de las ventanas. */
 void barra_tique(void)
 {
+    inicio_painel_tique();   /* D540: la animación del menú Inicio */
     autoocultar_tique();
     bandeja_tique();   /* antes de calcular: el icono de temperatura cambia el ancho */
     calcular();
@@ -1280,7 +1521,12 @@ static const programa_t programas[] = {
     { N_("Buscaminas"),              "/apps/bin/buscaminas",  NULL, "buscaminas",  G_JUEGOS,     &arte_mini_buscaminas, false },   /* D248 */
     { N_("Snake"),                   "/apps/bin/snake",       NULL, "snake",       G_JUEGOS,     &arte_mini_snake, false },   /* D463: la serpiente; en /apps, sólo si está */
     { N_("AoEN"),                    "/apps/bin/aoen",        NULL, "aoen",        G_JUEGOS,     &arte_mini_aoen, false },   /* D382: estrategia en tiempo real; en /apps, sólo si está */
+    { N_("Cube"),                    "/apps/bin/cube",  NULL, "cube",         G_JUEGOS,     &arte_mini_cube, false },   /* D543: motor y juego de Wouter van Oortmerssen (zlib); en /apps, solo si esta; datos en /jogos */
+    { N_("Cube (pantalla completa)"), "/apps/bin/cube", "--pantalla-completa", "cube-cheia", G_JUEGOS, &arte_mini_cube, false },   /* D543 */
+    { N_("Cube: descargar los datos originales"), "/apps/bin/cube", "--descargar", "cube-descargar", G_JUEGOS, &arte_mini_cube, false },   /* D543 (ampliación): la oferta sale solo la primera vez; esto la deja a mano */
     { N_("Brumacanto"),              "/apps/bin/brumacanto",  NULL, "brumacanto",  G_JUEGOS,     &arte_mini_brumacanto, false },   /* D444: juego de vóxeles con OpenGL ES 1.1 (MIT); en /apps, sólo si está */
+    { N_("raylib: ejemplos"),        "/apps/bin/raylib",      NULL, "raylib",      G_PROGRAMACION, &arte_mini_raylib, false },   /* D639: la biblioteca de juegos (zlib) y sus ejemplos oficiales; el lanzador está en /apps, sólo si está */
+    { N_("rFXGen (efectos de sonido)"), "/apps/bin/rfxgen",   NULL, "rfxgen",     G_MULTIMEDIA, &arte_mini_musica, false },   /* D639: generador de efectos de sonido hecho con raylib y raygui (zlib); en /apps, sólo si está */
     { N_("Capibara: editor"),        "/apps/bin/capibara-editor", NULL, "capibara-editor", G_PROGRAMACION, &arte_mini_capibara_editor, false },   /* D460: el editor del motor de juegos Capibara; en /apps, sólo si está */
     { N_("Capibara: plataformas"),   "/apps/bin/capibara", "/apps/capibara/plataformas", "capibara",  G_JUEGOS,     &arte_mini_capibara, false },   /* D452: motor de juegos 2D con guiones en Lua (MIT); ejemplo; en /apps, sólo si está */
     { N_("Capibara: escuadrón"),     "/apps/bin/capibara", "/apps/capibara/disparos", "capibara-escuadron", G_JUEGOS, &arte_mini_capibara, false },   /* D452: el segundo ejemplo */
@@ -1317,6 +1563,10 @@ static const programa_t programas[] = {
     { N_("DEBUG-APP (depuración remota)"), "/bin/debug-app", NULL, "debug-app", G_SISTEMA, &arte_mini_infopc, true },   /* D362 */
     { N_("IA (chat)"),               "/apps/bin/ia",          NULL, "ia",          G_ACESSORIOS, &arte_mini_ia, false },        /* D139: D134 */
     { N_("Chat IA"),                 "/apps/bin/chatia",      NULL, "chatia",      G_ACESSORIOS, &arte_mini_chatia, false },    /* D143: janela e contexto */
+    { N_("Coruja (calculadora avanzada)"), "/apps/bin/coruja", "-g", "coruja", G_ACESSORIOS, &arte_icone_calculadora, false },   /* D626: ecuaciones, sistemas, integrales, EDO y gráficos */
+    { N_("Abubilla"),                "/apps/bin/abubilla",    NULL, "abubilla",    G_INTERNET,   &arte_mini_abubilla, false },  /* D542: mensajería (Matrix) */
+    { N_("Benteveo (noticias)"),     "/apps/bin/benteveo",    NULL, "benteveo",    G_INTERNET,   &arte_mini_benteveo, false },  /* D615: lector de noticias RSS y Atom */
+    { N_("Lince (GitHub)"),          "/apps/bin/lince",       NULL, "lince",       G_INTERNET,   &arte_mini_lince, false },     /* D575: opcional, deshabilitada de serie */
     { N_("Correo"),                  "/apps/bin/correo",      NULL, "correo",      G_INTERNET,   &arte_mini_correo, false },    /* D146: cliente de correio (082) */
     { N_("Escritorio remoto (VNC)"), "/bin/vnc",         NULL, "vnc",         G_INTERNET,   &arte_mini_pantalla, false },  /* D254: cliente VNC (097); sin icono propio todavía */
 };
@@ -1330,6 +1580,9 @@ static const programa_t programas[] = {
  * ejecutable está: sin la partición, el menú no las muestra. */
 static bool programa_disponivel(const programa_t *p)
 {
+    /* D617: «Instalar SaguiOS» solo fuera de lo instalado (la cabecera de un disco instalado lleva «SGIN», D179) */
+    if (txt_compara(p->caminho, "/bin/instalar") == 0 && cabecalho_boot[144] == 'S' && cabecalho_boot[145] == 'G' &&
+        cabecalho_boot[146] == 'I' && cabecalho_boot[147] == 'N') return false;
     if (txt_comeca_com(p->caminho, "/apps/")) return vfs_existe_arquivo(p->caminho);
 #ifdef SAGUI_SEM_GPL
     return true;   /* en esta variante la entrada del OpenTyrian ni siquiera existe */
@@ -1348,23 +1601,48 @@ static const char *nome_programa(const char *caminho)
     return n;
 }
 
-/* Cuántas veces abrió cada programa la primera ventana desde el arranque (D065).
- * Queda sólo en la memoria: el SaguiOS no tiene dónde guardar preferencias de la
- * sesión gráfica todavía. Sin uso, valen los de la orden de abajo. */
-static uint16_t usos[QTD_PROGRAMAS];
+/* Cuántas veces abrió cada programa la primera ventana (D065). Desde D540 se guarda por cuenta (inicio_datos.c: inicio.conf),
+ * así que los «más usados» sobreviven al reinicio. Sin uso, valen los de la orden de abajo. */
 /* Por el nombre del proceso, no por el índice: la tabla crece en el medio (cada
  * programa nuevo entra en su grupo) y un índice fijo apuntaría a otro. */
 static const char *const preferidos[MAIS_USADOS] = { "terminal", "arquivos", "editor", "cipo" };
 
 void barra_sessao_nova(void)
 {
-    memset(usos, 0, sizeof usos);
+    idatos_cargar();   /* otra cuenta: sus anclados y sus usos */
 }
 
 void barra_janela_criada(const char *processo)
 {
     for (int i = 0; i < QTD_PROGRAMAS; i++)
-        if (txt_compara(processo, programas[i].processo) == 0 && usos[i] < 60000) usos[i]++;
+        if (txt_compara(processo, programas[i].processo) == 0) { idatos_usar(programas[i].processo); break; }
+}
+
+static int programa_por_processo(const char *proc);
+
+/* Los programas con más usos (hasta max; primero los que se han usado, luego los preferidos) para el panel de columnas. */
+static int mais_usados_n(int *v, int max)
+{
+    int n = 0;
+    while (n < max) {
+        int melhor = -1;
+        for (int i = 0; i < QTD_PROGRAMAS; i++) {
+            bool ja = false;
+            for (int k = 0; k < n; k++) ja |= v[k] == i;
+            if (ja || !programa_disponivel(&programas[i])) continue;
+            int u = idatos_uso(programas[i].processo);
+            if (u > 0 && (melhor < 0 || u > idatos_uso(programas[melhor].processo))) melhor = i;
+        }
+        if (melhor < 0) break;
+        v[n++] = melhor;
+    }
+    for (int k = 0; k < MAIS_USADOS && n < max; k++) {   /* con pocos usos, los de siempre */
+        int i = programa_por_processo(preferidos[k]);
+        bool ja = i < 0;
+        for (int q = 0; q < n; q++) ja |= v[q] == i;
+        if (!ja) v[n++] = i;
+    }
+    return n;
 }
 
 /* Los MAIS_USADOS programas con más usos; empate (y cero) por el orden de los preferidos. */
@@ -1379,7 +1657,7 @@ static int mais_usados(int *v)
             if (ja) continue;
             int pref = 50;
             for (int k = 0; k < MAIS_USADOS; k++) if (txt_compara(preferidos[k], programas[i].processo) == 0) pref = k;
-            if (melhor < 0 || usos[i] > usos[melhor] || (usos[i] == usos[melhor] && pref < melhor_pref)) {
+            if (melhor < 0 || idatos_uso(programas[i].processo) > idatos_uso(programas[melhor].processo) || (idatos_uso(programas[i].processo) == idatos_uso(programas[melhor].processo) && pref < melhor_pref)) {
                 melhor = i;
                 melhor_pref = pref;
             }
@@ -1391,7 +1669,7 @@ static int mais_usados(int *v)
 }
 
 enum { A_PROGRAMA = 0, A_EJECUTAR = 100, A_PANTALLA, A_ACERCA, A_REINICIAR, A_APAGAR, A_TAREFAS, A_FECHA, A_SAIR, A_TROCAR,
-       A_BLOQUEAR, A_VPS = 200, A_JANELA = 1000 };   /* D371: A_BLOQUEAR */
+       A_BLOQUEAR, A_CAPTURA, A_USUARIOS, A_VPS = 200, A_AJUSTE = 300, A_CARPETA = 400, A_DOC = 500, A_JANELA = 1000 };   /* D371: A_BLOQUEAR; D540: el resto */
 #define VPS_MAX 24   /* aplicaciones generadas por VisualPythonS que caben en el menú (D297) */
 
 static menu_lista_t menu_inicio;
@@ -1437,6 +1715,47 @@ static void executar_vps(int n)
     if (pid < 0) gui_aviso(_("No se pudo abrir la aplicación."));
 }
 
+/* D540: lo que el menú de columnas puede abrir además de programas (se rellena al abrir el menú). */
+typedef struct { const char *nombre, *chave, *claves; } ajuste_t;
+static const ajuste_t ajustes[] = {
+    { N_("Pantalla"), "tela", N_("resolucion brillo monitor display") },
+    { N_("Aceleración gráfica"), "aceleracion", N_("gpu 3d video tarjeta grafica") },
+    { N_("Energía y pantalla"), "energia", N_("bateria suspension salvapantallas ahorro apagar pantalla") },
+    { N_("Fecha y hora"), "zona", N_("reloj hora zona horaria calendario") },
+    { N_("Idioma"), "idioma", N_("language lenguaje espanol ingles portugues") },
+    { N_("Usuarios"), "usuarios", N_("cuentas contrasena password") },
+    { N_("Colores y fondo"), "escritorio", N_("fondo wallpaper acento escritorio imagen") },
+    { N_("Estilos"), "estilos", N_("tema apariencia oscuro claro") },
+    { N_("Barra y menú Inicio"), "barra", N_("taskbar inicio menu reloj bandeja") },
+    { N_("Fuentes"), "fuentes", N_("tipografia letra texto") },
+    { N_("Capturas"), "capturas", N_("pantallazo screenshot imprimir pantalla") },
+    { N_("Sonidos del sistema"), "sonidos", N_("avisos efectos sonido") },
+    { N_("Cursor del ratón"), "cursores", N_("puntero mouse flecha") },
+    { N_("Teclado"), "teclado", N_("distribucion layout idioma teclas") },
+    { N_("Mandos"), "mandos", N_("joystick gamepad juegos") },
+    { N_("Sonido"), "sonido", N_("volumen audio altavoces microfono") },
+    { N_("Impresoras"), "impresoras", N_("imprimir printer impresion") },
+    { N_("Interfaces de red"), "interfaces", N_("wifi ethernet internet conexion ip red") },
+    { N_("Unidades de red"), "unidades-red", N_("webdav nube carpeta remota") },
+    { N_("Publicidad (DNS)"), "red", N_("dns bloqueo anuncios") },
+    { N_("VPN (WireGuard)"), "vpn", N_("wireguard tunel privada") },
+    { N_("Widgets"), "widgets", N_("reloj escritorio gadgets") },
+    { N_("Escritorio remoto"), "vnc", N_("vnc remoto compartir") },
+    { N_("IA"), "ia", N_("inteligencia artificial chat modelo") },
+    { N_("Kernel"), "kernel", N_("nucleo opciones arranque") },
+};
+#define AJUSTES_MAX ((int)(sizeof ajustes / sizeof ajustes[0]))
+#define CARPETAS_MAX 16
+#define DOCS_MAX 40
+static int ajuste_indice(const char *chave)
+{
+    for (int i = 0; i < AJUSTES_MAX; i++) if (txt_compara(ajustes[i].chave, chave) == 0) return i;
+    return 0;
+}
+static char carpeta_ruta[CARPETAS_MAX][CAMINHO_MAX];
+static char doc_ruta[DOCS_MAX][IDATOS_RUTA];
+static int  doc_prog[DOCS_MAX];
+
 static void executar_programa(const programa_t *p)
 {
     char *argv[3] = { (char *)nome_programa(p->caminho), (char *)p->argumento, NULL };
@@ -1454,6 +1773,13 @@ static void executar_ajudante(const char *argumento)
     klog("[GUI] inicio -> /bin/ejecutar%s%s (pid %d)\n", argumento ? " " : "", argumento ? argumento : "", pid);
 }
 
+const desenho_t *barra_icono_de_programa(const char *caminho)
+{
+    for (int i = 0; i < QTD_PROGRAMAS; i++) if (txt_compara(programas[i].caminho, caminho) == 0) return programas[i].icone;
+    return NULL;
+}
+bool barra_programa_tem_atajo(int i) { return i >= 0 && i < QTD_PROGRAMAS && area_atajo_existe(programas[i].caminho); }
+
 /* Lo que hace cada acción del menú Inicio (la misma en todos los estilos). */
 static void executar_acao(int a)
 {
@@ -1470,6 +1796,55 @@ static void executar_acao(int a)
     else if (a == A_SAIR) executar_ajudante("--cerrar-sesion");    /* D340: pregunta (se cierra todo) */
     else if (a == A_TROCAR) executar_ajudante("--cambiar-usuario");
     else if (a == A_BLOQUEAR) sessao_bloquear();   /* D371 */
+    else if (a == A_CAPTURA) {   /* D540: una captura de pantalla (el menú ya se cerró) */
+        char *argv[] = { "captura", NULL };
+        int pid = processo_executar("/bin/captura", 1, argv, NULL);
+        klog("[GUI] inicio -> captura (pid %d)\n", pid);
+    }
+    else if (a == A_USUARIOS) {
+        char *argv[] = { "configuracion", "--usuarios", NULL };
+        gui_abrir_unico("configuracion", "/bin/configuracion", 2, argv);
+    }
+    else if (a >= A_AJUSTE && a < A_AJUSTE + AJUSTES_MAX) {   /* D540: una página de Configuración */
+        char *argv[] = { "configuracion", "--ventana", (char *)ajustes[a - A_AJUSTE].chave, NULL };
+        klog("[GUI] inicio -> configuracion --ventana %s\n", ajustes[a - A_AJUSTE].chave);
+        gui_abrir_unico("configuracion", "/bin/configuracion", 3, argv);
+    }
+    else if (a >= A_CARPETA && a < A_CARPETA + CARPETAS_MAX) {   /* D540: una carpeta en Archivos */
+        char *argv[] = { "arquivos", carpeta_ruta[a - A_CARPETA], NULL };
+        int pid = processo_executar("/bin/arquivos", 2, argv, NULL);
+        klog("[GUI] inicio -> carpeta %s (pid %d)\n", carpeta_ruta[a - A_CARPETA], pid);
+    }
+    else if (a >= A_DOC && a < A_DOC + DOCS_MAX) {   /* D540: un documento reciente, con el programa que lo abrió */
+        int pi = doc_prog[a - A_DOC];
+        if (pi >= 0) {
+            char *argv[3] = { (char *)nome_programa(programas[pi].caminho), doc_ruta[a - A_DOC], NULL };
+            int pid = processo_executar(programas[pi].caminho, 2, argv, NULL);
+            klog("[GUI] inicio -> %s %s (pid %d)\n", programas[pi].caminho, doc_ruta[a - A_DOC], pid);
+            if (pid < 0) gui_aviso(_("No se pudo abrir el programa."));
+        }
+    }
+    else if (a >= INICIO_ACC_ATAJO && a < INICIO_ACC_ATAJO + QTD_PROGRAMAS) {   /* D540: acceso directo en el escritorio */
+        const programa_t *p = &programas[a - INICIO_ACC_ATAJO];
+        bool ok = area_atajo_crear(_(p->nome), p->caminho, p->processo, p->icone);
+        klog("[GUI] inicio: acceso directo a %s en el escritorio: %s\n", p->nome, ok ? "creado" : "no se pudo (o ya estaba)");
+        if (!ok) gui_aviso(_("El acceso directo ya existe o no caben más."));
+    }
+    else if (a >= INICIO_ACC_QUITAR && a < INICIO_ACC_QUITAR + QTD_PROGRAMAS) {   /* D540 */
+        bool ok = area_atajo_quitar(programas[a - INICIO_ACC_QUITAR].caminho);
+        klog("[GUI] inicio: acceso directo a %s quitado: %d\n", programas[a - INICIO_ACC_QUITAR].nome, ok);
+    }
+    else if (a >= INICIO_ACC_CARPETA && a < INICIO_ACC_CARPETA + QTD_PROGRAMAS) {   /* D540: la carpeta del programa */
+        const programa_t *p = &programas[a - INICIO_ACC_CARPETA];
+        char pasta[CAMINHO_MAX];
+        txt_copia_n(pasta, p->caminho, sizeof pasta);
+        char *u = NULL;
+        for (char *q = pasta; *q; q++) if (*q == '/') u = q;
+        if (u && u != pasta) *u = 0;
+        char *argv[] = { "arquivos", pasta, NULL };
+        int pid = processo_executar("/bin/arquivos", 2, argv, NULL);
+        klog("[GUI] inicio -> carpeta del programa %s (pid %d)\n", pasta, pid);
+    }
 }
 
 static void resposta_inicio(int indice, int janela, int dado)
@@ -1594,41 +1969,173 @@ static void pitem(const char *texto, int acao, const desenho_t *ic, int grupo)
     q->icone = ic;
     q->grupo = grupo;
     q->icono = 0;
+    q->proc[0] = 0; q->claves[0] = 0; q->ruta[0] = 0;
+}
+
+/* D540: la ruta real de una ruta que ve el programa (/home es la carpeta de la sesión, D340). */
+static void ruta_real(const char *v, char *d, size_t n)
+{
+    if (txt_comeca_com(v, "/home") && (v[5] == 0 || v[5] == '/')) permisos_sessao_caminho(d, n, v + 5);
+    else txt_copia_n(d, v, n);
+}
+
+/* ¿Existe la carpeta? También dentro de un volumen montado (se mira en el listado de la de arriba). */
+static bool pasta_existe(const char *real)
+{
+    char pai[CAMINHO_MAX];
+    txt_copia_n(pai, real, sizeof pai);
+    char *u = NULL;
+    for (char *q = pai; *q; q++) if (*q == '/') u = q;
+    if (!u) return false;
+    const char *nome = u + 1;
+    if (u == pai) { pai[1] = 0; } else *u = 0;
+    entrada_pasta_t e;
+    for (int i = 0; i < 400 && vps_listar(pai, i, &e); i++)
+        if (e.tipo == TIPO_PASTA && txt_compara(e.nome, nome) == 0) return true;
+    return false;
+}
+
+/* D540: las carpetas de la persona (Documentos, Imágenes...), creadas en su carpeta personal la primera vez si no existen. */
+static void carpetas_pessoais(void)
+{
+    static const struct { const char *dir; const char *nombre; const desenho_t *ic; } c[] = {
+        { "Documentos", N_("Documentos"), &arte_icone_editor }, { "Imagenes", N_("Imágenes"), &arte_icone_visor },
+        { "Descargas", N_("Descargas"), &arte_icone_arquivos }, { "Musica", N_("Música"), &arte_mini_musica },
+        { "Videos", N_("Vídeos"), &arte_mini_video },
+    };
+    for (int k = 0; k < 5; k++) {
+        char real[CAMINHO_MAX], vista[CAMINHO_MAX];
+        snformatar(vista, sizeof vista, "/home/%s", c[k].dir);
+        ruta_real(vista, real, sizeof real);
+        if (!pasta_existe(real)) {
+            const char *rel;
+            montagem_t *mt = montagem_de(real, &rel);   /* /home suele ser un disco montado: el VFS en RAM no lo ve */
+            int r = mt ? mt->fs->criar_pasta(mt->priv, rel) : vfs_criar(real, TIPO_PASTA, NULL);
+            if (r < 0 || !pasta_existe(real)) continue;
+            if (permisos_sessao_casa()[0] || mt) vfs_fixar_meta(real, (int32_t)permisos_uid_inicial(), (int32_t)permisos_sessao_gid(), -1);
+            klog("[GUI] inicio: carpeta creada %s\n", real);
+        }
+        txt_copia_n(carpeta_ruta[k], vista, CAMINHO_MAX);
+        pitem(_(c[k].nombre), A_CARPETA + k, c[k].ic, IG_LUGAR);
+    }
+}
+
+/* D540: las unidades de red de la cuenta (D485): una línea por unidad, el nombre es el primer campo. */
+static void carpetas_red(int k0)
+{
+    char real[CAMINHO_MAX];
+    permisos_sessao_caminho(real, sizeof real, "/.config/unidades-red");
+    uint8_t *d = NULL;
+    uint32_t tam = 0;
+    if (vfs_ler_inteiro(real, &d, &tam) < 0 || !d) return;
+    const char *p = (const char *)d, *fim = p + tam;
+    int k = k0;
+    while (p < fim && k < k0 + 3 && k < CARPETAS_MAX) {
+        const char *l = p, *e = p;
+        while (e < fim && *e != '\n') e++;
+        p = e < fim ? e + 1 : e;
+        const char *tab = l;
+        while (tab < e && *tab != '\t') tab++;
+        if (l >= e || *l == '#' || tab - l <= 0 || tab - l > 24) continue;
+        char nome[28];
+        txt_copia_n(nome, l, (size_t)(tab - l) + 1); nome[tab - l] = 0;
+        char t[48];
+        snformatar(carpeta_ruta[k], CAMINHO_MAX, "/red/%s", nome);
+        snformatar(t, sizeof t, "%s", nome);
+        pitem(t, A_CARPETA + k, &arte_mini_pantalla, IG_LUGAR);
+        k++;
+    }
+    kfree(d);
+}
+
+/* D540: los documentos recientes que las aplicaciones anotan en ~/.config/recientes (libsagui, diálogo de abrir y guardar). */
+static void documentos_recientes(void)
+{
+    idatos_recargar_recientes();
+    const char *rutas[DOCS_MAX];
+    int n = idatos_recientes(NULL, DOCS_MAX, rutas), k = 0;
+    for (int i = 0; i < n && k < DOCS_MAX; i++) {
+        char real[CAMINHO_MAX];
+        ruta_real(rutas[i], real, sizeof real);
+        if (!vfs_existe_arquivo(real)) continue;
+        const char *app = idatos_app_de_reciente(rutas[i]);
+        int pi = -1;
+        for (int q = 0; q < QTD_PROGRAMAS && pi < 0; q++)
+            if (txt_compara(nome_programa(programas[q].caminho), app) == 0 && programa_disponivel(&programas[q])) pi = q;
+        if (pi < 0) continue;
+        txt_copia_n(doc_ruta[k], rutas[i], IDATOS_RUTA);
+        doc_prog[k] = pi;
+        const char *base = rutas[i], *q2 = rutas[i];
+        for (; *q2; q2++) if (*q2 == '/') base = q2 + 1;
+        pitem(base, A_DOC + k, programas[pi].icone, IG_DOC);
+        txt_copia_n(pitens[npitens - 1].proc, programas[pi].processo, IDATOS_CLAVE);
+        k++;
+    }
 }
 
 static bool abrir_inicio_painel(int estilo, bool teclado)
 {
     npitens = 0;
-    int top[MAIS_USADOS], n = mais_usados(top);
-    for (int i = 0; i < n; i++) pitem(_(programas[top[i]].nome), A_PROGRAMA + top[i], programas[top[i]].icone, IG_FREQ);
+    idatos_cargar();
+    int top[10], n = mais_usados_n(top, 10);
+    for (int i = 0; i < n; i++) { pitem(_(programas[top[i]].nome), A_PROGRAMA + top[i], programas[top[i]].icone, IG_FREQ); txt_copia_n(pitens[npitens - 1].proc, programas[top[i]].processo, IDATOS_CLAVE); }
     for (int g2 = 0; g2 < QTD_GRUPOS; g2++)
         for (int i = 0; i < QTD_PROGRAMAS; i++)
-            if (programas[i].grupo == g2 && programa_disponivel(&programas[i])) pitem(_(programas[i].nome), A_PROGRAMA + i, programas[i].icone, g2);
+            if (programas[i].grupo == g2 && programa_disponivel(&programas[i])) {
+                pitem(_(programas[i].nome), A_PROGRAMA + i, programas[i].icone, g2);
+                txt_copia_n(pitens[npitens - 1].proc, programas[i].processo, IDATOS_CLAVE);
+            }
     vps_cargar();
     for (int i = 0; i < vps_cuantas; i++) pitem(vps_nombre[i], A_VPS + i, &arte_mini_vps, QTD_GRUPOS);
-    int ia = programa_por_processo("arquivos"), ic = programa_por_processo("configuracion"), it = programa_por_processo("tareas");
+    int ia = programa_por_processo("arquivos"), ic = programa_por_processo("configuracion"), it = programa_por_processo("tareas"), iy = programa_por_processo("ayuda-gui");
+    /* la columna de la derecha */
     if (ia >= 0) pitem(_(programas[ia].nome), A_PROGRAMA + ia, programas[ia].icone, IG_LUGAR);
+    carpetas_pessoais();
+    carpetas_red(5);
+    pitem(_("Impresoras"), A_AJUSTE + ajuste_indice("impresoras"), &arte_icone_configuracion, IG_LUGAR);   /* la página de Configuración, aunque esté vacía */
     if (ic >= 0) pitem(_(programas[ic].nome), A_PROGRAMA + ic, programas[ic].icone, IG_LUGAR);
+    if (iy >= 0) pitem(_(programas[iy].nome), A_PROGRAMA + iy, programas[iy].icone, IG_LUGAR);
     if (it >= 0) pitem(_(programas[it].nome), A_PROGRAMA + it, programas[it].icone, IG_LUGAR);
     pitem(_("Ejecutar..."), A_EJECUTAR, &arte_inicio, IG_LUGAR);
-    pitem(_("Configuración de pantalla"), A_PANTALLA, &arte_mini_pantalla, IG_LUGAR);
-    char t[48];
-    (void)t;
     pitem(_("Acerca de"), A_ACERCA, &arte_icone_sobre, IG_LUGAR);   /* sin el nombre ni la versión: ya está en la ventana */
-    if (sessao_com_troca()) pitem(_("Cambiar de usuario..."), A_TROCAR, NULL, IG_LUGAR);
-    if (sessao_com_troca()) pitem(_("Bloquear"), A_BLOQUEAR, NULL, IG_LUGAR);   /* D371 */
-    pitem(_("Apagar..."), A_APAGAR, NULL, IG_ENERGIA);
-    pitens[npitens - 1].icono = 1;
-    pitem(_("Reiniciar..."), A_REINICIAR, NULL, IG_ENERGIA);
-    pitens[npitens - 1].icono = 2;
+    /* el botón de la cuenta */
+    pitem(_("Cuentas de usuario..."), A_USUARIOS, NULL, IG_CUENTA);
     if (sessao_com_troca()) {
-        pitem(_("Cerrar sesión..."), A_SAIR, NULL, IG_ENERGIA);
-        pitens[npitens - 1].icono = 3;
+        pitem(_("Cambiar de usuario..."), A_TROCAR, NULL, IG_CUENTA);
+        pitem(_("Bloquear"), A_BLOQUEAR, NULL, IG_CUENTA);   /* D371 */
+        pitem(_("Cerrar sesión..."), A_SAIR, NULL, IG_CUENTA);
     }
+    /* el botón de apagado (sin «Suspender»: SaguiOS todavía no suspende) */
+    pitem(_("Apagar..."), A_APAGAR, NULL, IG_ENERGIA);
+    pitem(_("Reiniciar..."), A_REINICIAR, NULL, IG_ENERGIA);
+    /* solo para el buscador: páginas de Configuración, acciones y documentos recientes */
+    for (int i = 0; i < AJUSTES_MAX; i++) {
+        pitem(_(ajustes[i].nombre), A_AJUSTE + i, &arte_icone_configuracion, IG_AJUSTE);
+        txt_copia_n(pitens[npitens - 1].claves, _(ajustes[i].claves), sizeof pitens[0].claves);
+    }
+    {
+        static const struct { const char *t; int a; const char *claves; } ac[] = {
+            { N_("Apagar el equipo"), A_APAGAR, N_("apagar apagado shutdown power off") },
+            { N_("Reiniciar el equipo"), A_REINICIAR, N_("reiniciar reinicio restart reboot") },
+            { N_("Bloquear la pantalla"), A_BLOQUEAR, N_("bloquear lock sesion") },
+            { N_("Cerrar sesión"), A_SAIR, N_("cerrar sesion logout salir") },
+            { N_("Cambiar de usuario"), A_TROCAR, N_("usuario cuenta switch") },
+            { N_("Hacer una captura de pantalla"), A_CAPTURA, N_("captura pantallazo screenshot imprimir pantalla") },
+            { N_("Ejecutar un programa"), A_EJECUTAR, N_("ejecutar run comando orden") },
+        };
+        for (int i = 0; i < 7; i++) {
+            if (!sessao_com_troca() && (ac[i].a == A_SAIR || ac[i].a == A_TROCAR || ac[i].a == A_BLOQUEAR)) continue;
+            pitem(_(ac[i].t), ac[i].a, &arte_inicio, IG_ACCION);
+            txt_copia_n(pitens[npitens - 1].claves, _(ac[i].claves), sizeof pitens[0].claves);
+        }
+    }
+    if (cfg[BC_RECIENTES]) documentos_recientes();
     inicio_pedido_t pd = { .itens = pitens, .n = npitens, .ngrupos = QTD_GRUPOS, .usuario = sessao_utilizador(),
                            .acao = resposta_painel, .x = INICIO_X, .y_barra = barra_y0(), .alt_barra = g.alt,
                            .acima = cfg[BC_POSICION] == BC_POS_ABAJO, .buscador_abajo = cfg[BC_BUSCADOR] != 0,
-                           .translucido = cfg[BC_TRANSLUCIDO] != 0, .teclado = teclado, .estilo = estilo };
+                           .translucido = cfg[BC_TRANSLUCIDO] != 0, .teclado = teclado, .estilo = estilo,
+                           .nusados = cfg[BC_NUSADOS], .iconos_grandes = cfg[BC_ICONOS_MENU] != 0, .animar = cfg[BC_ANIM_INICIO] != 0,
+                           .todos_alfa = cfg[BC_TODOS_VISTA] != 0, .recientes = cfg[BC_RECIENTES] != 0 };
     for (int i = 0; i < QTD_GRUPOS; i++) txt_copia_n(pd.grupos[i], _(nome_grupo[i]), sizeof pd.grupos[i]);
     txt_copia_n(pd.grupos[QTD_GRUPOS], _("Mis aplicaciones"), sizeof pd.grupos[0]);
     pd.ngrupos = QTD_GRUPOS + 1;

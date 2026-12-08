@@ -35,6 +35,7 @@ struct alvo {
     double grosor;                         /* ancho de línea en unidades del destino */
     bool fondo_claro;
     double tol;                            /* tolerancia al aplanar arcos (unidades del plano) */
+    double ltesc;                          /* escala de tipo de línea de la entidad que se dibuja (0 = 1) */
 };
 
 static inline double mn(double a, double b) { return a < b ? a : b; }
@@ -221,7 +222,8 @@ static void trazo(alvo_t *a, double x0, double y0, double x1, double y1, uint32_
 {
     double w = a->grosor;
     if (lt <= 0 || lt >= LT_N) { a_linea(a, x0, y0, x1, y1, w, cor); return; }
-    double on1 = PAT[lt][0] * a->pxmm, off1 = PAT[lt][1] * a->pxmm, on2 = PAT[lt][2] * a->pxmm, off2 = PAT[lt][3] * a->pxmm;
+    double ls = a->pxmm * (a->ltesc > 0 ? a->ltesc : 1.0);
+    double on1 = PAT[lt][0] * ls, off1 = PAT[lt][1] * ls, on2 = PAT[lt][2] * ls, off2 = PAT[lt][3] * ls;
     double per = on1 + off1 + on2 + off2, dx = x1 - x0, dy = y1 - y0, l = gm_hypot(dx, dy);
     if (l < 1e-9 || per < 1e-6) return;
     double pos = 0, f = *fase;
@@ -304,11 +306,24 @@ static void dibujar_entidad(alvo_t *a, const pm_ent_t *e, uint32_t cor, int lt, 
 
 #define MENU_A 20
 #define FERR_A 28
-#define TOP (MENU_A + 2 * FERR_A)
+#define TOP (MENU_A + 3 * FERR_A)
 #define CMD_A 78
 #define ESTADO_A 22
 #define COL_FONDO_OSC 0x14181C
 #define COL_FONDO_CLARO 0xF8F8F4
+
+/* Opciones del programa (D570): se guardan en /home/.config/planomini. */
+#define CONF_DIR "/home/.config"
+#define CONF_RUTA "/home/.config/planomini"
+#define AUTO_RUTA "/home/.config/planomini-auto.pmini"
+static int opt_fosc, opt_fclaro, opt_cruz = 100, opt_mira = 9, opt_grip = 7, opt_auto_min = 10, opt_plant;
+static unsigned opt_auto_seg;               /* para las pruebas: «OPCIONES AUTOSEG n» */
+static const uint32_t FONDOS_OSC[4] = { 0x14181C, 0x000000, 0x0B1426, 0x0E1C12 };
+static const uint32_t FONDOS_CLARO[4] = { 0xF8F8F4, 0xFFFFFF, 0xE8E8E8, 0xFFF8E0 };
+static char recientes[6][200];
+static int n_rec;
+static void reciente_anadir(const char *c);
+static bool dialogo_pm_opciones(void);
 
 static jan_t *j;
 static char caminho[200];
@@ -318,13 +333,14 @@ static uint32_t *cache;
 static int cache_cap;
 static bool cache_sucia = true;
 static barra_menu_t menu;
-static barra_ferr_t barra1, barra2;
-static barra_item_t itens1[40], itens2[40];
-static int n1, n2, gap_capa, gap_color, gap_lt;
-static combo_t c_capa, c_color, c_lt;
+static barra_ferr_t barra1, barra2, barra3;
+static barra_item_t itens1[40], itens2[40], itens3[48];
+static int n1, n2, n3, gap_capa, gap_color, gap_lt, gap_lw;
+static combo_t c_capa, c_color, c_lt, c_lw;
 static const char *nom_capas[PM_CAPAS_MAX];
 static const char *const nom_colores[8] = { "PorCapa", "Rojo", "Amarillo", "Verde", "Cian", "Azul", "Magenta", "Blanco" };
 static const char *const nom_ltipos[5] = { "PorCapa", "Continua", "Trazos", "Puntos", "Trazo y punto" };
+static const char *const nom_grosores[PM_LW_N] = { "PorCapa", "0.05 mm", "0.09 mm", "0.13 mm", "0.18 mm", "0.25 mm", "0.35 mm", "0.50 mm", "0.70 mm", "1.00 mm", "1.40 mm", "2.00 mm" };
 static caixa_t entrada;
 static char ord_hist[40][128];
 static int ord_n, ord_pos;
@@ -342,11 +358,32 @@ static double arr_vcx, arr_vcy;
 static bool arr_movio, arr_shift;
 static int grip_ent = -1, grip_idx = -1;
 static pm_ent_t grip_orig;
+static pm_ent_t gcota[64];                      /* cotas tal como estaban al empezar el arrastre de un pinzamiento */
+static int gcota_i[64], n_gcota;
+static void grip_cotas_liberar(void) { for (int q = 0; q < n_gcota; q++) pm_ent_liberar(&gcota[q]); n_gcota = 0; pm_asoc_libera(); }
 static evento_t adiado;
 static bool tem_adiado;
 
-static const char *const TIPO_NOMBRE[] = { "?", "PUNTO", "LINEA", "CIRCULO", "ARCO", "POLILINEA", "TEXTO", "COTA", "SOMBREADO" };
-static const char *const REF_NOMBRE[] = { "", "Punto final", "Punto medio", "", "Centro", "", "", "", "Intersección", "", "", "", "", "", "", "", "Perpendicular", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "Tangente" };
+static const char *const TIPO_NOMBRE[] = { "?", "PUNTO", "LINEA", "CIRCULO", "ARCO", "POLILINEA", "TEXTO", "COTA", "SOMBREADO", "ELIPSE", "SPLINE", "INSERCION", "XLINEA", "DIRECTRIZ", "ARANDELA" };
+static const char *nombre_ref(int t)
+{
+    switch (t) {
+    case REF_FIN: return "Punto final";
+    case REF_MEDIO: return "Punto medio";
+    case REF_CENTRO: return "Centro";
+    case REF_INTER: return "Intersección";
+    case REF_PERP: return "Perpendicular";
+    case REF_TANG: return "Tangente";
+    case REF_CUAD: return "Cuadrante";
+    case REF_CERCA: return "Cercano";
+    case REF_INS: return "Inserción";
+    case REF_NODO: return "Nodo";
+    case REF_EXT: return "Extensión";
+    case REF_PAR: return "Paralelo";
+    case REF_RASTRO: return "Rastreo";
+    }
+    return "";
+}
 
 /* ============================================================ escena */
 
@@ -355,7 +392,7 @@ static void alvo_pantalla(alvo_t *a, uint32_t *px, int larg, int alt, int ox, in
     memset(a, 0, sizeof *a);
     a->px = px; a->larg = larg; a->alt = alt; a->ox = ox; a->oy = oy; a->cx0 = cx0; a->cy0 = cy0; a->cx1 = cx1; a->cy1 = cy1;
     a->s = pm_ve; a->tx = pm_vw / 2.0 - pm_vcx * pm_ve; a->ty = pm_vh / 2.0 + pm_vcy * pm_ve;
-    a->pxmm = 3.78; a->grosor = 1.0; a->fondo_claro = fondo_claro; a->tol = 0.6 / pm_ve;
+    a->pxmm = 3.78; a->grosor = 1.0; a->fondo_claro = fondo_claro; a->tol = 0.6 / pm_ve; a->ltesc = 1.0;
 }
 
 static void rejilla_y_ejes(alvo_t *a)
@@ -392,8 +429,11 @@ static void escena(alvo_t *a, bool pantalla)
         if (!pm_ent_visible(e)) continue;
         uint32_t cor = color_vista(a, pm_ent_color(e));
         int lt = pm_ent_ltipo(e);
+        double lw = pm_ent_lw(e) / 100.0;                  /* milímetros de papel */
+        a->ltesc = pm_ltscale * (e->lts > 0 ? e->lts : 1.0);
         if (pantalla && e->sel) { cor = fondo_claro ? 0x1060E0 : 0x60B0FF; lt = LT_TRAZOS; a->grosor = 1.5; }
-        else a->grosor = pantalla ? 1.1 : 0.25 * a->pxmm;
+        else if (pantalla) a->grosor = pm_ver_grosor ? mx_(1.1, lw * 3.78) : 1.1;
+        else a->grosor = lw * a->pxmm;
         dibujar_entidad(a, e, cor, lt, a->tol);
     }
 }
@@ -406,7 +446,7 @@ static void regenerar_cache(void)
         if (!nc) return;
         cache = nc; cache_cap = n;
     }
-    uint32_t bg = fondo_claro ? COL_FONDO_CLARO : COL_FONDO_OSC;
+    uint32_t bg = fondo_claro ? FONDOS_CLARO[opt_fclaro & 3] : FONDOS_OSC[opt_fosc & 3];
     for (int i = 0; i < n; i++) cache[i] = bg;
     alvo_t a;
     alvo_pantalla(&a, cache, pm_vw, pm_vh, 0, 0, 0, 0, pm_vw, pm_vh);
@@ -419,7 +459,7 @@ static void regenerar_cache(void)
 static void cursor_actualizar(int sx, int sy)
 {
     double wx = pm_s2wx(sx), wy = pm_s2wy(sy);
-    double ap = 9.0 / pm_ve;
+    double ap = opt_mira / pm_ve;
     pm_ref_t r;
     pm_ref_siempre = arrastre == D_GRIP;
     pm_ref_cursor(wx, wy, ap, &cur_wx, &cur_wy, &r);
@@ -439,10 +479,14 @@ static void marcador(alvo_t *a, int tipo, double x, double y)
     case REF_PERP: r_linea(a, X - 5, Y + 5, X + 5, Y + 5, 1.6, c); r_linea(a, X - 5, Y + 5, X - 5, Y - 5, 1.6, c); r_linea(a, X - 5, Y, X, Y, 1.4, c); r_linea(a, X, Y, X, Y + 5, 1.4, c); break;
     case REF_TANG: for (int k = 0; k < 16; k++) { double a0 = k * PM_PI / 8, a1 = (k + 1) * PM_PI / 8; r_linea(a, X + 4 * gm_cos(a0), Y - 1 + 4 * gm_sin(a0), X + 4 * gm_cos(a1), Y - 1 + 4 * gm_sin(a1), 1.4, c); } r_linea(a, X - 6, Y - 6, X + 6, Y - 6, 1.6, c); break;
     case REF_CUAD: r_linea(a, X, Y - 6, X + 6, Y, 1.6, c); r_linea(a, X + 6, Y, X, Y + 6, 1.6, c); r_linea(a, X, Y + 6, X - 6, Y, 1.6, c); r_linea(a, X - 6, Y, X, Y - 6, 1.6, c); break;
+    case REF_INS: r_linea(a, X - 5, Y - 5, X + 5, Y - 5, 1.6, c); r_linea(a, X + 5, Y - 5, X + 5, Y + 5, 1.6, c); r_linea(a, X - 2, Y - 2, X - 2, Y + 8, 1.6, c); r_linea(a, X - 2, Y + 8, X + 8, Y + 8, 1.6, c); break;
+    case REF_NODO: for (int k = 0; k < 16; k++) { double a0 = k * PM_PI / 8, a1 = (k + 1) * PM_PI / 8; r_linea(a, X + 4 * gm_cos(a0), Y + 4 * gm_sin(a0), X + 4 * gm_cos(a1), Y + 4 * gm_sin(a1), 1.4, c); } r_linea(a, X - 6, Y - 6, X + 6, Y + 6, 1.4, c); r_linea(a, X - 6, Y + 6, X + 6, Y - 6, 1.4, c); break;
+    case REF_EXT: r_linea(a, X - 6, Y, X - 2, Y, 1.6, c); r_linea(a, X + 2, Y, X + 6, Y, 1.6, c); r_linea(a, X - 1, Y, X + 1, Y, 1.6, c); break;
+    case REF_PAR: r_linea(a, X - 6, Y + 2, X + 2, Y - 6, 1.6, c); r_linea(a, X - 2, Y + 6, X + 6, Y - 2, 1.6, c); break;
+    case REF_RASTRO: r_linea(a, X - 5, Y, X + 5, Y, 1.4, c); r_linea(a, X, Y - 5, X, Y + 5, 1.4, c); break;
     default: r_linea(a, X - 5, Y - 5, X + 5, Y + 5, 1.6, c); r_linea(a, X - 5, Y + 5, X + 5, Y - 5, 1.6, c); r_linea(a, X - 5, Y - 5, X + 5, Y - 5, 1.6, c); r_linea(a, X - 5, Y + 5, X + 5, Y + 5, 1.6, c); break;
     }
-    const char *n = tipo < 40 ? REF_NOMBRE[tipo] : "";
-    if (!n[0] && tipo == REF_CERCA) n = "Cercano";
+    const char *n = nombre_ref(tipo);
     if (n[0]) r_texto(a, X + 9, Y - 12, 9, 0, n, 0, c);
 }
 
@@ -471,10 +515,11 @@ static void overlay(void)
         for (int i = 0; i < n; i++) {
             double X = a.tx + g[i][0] * a.s, Y = a.ty - g[i][1] * a.s;
             bool caliente = arrastre == D_GRIP && ge[i] == grip_ent && gi[i] == grip_idx;
-            double xs[4] = { X - 3.5, X + 3.5, X + 3.5, X - 3.5 }, ys[4] = { Y - 3.5, Y - 3.5, Y + 3.5, Y + 3.5 };
+            double h = opt_grip / 2.0;
+            double xs[4] = { X - h, X + h, X + h, X - h }, ys[4] = { Y - h, Y - h, Y + h, Y + h };
             r_poli(&a, xs, ys, 4, caliente ? 0xE03030 : 0x2A6FD8, 255);
-            r_linea(&a, X - 3.5, Y - 3.5, X + 3.5, Y - 3.5, 1, 0xFFFFFF); r_linea(&a, X + 3.5, Y - 3.5, X + 3.5, Y + 3.5, 1, 0xFFFFFF);
-            r_linea(&a, X + 3.5, Y + 3.5, X - 3.5, Y + 3.5, 1, 0xFFFFFF); r_linea(&a, X - 3.5, Y + 3.5, X - 3.5, Y - 3.5, 1, 0xFFFFFF);
+            r_linea(&a, X - h, Y - h, X + h, Y - h, 1, 0xFFFFFF); r_linea(&a, X + h, Y - h, X + h, Y + h, 1, 0xFFFFFF);
+            r_linea(&a, X + h, Y + h, X - h, Y + h, 1, 0xFFFFFF); r_linea(&a, X - h, Y + h, X - h, Y - h, 1, 0xFFFFFF);
         }
     }
     /* vista previa elástica */
@@ -508,12 +553,20 @@ static void overlay(void)
     if (mouse_x >= vx && mouse_x < vx + pm_vw && mouse_y >= vy && mouse_y < vy + pm_vh && arrastre != D_PAN) {
         double X = a.tx + cur_wx * a.s, Y = a.ty - cur_wy * a.s;
         bool punto = pm_activa() && (pm_esp == ESP_PUNTO || pm_esp == ESP_NUM);
+        /* rastreo de referencia: puntos adquiridos y alineaciones */
+        if (pm_rastreo && punto) {
+            static double rp[4][2], rl[2][4];
+            int np = pm_rastro_puntos(rp), nl = pm_rastro_lineas(rl);
+            for (int i = 0; i < np; i++) { double PX = a.tx + rp[i][0] * a.s, PY = a.ty - rp[i][1] * a.s; r_linea(&a, PX - 3, PY, PX + 3, PY, 1.2, 0xE8D000); r_linea(&a, PX, PY - 3, PX, PY + 3, 1.2, 0xE8D000); }
+            for (int i = 0; i < nl; i++) { double fase = 0; a.grosor = 1.0; trazo(&a, a.tx + rl[i][0] * a.s, a.ty - rl[i][1] * a.s, a.tx + rl[i][2] * a.s, a.ty - rl[i][3] * a.s, 0xE8D000, LT_PUNTOS, &fase); }
+        }
         if (punto || !pm_activa()) {
-            r_linea(&a, 0, Y, pm_vw, Y, 1.0, cruz);
-            r_linea(&a, X, 0, X, pm_vh, 1.0, cruz);
+            if (opt_cruz >= 100) { r_linea(&a, 0, Y, pm_vw, Y, 1.0, cruz); r_linea(&a, X, 0, X, pm_vh, 1.0, cruz); }
+            else { double L_ = (opt_cruz < 2 ? 2 : opt_cruz) / 100.0 * 0.5 * (pm_vw < pm_vh ? pm_vw : pm_vh); r_linea(&a, X - L_, Y, X + L_, Y, 1.0, cruz); r_linea(&a, X, Y - L_, X, Y + L_, 1.0, cruz); }
         }
         if (!punto) {                    /* casilla de selección */
-            double xs[4] = { X - 4, X + 4, X + 4, X - 4 }, ys[4] = { Y - 4, Y - 4, Y + 4, Y + 4 };
+            double m_ = opt_mira * 0.45;
+            double xs[4] = { X - m_, X + m_, X + m_, X - m_ }, ys[4] = { Y - m_, Y - m_, Y + m_, Y + m_ };
             for (int i = 0; i < 4; i++) r_linea(&a, xs[i], ys[i], xs[(i + 1) % 4], ys[(i + 1) % 4], 1.0, cruz);
         }
         if (cur_ref.tipo) marcador(&a, cur_ref.tipo, cur_ref.x, cur_ref.y);
@@ -586,6 +639,45 @@ static void ic_zvent(jan_t *jj, int x, int y, bool a) { (void)a; R(1, 1, 9, 1, G
 static void ic_capas(jan_t *jj, int x, int y, bool a) { (void)a; R(2, 9, 12, 3, GRIS); R(2, 5, 12, 3, AZUL); R(2, 1, 12, 3, ROJO); }
 static void ic_props(jan_t *jj, int x, int y, bool a) { (void)a; R(2, 2, 12, 12, NEG); R(3, 3, 10, 10, W98_LUZ); R(5, 5, 6, 1, NEG); R(5, 8, 6, 1, NEG); R(5, 11, 4, 1, NEG); }
 
+/* ---- iconos de las órdenes nuevas (D570), dibujados aquí como los 28 de siempre ---- */
+static void elip_i(jan_t *jj, int x, int y, int cx, int cy, int rx, int ry, uint32_t c)
+{
+    for (int k = 0; k < 40; k++) {
+        double a = k * PM_PI / 20;
+        int px = cx + (int)(rx * gm_cos(a) + (gm_cos(a) >= 0 ? 0.5 : -0.5)), py = cy + (int)(ry * gm_sin(a) + (gm_sin(a) >= 0 ? 0.5 : -0.5));
+        g_retangulo(jj, x + px, y + py, 1, 1, c);
+    }
+}
+static void ic_elipse(jan_t *jj, int x, int y, bool a) { (void)a; elip_i(jj, x, y, 8, 8, 7, 4, NEG); R(7, 7, 2, 2, AZUL); }
+static void ic_spline(jan_t *jj, int x, int y, bool a) { (void)a; L(1, 12, 3, 7, NEG); L(3, 7, 6, 4, NEG); L(6, 4, 9, 7, NEG); L(9, 7, 12, 11, NEG); L(12, 11, 15, 5, NEG); R(0, 11, 3, 3, AZUL); R(7, 6, 3, 3, AZUL); R(13, 4, 3, 3, AZUL); }
+static void ic_textom(jan_t *jj, int x, int y, bool a) { (void)a; L(1, 9, 4, 2, NEG); L(4, 2, 7, 9, NEG); R(2, 6, 4, 1, NEG); R(9, 2, 6, 1, NEG); R(9, 5, 6, 1, NEG); R(9, 8, 6, 1, NEG); R(2, 12, 13, 1, GRIS); R(2, 14, 9, 1, GRIS); }
+static void ic_directriz(jan_t *jj, int x, int y, bool a) { (void)a; L(2, 13, 9, 5, NEG); punta(jj, x, y, 2, 13, 1, -1, NEG); R(9, 4, 6, 1, NEG); R(10, 7, 5, 1, GRIS); }
+static void ic_nube(jan_t *jj, int x, int y, bool a) { (void)a; arco_i(jj, x, y, 4, 9, 3, 90, 270, NEG); arco_i(jj, x, y, 8, 5, 3, 0, 180, NEG); arco_i(jj, x, y, 12, 9, 3, -90, 90, NEG); arco_i(jj, x, y, 8, 12, 3, 180, 360, NEG); }
+static void ic_arandela(jan_t *jj, int x, int y, bool a) { (void)a; circ_i(jj, x, y, 8, 8, 6, NEG); circ_i(jj, x, y, 8, 8, 5, NEG); circ_i(jj, x, y, 8, 8, 3, NEG); }
+static void ic_xlinea(jan_t *jj, int x, int y, bool a) { (void)a; L(0, 15, 15, 0, NEG); punta(jj, x, y, 0, 15, 1, -1, AZUL); punta(jj, x, y, 15, 0, -1, 1, AZUL); R(7, 7, 2, 2, ROJO); }
+static void ic_rayo(jan_t *jj, int x, int y, bool a) { (void)a; L(3, 12, 15, 1, NEG); punta(jj, x, y, 15, 1, -1, 1, AZUL); R(1, 11, 4, 4, ROJO); }
+static void ic_bloque(jan_t *jj, int x, int y, bool a) { (void)a; R(3, 3, 11, 1, NEG); R(3, 12, 11, 1, NEG); R(3, 3, 1, 10, NEG); R(13, 3, 1, 10, NEG); L(6, 6, 10, 10, GRIS); L(10, 6, 6, 10, GRIS); R(2, 11, 3, 3, AZUL); }
+static void ic_inserta(jan_t *jj, int x, int y, bool a) { (void)a; R(2, 7, 8, 1, NEG); R(2, 14, 8, 1, NEG); R(2, 7, 1, 8, NEG); R(9, 7, 1, 8, NEG); L(12, 1, 12, 10, ROJO); punta(jj, x, y, 12, 10, 0, -1, ROJO); R(11, 11, 3, 3, AZUL); }
+static void ic_estira(jan_t *jj, int x, int y, bool a) { (void)a; R(1, 3, 1, 10, GRIS); R(1, 3, 6, 1, GRIS); R(1, 12, 6, 1, GRIS); R(6, 3, 1, 10, NEG); L(7, 8, 14, 8, ROJO); punta(jj, x, y, 14, 8, -1, 0, ROJO); }
+static void ic_parte(jan_t *jj, int x, int y, bool a) { (void)a; L(0, 8, 5, 8, NEG); L(11, 8, 15, 8, NEG); L(6, 4, 4, 12, ROJO); L(10, 4, 8, 12, ROJO); }
+static void ic_unir(jan_t *jj, int x, int y, bool a) { (void)a; L(1, 13, 7, 8, NEG); L(8, 8, 14, 3, NEG); R(6, 7, 3, 3, AZUL); L(3, 2, 6, 5, GRIS); L(13, 12, 10, 10, GRIS); }
+static void ic_longitud(jan_t *jj, int x, int y, bool a) { (void)a; L(1, 9, 9, 9, NEG); L(9, 9, 14, 9, ROJO); punta(jj, x, y, 14, 9, -1, 0, ROJO); R(1, 5, 1, 9, GRIS); R(14, 5, 1, 9, GRIS); R(4, 3, 8, 1, GRIS); }
+static void ic_alinear(jan_t *jj, int x, int y, bool a) { (void)a; R(1, 1, 3, 3, AZUL); R(1, 11, 3, 3, AZUL); L(3, 4, 3, 11, GRIS); R(11, 1, 3, 3, ROJO); R(11, 11, 3, 3, ROJO); L(12, 4, 12, 11, GRIS); L(5, 2, 10, 2, NEG); L(5, 12, 10, 12, NEG); }
+static void ic_divide(jan_t *jj, int x, int y, bool a) { (void)a; L(0, 8, 15, 8, GRIS); R(4, 6, 1, 5, ROJO); R(8, 6, 1, 5, ROJO); R(12, 6, 1, 5, ROJO); }
+static void ic_gradua(jan_t *jj, int x, int y, bool a) { (void)a; R(0, 6, 16, 5, GRIS); for (int k = 1; k < 16; k += 3) R(k, 6, 1, k % 6 == 1 ? 4 : 2, NEG); R(0, 12, 1, 3, ROJO); R(15, 12, 1, 3, ROJO); }
+static void ic_invertir(jan_t *jj, int x, int y, bool a) { (void)a; L(1, 5, 13, 5, NEG); punta(jj, x, y, 14, 5, -1, 0, NEG); L(14, 11, 2, 11, ROJO); punta(jj, x, y, 1, 11, 1, 0, ROJO); }
+static void ic_ordenar(jan_t *jj, int x, int y, bool a) { (void)a; R(1, 1, 9, 1, GRIS); R(1, 8, 9, 1, GRIS); R(1, 1, 1, 8, GRIS); R(9, 1, 1, 8, GRIS); R(5, 5, 10, 10, W98_FACE); R(5, 5, 10, 1, AZUL); R(5, 14, 10, 1, AZUL); R(5, 5, 1, 10, AZUL); R(14, 5, 1, 10, AZUL); }
+static void ic_cotacont(jan_t *jj, int x, int y, bool a) { (void)a; R(1, 3, 1, 10, GRIS); R(7, 3, 1, 10, GRIS); R(14, 3, 1, 10, GRIS); L(1, 9, 14, 9, NEG); punta(jj, x, y, 1, 9, 1, 0, NEG); punta(jj, x, y, 14, 9, -1, 0, NEG); R(7, 7, 1, 5, NEG); }
+static void ic_cotabase(jan_t *jj, int x, int y, bool a) { (void)a; R(1, 2, 1, 12, GRIS); R(8, 2, 1, 6, GRIS); R(14, 2, 1, 12, GRIS); L(1, 6, 8, 6, NEG); punta(jj, x, y, 8, 6, -1, 0, NEG); L(1, 11, 14, 11, NEG); punta(jj, x, y, 14, 11, -1, 0, NEG); }
+static void ic_cotacoord(jan_t *jj, int x, int y, bool a) { (void)a; R(2, 12, 3, 3, AZUL); L(3, 12, 3, 5, NEG); L(3, 5, 7, 5, NEG); L(9, 2, 14, 8, NEG); L(14, 2, 9, 8, NEG); }
+static void ic_area(jan_t *jj, int x, int y, bool a) { (void)a; L(2, 12, 5, 3, NEG); L(5, 3, 13, 5, NEG); L(13, 5, 12, 13, NEG); L(12, 13, 2, 12, NEG); L(4, 11, 10, 5, GRIS); L(7, 12, 12, 7, GRIS); R(1, 1, 3, 3, AZUL); }
+static void ic_id(jan_t *jj, int x, int y, bool a) { (void)a; L(8, 1, 8, 6, NEG); L(8, 10, 8, 15, NEG); L(1, 8, 6, 8, NEG); L(10, 8, 15, 8, NEG); R(7, 7, 2, 2, ROJO); circ_i(jj, x, y, 8, 8, 6, GRIS); }
+static void ic_aislar(jan_t *jj, int x, int y, bool a) { (void)a; R(2, 10, 12, 3, GRIS); R(2, 6, 12, 3, ROJO); R(2, 2, 12, 3, GRIS); L(0, 15, 15, 0, 0xCC2222); }
+static void ic_selrap(jan_t *jj, int x, int y, bool a) { (void)a; for (int k = 1; k < 15; k += 4) { R(k, 1, 2, 1, AZUL); R(k, 14, 2, 1, AZUL); R(1, k, 1, 2, AZUL); R(14, k, 1, 2, AZUL); } L(5, 8, 7, 11, NEG); L(7, 11, 11, 4, NEG); }
+static void ic_grosor(jan_t *jj, int x, int y, bool a) { (void)a; R(1, 2, 14, 1, NEG); R(1, 5, 14, 2, NEG); R(1, 9, 14, 3, NEG); R(1, 13, 14, 1, GRIS); }
+static void ic_opciones(jan_t *jj, int x, int y, bool a) { (void)a; circ_i(jj, x, y, 8, 8, 5, NEG); circ_i(jj, x, y, 8, 8, 2, NEG); R(7, 0, 2, 3, NEG); R(7, 13, 2, 3, NEG); R(0, 7, 3, 2, NEG); R(13, 7, 3, 2, NEG); }
+static void ic_rastreo(jan_t *jj, int x, int y, bool a) { (void)a; L(0, 4, 15, 4, GRIS); L(0, 12, 15, 12, GRIS); R(3, 3, 3, 3, AZUL); R(10, 11, 3, 3, AZUL); L(11, 4, 11, 11, ROJO); }
+
 typedef void (*fn_icono)(jan_t *, int, int, bool);
 
 /* ============================================================ acciones y menús */
@@ -594,7 +686,10 @@ enum {
     A_NUEVO = 1, A_ABRIR, A_GUARDAR, A_GUARDAR_COMO, A_ABRIR_DXF, A_GUARDAR_DXF, A_PDF, A_PNG, A_SALIR,
     A_DESHACER, A_REHACER, A_SELTODO, A_BORRAR_SEL, A_PROPS, A_ZOOM_EXT, A_ZOOM_MAS, A_ZOOM_MENOS, A_ZOOM_VENT, A_ZOOM_PREV,
     A_REGEN, A_FONDO_OSC, A_FONDO_CLARO, A_CAPAS, A_EJ1, A_EJ2, A_EJ3, A_AYUDA, A_ORDENES, A_ACERCA, A_ESTILO_COTA, A_REJ, A_ORTO, A_FORZC, A_POLAR, A_REF,
-    A_CMD = 100
+    A_RASTREO, A_GROSOR, A_OPCIONES, A_PLANT_A4, A_PLANT_A3, A_VISTA_G, A_VISTA_R, A_UNIDADES, A_ZOOM_OBJ, A_ORD_DELANTE, A_EJ4, A_EJ5,
+    A_RECIENTE = 60,
+    A_CMD = 100,
+    A_CMD2 = 200
 };
 static const char *const CMDS[] = {
     "LINEA", "PLINEA", "RECTANG", "POLIGONO", "CIRCULO", "ARCO", "PUNTO", "TEXTO", "SOMBREADO",
@@ -607,6 +702,28 @@ static const fn_icono ICONOS_CMD[] = {
     ic_borrar, ic_mover, ic_copiar, ic_girar, ic_escala, ic_simetria, ic_equidist, ic_recorta, ic_alarga, ic_empalme, ic_chaflan, ic_explota, ic_matriz, ic_igualaprop,
 };
 #define N_CMDS ((int)(sizeof CMDS / sizeof CMDS[0]))
+/* Segunda hilera de iconos (D570): órdenes nuevas. */
+static const char *const CMDS2[] = {
+    "ELIPSE", "SPLINE", "TEXTOM", "DIRECTRIZ", "NUBEREV", "ARANDELA", "XLINEA", "RAYO",
+    "BLOQUE", "INSERTA",
+    "COTACONT", "COTABASE", "COTACOORD",
+    "ESTIRA", "PARTE", "UNIR", "LONGITUD", "ALINEAR", "DIVIDE", "GRADUA", "INVERTIR", "ORDENAR",
+    "AREA", "ID", "AISLAR", "SELECRAPIDA",
+};
+static const fn_icono ICONOS_CMD2[] = {
+    ic_elipse, ic_spline, ic_textom, ic_directriz, ic_nube, ic_arandela, ic_xlinea, ic_rayo,
+    ic_bloque, ic_inserta,
+    ic_cotacont, ic_cotabase, ic_cotacoord,
+    ic_estira, ic_parte, ic_unir, ic_longitud, ic_alinear, ic_divide, ic_gradua, ic_invertir, ic_ordenar,
+    ic_area, ic_id, ic_aislar, ic_selrap,
+};
+#define N_CMDS2 ((int)(sizeof CMDS2 / sizeof CMDS2[0]))
+static int id_orden(const char *n)
+{
+    for (int i = 0; i < N_CMDS; i++) if (compara_texto(CMDS[i], n) == 0) return A_CMD + i;
+    for (int i = 0; i < N_CMDS2; i++) if (compara_texto(CMDS2[i], n) == 0) return A_CMD2 + i;
+    return 0;
+}
 
 static void item(barra_item_t *v, int *n, int id, fn_icono ic, const char *txt, int larg)
 {
@@ -631,30 +748,76 @@ static void itens_iniciar(void)
         item(itens2, &n2, A_CMD + i, ICONOS_CMD[i], NULL, 0);
         if (i == 8 || i == 13) item(itens2, &n2, 0, NULL, NULL, 0);
     }
+    n3 = 0;
+    static const int SEP2[] = { 7, 9, 12, 21, 25 };                 /* separador tras estos índices */
+    for (int i = 0; i < N_CMDS2; i++) {
+        item(itens3, &n3, A_CMD2 + i, ICONOS_CMD2[i], NULL, 0);
+        for (unsigned q = 0; q < sizeof SEP2 / sizeof SEP2[0]; q++) if (SEP2[q] == i && i + 1 < N_CMDS2) item(itens3, &n3, 0, NULL, NULL, 0);
+    }
+    item(itens3, &n3, 0, NULL, NULL, 0);
+    gap_lw = n3; item(itens3, &n3, -4, NULL, NULL, 92);
+    item(itens3, &n3, A_GROSOR, ic_grosor, NULL, 0); item(itens3, &n3, A_RASTREO, ic_rastreo, NULL, 0); item(itens3, &n3, A_OPCIONES, ic_opciones, NULL, 0);
 }
 
-static const char *const menu_nomes[8] = { "Archivo", "Edición", "Ver", "Dibujo", "Cotas", "Modificar", "Ejemplos", "Ayuda" };
-static const char *const menu_textos[8] = {
-    "Nuevo\tCtrl+N\nAbrir...\tCtrl+O\n-\nGuardar\tCtrl+S\nGuardar como...\n-\nAbrir DXF...\nGuardar como DXF...\n-\nExportar a PDF...\tCtrl+P\nExportar a PNG...\n-\nSalir",
-    "Deshacer\tCtrl+Z\nRehacer\tCtrl+Y\n-\nSeleccionar todo\tCtrl+A\nBorrar selección\tSupr\nPropiedades...",
-    "Zoom extensión\nZoom ventana\nZoom previo\nAcercar\nAlejar\nRegenerar\n-\nFondo oscuro\nFondo claro\n-\nRejilla\tF7\nOrto\tF8\nForzcursor\tF9\nRastreo polar\tF10\nReferencia a objetos\tF3",
-    "Línea\nPolilínea\nRectángulo\nPolígono\nCírculo\nArco\nPunto\nTexto\nSombreado",
-    "Cota lineal\nCota alineada\nCota de radio\nCota de diámetro\nCota angular\n-\nEstilo de cotas...",
-    "Borrar\nMover\nCopiar\nGirar\nEscala\nSimetría\nEquidistancia\nRecortar\nAlargar\nEmpalme\nChaflán\nExplotar\nMatriz\nIgualar propiedades\n-\nAdministrador de capas...",
-    "Planta de una habitación con cotas\nPieza mecánica con empalmes\nPlano en DXF",
-    "Órdenes disponibles\nAcerca de PlanoMini",
-};
-static const int menu_acoes[8][20] = {
-    { A_NUEVO, A_ABRIR, 0, A_GUARDAR, A_GUARDAR_COMO, 0, A_ABRIR_DXF, A_GUARDAR_DXF, 0, A_PDF, A_PNG, 0, A_SALIR },
-    { A_DESHACER, A_REHACER, 0, A_SELTODO, A_BORRAR_SEL, A_PROPS },
-    { A_ZOOM_EXT, A_ZOOM_VENT, A_ZOOM_PREV, A_ZOOM_MAS, A_ZOOM_MENOS, A_REGEN, 0, A_FONDO_OSC, A_FONDO_CLARO, 0, A_REJ, A_ORTO, A_FORZC, A_POLAR, A_REF },
-    { A_CMD + 0, A_CMD + 1, A_CMD + 2, A_CMD + 3, A_CMD + 4, A_CMD + 5, A_CMD + 6, A_CMD + 7, A_CMD + 8 },
-    { A_CMD + 9, A_CMD + 10, A_CMD + 11, A_CMD + 12, A_CMD + 13, 0, A_ESTILO_COTA },
-    { A_CMD + 14, A_CMD + 15, A_CMD + 16, A_CMD + 17, A_CMD + 18, A_CMD + 19, A_CMD + 20, A_CMD + 21, A_CMD + 22, A_CMD + 23, A_CMD + 24, A_CMD + 25, A_CMD + 26, A_CMD + 27, 0, A_CAPAS },
-    { A_EJ1, A_EJ2, A_EJ3 },
-    { A_ORDENES, A_ACERCA },
-};
-static const char *const EJEMPLOS[3] = { "habitacion.pmini", "pieza.pmini", "plano.dxf" };
+static const char *const menu_nomes[8] = { N_("Archivo"), N_("Edición"), N_("Ver"), N_("Dibujo"), N_("Cotas"), N_("Modificar"), N_("Consulta"), N_("Ayuda") };
+static char menu_buf[8][1800];
+static int menu_acoes[8][60];
+static int menu_nitems[8];
+static void mi_(int m, const char *txt, int id)
+{
+    int k = menu_nitems[m]++;
+    txt = _(txt);
+    if (k >= 59) return;
+    int l = (int)tam_texto(menu_buf[m]);
+    formatar_texto(menu_buf[m] + l, (int)sizeof menu_buf[m] - l, "%s%s", k ? "\n" : "", txt);
+    menu_acoes[m][k] = id;
+}
+static void mc_(int m, const char *txt, const char *orden) { mi_(m, txt, id_orden(orden)); }
+static void menus_construir(void)
+{
+    for (int m = 0; m < 8; m++) { menu_buf[m][0] = 0; menu_nitems[m] = 0; }
+    mi_(0, N_("Nuevo\tCtrl+N"), A_NUEVO); mi_(0, N_("Abrir...\tCtrl+O"), A_ABRIR); mi_(0, "-", 0);
+    mi_(0, N_("Guardar\tCtrl+S"), A_GUARDAR); mi_(0, N_("Guardar como..."), A_GUARDAR_COMO); mi_(0, "-", 0);
+    mi_(0, N_("Abrir DXF..."), A_ABRIR_DXF); mi_(0, N_("Guardar como DXF..."), A_GUARDAR_DXF); mi_(0, "-", 0);
+    mi_(0, N_("Exportar a PDF...\tCtrl+P"), A_PDF); mi_(0, N_("Exportar a PNG..."), A_PNG); mi_(0, "-", 0);
+    mi_(0, N_("Nuevo con plantilla A4"), A_PLANT_A4); mi_(0, N_("Nuevo con plantilla A3"), A_PLANT_A3); mi_(0, "-", 0);
+    if (n_rec) {
+        for (int k = 0; k < n_rec; k++) {
+            char t[230];
+            const char *b = acha_ultimo_char(recientes[k], '/');
+            formatar_texto(t, sizeof t, "%d  %s", k + 1, b ? b + 1 : recientes[k]);
+            mi_(0, t, A_RECIENTE + k);
+        }
+        mi_(0, "-", 0);
+    }
+    mi_(0, N_("Ejemplo: habitación con cotas"), A_EJ1); mi_(0, N_("Ejemplo: pieza con empalmes"), A_EJ2); mi_(0, N_("Ejemplo: plano en DXF"), A_EJ3); mi_(0, N_("Ejemplo: bloques, elipses y splines"), A_EJ4); mi_(0, N_("Ejemplo: hoja A4 con cajetín"), A_EJ5); mi_(0, "-", 0);
+    mi_(0, N_("Opciones..."), A_OPCIONES); mi_(0, N_("Salir"), A_SALIR);
+    mi_(1, N_("Deshacer\tCtrl+Z"), A_DESHACER); mi_(1, N_("Rehacer\tCtrl+Y"), A_REHACER); mi_(1, "-", 0);
+    mi_(1, N_("Seleccionar todo\tCtrl+A"), A_SELTODO); mc_(1, N_("Selección rápida..."), "SELECRAPIDA"); mi_(1, N_("Borrar selección\tSupr"), A_BORRAR_SEL); mi_(1, N_("Propiedades..."), A_PROPS);
+    mi_(2, N_("Zoom extensión"), A_ZOOM_EXT); mi_(2, N_("Zoom ventana"), A_ZOOM_VENT); mi_(2, N_("Zoom previo"), A_ZOOM_PREV); mi_(2, N_("Zoom a los objetos"), A_ZOOM_OBJ);
+    mi_(2, N_("Acercar"), A_ZOOM_MAS); mi_(2, N_("Alejar"), A_ZOOM_MENOS); mi_(2, N_("Regenerar"), A_REGEN); mi_(2, "-", 0);
+    mi_(2, N_("Guardar vista..."), A_VISTA_G); mi_(2, N_("Restaurar vista..."), A_VISTA_R); mi_(2, "-", 0);
+    mi_(2, N_("Fondo oscuro"), A_FONDO_OSC); mi_(2, N_("Fondo claro"), A_FONDO_CLARO); mi_(2, "-", 0);
+    mi_(2, N_("Rejilla\tF7"), A_REJ); mi_(2, N_("Orto\tF8"), A_ORTO); mi_(2, N_("Forzcursor\tF9"), A_FORZC); mi_(2, N_("Rastreo polar\tF10"), A_POLAR);
+    mi_(2, N_("Referencia a objetos\tF3"), A_REF); mi_(2, N_("Rastreo de referencia"), A_RASTREO); mi_(2, N_("Mostrar grosor de línea"), A_GROSOR); mi_(2, N_("Unidades..."), A_UNIDADES);
+    mc_(3, N_("Línea"), "LINEA"); mc_(3, N_("Polilínea"), "PLINEA"); mc_(3, N_("Rectángulo"), "RECTANG"); mc_(3, N_("Polígono"), "POLIGONO"); mi_(3, "-", 0);
+    mc_(3, N_("Círculo"), "CIRCULO"); mc_(3, N_("Arco"), "ARCO"); mc_(3, N_("Elipse"), "ELIPSE"); mc_(3, N_("Spline"), "SPLINE"); mc_(3, N_("Arandela"), "ARANDELA"); mi_(3, "-", 0);
+    mc_(3, N_("Punto"), "PUNTO"); mc_(3, N_("Texto"), "TEXTO"); mc_(3, N_("Texto de varias líneas"), "TEXTOM"); mc_(3, N_("Directriz"), "DIRECTRIZ"); mi_(3, "-", 0);
+    mc_(3, N_("Sombreado"), "SOMBREADO"); mc_(3, N_("Nube de revisión"), "NUBEREV"); mc_(3, N_("Recta infinita"), "XLINEA"); mc_(3, N_("Rayo"), "RAYO"); mi_(3, "-", 0);
+    mc_(3, N_("Crear bloque..."), "BLOQUE"); mc_(3, N_("Insertar bloque..."), "INSERTA");
+    mc_(4, N_("Cota lineal"), "COTALIN"); mc_(4, N_("Cota alineada"), "COTAALI"); mc_(4, N_("Cota de radio"), "COTARAD"); mc_(4, N_("Cota de diámetro"), "COTADIAM"); mc_(4, N_("Cota angular"), "COTAANG"); mi_(4, "-", 0);
+    mc_(4, N_("Cota continua"), "COTACONT"); mc_(4, N_("Cota en línea base"), "COTABASE"); mc_(4, N_("Cota de coordenadas"), "COTACOORD"); mi_(4, "-", 0);
+    mc_(4, N_("Estilo de cotas..."), "COTAESTILO"); mc_(4, N_("Desasociar cotas"), "COTALIBRE"); mc_(4, N_("Asociar cotas"), "COTALIGA");
+    mc_(5, N_("Borrar"), "BORRAR"); mc_(5, N_("Mover"), "MOVER"); mc_(5, N_("Copiar"), "COPIAR"); mc_(5, N_("Girar"), "GIRAR"); mc_(5, N_("Escala"), "ESCALA"); mc_(5, N_("Simetría"), "SIMETRIA"); mc_(5, N_("Alinear"), "ALINEAR"); mi_(5, "-", 0);
+    mc_(5, N_("Equidistancia"), "EQUIDIST"); mc_(5, N_("Recortar"), "RECORTA"); mc_(5, N_("Alargar"), "ALARGA"); mc_(5, N_("Estirar"), "ESTIRA"); mc_(5, N_("Longitud"), "LONGITUD"); mc_(5, N_("Partir"), "PARTE"); mc_(5, N_("Unir"), "UNIR"); mi_(5, "-", 0);
+    mc_(5, N_("Empalme"), "EMPALME"); mc_(5, N_("Chaflán"), "CHAFLAN"); mc_(5, N_("Explotar"), "EXPLOTA"); mc_(5, N_("Matriz"), "MATRIZ"); mi_(5, "-", 0);
+    mc_(5, N_("Dividir"), "DIVIDE"); mc_(5, N_("Graduar"), "GRADUA"); mc_(5, N_("Invertir"), "INVERTIR"); mc_(5, N_("Orden de dibujo"), "ORDENAR"); mc_(5, N_("Igualar propiedades"), "IGUALAPROP"); mi_(5, "-", 0);
+    mc_(5, N_("Aislar capas"), "AISLAR"); mi_(5, N_("Administrador de capas..."), A_CAPAS);
+    mc_(6, N_("Distancia"), "DIST"); mc_(6, N_("Área"), "AREA"); mc_(6, N_("Identificar punto"), "ID"); mc_(6, N_("Radio de un arco o círculo"), "RADIOGEO"); mc_(6, N_("Ángulo entre dos líneas"), "ANGULOGEO"); mi_(6, "-", 0);
+    mc_(6, N_("Listar propiedades"), "LISTA"); mc_(6, N_("Medir geometría"), "MEDIRGEOM");
+    mi_(7, N_("Órdenes disponibles"), A_ORDENES); mi_(7, N_("Acerca de PlanoMini"), A_ACERCA);
+}
+static const char *const EJEMPLOS[5] = { "habitacion.pmini", "pieza.pmini", "plano.dxf", "bloques-y-curvas.pmini", "hoja-a4.pmini" };
 
 #define FILTROS_PM "Dibujo PlanoMini (*.pmini)|*.pmini|Todos los archivos (*.*)|*"
 #define FILTROS_DXF "Intercambio DXF (*.dxf)|*.dxf|Todos los archivos (*.*)|*"
@@ -722,6 +885,7 @@ static bool abrir_dibujo(const char *c)
     if (dxf) { caminho[0] = 0; if (omit) { char m[120]; formatar_texto(m, sizeof m, "DXF abierto; %d entidades no soportadas se han omitido", omit); copia_texto(pm_msg, m, sizeof pm_msg); } }
     else copia_texto(caminho, c, sizeof caminho);
     registrar("planomini: abierto %s (%d entidades%s)\n", c, pm_n, dxf ? ", DXF" : "");
+    if (!dxf) reciente_anadir(c);
     return true;
 }
 static bool gravar_pmini(const char *c)
@@ -757,6 +921,14 @@ static bool extension_dibujo(double *x0, double *y0, double *x1, double *y1)
     return true;
 }
 
+/* Las rectas infinitas y los rayos se recortan, al exportar, a la extensión del dibujo ampliada. */
+static void caja_infinitas(double x0, double y0, double x1, double y1)
+{
+    double mx = (x1 - x0) * 0.3 + 1, my = (y1 - y0) * 0.3 + 1;
+    pm_inf_caja[0] = x0 - mx; pm_inf_caja[1] = y0 - my; pm_inf_caja[2] = x1 + mx; pm_inf_caja[3] = y1 + my;
+    pm_inf_fija = 1;
+}
+
 static int exportar_png(const char *ruta)
 {
     double x0, y0, x1, y1;
@@ -773,7 +945,9 @@ static int exportar_png(const char *ruta)
     a.s = mn((W - 40) / bw, (H - 40) / bh);
     a.tx = W / 2.0 - (x0 + x1) / 2 * a.s; a.ty = H / 2.0 + (y0 + y1) / 2 * a.s;
     a.pxmm = 3.78; a.fondo_claro = true; a.tol = 0.5 / a.s;
+    caja_infinitas(x0, y0, x1, y1);
     escena(&a, false);
+    pm_inf_fija = 0;
     uint8_t *d;
     int n;
     int r = imagem_codificar_png(&img, &d, &n);
@@ -831,7 +1005,9 @@ static int exportar_pdf(const char *ruta, int papel, int escala, const char *tit
     a.tx = (ax0 + ax1) / 2 - (x0 + x1) / 2 * a.s; a.ty = (ay0 + ay1) / 2 + (y0 + y1) / 2 * a.s;
     a.pxmm = MM; a.fondo_claro = true; a.tol = 0.04 * escala;
     a.ccx0 = ax0; a.ccy0 = ay0; a.ccx1 = ax1; a.ccy1 = ay1;
+    caja_infinitas(x0, y0, x1, y1);
     escena(&a, false);
+    pm_inf_fija = 0;
     uint8_t *d;
     int n;
     bool ok = pdfw_finalizar(w, &d, &n);
@@ -877,7 +1053,7 @@ static void describir(int i, char *s, int max)
     char f[6][24];
     pm_fmt(e->p[0], 3, f[0], 24); pm_fmt(e->p[1], 3, f[1], 24); pm_fmt(e->p[2], 3, f[2], 24); pm_fmt(e->p[3], 3, f[3], 24); pm_fmt(e->r, 3, f[4], 24);
     char cab[96];
-    formatar_texto(cab, sizeof cab, "ent %d %s capa=%s col=%x lt=%d", i, TIPO_NOMBRE[e->tipo < 9 ? e->tipo : 0], pm_capa[e->capa < pm_ncapa ? e->capa : 0].nome, (unsigned)pm_ent_color(e), pm_ent_ltipo(e));
+    formatar_texto(cab, sizeof cab, "ent %d %s capa=%s col=%x lt=%d", i, TIPO_NOMBRE[e->tipo < E_TIPOS ? e->tipo : 0], pm_capa[e->capa < pm_ncapa ? e->capa : 0].nome, (unsigned)pm_ent_color(e), pm_ent_ltipo(e));
     switch (e->tipo) {
     case E_PUNTO: formatar_texto(s, max, "%s p=(%s,%s)", cab, f[0], f[1]); break;
     case E_LINEA: formatar_texto(s, max, "%s p=(%s,%s)-(%s,%s)", cab, f[0], f[1], f[2], f[3]); break;
@@ -886,6 +1062,12 @@ static void describir(int i, char *s, int max)
     case E_POLI: formatar_texto(s, max, "%s nv=%d cerrada=%d", cab, e->nv, e->cerrada); break;
     case E_TEXTO: formatar_texto(s, max, "%s p=(%s,%s) txt=\"%s\"", cab, f[0], f[1], e->txt); break;
     case E_COTA: { char t[60]; pm_cota_texto(e, t, sizeof t); formatar_texto(s, max, "%s sub=%d txt=\"%s\"", cab, e->sub, t); break; }
+    case E_ELIPSE: { char m_[24], q_[24]; pm_fmt(gm_hypot(e->p[2], e->p[3]), 3, m_, 24); pm_fmt(e->r, 3, q_, 24); formatar_texto(s, max, "%s c=(%s,%s) a=%s r=%s", cab, f[0], f[1], m_, q_); break; }
+    case E_SPLINE: formatar_texto(s, max, "%s nv=%d sub=%d cerrada=%d", cab, e->nv, e->sub, e->cerrada); break;
+    case E_INSERT: formatar_texto(s, max, "%s p=(%s,%s) bloque=%s esc=%s", cab, f[0], f[1], e->txt, f[4]); break;
+    case E_XLINEA: formatar_texto(s, max, "%s p=(%s,%s) sub=%d", cab, f[0], f[1], e->sub); break;
+    case E_DIRECTRIZ: formatar_texto(s, max, "%s nv=%d txt=\"%s\"", cab, e->nv, e->txt); break;
+    case E_ARANDELA: { char ri[24]; pm_fmt(e->a0, 3, ri, 24); formatar_texto(s, max, "%s c=(%s,%s) r=%s ri=%s", cab, f[0], f[1], f[4], ri); break; }
     default: formatar_texto(s, max, "%s sub=%d nv=%d", cab, e->sub, e->nv); break;
     }
 }
@@ -915,10 +1097,10 @@ static void geometria(void)
     if (pm_vh < 60) pm_vh = 60;
 }
 
-static const char *const ST_NOM[5] = { "REJILLA", "ORTO", "FORZC", "POLAR", "REFENT" };
-static int *st_val(int i) { return i == 0 ? &pm_rejilla : i == 1 ? &pm_orto : i == 2 ? &pm_forzc : i == 3 ? &pm_polar : &pm_refent; }
+static const char *const ST_NOM[7] = { "REJILLA", "ORTO", "FORZC", "POLAR", "REFENT", "RASTREO", "GROSOR" };
+static int *st_val(int i) { return i == 0 ? &pm_rejilla : i == 1 ? &pm_orto : i == 2 ? &pm_forzc : i == 3 ? &pm_polar : i == 4 ? &pm_refent : i == 5 ? &pm_rastreo : &pm_ver_grosor; }
 #define ST_X0 196
-#define ST_L 64
+#define ST_L 66
 
 static void dibujar_estado(void)
 {
@@ -932,13 +1114,13 @@ static void dibujar_estado(void)
     } else t[0] = 0;
     g_bisel(j, 3, y + 2, 186, 18, true);
     g_texto(j, 8, y + 4, t, W98_NEGRO);
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 7; i++) {
         int x = ST_X0 + i * (ST_L + 2);
         bool on = *st_val(i) != 0;
         g_bisel(j, x, y + 2, ST_L, 18, on);
         g_texto(j, x + (ST_L - (int)tam_texto(ST_NOM[i]) * 8) / 2 + (on ? 1 : 0), y + 4 + (on ? 1 : 0), ST_NOM[i], on ? W98_NEGRO : 0x505050);
     }
-    int mx = ST_X0 + 5 * (ST_L + 2) + 8, cols = (j->larg - mx - 6) / 8;
+    int mx = ST_X0 + 7 * (ST_L + 2) + 8, cols = (j->larg - mx - 6) / 8;
     char m[160];
     copia_texto(m, pm_msg, sizeof m);
     if ((int)tam_texto(m) > cols && cols > 3) { m[cols - 2] = '.'; m[cols - 1] = '.'; m[cols] = 0; }
@@ -1010,6 +1192,8 @@ static void sincronizar_combos(void)
     for (int a = 1; a <= 7; a++) if (col >= 0 && (uint32_t)col == pm_aci_color(a)) color = a;
     c_capa.itens = nom_capas; c_capa.qtd = pm_ncapa; c_capa.sel = capa;
     c_color.sel = color; c_lt.sel = lt;
+    c_lw.sel = unica >= 0 ? pm_ent[unica].lw : pm_lw_act; if (c_lw.sel >= PM_LW_N) c_lw.sel = 0;
+    combo_definir(&c_lw, nom_grosores[c_lw.sel]);
     combo_definir(&c_capa, pm_capa[capa < pm_ncapa ? capa : 0].nome);
     combo_definir(&c_color, nom_colores[color]);
     combo_definir(&c_lt, nom_ltipos[lt]);
@@ -1021,10 +1205,12 @@ static void layout(void)
     barra_menu_iniciar(&menu, 0, 0, j->larg);
     barra_ferr_iniciar(&barra1, 0, MENU_A, j->larg, itens1, n1);
     barra_ferr_iniciar(&barra2, 0, MENU_A + FERR_A, j->larg, itens2, n2);
+    barra_ferr_iniciar(&barra3, 0, MENU_A + 2 * FERR_A, j->larg, itens3, n3);
     combo_iniciar(&c_capa, barra_ferr_x(&barra1, gap_capa), MENU_A + 3, 180, nom_capas, pm_ncapa, false, 7201);
     combo_iniciar(&c_color, barra_ferr_x(&barra1, gap_color), MENU_A + 3, 100, nom_colores, 8, false, 7202);
     combo_iniciar(&c_lt, barra_ferr_x(&barra1, gap_lt), MENU_A + 3, 124, nom_ltipos, 5, false, 7203);
-    gui_revisar_ignorar(&c_capa); gui_revisar_ignorar(&c_color); gui_revisar_ignorar(&c_lt);
+    combo_iniciar(&c_lw, barra_ferr_x(&barra3, gap_lw), MENU_A + 2 * FERR_A + 3, 86, nom_grosores, PM_LW_N, false, 7204);
+    gui_revisar_ignorar(&c_capa); gui_revisar_ignorar(&c_color); gui_revisar_ignorar(&c_lt); gui_revisar_ignorar(&c_lw);
     entrada.x = 22; entrada.y = j->alt - ESTADO_A - 26; entrada.l = j->larg - 32;
     sincronizar_combos();
     cache_sucia = true;
@@ -1037,7 +1223,8 @@ static void redibujar_todo(void)
     barra_menu_desenhar(j, &menu);
     barra_ferr_desenhar(j, &barra1);
     barra_ferr_desenhar(j, &barra2);
-    combo_desenhar(j, &c_capa); combo_desenhar(j, &c_color); combo_desenhar(j, &c_lt);
+    barra_ferr_desenhar(j, &barra3);
+    combo_desenhar(j, &c_capa); combo_desenhar(j, &c_color); combo_desenhar(j, &c_lt); combo_desenhar(j, &c_lw);
     pintar_vista();
     dibujar_panel();
     sugerencias_dibujar();
@@ -1063,16 +1250,18 @@ static bool dialogo_props(int idx)
     char etiq[8][20];
     double val[8];
     int nc = pm_props_campos(e, etiq, val);
-    bool tiene_txt = e->tipo == E_TEXTO || e->tipo == E_COTA;
-    int filas = (nc + 1) / 2, alt = 24 + 3 * 30 + filas * 30 + (tiene_txt ? 30 : 0) + 56;
+    bool tiene_txt = e->tipo == E_TEXTO || e->tipo == E_COTA || e->tipo == E_DIRECTRIZ;
+    int filas = (nc + 1) / 2, alt = 24 + 4 * 30 + filas * 30 + (tiene_txt ? 30 : 0) + 56;
     jan_t *d = jan_abrir("Propiedades", 480, alt);
     if (!d) return false;
     jan_estilo(d, JAN_DIALOGO, 0, 0);
-    combo_t cc, ck, cl;
+    combo_t cc, ck, cl, cw;
     for (int i = 0; i < pm_ncapa; i++) nom_capas[i] = pm_capa[i].nome;
     combo_iniciar(&cc, 140, 10, 200, nom_capas, pm_ncapa, false, 9101);
     combo_iniciar(&ck, 140, 40, 130, nom_colores, 8, false, 9102);
     combo_iniciar(&cl, 140, 70, 150, nom_ltipos, 5, false, 9103);
+    combo_iniciar(&cw, 140, 100, 150, nom_grosores, PM_LW_N, false, 9104);
+    cw.sel = e->lw < PM_LW_N ? e->lw : 0; combo_definir(&cw, nom_grosores[cw.sel]);
     cc.sel = e->capa; combo_definir(&cc, pm_capa[e->capa].nome);
     int col = 0;
     for (int a = 1; a <= 7; a++) if (e->color >= 0 && (uint32_t)e->color == pm_aci_color(a)) col = a;
@@ -1080,7 +1269,7 @@ static bool dialogo_props(int idx)
     cl.sel = e->ltipo == LT_CAPA ? 0 : e->ltipo + 1; combo_definir(&cl, nom_ltipos[cl.sel]);
     caixa_t cajas[8], txt;
     memset(cajas, 0, sizeof cajas); memset(&txt, 0, sizeof txt);
-    int y0 = 104;
+    int y0 = 134;
     for (int i = 0; i < nc; i++) {
         char b[40];
         pm_fmt(val[i], 6, b, sizeof b);
@@ -1096,12 +1285,12 @@ static bool dialogo_props(int idx)
     for (;;) {
         if (redib) {
             g_retangulo(d, 0, 0, d->larg, d->alt, W98_FACE);
-            rotulo(d, 14, 14, "Capa:", W98_NEGRO); rotulo(d, 14, 44, "Color:", W98_NEGRO); rotulo(d, 14, 74, "Tipo de línea:", W98_NEGRO);
-            rotulo(d, 14, 100, TIPO_NOMBRE[e->tipo < 9 ? e->tipo : 0], 0x606060);
+            rotulo(d, 14, 14, _("Capa:"), W98_NEGRO); rotulo(d, 14, 44, _("Color:"), W98_NEGRO); rotulo(d, 14, 74, _("Tipo de línea:"), W98_NEGRO);
+            rotulo(d, 14, 104, _("Grosor:"), W98_NEGRO); rotulo(d, 330, 14, TIPO_NOMBRE[e->tipo < E_TIPOS ? e->tipo : 0], 0x606060);
             for (int i = 0; i < nc; i++) { rotulo(d, 14 + (i % 2) * 190 + (i % 2 ? 0 : 0), y0 + (i / 2) * 30 + 4, etiq[i], W98_NEGRO); caixa_desenhar(d, &cajas[i]); }
             if (tiene_txt) { rotulo(d, 14, yt + 4, e->tipo == E_TEXTO ? "Texto:" : "Texto fijo:", W98_NEGRO); caixa_desenhar(d, &txt); }
             boton98(d, &ok); boton98(d, &cancel);
-            combo_desenhar(d, &cc); combo_desenhar(d, &ck); combo_desenhar(d, &cl);
+            combo_desenhar(d, &cc); combo_desenhar(d, &ck); combo_desenhar(d, &cl); combo_desenhar(d, &cw);
             jan_mostrar(d);
             redib = false;
         }
@@ -1109,13 +1298,13 @@ static bool dialogo_props(int idx)
         if (ev.tipo == EV_FECHAR) break;
         if (ev.tipo == EV_TECLA && ev.tecla == TECLA_ESC) break;
         if (ev.tipo == EV_MENU) {
-            combo_tratar(d, &cc, &ev); combo_tratar(d, &ck, &ev); combo_tratar(d, &cl, &ev);
+            combo_tratar(d, &cc, &ev); combo_tratar(d, &ck, &ev); combo_tratar(d, &cl, &ev); combo_tratar(d, &cw, &ev);
             redib = true;
             continue;
         }
         if (boton98_tratar(d, &ok, &ev)) { aceptar = true; break; }
         if (boton98_tratar(d, &cancel, &ev)) break;
-        if (ev.tipo == EV_CLIQUE) { combo_tratar(d, &cc, &ev); combo_tratar(d, &ck, &ev); combo_tratar(d, &cl, &ev); redib = true; }
+        if (ev.tipo == EV_CLIQUE) { combo_tratar(d, &cc, &ev); combo_tratar(d, &ck, &ev); combo_tratar(d, &cl, &ev); combo_tratar(d, &cw, &ev); redib = true; }
         if (ev.tipo == EV_TECLA && ev.tecla == '\n') { aceptar = true; break; }
         if (ev.tipo == EV_TECLA && ev.tecla == '\t') {
             int total = nc + (tiene_txt ? 1 : 0), k = 0;
@@ -1135,7 +1324,7 @@ static bool dialogo_props(int idx)
     if (!aceptar) return false;
     double nv[8];
     for (int i = 0; i < nc; i++) { const char *f; nv[i] = pm_atof(cajas[i].texto, &f); if (f == cajas[i].texto) nv[i] = val[i]; }
-    pm_props_aplicar(e, nv);
+    pm_props_aplicar_ext(e, nv);
     if (tiene_txt) copia_texto(e->txt, txt.texto, sizeof e->txt);
     bool varios = pm_sel_contar() > 1 && e->sel;
     for (int i = 0; i < pm_n; i++) {
@@ -1143,6 +1332,7 @@ static bool dialogo_props(int idx)
         pm_ent[i].capa = (uint8_t)cc.sel;
         pm_ent[i].color = (int32_t)color_de_indice(ck.sel);
         pm_ent[i].ltipo = cl.sel == 0 ? LT_CAPA : (uint8_t)(cl.sel - 1);
+        pm_ent[i].lw = (uint8_t)cw.sel;
     }
     pm_historial_guardar();
     return true;
@@ -1158,10 +1348,10 @@ static void borrar_capa(int k)
 
 static void dialogo_capas(void)
 {
-    jan_t *d = jan_abrir("Administrador de capas", 540, 400);
+    jan_t *d = jan_abrir("Administrador de capas", 650, 400);
     if (!d) return;
     jan_estilo(d, JAN_DIALOGO, 0, 0);
-    botao_t b_nueva = { 10, 360, 80, 26, "Nueva...", false }, b_borrar = { 98, 360, 80, 26, "Borrar", false }, b_actual = { 186, 360, 100, 26, "Actual", false }, b_cerrar = { 440, 360, 90, 26, "Cerrar", false };
+    botao_t b_nueva = { 10, 360, 80, 26, "Nueva...", false }, b_borrar = { 98, 360, 80, 26, "Borrar", false }, b_actual = { 186, 360, 100, 26, "Actual", false }, b_cerrar = { 550, 360, 90, 26, "Cerrar", false };
     int sel = pm_capa_act, scroll = 0;
     bool redib = true;
     evento_t ev;
@@ -1169,13 +1359,13 @@ static void dialogo_capas(void)
     for (;;) {
         if (redib) {
             g_retangulo(d, 0, 0, d->larg, d->alt, W98_FACE);
-            g_retangulo(d, 10, 8, 520, 20, W98_FACE);
-            g_texto(d, 16, 10, "Nombre", W98_NEGRO); g_texto(d, 200, 10, "Color", W98_NEGRO); g_texto(d, 270, 10, "Tipo de línea", W98_NEGRO); g_texto(d, 410, 10, "Visible", W98_NEGRO); g_texto(d, 475, 10, "Bloq.", W98_NEGRO);
-            g_retangulo(d, 10, 30, 520, FILAS * 24 + 4, W98_LUZ);
-            g_moldura(d, 10, 30, 520, FILAS * 24 + 4, W98_SOMBRA);
+            g_retangulo(d, 10, 8, 630, 20, W98_FACE);
+            g_texto(d, 16, 10, "Nombre", W98_NEGRO); g_texto(d, 200, 10, "Color", W98_NEGRO); g_texto(d, 270, 10, "Tipo de línea", W98_NEGRO); g_texto(d, 410, 10, "Visible", W98_NEGRO); g_texto(d, 475, 10, "Bloq.", W98_NEGRO); g_texto(d, 536, 10, "Grosor", W98_NEGRO); g_texto(d, 600, 10, "Cong.", W98_NEGRO);
+            g_retangulo(d, 10, 30, 630, FILAS * 24 + 4, W98_LUZ);
+            g_moldura(d, 10, 30, 630, FILAS * 24 + 4, W98_SOMBRA);
             for (int r = 0; r < FILAS && scroll + r < pm_ncapa; r++) {
                 int i = scroll + r, y = 32 + r * 24;
-                if (i == sel) g_retangulo(d, 11, y, 518, 24, 0xC8D8F8);
+                if (i == sel) g_retangulo(d, 11, y, 628, 24, 0xC8D8F8);
                 g_texto(d, 16, y + 4, pm_capa[i].nome, W98_NEGRO);
                 if (i == pm_capa_act) g_texto(d, 178, y + 4, "*", ROJO);
                 g_retangulo(d, 202, y + 4, 40, 16, pm_capa[i].color);
@@ -1183,6 +1373,8 @@ static void dialogo_capas(void)
                 g_texto(d, 270, y + 4, pm_ltipo_nombre[pm_capa[i].ltipo < LT_N ? pm_capa[i].ltipo : 0], W98_NEGRO);
                 g_texto(d, 424, y + 4, pm_capa[i].visible ? "Sí" : "No", pm_capa[i].visible ? W98_NEGRO : ROJO);
                 g_texto(d, 484, y + 4, pm_capa[i].bloq ? "Sí" : "No", W98_NEGRO);
+                g_texto(d, 538, y + 4, nom_grosores[pm_capa[i].lw < PM_LW_N ? pm_capa[i].lw : 0], W98_NEGRO);
+                g_texto(d, 606, y + 4, pm_capa[i].congel ? "Sí" : "No", pm_capa[i].congel ? ROJO : W98_NEGRO);
             }
             g_texto(d, 14, 330, "Clic en color, tipo, visible o bloq. para cambiarlos; doble clic en el nombre para renombrar", 0x606060);
             boton98(d, &b_nueva); boton98(d, &b_borrar); boton98(d, &b_actual); boton98(d, &b_cerrar);
@@ -1212,14 +1404,19 @@ static void dialogo_capas(void)
         }
         if (boton98_tratar(d, &b_actual, &ev)) { if (pm_capa[sel].visible) pm_capa_act = sel; else mensagem("Capas", "La capa está apagada."); redib = true; continue; }
         if (ev.tipo == EV_RODA) { scroll += (int)ev.cliques > 0 ? 1 : -1; if (scroll < 0) scroll = 0; if (scroll > pm_ncapa - FILAS) scroll = pm_ncapa > FILAS ? pm_ncapa - FILAS : 0; redib = true; continue; }
-        if (ev.tipo == EV_CLIQUE && (ev.botoes & 1) && ev.x >= 10 && ev.x < 530 && ev.y >= 32 && ev.y < 32 + FILAS * 24) {
+        if (ev.tipo == EV_CLIQUE && (ev.botoes & 1) && ev.x >= 10 && ev.x < 640 && ev.y >= 32 && ev.y < 32 + FILAS * 24) {
             int i = scroll + (ev.y - 32) / 24;
             if (i >= pm_ncapa) continue;
             sel = i;
             if (ev.x >= 200 && ev.x < 246) { int a = pm_color_aci(pm_capa[i].color); a = a >= 7 ? 1 : a + 1; pm_capa[i].color = pm_aci_color(a); }
             else if (ev.x >= 262 && ev.x < 400) pm_capa[i].ltipo = (uint8_t)((pm_capa[i].ltipo + 1) % LT_N);
             else if (ev.x >= 410 && ev.x < 470) { if (i == pm_capa_act && pm_capa[i].visible) mensagem("Capas", "No se puede apagar la capa actual."); else pm_capa[i].visible = !pm_capa[i].visible; }
-            else if (ev.x >= 474) pm_capa[i].bloq = !pm_capa[i].bloq;
+            else if (ev.x >= 474 && ev.x < 530) pm_capa[i].bloq = !pm_capa[i].bloq;
+            else if (ev.x >= 530 && ev.x < 596) pm_capa[i].lw = (uint8_t)((pm_capa[i].lw + 1) % PM_LW_N);
+            else if (ev.x >= 596) {
+                if (i == pm_capa_act && !pm_capa[i].congel) mensagem("Capas", "No se puede congelar la capa actual.");
+                else { pm_capa[i].congel = !pm_capa[i].congel; pm_capa[i].visible = !pm_capa[i].congel; }
+            }
             else if (ev.cliques >= 2) {
                 char n[32];
                 copia_texto(n, pm_capa[i].nome, sizeof n);
@@ -1231,6 +1428,197 @@ static void dialogo_capas(void)
 #undef FILAS
     jan_fechar(d);
     pm_historial_guardar();
+}
+
+
+/* ============================================================ opciones del programa (D570) */
+
+static const char *const nom_fosc[4] = { "Gris oscuro", "Negro", "Azul marino", "Verde oscuro" };
+static const char *const nom_fcla[4] = { "Blanco hueso", "Blanco", "Gris claro", "Crema" };
+static const char *const nom_plant[3] = { "Ninguna", "A4 apaisado", "A3 apaisado" };
+
+static void menus_reconstruir(void) { menus_construir(); }
+
+static void prefs_guardar(void)
+{
+    char t[2400];
+    int n = 0;
+    n += formatar_texto(t + n, sizeof t - (size_t)n, "# Preferencias de PlanoMini\nfondo=%d\nfosc=%d\nfcla=%d\ncruz=%d\nmira=%d\ngrip=%d\nauto=%d\nplantilla=%d\n", fondo_claro ? 1 : 0, opt_fosc, opt_fclaro, opt_cruz, opt_mira, opt_grip, opt_auto_min, opt_plant);
+    char p[32];
+    pm_fmt(pm_paso_rej, 6, p, sizeof p);
+    n += formatar_texto(t + n, sizeof t - (size_t)n, "paso=%s\nrejilla=%d\norto=%d\nforzc=%d\npolar=%d\nrefent=%d\nrefmask=%d\nrastreo=%d\ngrosor=%d\n", p, pm_rejilla, pm_orto, pm_forzc, pm_polar, pm_refent, pm_refmask, pm_rastreo, pm_ver_grosor);
+    for (int k = 0; k < n_rec && n < (int)sizeof t - 220; k++) n += formatar_texto(t + n, sizeof t - (size_t)n, "reciente%d=%s\n", k, recientes[k]);
+    criar_pasta(CONF_DIR);
+    escrever_arquivo(CONF_RUTA, t, n);
+}
+static void prefs_cargar(void)
+{
+    int n;
+    char *b = ler_arquivo(CONF_RUTA, &n);
+    if (!b) return;
+    n_rec = 0;
+    for (char *l = b; *l;) {
+        char *fin = l;
+        while (*fin && *fin != '\n') fin++;
+        char sv = *fin;
+        *fin = 0;
+        char *eq = acha_char(l, '=');
+        if (eq && l[0] != '#') {
+            *eq = 0;
+            const char *v = eq + 1;
+            int iv = (int)pm_atof(v, NULL);
+#define K(nm) (compara_texto(l, nm) == 0)
+            if (K("fondo")) fondo_claro = iv != 0;
+            else if (K("fosc")) opt_fosc = iv & 3;
+            else if (K("fcla")) opt_fclaro = iv & 3;
+            else if (K("cruz")) { if (iv >= 2 && iv <= 100) opt_cruz = iv; }
+            else if (K("mira")) { if (iv >= 3 && iv <= 20) opt_mira = iv; }
+            else if (K("grip")) { if (iv >= 3 && iv <= 12) opt_grip = iv; }
+            else if (K("auto")) { if (iv >= 0 && iv <= 120) opt_auto_min = iv; }
+            else if (K("plantilla")) opt_plant = iv >= 0 && iv <= 2 ? iv : 0;
+            else if (K("paso")) { double pv = pm_atof(v, NULL); if (pv > 0) pm_paso_rej = pv; }
+            else if (K("rejilla")) pm_rejilla = iv != 0;
+            else if (K("orto")) pm_orto = iv != 0;
+            else if (K("forzc")) pm_forzc = iv != 0;
+            else if (K("polar")) pm_polar = iv != 0;
+            else if (K("refent")) pm_refent = iv != 0;
+            else if (K("refmask")) { if (iv > 0) pm_refmask = iv; }
+            else if (K("rastreo")) pm_rastreo = iv != 0;
+            else if (K("grosor")) pm_ver_grosor = iv != 0;
+            else if (l[0] == 'r' && l[1] == 'e' && l[2] == 'c' && n_rec < 6 && v[0]) copia_texto(recientes[n_rec++], v, sizeof recientes[0]);
+#undef K
+        }
+        *fin = sv;
+        l = sv ? fin + 1 : fin;
+    }
+    libera(b);
+}
+static void reciente_anadir(const char *c)
+{
+    if (!c[0]) return;
+    int k = -1;
+    for (int i = 0; i < n_rec; i++) if (compara_texto(recientes[i], c) == 0) k = i;
+    if (k < 0) { if (n_rec < 6) n_rec++; k = n_rec - 1; }
+    for (int i = k; i > 0; i--) copia_texto(recientes[i], recientes[i - 1], sizeof recientes[0]);
+    copia_texto(recientes[0], c, sizeof recientes[0]);
+    menus_reconstruir();
+    prefs_guardar();
+}
+
+static bool dialogo_pm_opciones(void)
+{
+    jan_t *d = jan_abrir("Opciones de PlanoMini", 500, 330);
+    if (!d) return false;
+    jan_estilo(d, JAN_DIALOGO, 0, 0);
+    combo_t c1, c2, c3;
+    combo_iniciar(&c1, 270, 10, 200, nom_fosc, 4, false, 9301);
+    combo_iniciar(&c2, 270, 40, 200, nom_fcla, 4, false, 9302);
+    combo_iniciar(&c3, 270, 190, 200, nom_plant, 3, false, 9303);
+    c1.sel = opt_fosc; combo_definir(&c1, nom_fosc[opt_fosc & 3]);
+    c2.sel = opt_fclaro; combo_definir(&c2, nom_fcla[opt_fclaro & 3]);
+    c3.sel = opt_plant; combo_definir(&c3, nom_plant[opt_plant]);
+    caixa_t cj[5];
+    memset(cj, 0, sizeof cj);
+    int vals[5] = { opt_cruz, opt_mira, opt_grip, opt_auto_min, 0 };
+    char b[32];
+    for (int i = 0; i < 4; i++) { formatar_texto(b, sizeof b, "%d", vals[i]); cj[i].x = 270; cj[i].y = 70 + i * 30; cj[i].l = 90; caixa_definir(&cj[i], b); }
+    pm_fmt(pm_paso_rej, 6, b, sizeof b);
+    cj[4].x = 270; cj[4].y = 220; cj[4].l = 90; caixa_definir(&cj[4], b);
+    cj[0].foco = true;
+    botao_t ok = { 200, 285, 90, 26, "Aceptar", false }, rest = { 300, 285, 90, 26, "Restaurar", false }, cancel = { 400, 285, 90, 26, "Cancelar", false };
+    static const char *const ETQ[5] = { "Tamaño de la cruz (2-100 %)", "Tamaño de la mira (3-20 px)", "Pinzamientos (3-12 px)", "Autoguardado cada (min, 0 = no)", "Paso de rejilla y FORZC" };
+    bool aceptar = false, redib = true;
+    evento_t ev;
+    for (;;) {
+        if (redib) {
+            g_retangulo(d, 0, 0, d->larg, d->alt, W98_FACE);
+            rotulo(d, 14, 14, _("Color del área (fondo oscuro):"), W98_NEGRO); rotulo(d, 14, 44, _("Color del área (fondo claro):"), W98_NEGRO);
+            for (int i = 0; i < 4; i++) { rotulo(d, 14, 74 + i * 30, ETQ[i], W98_NEGRO); caixa_desenhar(d, &cj[i]); }
+            rotulo(d, 14, 194, _("Plantilla al iniciar:"), W98_NEGRO);
+            rotulo(d, 14, 224, ETQ[4], W98_NEGRO); caixa_desenhar(d, &cj[4]);
+            rotulo(d, 14, 254, _("Las preferencias se guardan en /home/.config/planomini"), 0x606060);
+            boton98(d, &ok); boton98(d, &rest); boton98(d, &cancel);
+            combo_desenhar(d, &c1); combo_desenhar(d, &c2); combo_desenhar(d, &c3);
+            jan_mostrar(d);
+            redib = false;
+        }
+        if (proximo_evento(d->id, &ev, true) != 1) continue;
+        if (ev.tipo == EV_FECHAR) break;
+        if (ev.tipo == EV_TECLA && ev.tecla == TECLA_ESC) break;
+        if (ev.tipo == EV_MENU) { combo_tratar(d, &c1, &ev); combo_tratar(d, &c2, &ev); combo_tratar(d, &c3, &ev); redib = true; continue; }
+        if (boton98_tratar(d, &ok, &ev)) { aceptar = true; break; }
+        if (boton98_tratar(d, &cancel, &ev)) break;
+        if (boton98_tratar(d, &rest, &ev)) {
+            c1.sel = 0; c2.sel = 0; c3.sel = 0;
+            combo_definir(&c1, nom_fosc[0]); combo_definir(&c2, nom_fcla[0]); combo_definir(&c3, nom_plant[0]);
+            caixa_definir(&cj[0], "100"); caixa_definir(&cj[1], "9"); caixa_definir(&cj[2], "7"); caixa_definir(&cj[3], "10"); caixa_definir(&cj[4], "1");
+            redib = true;
+            continue;
+        }
+        if (ev.tipo == EV_CLIQUE) { combo_tratar(d, &c1, &ev); combo_tratar(d, &c2, &ev); combo_tratar(d, &c3, &ev); redib = true; }
+        if (ev.tipo == EV_TECLA && ev.tecla == '\n') { aceptar = true; break; }
+        if (ev.tipo == EV_TECLA && ev.tecla == '\t') {
+            int k = 0;
+            for (int i = 0; i < 5; i++) if (cj[i].foco) k = i;
+            cj[k].foco = false; cj[(k + 1) % 5].foco = true;
+            redib = true;
+            continue;
+        }
+        for (int i = 0; i < 5; i++) caixa_tratar(d, &cj[i], &ev);
+        if (ev.tipo == EV_CLIQUE || ev.tipo == EV_TECLA) redib = true;
+    }
+    jan_fechar(d);
+    if (!aceptar) return false;
+    int nv[4];
+    for (int i = 0; i < 4; i++) nv[i] = (int)pm_atof(cj[i].texto, NULL);
+    opt_fosc = c1.sel; opt_fclaro = c2.sel; opt_plant = c3.sel;
+    opt_cruz = nv[0] < 2 ? 2 : nv[0] > 100 ? 100 : nv[0];
+    opt_mira = nv[1] < 3 ? 3 : nv[1] > 20 ? 20 : nv[1];
+    opt_grip = nv[2] < 3 ? 3 : nv[2] > 12 ? 12 : nv[2];
+    opt_auto_min = nv[3] < 0 ? 0 : nv[3] > 120 ? 120 : nv[3];
+    double ps = pm_atof(cj[4].texto, NULL);
+    if (ps > 0) pm_paso_rej = ps;
+    prefs_guardar();
+    cache_sucia = true;
+    registrar("planomini: opciones guardadas\n");
+    return true;
+}
+
+/* OPCIONES [AUTO min | AUTOSEG s | CRUZ n | MIRA n | PINZ n | PLANTILLA 0-2]: las mismas opciones por la línea de órdenes (y para las pruebas). */
+static void opciones_orden(const char *arg)
+{
+    char k[20];
+    const char *p = arg;
+    while (*p == ' ') p++;
+    int n = 0;
+    while (*p && *p != ' ' && n < 19) k[n++] = *p++;
+    k[n] = 0;
+    if (!k[0]) { dialogo_pm_opciones(); return; }
+    int v = (int)pm_atof(p, NULL);
+    if (compara_texto(k, "AUTO") == 0 || compara_texto(k, "auto") == 0) opt_auto_min = v < 0 ? 0 : v > 120 ? 120 : v;
+    else if (compara_texto(k, "AUTOSEG") == 0 || compara_texto(k, "autoseg") == 0) opt_auto_seg = (unsigned)(v < 0 ? 0 : v);
+    else if (compara_texto(k, "CRUZ") == 0 || compara_texto(k, "cruz") == 0) opt_cruz = v < 2 ? 2 : v > 100 ? 100 : v;
+    else if (compara_texto(k, "MIRA") == 0 || compara_texto(k, "mira") == 0) opt_mira = v < 3 ? 3 : v > 20 ? 20 : v;
+    else if (compara_texto(k, "PINZ") == 0 || compara_texto(k, "pinz") == 0) opt_grip = v < 3 ? 3 : v > 12 ? 12 : v;
+    else if (compara_texto(k, "PLANTILLA") == 0 || compara_texto(k, "plantilla") == 0) opt_plant = v < 0 ? 0 : v > 2 ? 2 : v;
+    else { copia_texto(pm_msg, "OPCIONES [AUTO min | CRUZ n | MIRA n | PINZ n | PLANTILLA 0-2]", sizeof pm_msg); pm_msg_err = true; return; }
+    prefs_guardar();
+    cache_sucia = true;
+    copia_texto(pm_msg, "Opción cambiada", sizeof pm_msg); pm_msg_err = false;
+}
+
+static unsigned auto_ult;
+static void autoguardar(void)
+{
+    unsigned lim = opt_auto_seg ? opt_auto_seg * 1000u : (unsigned)opt_auto_min * 60000u;
+    if (!lim || !pm_modificado) { auto_ult = 0; return; }
+    unsigned t = tempo_ms();
+    if (!auto_ult) { auto_ult = t; return; }
+    if (t - auto_ult < lim) return;
+    auto_ult = t;
+    criar_pasta(CONF_DIR);
+    if (gravar_pmini(AUTO_RUTA)) registrar("planomini: autoguardado %s\n", AUTO_RUTA);
+    else registrar("planomini: autoguardado fallido %s\n", AUTO_RUTA);
 }
 
 static const int ESCALAS[12] = { 0, 1, 2, 5, 10, 20, 25, 50, 75, 100, 200, 500 };
@@ -1257,9 +1645,9 @@ static bool dialogo_pdf(int *papel, int *escala, char *tit, int max)
     for (;;) {
         if (redib) {
             g_retangulo(d, 0, 0, d->larg, d->alt, W98_FACE);
-            rotulo(d, 14, 16, "Papel:", W98_NEGRO); rotulo(d, 14, 48, "Escala:", W98_NEGRO); rotulo(d, 14, 86, "Título:", W98_NEGRO);
-            rotulo(d, 14, 118, "El cajetín lleva el título, la escala y la hoja.", 0x606060);
-            rotulo(d, 14, 138, "Las unidades del dibujo son milímetros.", 0x606060);
+            rotulo(d, 14, 16, _("Papel:"), W98_NEGRO); rotulo(d, 14, 48, _("Escala:"), W98_NEGRO); rotulo(d, 14, 86, _("Título:"), W98_NEGRO);
+            rotulo(d, 14, 118, _("El cajetín lleva el título, la escala y la hoja."), 0x606060);
+            rotulo(d, 14, 138, _("Las unidades del dibujo son milímetros."), 0x606060);
             caixa_desenhar(d, &ct);
             boton98(d, &ok); boton98(d, &cancel);
             combo_desenhar(d, &cp); combo_desenhar(d, &ce);
@@ -1294,6 +1682,11 @@ static void ayuda_ordenes(void)
              "  SIMETRIA(MI) EQUIDIST(O) RECORTA(TR) ALARGA(EX)\n"
              "  EMPALME(F) CHAFLAN(CHA) BORRAR(E) EXPLOTA(X) MATRIZ(AR)\n"
              "  IGUALAPROP(MA)\n"
+             "Nuevas: ELIPSE SPLINE TEXTOM DIRECTRIZ NUBEREV ARANDELA XLINEA\n"
+             "  RAYO BLOQUE INSERTA COTACONT COTABASE COTACOORD ESTIRA PARTE\n"
+             "  UNIR LONGITUD ALINEAR DIVIDE GRADUA INVERTIR ORDENAR AREA ID\n"
+             "  MEDIRGEOM VISTA GROSOR LTESCALA UNIDADES SELECRAPIDA AISLAR\n"
+             "  OPCIONES PLANTILLA   (AYUDA orden explica cada una)\n"
              "Vista: ZOOM(Z) PAN REGEN   Ayudas: REJILLA ORTO FORZC\n"
              "  POLAR REFENT   Capas: CAPA COLOR TLINEA\n"
              "Archivo: GUARDAR ABRIR NUEVO EXPORTAR IMPORTAR SALIR\n"
@@ -1336,6 +1729,7 @@ static bool guardar_como(void)
     if (!gravar_pmini(c)) { mensagem("PlanoMini", "No se ha podido guardar el archivo."); return false; }
     copia_texto(caminho, c, sizeof caminho);
     pm_modificado = false;
+    reciente_anadir(caminho);
     registrar("planomini: guardado %s\n", caminho);
     return true;
 }
@@ -1355,6 +1749,8 @@ static void abrir_ruta(const char *c)
 }
 
 static void acao(int a);
+static void opciones_orden(const char *arg);
+static void reciente_anadir(const char *c);
 
 /* Peticiones que salen de la línea de órdenes (GUARDAR, ABRIR, EXPORTAR...). */
 static void procesar_acciones(void)
@@ -1379,6 +1775,8 @@ static void procesar_acciones(void)
         case PMA_DXF: if (arg[0]) { if (!gravar_dxf(arg)) mensagem("PlanoMini", "No se ha podido guardar el DXF."); } else acao(A_GUARDAR_DXF); break;
         case PMA_IMPDXF: if (arg[0]) { if (pode_descartar()) abrir_ruta(arg); } else acao(A_ABRIR_DXF); break;
         case PMA_REDIBUJAR: cache_sucia = true; break;
+        case PMA_OPCIONES: opciones_orden(arg); break;
+        case PMA_PLANTILLA: if (pode_descartar()) { pm_plantilla(arg[0] == 'A' || arg[0] == 'a' ? (arg[1] == '3') : 0); caminho[0] = 0; pm_historial_reiniciar(); } break;
         default: break;
         }
     }
@@ -1398,7 +1796,28 @@ static void acao(int a)
         registrar("planomini: orden %s\n", CMDS[a - A_CMD]);
         goto fin;
     }
+    if (a >= A_CMD2 && a < A_CMD2 + N_CMDS2) {
+        pm_iniciar_orden(CMDS2[a - A_CMD2]);
+        procesar_acciones();
+        registrar("planomini: orden %s\n", CMDS2[a - A_CMD2]);
+        goto fin;
+    }
+    if (a >= A_RECIENTE && a < A_RECIENTE + 6) { if (a - A_RECIENTE < n_rec && pode_descartar()) { char c[200]; copia_texto(c, recientes[a - A_RECIENTE], sizeof c); abrir_ruta(c); } goto fin; }
     switch (a) {
+    case A_RASTREO: orden("RASTREO"); break;
+    case A_GROSOR: orden("GROSOR"); break;
+    case A_OPCIONES: pm_cancelar(); dialogo_pm_opciones(); break;
+    case A_PLANT_A4: case A_PLANT_A3:
+        if (pode_descartar()) { pm_cancelar(); pm_plantilla(a == A_PLANT_A3); caminho[0] = 0; pm_historial_reiniciar(); registrar("planomini: plantilla %s\n", a == A_PLANT_A3 ? "A3" : "A4"); }
+        break;
+    case A_VISTA_G: case A_VISTA_R: {
+        char n[32], o[60];
+        n[0] = 0;
+        if (pedir_texto(a == A_VISTA_G ? "Guardar vista" : "Restaurar vista", "Nombre de la vista:", n, sizeof n) && n[0]) { formatar_texto(o, sizeof o, "VISTA %s %s", a == A_VISTA_G ? "GUARDAR" : "RESTAURAR", n); orden(o); }
+        break;
+    }
+    case A_UNIDADES: pm_cancelar(); pm_iniciar_orden("UNIDADES"); break;
+    case A_ZOOM_OBJ: pm_cancelar(); pm_iniciar_orden("ZOOM"); pm_orden("Objeto"); break;
     case A_NUEVO: if (pode_descartar()) nuevo(); break;
     case A_ABRIR: {
         if (!pode_descartar()) break;
@@ -1462,10 +1881,10 @@ static void acao(int a)
     case A_FONDO_OSC: fondo_claro = false; break;
     case A_FONDO_CLARO: fondo_claro = true; break;
     case A_CAPAS: pm_cancelar(); dialogo_capas(); break;
-    case A_EJ1: case A_EJ2: case A_EJ3: {
+    case A_EJ1: case A_EJ2: case A_EJ3: case A_EJ4: case A_EJ5: {
         if (!pode_descartar()) break;
         char c[120];
-        formatar_texto(c, sizeof c, "/ejemplos/planomini/%s", EJEMPLOS[a - A_EJ1]);
+        formatar_texto(c, sizeof c, "/ejemplos/planomini/%s", EJEMPLOS[a >= A_EJ4 ? 3 + (a - A_EJ4) : a - A_EJ1]);
         abrir_ruta(c);
         break;
     }
@@ -1545,11 +1964,14 @@ static void clic_vista(const evento_t *e)
     if (pm_sel_contar() && hay_grip_en(sx, sy, &g_e, &g_i)) {
         arrastre = D_GRIP; grip_ent = g_e; grip_idx = g_i;
         pm_ent_clonar(&grip_orig, &pm_ent[g_e]);
+        pm_asoc_toma();
+        n_gcota = 0;
+        for (int q = 0; q < pm_n && n_gcota < 64; q++) if (pm_ent[q].tipo == E_COTA) { gcota_i[n_gcota] = q; pm_ent_clonar(&gcota[n_gcota], &pm_ent[q]); n_gcota++; }
         arr_movio = false;
         pm_quitar = false;
         return;
     }
-    int i = pm_entidad_en(rx, ry, 6.0 / pm_ve, -1);
+    int i = pm_entidad_en(rx, ry, (opt_mira * 0.67) / pm_ve, -1);
     if (i >= 0) {
         if (e->cliques >= 2) {
             pm_sel_todo(false); pm_ent[i].sel = 1;
@@ -1577,6 +1999,7 @@ static void soltar_vista(const evento_t *e)
         return;
     }
     if (modo == D_GRIP) {
+        grip_cotas_liberar();
         pm_ent_liberar(&grip_orig);
         pm_historial_guardar();
         registrar("planomini: grip ent %d\n", grip_ent);
@@ -1624,7 +2047,9 @@ static void mover_vista(const evento_t *e)
         arr_movio = true;
         pm_ent_liberar(&pm_ent[grip_ent]);
         pm_ent_clonar(&pm_ent[grip_ent], &grip_orig);
+        for (int q = 0; q < n_gcota; q++) if (gcota_i[q] < pm_n && pm_ent[gcota_i[q]].tipo == E_COTA) { pm_ent_liberar(&pm_ent[gcota_i[q]]); pm_ent_clonar(&pm_ent[gcota_i[q]], &gcota[q]); }
         pm_grip_mover(grip_ent, grip_idx, cur_wx, cur_wy);
+        pm_asoc_aplicar_sigue();
         cache_sucia = true;
     }
 }
@@ -1677,7 +2102,7 @@ static void tecla(const evento_t *e)
         }
     }
     if (t == TECLA_ESC) {
-        if (arrastre == D_GRIP && grip_ent >= 0) { pm_ent_liberar(&pm_ent[grip_ent]); pm_ent_clonar(&pm_ent[grip_ent], &grip_orig); pm_ent_liberar(&grip_orig); grip_ent = -1; }
+        if (arrastre == D_GRIP && grip_ent >= 0) { pm_ent_liberar(&pm_ent[grip_ent]); pm_ent_clonar(&pm_ent[grip_ent], &grip_orig); for (int q = 0; q < n_gcota; q++) if (gcota_i[q] < pm_n && pm_ent[gcota_i[q]].tipo == E_COTA) { pm_ent_liberar(&pm_ent[gcota_i[q]]); pm_ent_clonar(&pm_ent[gcota_i[q]], &gcota[q]); } grip_cotas_liberar(); pm_ent_liberar(&grip_orig); grip_ent = -1; }
         arrastre = D_NADA;
         caixa_definir(&entrada, ""); entrada.cursor = 0; tab_idx = -1;
         pm_cancelar();
@@ -1763,6 +2188,7 @@ static int modo_sin_ventana(int argc, char **argv)
             else if (a == PMA_PDF && arg[0]) { if (exportar_pdf_args(arg) != 0) escrever_texto(SAIDA, "planomini: no se pudo exportar el PDF\n"); }
             else if (a == PMA_PNG && arg[0]) { if (exportar_png(arg) != 0) escrever_texto(SAIDA, "planomini: no se pudo exportar el PNG\n"); }
             else if ((a == PMA_ABRIR || a == PMA_IMPDXF) && arg[0]) abrir_dibujo(arg);
+            else if (a == PMA_PLANTILLA) pm_plantilla((arg[0] == 'A' || arg[0] == 'a') && arg[1] == '3' ? 1 : 0);
         }
     }
     if (pm_activa()) pm_cancelar();
@@ -1791,7 +2217,9 @@ int principal(int argc, char **argv)
     pm_limpiar();
     vista_inicial();
     itens_iniciar();
-    for (int i = 0; i < 8; i++) { menu.nomes[i] = menu_nomes[i]; menu.itens[i] = menu_textos[i]; }
+    prefs_cargar();
+    menus_construir();
+    for (int i = 0; i < 8; i++) { menu.nomes[i] = _(menu_nomes[i]); menu.itens[i] = menu_buf[i]; }
     menu.n = 8;
     memset(&entrada, 0, sizeof entrada);
     entrada.foco = true;
@@ -1799,12 +2227,19 @@ int principal(int argc, char **argv)
     layout();
     if (argc >= 2) {
         if (!abrir_dibujo(argv[1])) { error_dlg("PlanoMini", "No se ha podido abrir el archivo."); pm_historial_reiniciar(); }
-    } else pm_historial_reiniciar();
+    } else {
+        if (opt_plant) pm_plantilla(opt_plant - 1);
+        pm_historial_reiniciar();
+        int an;
+        char *ab = ler_arquivo(AUTO_RUTA, &an);
+        if (ab) { libera(ab); copia_texto(pm_msg, "Hay un autoguardado: ABRIR /home/.config/planomini-auto.pmini", sizeof pm_msg); }
+    }
     cache_sucia = true;
     redibujar_todo();
     registrar("planomini: pronto\n");
     for (int i = 0; i < n1; i++) if (itens1[i].id > 0) registrar("planomini: boton %d %d 1\n", itens1[i].id, barra_ferr_x(&barra1, i));
     for (int i = 0; i < n2; i++) if (itens2[i].id > 0) registrar("planomini: boton %d %d 2\n", itens2[i].id, barra_ferr_x(&barra2, i));
+    for (int i = 0; i < n3; i++) if (itens3[i].id > 0) registrar("planomini: boton %d %d 3\n", itens3[i].id, barra_ferr_x(&barra3, i));
     registrar("planomini: vista area=%d,%d,%d,%d status=%d\n", vx, vy, pm_vw, pm_vh, j->alt - ESTADO_A);
     registrar("planomini: vista cx=%d cy=%d e100=%d\n", (int)(pm_vcx * 100), (int)(pm_vcy * 100), (int)(pm_ve * 100));
     registrar_estado(true);
@@ -1813,6 +2248,7 @@ int principal(int argc, char **argv)
     while (!sair_pedido) {
         if (tem_adiado) { e = adiado; tem_adiado = false; }
         else if (proximo_evento(j->id, &e, true) != 1) continue;
+        autoguardar();
         if (e.tipo == EV_FECHAR) { if (pode_descartar()) break; continue; }
         if (jan_redimensionar(j, &e)) { layout(); redibujar_todo(); continue; }
         if (e.tipo == EV_MENU) {
@@ -1830,6 +2266,11 @@ int principal(int argc, char **argv)
                 if (!pm_activa() && pm_sel_contar()) { for (int i = 0; i < pm_n; i++) if (pm_ent[i].sel) pm_ent[i].color = col; pm_historial_guardar(); } else pm_color_act = col;
                 cache_sucia = true; redibujar_todo(); continue;
             }
+            r = combo_tratar(j, &c_lw, &e);
+            if (r == COMBO_SELECIONOU) {
+                if (!pm_activa() && pm_sel_contar()) { for (int i = 0; i < pm_n; i++) if (pm_ent[i].sel) pm_ent[i].lw = (uint8_t)c_lw.sel; pm_historial_guardar(); } else pm_lw_act = (uint8_t)c_lw.sel;
+                cache_sucia = true; redibujar_todo(); continue;
+            }
             r = combo_tratar(j, &c_lt, &e);
             if (r == COMBO_SELECIONOU) {
                 int lt = c_lt.sel == 0 ? LT_CAPA : c_lt.sel - 1;
@@ -1840,9 +2281,11 @@ int principal(int argc, char **argv)
         }
         if (e.tipo == EV_CLIQUE && (e.botoes & 1) && e.y < MENU_A) { barra_menu_tratar(j, &menu, &e); continue; }
         if (e.tipo == EV_CLIQUE && e.y >= MENU_A && e.y < MENU_A + FERR_A) { combo_tratar(j, &c_capa, &e); combo_tratar(j, &c_color, &e); combo_tratar(j, &c_lt, &e); }
+        if (e.tipo == EV_CLIQUE && e.y >= MENU_A + 2 * FERR_A && e.y < TOP) combo_tratar(j, &c_lw, &e);
         {
             int id = barra_ferr_tratar(j, &barra1, &e);
             if (id <= 0) id = barra_ferr_tratar(j, &barra2, &e);
+            if (id <= 0) id = barra_ferr_tratar(j, &barra3, &e);
             if (id > 0) { acao(id); continue; }
             if (e.tipo == EV_CLIQUE && e.y >= MENU_A && e.y < TOP) continue;
         }
@@ -1883,9 +2326,9 @@ int principal(int argc, char **argv)
         if (e.tipo == EV_CLIQUE) {
             if (e.y >= j->alt - ESTADO_A) {                       /* botones de la barra de estado */
                 if (e.botoes & 1) {
-                    for (int i = 0; i < 5; i++) {
+                    for (int i = 0; i < 7; i++) {
                         int x = ST_X0 + i * (ST_L + 2);
-                        if (e.x >= x && e.x < x + ST_L) { static const int ids[5] = { A_REJ, A_ORTO, A_FORZC, A_POLAR, A_REF }; acao(ids[i]); }
+                        if (e.x >= x && e.x < x + ST_L) { static const int ids[7] = { A_REJ, A_ORTO, A_FORZC, A_POLAR, A_REF, A_RASTREO, A_GROSOR }; acao(ids[i]); }
                     }
                 }
                 continue;

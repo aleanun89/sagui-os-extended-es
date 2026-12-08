@@ -55,7 +55,13 @@ def mkdirs(ruta):
     for p in partes:
         cur += "/" + p
         if not os.path.isdir(cur):
-            os.mkdir(cur)
+            try:
+                os.mkdir(cur)
+            except OSError:
+                # #41 (D581): si la carpeta ya existe (isdir no la reconoció, o se creó entre medias) no es un fallo;
+                # cualquier otro error (permisos, disco lleno) sí
+                if not os.path.isdir(cur):
+                    raise
 
 
 def traza(e):

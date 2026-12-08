@@ -59,8 +59,20 @@ int pm_grips(const pm_ent_t *e, double (*o)[2], int max)
     }
     case E_POLI: for (int i = 0; i < e->nv; i++) G(e->v[i].x, e->v[i].y); break;
     case E_TEXTO: G(e->p[0], e->p[1]); break;
+    case E_ELIPSE: {
+        double ux = -e->p[3] * e->r, uy = e->p[2] * e->r, sw = pm_el_barrido(e);
+        G(e->p[0], e->p[1]); G(e->p[0] + e->p[2], e->p[1] + e->p[3]); G(e->p[0] - e->p[2], e->p[1] - e->p[3]);
+        G(e->p[0] + ux, e->p[1] + uy); G(e->p[0] - ux, e->p[1] - uy);
+        if (sw < 2 * PM_PI - 1e-9) { double x, y; pm_el_punto(e, e->a0, &x, &y); G(x, y); pm_el_punto(e, e->a0 + sw, &x, &y); G(x, y); }
+        break;
+    }
+    case E_SPLINE: case E_DIRECTRIZ: for (int i = 0; i < e->nv; i++) G(e->v[i].x, e->v[i].y); break;
+    case E_INSERT: G(e->p[0], e->p[1]); break;
+    case E_XLINEA: G(e->p[0], e->p[1]); G(e->p[0] + e->p[2] * 30.0 / pm_ve, e->p[1] + e->p[3] * 30.0 / pm_ve); break;
+    case E_ARANDELA: G(e->p[0], e->p[1]); G(e->p[0] + e->r, e->p[1]); if (e->a0 > PM_EPS) G(e->p[0] + e->a0, e->p[1]); break;
     case E_COTA:
-        if (e->sub == C_RADIO || e->sub == C_DIAM) G(e->p[0] + e->r * gm_cos(e->a0), e->p[1] + e->r * gm_sin(e->a0));
+        if (e->sub == C_COORD) { G(e->p[0], e->p[1]); G(e->p[2], e->p[3]); }
+        else if (e->sub == C_RADIO || e->sub == C_DIAM) G(e->p[0] + e->r * gm_cos(e->a0), e->p[1] + e->r * gm_sin(e->a0));
         else if (e->sub == C_ANGULAR) { G(e->p[6], e->p[7]); G(e->p[2], e->p[3]); G(e->p[4], e->p[5]); }
         else { G(e->p[0], e->p[1]); G(e->p[2], e->p[3]); G(e->p[4], e->p[5]); }
         break;
@@ -93,9 +105,36 @@ void pm_grip_mover(int idx, int g, double x, double y)
         else if (g == 2) { double r = gm_hypot(x - e->p[0], y - e->p[1]); if (r > PM_EPS) e->r = r; }
         else { pm_mat_traslacion(m, x - e->p[0], y - e->p[1]); pm_ent_transformar(e, m); }
         break;
-    case E_POLI: e->v[g].x = x; e->v[g].y = y; break;
+    case E_POLI: case E_SPLINE: case E_DIRECTRIZ: e->v[g].x = x; e->v[g].y = y; break;
+    case E_INSERT: e->p[0] = x; e->p[1] = y; break;
+    case E_XLINEA:
+        if (g == 0) { e->p[0] = x; e->p[1] = y; }
+        else { double l = gm_hypot(x - e->p[0], y - e->p[1]); if (l > PM_EPS) { e->p[2] = (x - e->p[0]) / l; e->p[3] = (y - e->p[1]) / l; } }
+        break;
+    case E_ARANDELA:
+        if (g == 0) { pm_mat_traslacion(m, x - e->p[0], y - e->p[1]); pm_ent_transformar(e, m); }
+        else if (g == 1) { double r = gm_hypot(x - e->p[0], y - e->p[1]); if (r > PM_EPS) e->r = r; if (e->a0 > e->r) e->a0 = e->r; }
+        else { double r = gm_hypot(x - e->p[0], y - e->p[1]); e->a0 = r < e->r ? r : e->r; }
+        break;
+    case E_ELIPSE: {
+        double cx = e->p[0], cy = e->p[1], M = gm_hypot(e->p[2], e->p[3]);
+        if (g == 0) { pm_mat_traslacion(m, x - cx, y - cy); pm_ent_transformar(e, m); }
+        else if (g == 1 || g == 2) {
+            double vx = g == 1 ? x - cx : cx - x, vy = g == 1 ? y - cy : cy - y, nm = gm_hypot(vx, vy);
+            if (nm > PM_EPS) { double menor = e->r * M; e->p[2] = vx; e->p[3] = vy; e->r = menor / nm; if (e->r > 1) e->r = 1; }
+        } else if (g == 3 || g == 4) {
+            double nx = -e->p[3] / M, ny = e->p[2] / M, d = gm_abs((x - cx) * nx + (y - cy) * ny);
+            if (d > PM_EPS && M > PM_EPS) { e->r = d / M; if (e->r > 1) e->r = 1; }
+        } else if (g == 5 || g == 6) {
+            double t = pm_angnorm(pm_el_param(e, x, y)), sw = pm_el_barrido(e), a0 = e->a0, fin = a0 + sw;
+            if (g == 5) { e->a0 = t; e->a1 = pm_angnorm(fin - t) < 1e-12 ? t + 2 * PM_PI : t + pm_angnorm(fin - t); }
+            else { double nsw = pm_angnorm(t - a0); e->a1 = a0 + (nsw < 1e-12 ? 2 * PM_PI : nsw); }
+        }
+        break;
+    }
     case E_COTA:
-        if (e->sub == C_RADIO || e->sub == C_DIAM) e->a0 = pm_ang(x - e->p[0], y - e->p[1]);
+        if (e->sub == C_COORD) { e->p[2 * g] = x; e->p[2 * g + 1] = y; }
+        else if (e->sub == C_RADIO || e->sub == C_DIAM) e->a0 = pm_ang(x - e->p[0], y - e->p[1]);
         else if (e->sub == C_ANGULAR) { int k = g == 0 ? 6 : g == 1 ? 2 : 4; e->p[k] = x; e->p[k + 1] = y; }
         else { e->p[2 * g] = x; e->p[2 * g + 1] = y; }
         break;
@@ -105,7 +144,7 @@ void pm_grip_mover(int idx, int g, double x, double y)
 /* ============================================================ propiedades editables */
 
 static void et(char (*q)[20], int i, const char *t) { copia_texto(q[i], t, 20); }
-int pm_props_campos(const pm_ent_t *e, char (*q)[20], double *v)
+static int campos_geo(const pm_ent_t *e, char (*q)[20], double *v)
 {
     const double R2D = 180.0 / PM_PI;
     switch (e->tipo) {
@@ -123,9 +162,25 @@ int pm_props_campos(const pm_ent_t *e, char (*q)[20], double *v)
     case E_POLI: et(q, 0, "Cerrada (0/1)"); v[0] = e->cerrada; return 1;
     case E_TEXTO: et(q, 0, "X"); et(q, 1, "Y"); et(q, 2, "Altura"); et(q, 3, "Giro"); v[0] = e->p[0]; v[1] = e->p[1]; v[2] = e->alt; v[3] = e->giro * R2D; return 4;
     case E_COTA: et(q, 0, "Altura del texto"); v[0] = e->alt; return 1;
-    case E_SOMBRA: et(q, 0, "Ángulo"); et(q, 1, "Espaciado"); v[0] = e->a0 * R2D; v[1] = e->r; return 2;
+    case E_SOMBRA: et(q, 0, "Ángulo"); et(q, 1, "Espaciado"); et(q, 2, "Patrón (0-11)"); v[0] = e->a0 * R2D; v[1] = e->r; v[2] = e->sub; return 3;
+    case E_ELIPSE:
+        et(q, 0, "Centro X"); et(q, 1, "Centro Y"); et(q, 2, "Semieje mayor"); et(q, 3, "Razón menor/mayor"); et(q, 4, "Ángulo del eje");
+        v[0] = e->p[0]; v[1] = e->p[1]; v[2] = gm_hypot(e->p[2], e->p[3]); v[3] = e->r; v[4] = pm_ang(e->p[2], e->p[3]) * R2D;
+        return 5;
+    case E_SPLINE: et(q, 0, "Cerrada (0/1)"); et(q, 1, "Control (0/1)"); v[0] = e->cerrada; v[1] = e->sub; return 2;
+    case E_INSERT: et(q, 0, "X"); et(q, 1, "Y"); et(q, 2, "Escala"); et(q, 3, "Giro"); v[0] = e->p[0]; v[1] = e->p[1]; v[2] = e->r; v[3] = e->giro * R2D; return 4;
+    case E_XLINEA: et(q, 0, "X base"); et(q, 1, "Y base"); et(q, 2, "Ángulo"); v[0] = e->p[0]; v[1] = e->p[1]; v[2] = pm_ang(e->p[2], e->p[3]) * R2D; return 3;
+    case E_DIRECTRIZ: et(q, 0, "Altura del texto"); v[0] = e->alt; return 1;
+    case E_ARANDELA: et(q, 0, "Centro X"); et(q, 1, "Centro Y"); et(q, 2, "Radio interior"); et(q, 3, "Radio exterior"); v[0] = e->p[0]; v[1] = e->p[1]; v[2] = e->a0; v[3] = e->r; return 4;
     }
     return 0;
+}
+/* Los campos de la geometría y, al final, la escala del tipo de línea (común a todas las entidades). */
+int pm_props_campos(const pm_ent_t *e, char (*q)[20], double *v)
+{
+    int n = campos_geo(e, q, v);
+    if (n < 8) { et(q, n, "Esc. tipo línea"); v[n] = e->lts > 0 ? e->lts : 1; n++; }
+    return n;
 }
 
 void pm_props_aplicar(pm_ent_t *e, const double *v)
@@ -149,8 +204,27 @@ void pm_props_aplicar(pm_ent_t *e, const double *v)
     case E_POLI: e->cerrada = v[0] != 0; break;
     case E_TEXTO: e->p[0] = v[0]; e->p[1] = v[1]; if (v[2] > PM_EPS) e->alt = v[2]; e->giro = v[3] * D2R; break;
     case E_COTA: if (v[0] > PM_EPS) e->alt = v[0]; break;
-    case E_SOMBRA: e->a0 = v[0] * D2R; if (v[1] > PM_EPS) e->r = v[1]; break;
+    case E_SOMBRA: e->a0 = v[0] * D2R; if (v[1] > PM_EPS) e->r = v[1]; if (v[2] >= 0 && v[2] < SH_N) e->sub = (uint8_t)v[2]; break;
+    case E_ELIPSE: {
+        double a = v[4] * D2R, m = v[2] > PM_EPS ? v[2] : gm_hypot(e->p[2], e->p[3]);
+        e->p[0] = v[0]; e->p[1] = v[1]; e->p[2] = m * gm_cos(a); e->p[3] = m * gm_sin(a);
+        if (v[3] > 1e-6 && v[3] <= 1) e->r = v[3];
+        break;
     }
+    case E_SPLINE: e->cerrada = v[0] != 0; e->sub = v[1] != 0; break;
+    case E_INSERT: e->p[0] = v[0]; e->p[1] = v[1]; if (v[2] > PM_EPS) e->r = v[2]; e->giro = v[3] * D2R; break;
+    case E_XLINEA: e->p[0] = v[0]; e->p[1] = v[1]; e->p[2] = gm_cos(v[2] * D2R); e->p[3] = gm_sin(v[2] * D2R); break;
+    case E_DIRECTRIZ: if (v[0] > PM_EPS) e->alt = v[0]; break;
+    case E_ARANDELA: e->p[0] = v[0]; e->p[1] = v[1]; if (v[3] > PM_EPS) e->r = v[3]; e->a0 = v[2] < 0 ? 0 : v[2] > e->r ? e->r : v[2]; break;
+    }
+}
+void pm_props_aplicar_ext(pm_ent_t *e, const double *v)
+{
+    char q[8][20];
+    double t[8];
+    int n = campos_geo(e, q, t);
+    pm_props_aplicar(e, v);
+    if (n < 8) e->lts = v[n] > 0 && gm_abs(v[n] - 1) > 1e-12 ? v[n] : 0;
 }
 
 /* ============================================================ referencia a objetos */
@@ -175,6 +249,10 @@ bool pm_ref_buscar(double x, double y, double ap, int mask, bool tiene_ult, doub
         double b0, b1, b2, b3;
         if (!pm_ent_bbox(e, &b0, &b1, &b2, &b3) || x < b0 - ap || x > b2 + ap || y < b1 - ap || y > b3 + ap) continue;
         if ((mask & REF_FIN) && (e->tipo == E_PUNTO || e->tipo == E_TEXTO)) C1(REF_FIN, e->p[0], e->p[1]);
+        if ((mask & REF_INS) && (e->tipo == E_TEXTO || e->tipo == E_INSERT)) C1(REF_INS, e->p[0], e->p[1]);
+        if ((mask & REF_NODO) && e->tipo == E_PUNTO) C1(REF_NODO, e->p[0], e->p[1]);
+        if ((mask & REF_CENTRO) && (e->tipo == E_ELIPSE || e->tipo == E_ARANDELA)) C1(REF_CENTRO, e->p[0], e->p[1]);
+        if ((mask & REF_FIN) && e->tipo == E_SPLINE) for (int q = 0; q < e->nv; q++) if (e->sub == 0 || q == 0 || q == e->nv - 1) C1(REF_FIN, e->v[q].x, e->v[q].y);
         pm_pz_t pz[PM_VERT_MAX + 2];
         int n = pm_piezas(e, pz, PM_VERT_MAX + 2);
         for (int k = 0; k < n; k++) {
@@ -183,9 +261,13 @@ bool pm_ref_buscar(double x, double y, double ap, int mask, bool tiene_ult, doub
             if (d > ap + 1e-9) continue;        /* solo las piezas bajo el cursor */
             if (np < 150) { pc[np].p = *p; pc[np].ent = i; np++; }
             bool completo = p->arco && p->a1 - p->a0 > 2 * PM_PI - 1e-9;
-            if ((mask & REF_FIN) && !completo) { C1(REF_FIN, p->x0, p->y0); C1(REF_FIN, p->x1, p->y1); }
+            if ((mask & REF_FIN) && !completo && e->tipo != E_SPLINE) {
+                if (!(p->nofin & 1)) C1(REF_FIN, p->x0, p->y0);
+                if (!(p->nofin & 2)) C1(REF_FIN, p->x1, p->y1);
+            }
             if (mask & REF_MEDIO) {
-                if (!p->arco) C1(REF_MEDIO, (p->x0 + p->x1) / 2, (p->y0 + p->y1) / 2);
+                if (p->nofin) { }
+                else if (!p->arco) C1(REF_MEDIO, (p->x0 + p->x1) / 2, (p->y0 + p->y1) / 2);
                 else if (!completo) { double a = (p->a0 + p->a1) / 2; C1(REF_MEDIO, p->cx + p->r * gm_cos(a), p->cy + p->r * gm_sin(a)); }
             }
             if (p->arco && (mask & REF_CUAD)) {
@@ -221,6 +303,31 @@ bool pm_ref_buscar(double x, double y, double ap, int mask, bool tiene_ult, doub
                 }
             }
             if ((mask & REF_CERCA) && d < m3) { m3 = d; x3 = qx; y3 = qy; hay3 = true; }
+        }
+    }
+    if (mask & (REF_EXT | REF_PAR)) {
+        for (int i = 0; i < pm_n; i++) {
+            const pm_ent_t *e = &pm_ent[i];
+            if (!pm_ent_visible(e)) continue;
+            if (e->tipo == E_LINEA) {
+                double dx = e->p[2] - e->p[0], dy = e->p[3] - e->p[1], l = gm_hypot(dx, dy);
+                if (l < PM_EPS) continue;
+                double u0 = dx / l, u1 = dy / l;
+                if (mask & REF_EXT) {
+                    double t = ((x - e->p[0]) * u0 + (y - e->p[1]) * u1), qx = e->p[0] + u0 * t, qy = e->p[1] + u1 * t, d = gm_hypot(x - qx, y - qy);
+                    if ((t < -ap * 2 || t > l + ap * 2) && d < ap) C2(REF_EXT, qx, qy, d);
+                }
+                if ((mask & REF_PAR) && tiene_ult && pm_dist_ent(e, x, y) < ap * 25) {
+                    double t = ((x - ux) * u0 + (y - uy) * u1), qx = ux + u0 * t, qy = uy + u1 * t, d = gm_hypot(x - qx, y - qy);
+                    if (d < ap && gm_hypot(x - ux, y - uy) > ap * 2) C2(REF_PAR, qx, qy, d);
+                }
+            } else if ((mask & REF_EXT) && e->tipo == E_ARCO) {
+                double d0 = gm_hypot(x - e->p[0], y - e->p[1]), d = gm_abs(d0 - e->r);
+                if (d < ap && d0 > 1e-12) {
+                    double a = pm_ang(x - e->p[0], y - e->p[1]);
+                    if (!pm_ang_en(a, e->a0, e->a1 <= e->a0 ? e->a1 + 2 * PM_PI : e->a1)) C2(REF_EXT, e->p[0] + e->r * gm_cos(a), e->p[1] + e->r * gm_sin(a), d);
+                }
+            }
         }
     }
     if (mask & REF_INTER) {
@@ -316,7 +423,16 @@ int pm_explotar(int idx)
             else { pm_ent_nueva(&e, E_ARCO); e.p[0] = pz[i].cx; e.p[1] = pz[i].cy; e.r = pz[i].r; e.a0 = pz[i].a0; e.a1 = pm_angnorm(pz[i].a1); }
             agregar_como(&src, &e);
         }
-    } else if (src.tipo == E_COTA || src.tipo == E_SOMBRA) {
+    } else if (src.tipo == E_ARANDELA) {
+        pm_ent_t e;
+        pm_ent_nueva(&e, E_CIRCULO);
+        e.p[0] = src.p[0]; e.p[1] = src.p[1]; e.r = src.r;
+        agregar_como(&src, &e);
+        if (src.a0 > PM_EPS) { e.p[0] = src.p[0]; e.p[1] = src.p[1]; e.r = src.a0; agregar_como(&src, &e); }
+    } else if (src.tipo == E_INSERT) {
+        pm_ent_liberar(&src);
+        return pm_explotar_inserta(idx);
+    } else if (src.tipo == E_COTA || src.tipo == E_SOMBRA || src.tipo == E_DIRECTRIZ || (src.tipo == E_TEXTO && (src.sub != 0 || src.a0 != 0 || acha_char(src.txt, '|')))) {
         exp_t x = { &src };
         pm_sink_t s = { x_seg, x_tri, NULL, x_txt, &x, 0.01 };
         if (src.tipo == E_SOMBRA && src.sub == 1) x_tri(&x, src.v[0].x, src.v[0].y, src.nv > 1 ? src.v[1].x : 0, src.nv > 1 ? src.v[1].y : 0, src.nv > 2 ? src.v[2].x : 0, src.nv > 2 ? src.v[2].y : 0);
@@ -350,7 +466,7 @@ int pm_recortar(int idx, double px, double py, const int *bordes, int nb)
         if (mejor < 0) return fallo("No hay nada que recortar");
         return pm_recortar(mejor, px, py, NULL, -1);
     }
-    if (e->tipo != E_LINEA && e->tipo != E_ARCO && e->tipo != E_CIRCULO) return fallo("Solo se recortan líneas, arcos, círculos y polilíneas");
+    if (e->tipo != E_LINEA && e->tipo != E_ARCO && e->tipo != E_CIRCULO) return fallo("Solo se recortan líneas, arcos, círculos y polilíneas (elipses y splines: PARTE)");
     static pm_pz_t ed[600];
     int ne = bordes_piezas(idx, bordes, nb, ed, 600);
     pm_pz_t t;
@@ -684,7 +800,7 @@ int pm_contorno_en(double x, double y)
     double am = 1e300;
     for (int i = 0; i < pm_n; i++) {
         const pm_ent_t *e = &pm_ent[i];
-        if (!pm_ent_editable(e) || !((e->tipo == E_POLI && e->cerrada) || e->tipo == E_CIRCULO)) continue;
+        if (!pm_ent_editable(e) || !((e->tipo == E_POLI && e->cerrada) || e->tipo == E_CIRCULO || (e->tipo == E_ELIPSE && pm_el_barrido(e) >= 2 * PM_PI - 1e-9) || (e->tipo == E_SPLINE && e->cerrada))) continue;
         int n = pm_aplanar(e, xs, ys, 800);
         if (e->tipo == E_CIRCULO) { n = 0; for (int k = 0; k < 64; k++) { xs[n] = e->p[0] + e->r * gm_cos(k * PM_PI / 32); ys[n] = e->p[1] + e->r * gm_sin(k * PM_PI / 32); n++; } }
         bool dentro = false;
@@ -710,7 +826,11 @@ int pm_sombra_de(int idx, int sub, double ang, double esp)
         pm_poli_vert(&s, e->p[0] - e->r, e->p[1], 1.0);
     } else if (e->tipo == E_POLI && e->cerrada) {
         for (int i = 0; i < e->nv; i++) pm_poli_vert(&s, e->v[i].x, e->v[i].y, e->v[i].b);
-    } else { pm_ent_liberar(&s); return fallo("El contorno debe ser una polilínea cerrada o un círculo"); }
+    } else if ((e->tipo == E_ELIPSE && pm_el_barrido(e) >= 2 * PM_PI - 1e-9) || (e->tipo == E_SPLINE && e->cerrada)) {
+        double xs[PM_VERT_MAX + 2], ys[PM_VERT_MAX + 2];
+        int n = pm_curva_puntos(e, xs, ys, PM_VERT_MAX + 1);
+        for (int i = 0; i + 1 < n; i++) pm_poli_vert(&s, xs[i], ys[i], 0);
+    } else { pm_ent_liberar(&s); return fallo("El contorno debe ser una polilínea cerrada, un círculo, una elipse o una spline cerrada"); }
     s.cerrada = 1; s.sub = (uint8_t)sub; s.a0 = ang; s.r = esp > 0 ? esp : 1.0;
     return pm_anadir_actual(&s);
 }

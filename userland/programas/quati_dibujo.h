@@ -6,6 +6,7 @@
  * a su resolución). Lo que se ve y lo que se imprime sale del mismo código. Solo enteros. */
 #ifndef QUATI_DIBUJO_H
 #define QUATI_DIBUJO_H
+#include "galeria.h"
 
 extern const unsigned char fonte_sagui[256][16];
 
@@ -23,6 +24,8 @@ typedef struct sink {
     void (*imagen)(void *ctx, int res, int x, int y, int l, int a, int sx, int sy, int sl, int sa);
     void (*rgba)(void *ctx, const imagem_t *img, const uint8_t *alfa, int x, int y, int l, int a);
     bool pdf;                                  /* el sumidero PDF pide el WordArt a más resolución */
+    /* un elemento de la galería (D538) como trazados vectoriales; solo lo tiene el PDF (NULL: se pasa por rgba) */
+    void (*galeria)(void *ctx, const gal_item_t *it, int x, int y, int l, int a, uint32_t rel, uint32_t lin, int grosor);
 } sink_t;
 
 /* ------------------------------------------------------------ imágenes y WordArt en memoria */
@@ -128,16 +131,40 @@ static void dib_texto_cuadro(const sink_t *s, const cuadro_t *c, const dopc_t *o
     int fx = dmm_tw(c->x), fy = dmm_tw(c->y);
     for (int i = 0; i < d->n; i++) {
         const linea_t *l = &d->l[i];
-        if (l->fid != c->id || l->fin <= l->ini) continue;
+        if (l->fid != c->id || (l->fin <= l->ini && !l->lista)) continue;
         int x = fx + l->x, yb = fy + l->y;
-        int ini = l->ini;
-        while (ini < l->fin) {                       /* un tramo por cada cambio de estilo */
+        if (l->lista) {                              /* viñeta o número del párrafo */
+            const estilo_t *e = &D.est[l->mkst];
+            int tam = e->tam * 20, yb0 = fy + l->y, xm = fx + l->mx;
+            uint32_t col = 0xFF000000u | e->color;
+            if (l->lista == LI_DISCO || l->lista == LI_CIRCULO) {
+                int dd = tam * 3 / 10;
+                s->elipse(s->ctx, xm + tam / 20, yb0 - tam * 35 / 100 - dd / 2, dd, dd, l->lista == LI_DISCO ? col : 0, col, tam / 30 + 5, 0);
+            } else if (l->lista == LI_CUADRADO) {
+                int dd = tam * 27 / 100, xy[8];
+                forma_pts(F_RECT, xm + tam / 20, yb0 - tam * 35 / 100 - dd / 2, dd, dd, xy);
+                s->poli(s->ctx, xy, 4, true, col, 0, 0, 0);
+            } else if (l->mk[0]) s->texto(s->ctx, xm, yb0, e->famid, e->est & 3, tam, col, l->mk, (int)tam_texto(l->mk), 0);
+        }
+        int ini = l->ini, ti = l->tab0;
+        while (ini < l->fin) {                       /* un tramo por cada cambio de estilo y por cada tabulador */
             int st = d->s[ini], fin = ini;
-            long ancho = 0;
-            int sp = 0;
-            while (fin < l->fin && d->s[fin] == st) { ancho += ancho_car(st, (unsigned char)d->t[fin]); if (d->t[fin] == ' ') sp++; fin++; }
             const estilo_t *e = &D.est[st];
             int tam = e->tam * 20;
+            if (d->t[ini] == '\t') {                 /* el tabulador: solo avanza, con su guía de relleno */
+                const tabw_t *tb = &d->tw[ti++];
+                if (tb->rell && tb->w > 0) {
+                    int xy[4] = { x + tb->w / 8, yb - tam / 14, x + tb->w - tb->w / 8 - (tb->w > tam ? tam / 8 : 0), yb - tam / 14 };
+                    int gr = tam / 18 + 4;
+                    if (xy[2] > xy[0]) s->poli(s->ctx, xy, 2, false, 0, 0xFF000000u | e->color, tb->rell == REL_PUNTOS ? gr + 4 : gr, tb->rell == REL_PUNTOS ? 2 : tb->rell == REL_GUIONES ? 1 : 0);
+                }
+                x += tb->w;
+                ini++;
+                continue;
+            }
+            long ancho = 0;
+            int sp = 0;
+            while (fin < l->fin && d->s[fin] == st && d->t[fin] != '\t') { ancho += ancho_car(st, (unsigned char)d->t[fin]); if (d->t[fin] == ' ') sp++; fin++; }
             int extra = l->extra;
             int w = (int)((ancho + 500) / 1000) + extra * sp;
             s->texto(s->ctx, x, yb, e->famid, e->est & 3, tam, 0xFF000000u | e->color, d->t + ini, fin - ini, extra);
@@ -152,30 +179,140 @@ static void dib_texto_cuadro(const sink_t *s, const cuadro_t *c, const dopc_t *o
     if (propio) disp_liberar(&tmp);
 }
 
+/* ---- tablas (D537): varias líneas por celda con ajuste, celdas unidas, borde y fondo por celda y alto de fila automático ----
+ * Texto de las celdas: filas separadas por \n, columnas por \t y saltos de línea dentro de la celda con \v. Formato de celdas (c->tabx, separado por «;»):
+ *   u,fila,col,filas,cols   une un rectángulo de celdas (la celda de arriba a la izquierda manda)
+ *   f,fila,col,RRGGBB       fondo de la celda     b,fila,col,grosor_dmm,RRGGBB   borde de la celda */
+#define TB_FM 12
+#define TB_CM 8
+#define TB_LIN 12                                  /* líneas por celda que se dibujan */
+typedef struct {
+    int nf, nc, x[TB_CM + 1], y[TB_FM + 1];        /* límites de columnas y filas (twips, desde el cuadro) */
+    uint8_t nr[TB_FM][TB_CM], ncs[TB_FM][TB_CM];   /* tamaño de la celda unida en su origen; 0 = tapada por otra */
+    uint32_t fill[TB_FM][TB_CM], bcol[TB_FM][TB_CM];
+    int bgr[TB_FM][TB_CM];
+    const char *tx[TB_FM][TB_CM]; int ln[TB_FM][TB_CM];
+    int alto;                                      /* alto que pide el contenido (twips) */
+    bool desborda;                                 /* la tabla es más alta que su cuadro */
+} tgeo_t;
+static int tcel_lineas(int famid, int est, int tam, const char *t, int n, int maxw, int *ini, int *len, int maxl)
+{
+    int k = 0, i = 0;
+    while (i <= n && k < maxl) {
+        int pf = i;
+        while (pf < n && t[pf] != '\v') pf++;
+        int li = i;
+        if (pf == li) { ini[k] = li; len[k] = 0; k++; }
+        while (li < pf && k < maxl) {
+            long w = 0;
+            int j = li, sp = -1;
+            for (; j < pf; j++) {
+                int cw = pdfw_largura_char(famid, est, (unsigned char)t[j]) * tam / 1000;
+                if (w + cw > maxw && j > li) break;
+                if (t[j] == ' ') sp = j;
+                w += cw;
+            }
+            int fin = j;
+            int sig = j;
+            if (j < pf && sp > li) { fin = sp; sig = sp + 1; }
+            ini[k] = li; len[k] = fin - li; k++;
+            li = sig;
+        }
+        i = pf + 1;
+    }
+    return k ? k : 1;
+}
+static void tabla_geom(const cuadro_t *c, tgeo_t *g)
+{
+    memset(g, 0, sizeof *g);
+    g->nf = limitar_i(c->nf, 1, TB_FM); g->nc = limitar_i(c->nc, 1, TB_CM);
+    int W = dmm_tw(c->l), H = dmm_tw(c->a);
+    for (int r = 0; r < g->nf; r++) for (int k = 0; k < g->nc; k++) { g->nr[r][k] = 1; g->ncs[r][k] = 1; }
+    const char *p = c->tabx;
+    while (*p) {                                                    /* formato de celdas */
+        char tipo = *p;
+        int v[5] = { 0, 0, 0, 0, 0 }, nv = 0;
+        uint32_t col = 0;
+        p++;
+        while (*p == ',') {
+            p++;
+            if (nv == 2 + (tipo == 'b') && (tipo == 'f' || tipo == 'b')) { while ((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f') || (*p >= 'A' && *p <= 'F')) { int d = *p <= '9' ? *p - '0' : (*p | 32) - 'a' + 10; col = col * 16 + (uint32_t)d; p++; } nv++; break; }
+            if (nv < 5) { int x = 0; while (*p >= '0' && *p <= '9') x = x * 10 + (*p++ - '0'); v[nv++] = x; } else break;
+        }
+        while (*p && *p != ';') p++;
+        if (*p == ';') p++;
+        int r = v[0], k = v[1];
+        if (r < 0 || r >= g->nf || k < 0 || k >= g->nc) continue;
+        if (tipo == 'u') {
+            int nr = limitar_i(v[2], 1, g->nf - r), nk = limitar_i(v[3], 1, g->nc - k);
+            if (nr * nk < 2) continue;
+            g->nr[r][k] = (uint8_t)nr; g->ncs[r][k] = (uint8_t)nk;
+        } else if (tipo == 'f') g->fill[r][k] = 0xFF000000u | col;
+        else if (tipo == 'b') { g->bgr[r][k] = v[2] > 0 ? dmm_tw(v[2]) : 10; g->bcol[r][k] = 0xFF000000u | col; }
+    }
+    for (int r = 0; r < g->nf; r++) for (int k = 0; k < g->nc; k++)    /* las celdas tapadas */
+        if (g->nr[r][k] > 1 || g->ncs[r][k] > 1)
+            for (int a = r; a < r + g->nr[r][k]; a++) for (int b = k; b < k + g->ncs[r][k]; b++) if (a != r || b != k) { g->nr[a][b] = 0; g->ncs[a][b] = 0; }
+    int cw = W / g->nc;
+    for (int k = 0; k <= g->nc; k++) g->x[k] = k == g->nc ? cw * g->nc : k * cw;
+    const char *q = c->celdas;                                      /* texto de cada celda */
+    for (int r = 0; r < g->nf; r++) {
+        for (int k = 0; k < g->nc; k++) {
+            const char *ini = q;
+            while (*q && *q != '\t' && *q != '\n') q++;
+            g->tx[r][k] = ini; g->ln[r][k] = (int)(q - ini);
+            if (*q == '\t') q++;
+            else { if (*q == '\n') q++; for (int z = k + 1; z < g->nc; z++) { g->tx[r][z] = q; g->ln[r][z] = 0; } break; }
+        }
+    }
+    int tam = c->tam * 20, lh = tam * 117 / 100, pad = 80, padv = 40;
+    int famid = D.est[0].famid;
+    int minh = H / g->nf;
+    int alto[TB_FM];
+    for (int r = 0; r < g->nf; r++) alto[r] = minh;
+    int ini_l[TB_LIN], len_l[TB_LIN];
+    for (int r = 0; r < g->nf; r++) for (int k = 0; k < g->nc; k++) {          /* alto automático: lo que pide el texto de cada celda */
+        if (!g->nr[r][k]) continue;
+        int w = g->x[k + g->ncs[r][k]] - g->x[k] - 2 * pad;
+        int nl = tcel_lineas(famid, c->cabecera && r == 0 ? 1 : 0, tam, g->tx[r][k], g->ln[r][k], w > 100 ? w : 100, ini_l, len_l, TB_LIN);
+        int need = nl * lh + 2 * padv;
+        int last = r + g->nr[r][k] - 1, have = 0;
+        for (int a = r; a <= last; a++) have += alto[a];
+        if (need > have) alto[last] += need - have;
+    }
+    g->y[0] = 0;
+    for (int r = 0; r < g->nf; r++) g->y[r + 1] = g->y[r] + alto[r];
+    g->alto = g->y[g->nf];
+    g->desborda = g->alto > H + 2;
+}
+static bool tabla_desborda(const cuadro_t *c) { tgeo_t g; tabla_geom(c, &g); return g.desborda; }
 static void dib_tabla(const sink_t *s, const cuadro_t *c)
 {
-    int fx = dmm_tw(c->x), fy = dmm_tw(c->y), W = dmm_tw(c->l), H = dmm_tw(c->a);
-    int nf = c->nf, nc = c->nc;
-    int cw = W / nc, ch = H / nf;
+    tgeo_t g;
+    tabla_geom(c, &g);
+    int fx = dmm_tw(c->x), fy = dmm_tw(c->y), W = dmm_tw(c->l);
     uint32_t borde = (c->linea >> 24) ? c->linea : 0xFF666666u;
     int gr = c->grosor > 0 ? dmm_tw(c->grosor) : 10;
-    if ((c->relleno >> 24)) { int xy[8]; forma_pts(F_RECT, fx, fy, W, H, xy); s->poli(s->ctx, xy, 4, true, c->relleno, 0, 0, 0); }
-    if (c->cabecera) { int xy[8]; forma_pts(F_RECT, fx, fy, W, ch, xy); s->poli(s->ctx, xy, 4, true, 0xFFE3E8EE, 0, 0, 0); }
-    for (int r = 0; r <= nf; r++) { int xy[4] = { fx, fy + r * ch, fx + nc * cw, fy + r * ch }; s->poli(s->ctx, xy, 2, false, 0, borde, gr, 0); }
-    for (int k = 0; k <= nc; k++) { int xy[4] = { fx + k * cw, fy, fx + k * cw, fy + nf * ch }; s->poli(s->ctx, xy, 2, false, 0, borde, gr, 0); }
-    const char *p = c->celdas;
-    int famid = D.est[0].famid, tam = c->tam * 20;
-    for (int r = 0; r < nf; r++) {
-        for (int k = 0; k < nc; k++) {
-            const char *ini = p;
-            while (*p && *p != '\t' && *p != '\n') p++;
-            int n = (int)(p - ini);
-            bool neg = c->cabecera && r == 0;
-            int cabe = celda_ancho_ok(famid, neg ? 1 : 0, tam, ini, n, cw - 160);
-            if (cabe > 0) s->texto(s->ctx, fx + k * cw + 80, fy + r * ch + (ch + tam * 7 / 10) / 2, famid, neg ? 1 : 0, tam, 0xFF000000u, ini, cabe, 0);
-            if (*p == '\t') p++;
-            else { if (*p == '\n') p++; for (int q = k + 1; q < nc; q++) (void)q; break; }
-        }
+    int tam = c->tam * 20, lh = tam * 117 / 100, famid = D.est[0].famid;
+    if ((c->relleno >> 24)) { int xy[8]; forma_pts(F_RECT, fx, fy, W, g.alto, xy); s->poli(s->ctx, xy, 4, true, c->relleno, 0, 0, 0); }
+    for (int r = 0; r < g.nf; r++) for (int k = 0; k < g.nc; k++) {
+        if (!g.nr[r][k]) continue;
+        int x0 = fx + g.x[k], y0 = fy + g.y[r], l = g.x[k + g.ncs[r][k]] - g.x[k], a = g.y[r + g.nr[r][k]] - g.y[r];
+        uint32_t fondo = g.fill[r][k] ? g.fill[r][k] : (c->cabecera && r == 0 ? 0xFFE3E8EE : 0);
+        int xy[8];
+        forma_pts(F_RECT, x0, y0, l, a, xy);
+        if (fondo) s->poli(s->ctx, xy, 4, true, fondo, 0, 0, 0);
+        s->poli(s->ctx, xy, 4, true, 0, g.bgr[r][k] ? g.bcol[r][k] : borde, g.bgr[r][k] ? g.bgr[r][k] : gr, 0);
+    }
+    int ini_l[TB_LIN], len_l[TB_LIN];
+    for (int r = 0; r < g.nf; r++) for (int k = 0; k < g.nc; k++) {
+        if (!g.nr[r][k] || g.ln[r][k] == 0) continue;
+        bool neg = c->cabecera && r == 0;
+        int l = g.x[k + g.ncs[r][k]] - g.x[k], a = g.y[r + g.nr[r][k]] - g.y[r];
+        int nl = tcel_lineas(famid, neg ? 1 : 0, tam, g.tx[r][k], g.ln[r][k], l - 160 > 100 ? l - 160 : 100, ini_l, len_l, TB_LIN);
+        int y = fy + g.y[r] + (a - nl * lh) / 2 + tam * 93 / 100;
+        for (int q = 0; q < nl; q++, y += lh)
+            if (len_l[q] > 0) s->texto(s->ctx, fx + g.x[k] + 80, y, famid, neg ? 1 : 0, tam, 0xFF000000u, g.tx[r][k] + ini_l[q], len_l[q], 0);
     }
 }
 
@@ -243,6 +380,30 @@ static void flecha_pts(int x0, int y0, int x1, int y1, int gr, int *xy)     /* p
     xy[4] = bx + uy * hp / 1000; xy[5] = by - ux * hp / 1000;
 }
 
+#include "quati_galeria.h"
+
+/* Un elemento de la galería: vectorial en el PDF, rasterizado a 200 ppp en pantalla; si falta, un cuadro tachado. */
+static void dib_galeria(const sink_t *s, const cuadro_t *c, int fx, int fy, int W, int H, int gr)
+{
+    gq_asegurar();
+    const gal_item_t *it = gal_por_id(c->wtxt);
+    int g = gr ? gr : 20;
+    if (!it) {
+        int xy[8] = { fx, fy, fx + W, fy, fx + W, fy + H, fx, fy + H };
+        s->poli(s->ctx, xy, 4, true, 0xFFF4F4F4, 0xFF999999, 10, 0);
+        int d1[4] = { fx, fy, fx + W, fy + H }, d2[4] = { fx + W, fy, fx, fy + H };
+        s->poli(s->ctx, d1, 2, false, 0, 0xFF999999, 10, 0);
+        s->poli(s->ctx, d2, 2, false, 0, 0xFF999999, 10, 0);
+    } else if (s->galeria) s->galeria(s->ctx, it, fx, fy, W, H, c->relleno, c->linea, g);
+    else {
+        int pl = c->l * 200 / 254, pa = c->a * 200 / 254;
+        if (pl > 1000 || pa > 1000) { int m = pl > pa ? pl : pa; pl = pl * 1000 / m; pa = pa * 1000 / m; }
+        pl = limitar_i(pl, 8, 1000); pa = limitar_i(pa, 8, 1000);
+        const gq_cache_t *q = gq_obtener(c, it, pl, pa, limitar_i(g * 200 / 1440, 1, 40));
+        if (q) s->rgba(s->ctx, &q->img, q->alfa, fx, fy, W, H);
+    }
+}
+
 static void dib_cuadro(const sink_t *s, const cuadro_t *c, const dopc_t *o)
 {
     int fx = dmm_tw(c->x), fy = dmm_tw(c->y), W = dmm_tw(c->l), H = dmm_tw(c->a);
@@ -275,6 +436,7 @@ static void dib_cuadro(const sink_t *s, const cuadro_t *c, const dopc_t *o)
     }
     case Q_IMAGEN: dib_imagen(s, c); break;
     case Q_TABLA: dib_tabla(s, c); break;
+    case Q_GAL: dib_galeria(s, c, fx, fy, W, H, gr); break;
     case Q_WORDART: {
         if (!c->wtxt[0]) break;
         int pl = c->l * (s->pdf ? 300 : 100) / 254, pa = c->a * (s->pdf ? 300 : 100) / 254;
@@ -688,7 +850,7 @@ static void rd_s_rgba(void *ctx, const imagem_t *im, const uint8_t *alfa, int x,
 }
 static sink_t rd_sink(rd_t *r)
 {
-    sink_t s = { r, rd_guardar, rd_restaurar, rd_girar, rd_recorte, rd_s_poli, rd_s_elipse, rd_s_redond, rd_s_texto, rd_s_imagen, rd_s_rgba, false };
+    sink_t s = { r, rd_guardar, rd_restaurar, rd_girar, rd_recorte, rd_s_poli, rd_s_elipse, rd_s_redond, rd_s_texto, rd_s_imagen, rd_s_rgba, false, NULL };
     return s;
 }
 
@@ -792,9 +954,14 @@ static void pf_rgba(void *ctx, const imagem_t *im, const uint8_t *alfa, int x, i
     pdfs_t *p = ctx;
     pdfw_imagem_rgba(p->w, x + p->ox, y + p->oy, l, a, im->px, alfa, im->larg, im->alt);
 }
+static void pf_galeria(void *ctx, const gal_item_t *it, int x, int y, int l, int a, uint32_t rel, uint32_t lin, int gr)
+{
+    pdfs_t *p = ctx;
+    gq_a_pdf(p->w, it, x + p->ox, y + p->oy, l, a, rel, lin, gr);
+}
 static sink_t pdf_sink(pdfs_t *p)
 {
-    sink_t s = { p, pf_guardar, pf_restaurar, pf_girar, pf_recorte, pf_poli, pf_elipse, pf_redond, pf_texto, pf_imagen, pf_rgba, true };
+    sink_t s = { p, pf_guardar, pf_restaurar, pf_girar, pf_recorte, pf_poli, pf_elipse, pf_redond, pf_texto, pf_imagen, pf_rgba, true, pf_galeria };
     return s;
 }
 

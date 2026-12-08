@@ -71,6 +71,20 @@ calls is watched, not only their speed.
 | MS-DOS | `int 21h` (real mode) | There are no rings: any program can touch all the hardware |
 | SaguiOS | only `int 0x80` | There is no `sysenter` in the kernel code |
 
+### 1.8 Calls that do not need the whole kernel
+
+Entering the kernel has two costs: the change of ring and, with several CPUs, waiting for the other CPUs to leave the
+kernel. If the kernel is protected by a single kernel-wide lock (chapter 7, section 1.5), every call waits its turn even
+when it touches nothing shared. A common optimization is to **answer at the gate itself** the calls that meet three
+conditions:
+
+- they only read data that does not change while they read it (the time, the process number);
+- they do not block, do not wake another process and do not change scheduling;
+- they do not touch the program's memory: the result goes in a register.
+
+A call that returns the milliseconds since boot meets all three. Writing to a pipe does not: it changes the pipe, can put
+the process to sleep, and reads a buffer of the program. Chapter 7 explains why each condition is necessary.
+
 ## 2. How SaguiOS does it
 
 - **Own GDT and IDT.** `kernel/arch/gdt.c` defines the kernel (ring 0) and user (ring 3) segments. It also has the **TSS**
@@ -88,6 +102,10 @@ calls is watched, not only their speed.
 - **Several CPUs.** Each CPU has its own TSS and enters through the same `0x80` gate: `tratar_interrupcao()` takes the
   kernel-wide lock (`kernel/nucleo/trava_geral.c`, decision D165) on entry and releases it when returning to user mode, so
   the dispatcher is still single-processor code (chapter 7).
+- **Fast path without the lock (D633).** `tratar_interrupcao()` (`kernel/arch/idt.c`) offers the call to `sistema_rapida()`
+  (`kernel/nucleo/sistema.c`) before taking the kernel-wide lock. It serves it there only if it is `SIS_TEMPO` (milliseconds
+  since boot), `SIS_PID`, `SIS_HILO_ID` or `SIS_CEDER` (yielding the CPU, and only if nobody else waits for a CPU). Otherwise
+  it follows the usual path. The numbers are in `kernel/inc/abi.h`.
 - **libc and libsagui.** `userland/libc/posix.c` and `userland/libsagui/chamadas.c` put the numbers in the registers.
 
 ![Protection rings: kernel in ring 0 and programs in ring 3, with the int 0x80 gate](img/anillos.png)
@@ -114,8 +132,9 @@ kernel (anillo 0)    IDT, puerta 0x80         kernel/arch/idt.c -> tratar_interr
   CPU without interfering with the others (`kernel/arch/gdt.c`).
 - **Decision: MSRs do not bring the kernel down.** Decision **D092** reads special registers safely: if an MSR does not
   exist, the hardware monitor reports it instead of crashing.
-- **Limit: no fast calls.** With no `sysenter`, each call pays the full interrupt gate. It is an acceptable cost for an
-  educational system, and it can be measured with the experiment below.
+- **Limit: no `sysenter`.** Each call pays the full interrupt gate. The fast path of D633 removes the lock, not the gate:
+  `int 0x80` is still the way in. It is an acceptable cost for an educational system, and it can be measured with the
+  experiment below.
 - **Limit: pointer validation.** `usuario_ok` checks the range of each pointer; it does not check the content, which is
   the responsibility of each call.
 
@@ -147,6 +166,7 @@ one of them are passed. Draw the register table (EAX, EBX, ECX, EDX) for that ca
    (as in 64-bit mode)?
 6. Why can the gate `0x80` be called from ring 3 while the exception gates normally cannot? Explain which field of the
    entry controls it.
+7. Why can `SIS_TEMPO` be served at the gate without the kernel-wide lock, and `SIS_ESCREVER` cannot?
 
 ## 5. Answers
 
@@ -165,3 +185,6 @@ one of them are passed. Draw the register table (EAX, EBX, ECX, EDX) for that ca
    difference is small, but it shows why 64-bit tables grow.
 6. The DPL field (the privilege level of the gate): gate `0x80` has DPL 3, so a ring 3 program can use `int 0x80`.
    Exceptions have DPL 0: a program cannot raise them at will.
+7. `SIS_TEMPO` only reads a counter that changes on each tick and returns a number: it does not touch the program's memory,
+   does not wait and changes nothing shared. `SIS_ESCREVER` modifies the file or the pipe (shared state), can put the process
+   to sleep and reads a buffer from its memory. That is why it needs the kernel-wide lock and the usual path.

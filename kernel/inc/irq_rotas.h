@@ -49,5 +49,7 @@ int32_t irq_rotas_info(uint32_t ptr, uint32_t n);   /* INFO_IRQ_VIAS */
 #define IRQ_PRUEBA_TORMENTA   4   /* D244: simula una tormenta en la IRQ 11 a los 2 s (se enmascara y se reintenta) */
 #define IRQ_PRUEBA_ISA_ERRADA 2   /* la entrada ISA de sus líneas no entrega (como en el Amilo) */
 #define IRQ_PRUEBA_MSI_MUDA   8   /* D519: la autoprueba del MSI no ve llegar la interrupción (vuelta a INTx o sondeo) */
+#define IRQ_PRUEBA_XHCI_SONDEO 16  /* D614: el xHCI espera cediendo la CPU, como cuando su interrupción deja de llegar (HP 745 G3) */
+#define IRQ_PRUEBA_EHCI_SIN_IRQ 32 /* D614: el EHCI sin línea de interrupción (como el del HP 745 G3 por UEFI): espera cediendo la CPU */
 
 #endif

@@ -88,7 +88,8 @@ OPC_PLANIFICADOR_DESL = 9
 PLANIFICADORES = {"rr": 1, "afinidad": 2, "equilibrio": 3, "prioridad": 4}
 OPC_SGL_SOFTWARE = 32   # solo el motor por software: la GPU no acelera nada (SGL_MOTOR=software, D158)
 # D211: el byte CAB_IRQ_PRUEBA (kernel/inc/irq_rotas.h, IRQ_PRUEBA_*).
-IRQ_PRUEBA = {"prt-errada": 1, "isa-errada": 2, "tormenta": 4, "msi-muda": 8}   # D519: msi-muda
+IRQ_PRUEBA = {"prt-errada": 1, "isa-errada": 2, "tormenta": 4, "msi-muda": 8,   # D519: msi-muda
+              "xhci-sondeo": 16, "ehci-sin-irq": 32}   # D614: el xHCI cediendo la CPU y el EHCI sin IRQ (como el HP 745 G3)
 
 
 def irq_prueba_byte(texto):
@@ -261,6 +262,21 @@ def main():
     ap.add_argument("--sin-vuelta-gpu", action="store_true",
                     help="D391: el cuadro del 3D lo lee siempre la CPU de la VRAM, nunca vuelve por la GPU a la RAM "
                          "(desde el sistema, «kconfig vuelta_gpu=si|no»)")
+    ap.add_argument("--sin-sdma-gcn", action="store_true",
+                    help="D608: el 2D de las Radeon GCN 1.1-1.2 (Carrizo, Kaveri, Bonaire, Hawaii, Tonga...) no carga el "
+                         "microcódigo del SDMA ni toca la tarjeta: copia la CPU (desde el sistema, «kconfig sdma_gcn=si|no»)")
+    ap.add_argument("--smu-gcn", choices=["", "no", "alto", "dpm", "libre", "ahorro"], default="",
+                    help="D618: la SCLK de las APU Carrizo/Stoney por mensajes al SMU (EXPERIMENTAL): «alto» la sube al nivel "
+                         "más alto al encender el 2D y la deja como estaba al apagarlo; «dpm» además enciende el DPM de la "
+                         "SCLK si la BIOS no lo dejó encendido; «libre» enciende el DPM sin forzar el nivel (el SMU sube y baja "
+                         "solo); «ahorro» (D637) es «libre» y además apaga UVD y VCE y enciende el «clock gating» del GFX; «no» o "
+                         "sin la opción, no se toca (desde el sistema, «kconfig smu_gcn=no|alto|dpm|libre|ahorro»)")
+    ap.add_argument("--gfx-gcn", choices=["", "no", "anillo", "triangulo", "3d"], default="",
+                    help="D618: el anillo GFX de Carrizo (EXPERIMENTAL): «anillo» carga el microcódigo del CP al encender el "
+                         "2D y prueba el anillo (registro, WRITE_DATA y valla); «triangulo» (D634) además dibuja el primer "
+                         "triángulo con la GPU y lo comprueba; «3d» (D638) arranca el anillo, dibuja la escena de la autoprueba "
+                         "y deja el 3D de SaguiGL por la GPU; «no» o sin la opción, el CP no se toca "
+                         "(desde el sistema, «kconfig gfx_gcn=no|anillo|triangulo|3d»)")
     ap.add_argument("--gpu-energia-simulada", action="store_true",
                     help="D399, pruebas: driver de energía de la GPU de mentira (una BIOS ATOM de juguete en el intérprete "
                          "de verdad, sin tocar hardware): modos, gobernador «auto» y vuelta a la BIOS en QEMU")
@@ -287,7 +303,9 @@ def main():
     ap.add_argument("--irq-prueba", default="",
                     help="D211 (solo pruebas): fallos simulados de la autoprueba de las IRQ, separados por comas: "
                          "prt-errada (GSI del _PRT equivocada), isa-errada (la entrada ISA no entrega), tormenta (D244: simula una en la IRQ 11 a los 2 s), "
-                         "msi-muda (D519: el MSI no llega en su autoprueba: vuelta a INTx o sondeo)")
+                         "msi-muda (D519: el MSI no llega en su autoprueba: vuelta a INTx o sondeo), "
+                         "xhci-sondeo (D614: el xHCI espera cediendo la CPU, como si su interrupción dejara de llegar), "
+                         "ehci-sin-irq (D614: el EHCI sin línea de interrupción, como el del HP 745 G3 por UEFI)")
     ap.add_argument("--ne2k-isa", action="store_true",
                     help="D329: sondear tarjetas NE2000 ISA en los puertos 0x300/0x280/0x320/0x340 (apagado por defecto)")
     ap.add_argument("--ne2k-sin-isa", action="store_true", help="D329: sin efecto (el sondeo ISA ya está apagado)")
@@ -535,7 +553,8 @@ def main():
     assert len(cab) == 165, "CAB_ACEL_OPC tiene que caer en el byte 165"
     cab += struct.pack("<B", (1 if a.sin_volcado_gpu else 0) | (2 if a.volcado_gpu_simulado else 0) |
                        {"": 0, "fallo": 4, "cuelgue": 8, "vuelta-fallo": 0x20, "vuelta-cuelgue": 0x40}[a.volcado_gpu_prueba] |
-                       (0x10 if a.sin_vuelta_gpu else 0))   # CAB_ACEL_OPC (165, D387; D391: bits 4-6)
+                       (0x10 if a.sin_vuelta_gpu else 0) |
+                       (0x80 if a.sin_sdma_gcn else 0))   # CAB_ACEL_OPC (165, D387; D391: bits 4-6; D608: bit 7)
     assert len(cab) == 166, "CAB_CPU_OPC tiene que caer en el byte 166"
     cab += struct.pack("<B", 1 if a.sem_avx else 0)   # CAB_CPU_OPC (166, D381): bit 0 sin AVX
     assert len(cab) == 167, "CAB_GPU_OPC tiene que caer en el byte 167"
@@ -545,8 +564,12 @@ def main():
     cab += struct.pack("<B", 1 if a.fb_alto_prueba else 0)   # CAB_VIDEO_OPC (168, D510): bit 0 prueba del framebuffer alto
     assert len(cab) == 169, "CAB_IRQ_OPC tiene que caer en el byte 169"
     cab += struct.pack("<B", 1 if a.sin_msi else 0)   # CAB_IRQ_OPC (169, D519): bit 0 sin MSI/MSI-X
+    assert len(cab) == 170, "CAB_GCN_SMU tiene que caer en el byte 170"
+    cab += struct.pack("<B", {"": 0, "no": 1, "alto": 2, "dpm": 3, "libre": 4, "ahorro": 5}[a.smu_gcn])   # CAB_GCN_SMU (170, D618): 0 = no tocar
+    assert len(cab) == 171, "CAB_GCN_GFX tiene que caer en el byte 171"
+    cab += struct.pack("<B", {"": 0, "no": 1, "anillo": 2, "triangulo": 3, "3d": 4}[a.gfx_gcn])   # CAB_GCN_GFX (171, D618): 0 = no
     # D392: 256-511 = la ranura del kernel de prueba (CAB_PR_*, la escribe «arranque probar»): a cero.
-    # 170-191 libres. 192-255 = CAB_KCONF (D353): lo que guarda «kconfig» desde el sistema;
+    # 172-191 libres. 192-255 = CAB_KCONF (D353): lo que guarda «kconfig» desde el sistema;
     # aquí se deja a cero (preencher_setores): los valores de la imagen son los bits de arriba.
     assert len(cab) <= 192, "la cabecera no puede pisar CAB_KCONF ni la ranura de prueba (D392)"
 
@@ -684,7 +707,7 @@ def main():
     # tamanho.txt: la imagen entera que cuenta «Acerca de» (arranque y particiones del
     # sistema). tamanho-base.txt: la meta de 38 MB (D181), que desde la v7.4 es la del
     # sistema base (arranque y /apps): la partición de juegos no cuenta (D228), porque es
-    # de 800 MB de lectura y escritura o lleva lo que el que compila mete en input_share.
+    # de 2253 MB de lectura y escritura o lleva lo que el que compila mete en input_share.
     # D306 (mantenedor, 2026-11-15): la meta de 38 MB es la del ARRANQUE (lo que se carga en la RAM al
     # arrancar: etapa 2, kernel y ramdisk), para que no se pase de RAM. Las aplicaciones de SAGUI-APPS
     # se leen del disco al usarlas y pueden ocupar lo que haga falta: no cuentan.
@@ -910,7 +933,8 @@ def ordens_permisos_raiz(conteudo):
             pasta = os.path.isdir(real)
             if rel == "home" or rel.startswith("home/"):
                 ordens += [f'sif "/{rel}" uid 1000', f'sif "/{rel}" gid 1000']
-            if rel.startswith("sistema/") and not (rel == "sistema/idiomas" or rel.startswith("sistema/idiomas/")):
+            if rel.startswith("sistema/") and not (rel == "sistema/idiomas" or rel.startswith("sistema/idiomas/")
+                                                   or rel == "sistema/sonidos" or rel.startswith("sistema/sonidos/")):   # D542: los sonidos, legibles
                 ordens.append(f'sif "/{rel}" mode {"040700" if pasta else "0100700"}')
             if rel == "etc/sombra":
                 ordens.append(f'sif "/{rel}" mode 0100600')
@@ -983,7 +1007,7 @@ def conf_extra_sensible(origem):
     """D418: ¿el árbol lleva authorized_keys o claves del servidor (imagen de depuración)?"""
     for _r, _d, arqs in os.walk(origem):
         for n in arqs:
-            if n == "authorized_keys" or n.startswith("ssh_host_"):
+            if n == "authorized_keys" or n.startswith("ssh_host_") or n.startswith("tunel_ed25519"):   # D603: la clave del túnel
                 return True
     return False
 

@@ -286,6 +286,43 @@ int32_t acpi_tabela_ler(uint32_t ptr, uint32_t n)
     return (int32_t)qtd;
 }
 
+/* D637: una tabla ACPI entera, por su firma, en un búfer nuevo del kernel (kfree al terminar); NULL si no está, si
+ * pasa de «max» o si cae en RAM libre (las mismas comprobaciones que acpi_tabela_ler). Para el driver de las APU GCN:
+ * la tabla VFCT lleva la BIOS de vídeo (ATOM) en los equipos UEFI. */
+uint8_t *acpi_tabela_copia(const char *assinatura, uint32_t max, uint32_t *tam)
+{
+    for (uint32_t ind = 0; ind < acpi.qtd; ind++) {
+        const info_acpi_tabela_t *t = &acpi.tabela[ind];
+        if (memcmp(t->assinatura, assinatura, 4) != 0) continue;
+        if (t->tamanho < 36 || t->tamanho > max) return NULL;
+        uint64_t ini = t->endereco, fim = ini + t->tamanho;
+        if (fim > 0x100000000ull) return NULL;   /* la copia va por direcciones de 32 bits: que no dé la vuelta */
+        for (uint32_t i = 0; i < info_boot.mapa_qtd; i++) {
+            const regiao_e820_t *r = &mapa_memoria[i];
+            if (!(r->extra & 1) || r->tipo != E820_LIVRE) continue;
+            uint64_t rini = r->base, rfim = r->base + r->tamanho;
+            if (rfim <= 0x100000) continue;
+            if (ini < rfim && fim > rini) return NULL;
+        }
+        uint8_t *b = kmalloc(t->tamanho);
+        if (!b) return NULL;
+        static uint32_t janela;   /* una sola vez: las ventanas no se devuelven */
+        if (!janela) janela = janela_reservar(PAGINA);
+        if (!janela) { kfree(b); return NULL; }
+        for (uint32_t feito = 0; feito < t->tamanho;) {
+            uint32_t fis = t->endereco + feito, n = PAGINA - (fis & (PAGINA - 1));
+            if (n > t->tamanho - feito) n = t->tamanho - feito;
+            janela_pagina(janela, fis & ~(PAGINA - 1), 0);
+            memcpy(b + feito, (const void *)(janela + (fis & (PAGINA - 1))), n);
+            janela_soltar(janela);
+            feito += n;
+        }
+        *tam = t->tamanho;
+        return b;
+    }
+    return NULL;
+}
+
 void hw_capturar_boot(void)
 {
     capturar_vbe();

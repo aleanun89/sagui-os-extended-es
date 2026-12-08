@@ -49,6 +49,8 @@ typedef struct processo {
     quadro_t   *quadro;           /* donde quedaron guardados los registros */
     const void *espera;           /* "canal" en el que está bloqueado */
     uint32_t    acordar_em;       /* para dormir: tic en el que despierta (0 = no) */
+    const void *trava_esperada;   /* D614: el bloqueo (trava_t) que espera en trava_pegar, o NULL */
+    uint32_t    trava_desde;      /* D614: desde qué tic lo espera (el vigía de trava.c) */
     int         codigo_saida;
     char        motivo[64];       /* por qué terminó, si lo terminó el kernel */
     struct arquivo *arquivos[MAX_ARQUIVOS];
@@ -118,6 +120,7 @@ processo_t *processo_atual(void);   /* o processo que esta CPU esta a executar (
 /* D167: el proceso al que pertenece un hilo (el propio, si es el principal):
  * el que guarda los ficheros, la carpeta, el área de datos y el pid. */
 static inline processo_t *processo_lider(processo_t *p) { return p && p->lider ? p->lider : p; }
+bool processo_algum_pronto_livre(void);   /* D633: sin el cerrojo, solo leyendo */
 static inline processo_t *processo_recursos(void) { return processo_lider(processo_atual()); }
 bool        grupo_na_cpu(const processo_t *lider);   /* D167: ¿alguna CPU tiene un hilo suyo? */
 int         hilos_contar(const processo_t *lider);   /* D167: hilos vivos, el principal incluido */

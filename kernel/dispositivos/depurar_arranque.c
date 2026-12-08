@@ -13,6 +13,7 @@
 #include "vfs.h"
 #include "montagem.h"
 #include "abi.h"
+#include "trava.h"
 
 #define CONF "/sistema/conf/acpi-depurar.conf"
 #define SAIDA "/home/arranque-kernel.txt"
@@ -56,6 +57,7 @@ void depurar_arranque_ler(void)
     }
     kfree(d);
     registro = depurar_arranque_sim("registro", true);
+    trava_conf_d614();   /* D614: d614_justo, d614_giro, d614_trozos (trava.h) */
     char linha[160];
     int p = 0;
     for (int c = 0; c < n_chaves; c++)

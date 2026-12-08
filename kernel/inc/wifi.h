@@ -135,5 +135,9 @@ int32_t sis_wifi(uint32_t op, uint32_t ptr, uint32_t n, uint32_t d, uint32_t e);
 /* Para la bandeja e infopc sin pasar por la llamada al sistema. */
 struct info_wifi;
 void wifi_info(struct info_wifi *v);
+void wifi_desconectar_todos(void);   /* D604: el modo avión (D403) */
+/* D604: para el panel de red de la bandeja: el estado de un adaptador (false = no hay) y desconectar uno. */
+bool wifi_resumo(int idx, uint32_t *estado, char *ssid, uint32_t nssid, uint8_t *qualidade, bool *buscando);
+void wifi_desconectar_n(int idx);
 
 #endif

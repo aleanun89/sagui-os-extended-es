@@ -90,7 +90,7 @@ How does the system know which blocks make up a file?
 | *Extents* | Runs (start, length) instead of one pointer per block | A big file fits in few runs | More complex to maintain |
 
 The **block** size is a compromise: a big one reads more data per access, but wastes more in the last block of each file. With
-files of 2 KB on average and 4 KB blocks, half the space is lost; with 1 KB blocks, only a quarter.
+files of 2 KB on average and 4 KB blocks, half the space is lost; with 1 KB blocks, about a fifth.
 
 FAT calculation: a 32 GiB disk with 4 KiB *clusters* has 32 GiB / 4 KiB = 8,388,608 clusters. With 4 bytes per entry, the FAT
 takes **32 MiB**. The bigger the disk, the more it costs to keep the FAT in memory, which is why FAT is not used on big volumes.
@@ -128,8 +128,9 @@ A file is a named unit of information that outlives programs. Its **name** can c
 can be regular, directory or special (a block or character device, as in Unix, where a keyboard or a disk are also "files"). **Access** can
 be sequential (from start to end) or random (with a position, like `seek`). Its **attributes** are the size, the owner, the permissions and
 the dates. The basic operations are create, delete, open, close, read, write and seek. A **memory-mapped file** is placed in the process's
-address space: reading and writing are memory accesses and the page fault brings the content from disk; SaguiOS does not offer it in its
-libc (programs use `open`, `read`, `write` and `lseek`, with the block cache underneath).
+address space: reading and writing are memory accesses and the page fault brings the content from disk; SaguiOS emulates it in its libc (`mmap`, decision D209): it maps a
+private copy of the file read at mapping time, so it does not share pages with the block cache and it does not allow
+`MAP_SHARED` with writing.
 
 ## 2. How SaguiOS does it
 
@@ -142,9 +143,14 @@ libc (programs use `open`, `read`, `write` and `lseek`, with the block cache und
 - **Disks and partitions.** `kernel/fs/discos.c` and `kernel/fs/blocos.c` give access to sectors and manage the partition
   table (decisions D040 and D179).
 - **Block cache.** `kernel/fs/cache_disco.c` has read-ahead and write-back (decision D281). The IDE DMA is described in
-  chapter 9.
+  chapter 9. It works with 4 KB blocks and a single lock (`trava_cache`, always taken after the file system lock: the lock
+  order avoids deadlocks, chapter 7). When a read follows the previous one, it fetches up to 8 blocks ahead and doubles the
+  window up to 32. Dirty blocks are written in order of modification, so that a power cut leaves a coherent prefix of what was
+  written, and the cache data lives in high memory if there is any (decision D350) and is given back to programs when memory
+  runs short.
 - **ext2, ext3 and ext4.** `kernel/fs/ext2.c` and `kernel/fs/jbd2.c`. When mounting, the JBD2 journal is replayed (decision
-  D326). Journaled writing is written but disabled, according to that decision. The `SAGUI-RAIZ` root is ext2 (decision D379).
+  D326). Journaled writing has been active since decision D337, which validated it by virtually cutting
+  the power after every write and checking the result with Linux's `e2fsck`. The `SAGUI-RAIZ` root is ext2 (decision D379).
 - **FAT32, exFAT, CD and DVD.** `kernel/fs/fat32.c`, `kernel/fs/exfat.c`, `kernel/fs/iso9660.c`, `kernel/fs/udf.c` (decision
   D233, UDF read-only) and `kernel/fs/cdda.c` for audio CDs.
 - **SGFS (ramdisk).** `kernel/fs/sgfs.c` reads the ramdisk format: a sorted table of entries with full paths, followed by the
@@ -167,8 +173,9 @@ libc (programs use `open`, `read`, `write` and `lseek`, with the block cache und
   Decision **D179** manages partitions and an installer.
 - **Decision: block cache with read-ahead and write-back.** Decision **D281** adds the IDE DMA and the cache that saves reading
   the disk every time.
-- **Decision: the journal is replayed on mount.** Decision **D326** replays the JBD2 journal of ext3/ext4. Journaled writing is
-  written but **disabled**: in this version the file system writes without a journal.
+- **Decision: the journal is replayed on mount.** Decision **D326** replays the JBD2 journal of ext3/ext4. Decision **D337**
+  enabled journaled writing, after testing a power cut at every write of a workload and checking each state with `e2fsck`.
+  Internal disks are only written with `mount -o rw` (D040).
 - **Decision: ext2 root and a read-only medium with a writable layer.** Decision **D379** (`SAGUI-RAIZ` and
   `kernel/fs/sobreposicao.c`).
 - **Limit: `rwx` permissions without access control lists.** Decision **D282** gives owner, group and `rwx`, not ACLs.

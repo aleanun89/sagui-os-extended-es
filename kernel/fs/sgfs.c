@@ -31,6 +31,9 @@ static const sgfs_entrada_t raiz = { .caminho = "", .tipo = SGFS_PASTA };
 bool sgfs_iniciar(const void *inicio, uint32_t bytes)
 {
     const sgfs_cabecalho_t *c = inicio;
+    /* D608: el 2D de las Radeon GCN 1.1-1.2 lee su microcódigo del ramdisk antes de que el arranque llegue aquí
+     * (acel2d_iniciar va antes): si ya se validó esta misma imagen, no se vuelve a sumar entera. */
+    if (base && base == (const uint8_t *)inicio && quantidade && total <= bytes) return true;
     if (bytes < sizeof *c || memcmp(c->assinatura, "SGFS", 4) != 0) {
         klog("[SGFS] assinatura nao encontrada\n");
         return false;

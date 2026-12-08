@@ -92,9 +92,11 @@ typedef struct {
     void       *r5;                    /* D490: las variantes del programa en el código de la R500 (sgl2_gpu.c) */
 } s2_prog_t;
 
-typedef struct { int ativo, tam, norm, passo; GLenum tipo; const void *ptr; GLuint buf; } s2_atrib_t;
+typedef struct { int ativo, tam, norm, passo; GLenum tipo; const void *ptr; GLuint buf; int div; } s2_atrib_t;   /* div: GL_EXT_instanced_arrays (D639) */
+/* D639: GL_OES_vertex_array_object: lo que guarda un VAO (los atributos y el búfer de índices). El VAO ligado vive en el contexto (at, buf_elem). */
+typedef struct { GLuint nome; s2_atrib_t at[S2_MAX_ATRIB]; GLuint elem; } s2_vao_t;
 /* un atributo ya resuelto para un dibujo (sgl2_desenho.c): ptr NULL = el valor constante «atual» */
-typedef struct { const uint8_t *ptr, *lim; int passo, tam, norm; GLenum tipo; const float *atual; } at_fonte_t;
+typedef struct { const uint8_t *ptr, *lim; int passo, tam, norm; GLenum tipo; const float *atual; int div, inst; } at_fonte_t;   /* div > 0: el índice es inst / div (D639) */
 
 /* un destino de dibujo ya resuelto */
 typedef struct {
@@ -122,6 +124,8 @@ typedef struct sgl2_ctx {
     int         unid; GLuint un_tex[2][S2_MAX_UNID];   /* [0] 2D, [1] cubo */
     GLuint      buf_array, buf_elem, fbo_ligado, rb_ligado, prog_uso;
     s2_atrib_t  at[S2_MAX_ATRIB]; float atual[S2_MAX_ATRIB][4];
+    s2_vao_t  **vao; int nvao; GLuint vao_ligado; s2_vao_t vao0;   /* D639: VAO (el 0 es vao0 cuando está desligado) */
+    int         inst_atual, inst_usa;   /* D639: dibujo instanciado: la instancia actual y si algún atributo tiene divisor */
     int         vp[4]; float z_perto, z_longe;
     int         tij_on, tij[4];
     float       cor_limpa[4], z_limpo; int est_limpo;

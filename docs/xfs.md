@@ -1,4 +1,4 @@
-# XFS en SaguiOS: plan (solo lectura en la v8.5.5.3, escritura a futuro)
+# XFS en SaguiOS: solo lectura (v8.5.5.3) y escritura con `-o rw` (v8.5.9.1)
 
 Pedido del mantenedor (2026-11-20): leer discos XFS en la próxima revisión, en **solo lectura**, y dejar
 planteados los ajustes necesarios para que más adelante se pueda **escribir**.
@@ -105,7 +105,26 @@ Si el diario no está limpio, Linux se niega a montar en solo lectura sin `norec
 Medio: unas 2.000-3.000 líneas, en la línea de exFAT más el diario de ext4. Los árboles B+ y las cinco formas
 de directorio son lo más largo.
 
-## Fase 2 (a futuro): escritura. Ajustes que hay que preparar ya
+## Fase 2 (v8.5.9.1): diario y escritura — HECHA (D623)
+
+Estado (2026-12-04, rama `v8.5.9.1-xfs2`), punto por punto del plan de abajo:
+
+| Punto | Estado |
+|---|---|
+| 2a: reproducir el diario al montar | Hecho (`kernel/fs/xfs_diario.c`): inodos, búferes por regiones con cancelaciones, `icreate`; con `-o rw` al disco, si no en memoria. EFI pendientes, intentos rmap/refcount o inodos desenlazados: en memoria y solo lectura con aviso. |
+| 2b: transacciones propias | Hecho: una por operación, sin CIL, en el diario interno; registro de desmontar al final. |
+| 1. Búferes con «sucio» y referencia | Hecho en `xfs.c` (piscina que crece dentro de una transacción). No usa `cache_disco.c`. |
+| 3. Asignación | Hecho: bnobt/cntbt, AGFL, inobt/finobt (`kernel/fs/xfs_escrita.c`). |
+| 4. reflink/rmapbt | Esos volúmenes (el mkfs por defecto de hoy) se montan en solo lectura con aviso. |
+| 5. CRC32C rápido | «slice-by-8» en `kernel/lib/crc32c.c`. La instrucción `crc32` de SSE4.2 queda pendiente. |
+| 6. 64 bits | Bloques e inodos en `uint64_t` en todo el camino; el VFS sigue viendo ficheros de hasta 4 GB - 1. |
+| 7. Fechas, dueños, permisos | Hecho (bigtime o clásico; `permisos_dono_novo`). |
+| 8. `xfs_repair -n` en la prueba | Hecho: `tests/h621_xfs_escrita.py`, también con el XFS de Linux (`tests/xfs_linux.py`). |
+
+Las carpetas se rehacen enteras en cada cambio (correcto antes que rápido); enlaces simbólicos, dispositivos y atributos no
+se crean. La escritura solo se activa con `mount -o rw`; detalles y límites en D623.
+
+### El plan original (preparado en la fase 1)
 
 Para que la fase 1 no haya que rehacerla, se escribe pensando en esto:
 
@@ -135,4 +154,4 @@ Para que la fase 1 no haya que rehacerla, se escribe pensando en esto:
 8. **Herramienta de comprobación**: antes de dar la escritura por buena, comprobar cada imagen escrita por
    SaguiOS con `xfs_repair -n` en el PC, dentro de la prueba automática.
 
-Esfuerzo de la fase 2: alto. La reproducción del diario (2a) es lo más útil y lo primero que conviene hacer.
+Esfuerzo de la fase 2: alto. La reproducción del diario (2a) es lo más útil y lo primero que conviene hacer (se hizo primero).

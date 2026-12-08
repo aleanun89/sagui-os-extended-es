@@ -64,7 +64,7 @@ unnecessary process switches.
 | FreeBSD | monolithic with kernel modules | in the kernel | yes |
 | Windows NT | hybrid, layered | in kernel mode, with the driver model | yes |
 | MINIX 3 | microkernel | user processes | yes (they are restarted) |
-| SaguiOS | monolithic in a single image | inside `kernel/dispositivos/`, compiled into the kernel | not the goal of the course |
+| SaguiOS | monolithic in a single image | inside `kernel/dispositivos/`, compiled into the kernel | no: everything is compiled into the image |
 
 ### 1.7 Other structures: layers, virtual machines and client-server
 
@@ -151,11 +151,11 @@ Some concrete points:
 
 ## 3. Experiment in SaguiOS
 
-1. Open the **Terminal** (Start > Accessories) and type `ps`. You will see the processes with their PID, state and memory.
+1. Open the **Terminal** (Start > System > Terminal) and type `ps`. You will see the processes with their PID, state and memory.
    Each line is a **process** from the theory.
 2. Type `uname` and `uptime`. They are user programs that ask the kernel for data with system calls.
 3. Open the **Task manager** (Start > System > Task manager). Compare what it shows with `ps`.
-4. Type `ayuda ps` to see the program's documentation inside the system itself.
+4. Type `ayuda ps` to see the program's documentation inside the system itself, and `ps -u` to hide kernel processes and see only user ones.
 
 ![Terminal with the ps command showing system processes](img/cap-terminal-ps.png)
 

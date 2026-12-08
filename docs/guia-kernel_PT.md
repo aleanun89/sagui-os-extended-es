@@ -106,7 +106,7 @@ O kernel está na pasta `kernel/`. Cada subpasta é um **bloco** com uma respons
 
 | Pasta | Para que serve | Arquivos que mais se leem primeiro |
 | --- | --- | --- |
-| `kernel/arch/` | O que depende do processador: tabelas GDT e IDT, interrupções, APIC, SMP | `idt.c`, `gdt.c`, `pic.c`, `lapic.c`, `ioapic.c` |
+| `kernel/arch/` | O que depende do processador: tabelas GDT e IDT, interrupções (8259, APIC, IOAPIC, MSI), IOMMU, SMP | `idt.c`, `gdt.c`, `pic.c`, `lapic.c`, `ioapic.c`, `msi.c`, `iommu.c` |
 | `kernel/mem/` | Memória: páginas físicas, paginação, PAE, swap comprimida, cópia na escrita | `fisica.c`, `paginacao.c`, `heap.c`, `copia_escrita.c`, `troca.c` |
 | `kernel/nucleo/` | Processos, threads, escalonador, sinais, chamadas ao sistema, usuários e permissões | `processos.c`, `sistema.c`, `bifurcar.c`, `carregador.c`, `principal.c` |
 | `kernel/fs/` | Sistema de arquivos: VFS, ext2/3/4, FAT32, exFAT, ISO 9660, UDF, cache, raiz | `vfs.c`, `arquivos.c`, `ext2.c`, `cache_disco.c`, `raiz.c` |
@@ -140,15 +140,20 @@ O kernel está na pasta `kernel/`. Cada subpasta é um **bloco** com uma respons
   (controlador antigo), o **APIC local** de cada CPU e o **IOAPIC**, que distribui as linhas
   dos dispositivos (decisão D166). `irq_rotas.c` decide por qual linha chega cada IRQ de PCI
   (com a tabela `_PRT` do ACPI, decisão D211).
+- **Interrupções por mensagem** (`msi.c`): MSI e MSI-X escrevem no APIC local da CPU 0, nos vetores 0x40-0x4F, sem linha de
+  pino. O xHCI e o som HDA as usam com autoteste (decisão D519).
+- **IOMMU** (`iommu.c`): informa a unidade de DMA da Intel (VT-d) ou da AMD (AMD-Vi) e, em modo vigiar, verifica o DMA dos
+  dispositivos (decisão D632).
 - **Tela de erro** (`excecoes.c`): quando um programa falha de forma grave, mostra-se o estado do
   processador em vez de travar o sistema.
 - **FPU, MMX e SSE** (`fpu.c`): salva e restaura o estado da vírgula flutuante de cada processo.
 - **MSR** (`msr.c`): leitura dos registros especiais do processador que não derruba o kernel se o
   MSR não existir (decisão D092).
 - **SMP**: a inicialização dos processadores secundários está em `kernel/nucleo/smp.c`. É opcional
-  (decisão D164): só é ligada com a imagem `--smp`. O código do kernel continua rodando na
-  CPU 0 (modelo mestre e escravo); as demais CPUs executam processos e atendem chamadas ao sistema
-  (decisões D157 e D165).
+  (decisão D164): só é ligada com a imagem `--smp`. Todas as CPUs atendem chamadas ao sistema, mas
+  entram no kernel uma de cada vez sob a trava geral, que reparte os turnos por ordem de chegada
+  (decisões D165 e D169). As tarefas do kernel e o tique ficam na CPU 0. As chamadas que não precisam
+  da trava são atendidas sem ela (decisão D633, ver a seção 5.1).
 
 ### 4.2 `kernel/mem/`: a memória
 
@@ -179,12 +184,13 @@ O kernel está na pasta `kernel/`. Cada subpasta é um **bloco** com uma respons
 - **Threads** (`hilos.c`): threads dentro de um processo, com espera por endereço (*futex*, D167).
 - **Travas** (`trava.c`, `trava_geral.c`, `spinlock.c`, `atomicas.c`): a exclusão mútua.
   Com SMP, o kernel tem uma trava geral (D165) e primitivas atômicas (D150).
+  Quatro chamadas são atendidas sem ela (D633, em `sistema.c`).
 - **Carga de programas** (`carregador.c`): lê um executável **ELF32** e cria o processo com seu
   código, seus dados e sua pilha.
 - **`fork` e `exec`** (`bifurcar.c`): o `fork` cria uma cópia do processo (com cópia na escrita) e o
   `exec` o substitui por outro programa. É o modelo do Unix; o shell os usa para cada comando.
 - **Sinais** (`sinais.c`): avisos entre processos (decisão D401).
-- **Chamadas ao sistema** (`sistema.c`): a porta de entrada `int 0x80`. Ver a seção 5.
+- **Chamadas ao sistema** (`sistema.c`): a porta de entrada `int 0x80` e o caminho rápido sem a trava (`sistema_rapida`, D633). Ver a seção 5.
 - **Usuários e permissões** (`usuarios.c`, `permisos.c`): quem é cada processo (seu uid e gid) e
   quais chamadas cada um pode fazer (decisões D255 e D282).
 - **Hora** (`hora.c`) e **energia** (`energia.c`): o relógio do sistema, o fuso horário (D080),
@@ -258,7 +264,7 @@ chamadas (`abrir`, `ler`, `escrever`), e o VFS as envia ao sistema de arquivos c
 
 - **Pilha de rede** (`rede.c`): Ethernet, ARP, IPv4, ICMP (`ping`), UDP, DHCP e DNS.
 - **TCP** (`tcp.c`) e **sockets** (`socket.c`): a conexão confiável e a interface que os programas veem.
-- **Drivers de placas**: `e1000.c`, `r8169.c`, `rtl8139.c`, `ne2000.c`, `alc.c` (Atheros AR813x).
+- **Drivers de placas**: `e1000.c`, `r8169.c`, `rtl8139.c`, `ne2000.c`, `alc.c` (Atheros AR813x), `bge.c` (Broadcom BCM5762).
 - **Wi-Fi**: `wifi.c` (cliente 802.11 com o pendrive RTL8188EU), `rtl8188eu.c`, `rt2870.c` (Ralink),
   `ar9485.c` (Atheros integrada) e `wifi_pcie.c`. A parte que não toca no hardware (criptografia
   WPA2 e WPA3) está em `kernel/lib/wpa.c` e `kernel/lib/sae.c`. Ver [`docs/wifi_usb.md`](wifi_usb.md)
@@ -382,6 +388,11 @@ tubulação ou no terminal.
    O kernel restaura os registradores do programa e retorna (`iret`). A libc recebe o valor e o
    `write` o devolve.
 
+**Caminho rápido (D633).** No passo 3, `tratar_interrupcao()` (`kernel/arch/idt.c`) verifica, antes de pegar a trava geral,
+se a chamada é `SIS_TEMPO`, `SIS_PID`, `SIS_HILO_ID` ou `SIS_CEDER` (esta última só se ninguém espera CPU). Se for, `sistema_rapida()`
+(`kernel/nucleo/sistema.c`) responde sem a trava e volta ao programa. O `write` não segue por esse caminho: vai pelos passos acima,
+sob a trava.
+
 > **Para praticar:** procure `SIS_ESCREVER` no código. Você verá a constante em `abi.h`, seu uso em
 > `chamadas.c`, a tabela em `sistema.c` e a permissão em `permisos.c`. É o percurso completo de
 > qualquer outra chamada, mudando só o nome.
@@ -403,10 +414,12 @@ O caminho é relativo à pasta da tabela.
 | `excecoes.c` | a tela de erro do SaguiOS |
 | `fpu.c` | FPU x87, MMX e SSE para os programas |
 | `gdt.c` | tabela de segmentos do kernel e a TSS (D157: uma por CPU) |
-| `idt.c` | tabela de interrupções e o despachante |
+| `idt.c` | tabela de interrupções e o despachante; o caminho rápido das chamadas (D633) e os vetores MSI 0x40-0x4F (D519) |
 | `ioapic.c` | o IOAPIC: as IRQ dos dispositivos sem o 8259 (D166) |
+| `iommu.c` | a IOMMU da Intel (VT-d) e da AMD (AMD-Vi): informe e modo vigiar do DMA (D632) |
 | `irq_rotas.c` | o caminho de cada IRQ PCI: autoteste na inicialização, _PRT com uACPI e volta ao 8259 por linha (D211) |
 | `lapic.c` | o APIC local de cada processador (D157) |
+| `msi.c` | MSI e MSI-X para o APIC local da CPU 0, com autoteste (D519) |
 | `msr.c` | leitura de MSR que não derruba o kernel (D092) |
 | `pic.c` | os dois controladores de interrupção 8259 (mestre e escravo) |
 
@@ -452,12 +465,12 @@ O caminho é relativo à pasta da tabela.
 | `processos.c` | tabela de processos e escalonador round-robin preemptivo |
 | `rastro.c` | marcas que sobrevivem a um reinício a quente (ver rastro.h) |
 | `sinais.c` | sinais POSIX (D401) |
-| `sistema.c` | porta de entrada das chamadas ao sistema (int 0x80) |
+| `sistema.c` | porta de entrada das chamadas ao sistema (int 0x80) e o seu caminho rápido sem a trava (D633) |
 | `smp.c` | a inicialização dos processadores secundários (D157, D164) |
 | `spinlock.c` | travas de espera ativa do kernel (D150) |
 | `supervisor.c` | o gerenciador de serviços visto a partir do kernel (D216) |
 | `trava.c` | exclusão mútua entre processos e tarefas do kernel (D095) |
-| `trava_geral.c` | a trava geral do kernel (D165) |
+| `trava_geral.c` | a trava geral do kernel (D165), por turnos (D169) |
 | `usuarios.c` | SIS_USUARIO: a identidade dos processos (D255, melhoria 098, fase 1) |
 
 
@@ -586,6 +599,8 @@ O caminho é relativo à pasta da tabela.
 | --- | --- |
 | `alc.c` | driver EXPERIMENTAL das Ethernet Atheros AR813x/AR815x (família L1C/L2C, o "atl1c" do Linux), D200 |
 | `alc_logica.h` | a parte pura do driver alc (Atheros AR813x/AR815x, D200): modelos, MAC, descritores, estado do PHY e valores dos registradores de configuração |
+| `bge.c` | driver EXPERIMENTAL da Ethernet Broadcom BCM5762 (PCI 14e4:1687, HP EliteBook 745 G3) por sondagem, com as travas do APE e as erratas da 5762, D611 |
+| `bge_logica.h` | a parte pura do driver bge (D611): modelo, identificador do chip, MAC, descritores e anéis, bloco de estado, valores dos registradores e estado do PHY |
 | `ar9485.c` | Wi-Fi integrada Atheros AR9485 (PCIe 168c:0032, 802.11b/g/n 1x1, 2,4 GHz), D280 |
 | `ar9485_logica.h` | a parte pura do driver do Atheros AR9485 (D280): leitura e restauração da imagem da EEPROM/OTP (blocos com soma de controle e modelos), tabelas de canais e a interpolação das potências |
 | `bloqueo.c` | bloqueio de publicidade e rastreamento por DNS (D218) |
@@ -662,6 +677,7 @@ O caminho é relativo à pasta da tabela.
 | `gpu_energia.c` | energia da GPU: a camada comum (D399) |
 | `idioma.c` | idioma da interface do kernel e SIS_IDIOMA (D313, melhoria 118) |
 | `inicio.c` | os menus Iniciar de colunas: "Dois colunas" e "Moderno" (D361) |
+| `inicio_datos.c` | o que o menu Iniciar lembra por conta: fixados, usos, recentes e atalhos da área de trabalho (D540) |
 | `janelas.c` | o gerenciador de janelas (H21) |
 | `menu.c` | menu de contexto do botão direito (D051) e submenus (D064) |
 | `ocio.c` | energia e tela: protetor de tela, bloqueio e desligamento da tela por inatividade, aviso de bateria |

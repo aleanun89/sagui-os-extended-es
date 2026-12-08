@@ -205,6 +205,8 @@ static void fase_a(void)
           nvm.tx == 3 && nvm.rx == 3 && nvm.lar == 1 && nvm.canais == 37, "NVM simulada v4: version, SKU (2,4+5, 11n/ac/ax), antenas, LAR, 37 canales");
     check(!iwl_nvm_ler(p.dados, p.ndados, false, &nvm), "NVM v4 leida como v3: tamano erroneo, rechazada");
     check(iwl_pacote_ler(rb, IWL_RBUF, off, &p) == 0, "paquete 3: el marcador 0x55550000 termina el bufer");
+    /* U7411 (2026-12-04): en la RX multicola cada búfer trae UN paquete; lo de detrás es de usos anteriores */
+    check(iwl_rb_pacote(rb, &p) && p.id == IWL_ALIVE, "RX multicola: del búfer solo sale el primer paquete (el ALIVE)");
     memset(rb, 0, 16);
     check(iwl_pacote_ler(rb, IWL_RBUF, 0, &p) == 0, "bufer a ceros: nada");
     iwl_p32(rb, 0x3fff); rb[4] = 1;
@@ -266,17 +268,38 @@ static void fase_a(void)
           "PHY_CONTEXT v3/v4: canal 6, banda 2,4 (1), 20 MHz; con RLC v2 sin rxchain_info");
     check(iwl_phy_montar(cb, IWL_ACAO_ADD, 36, true, false, 3) == 32 && iwl_le32(cb + 8) == 36 && cb[12] == 0 &&
           iwl_le32(cb + 20) == ((3u << 1) | (1u << 10) | (1u << 12)), "PHY_CONTEXT UHB: canal de 32 bits, banda 5 (0); rxchain_info sin RLC v2");
+    check(iwl_phy_montar_v1(cb, IWL_ACAO_ADD, 2, false, 3, 3) == 36 && iwl_le32(cb + 4) == 1 && iwl_le32(cb + 8) == 0 && cb[16] == 1 &&
+          cb[17] == 2 && iwl_le32(cb + 20) == 3u && iwl_le32(cb + 24) == ((3u << 1) | (1u << 10) | (1u << 12)) && iwl_le32(cb + 32) == 0,
+          "PHY_CONTEXT v1/v2: 36 bytes, apply_time 0, canal 2 en 2,4 GHz, txchain y rxchain");
+    check(iwl_phy_montar_v1(cb, IWL_ACAO_ADD, 36, true, 1, 1) == 40 && iwl_le32(cb + 16) == 36 && cb[20] == 0 && iwl_le32(cb + 24) == 1u,
+          "PHY_CONTEXT v1/v2 UHB: canal de 32 bits (40 bytes)");
+    check(iwl_phy_usa_v3(0) && iwl_phy_usa_v3(3) && iwl_phy_usa_v3(4) && !iwl_phy_usa_v3(1) && !iwl_phy_usa_v3(2),
+          "PHY_CONTEXT: v3/v4 si el firmware dice 3-4 o nada; v1/v2 si dice 1-2");
+    check(iwl_fila_montar_v3(cb, true, 0, 0x11223344aull, 0x55667788bull) == 36 && iwl_le32(cb) == 0 && iwl_le32(cb + 4) == 1 &&
+          cb[8] == IWL_MGMT_TID && iwl_le32(cb + 12) == 0 && iwl_le32(cb + 16) == IWL_TX_CB && iwl_le32(cb + 20) == 0x1223344au &&
+          iwl_le32(cb + 24) == 1 && iwl_le32(cb + 28) == 0x5667788bu && iwl_le32(cb + 32) == 5,
+          "SCD_QUEUE_CONFIG v3 ADD: operación 0, estación 0 en la máscara, TID 15, cb_size, direcciones de 64 bits (36 bytes)");
+    check(iwl_fila_montar_v3(cb, false, 0, 0, 0) == 36 && iwl_le32(cb) == 1 && iwl_le32(cb + 4) == 1 && iwl_le32(cb + 8) == IWL_MGMT_TID,
+          "SCD_QUEUE_CONFIG v3 REMOVE: operación 1, máscara y TID de 32 bits");
     check(iwl_rlc_montar(cb, 3) == 32 && iwl_le32(cb + 4) == ((3u << 1) | (1u << 10) | (1u << 12)), "RLC_CONFIG: cadenas válidas, 1 estática y 1 dinámica");
-    check(iwl_mac_montar(cb, IWL_ACAO_ADD, mm, ap, 6, false, 0, 100, false, false) == 148 && iwl_le32(cb + 8) == 5 && !memcmp(cb + 16, mm, 6) &&
+    check(iwl_mac_montar(cb, IWL_ACAO_ADD, mm, ap, 6, false, 0, 100, false, false, 0) == 148 && iwl_le32(cb + 8) == 5 && !memcmp(cb + 16, mm, 6) &&
           !memcmp(cb + 24, ap, 6) && iwl_le32(cb + 52) == ((1u << 2) | (1u << 6)) && iwl_le32(cb + 100) == 0 && iwl_le32(cb + 116) == 100,
           "MAC_CONTEXT: estación BSS, nuestra MAC, BSSID, grupo y balizas, sin asociar, intervalo 100");
     check(iwl_le16(cb + 60 + 8 * 2) == 15 && cb[60 + 8 * 2 + 4] == 3 && cb[60 + 8 * 2 + 5] == 4 && iwl_le16(cb + 60 + 8 * 4 + 6) == 47 * 32,
           "MAC_CONTEXT: EDCA por omisión (BE en el FIFO 2: CWmin 15, AIFSN 3; VO con TXOP)");
-    iwl_mac_montar(cb, IWL_ACAO_MODIFY, mm, ap, 6, true, 0xc005, 100, true, true);
+    iwl_dtim_t dt = { 0x1122334455667788ull, 1000000u, 2, 3 };
+    iwl_mac_montar(cb, IWL_ACAO_MODIFY, mm, ap, 6, true, 0xc005, 100, true, true, &dt);
     check(iwl_le32(cb + 100) == 1 && iwl_le32(cb + 136) == 5 && iwl_le32(cb + 44) == (1u << 5) && iwl_le32(cb + 48) == (1u << 4),
           "MAC_CONTEXT asociada: AID sin los bits altos, preámbulo y ranura cortos");
-    check(iwl_binding_montar(cb, IWL_ACAO_ADD, 0) == 28 && iwl_le32(cb + 8) == 0 && iwl_le32(cb + 12) == 0xffffffffu && iwl_le32(cb + 24) == 0,
-          "BINDING: MAC 0, las otras dos inválidas, LMAC 2,4");
+    check(iwl_le32(cb + 104) == 1000000u + 2u * 100u * 1024u && iwl_le32(cb + 108) == 0x55667788u + 2u * 100u * 1024u &&
+          iwl_le32(cb + 112) == 0x11223344u && iwl_le32(cb + 140) == 1000000u && iwl_le32(cb + 124) == 300,
+          "MAC_CONTEXT asociada con DTIM: dtim_time/dtim_tsf en el próximo DTIM (contador 2), llegada de la baliza, dtim_interval = bi x 3");
+    iwl_mac_montar(cb, IWL_ACAO_MODIFY, mm, ap, 6, true, 5, 100, false, false, 0);
+    check(iwl_le32(cb + 100) == 0 && iwl_le32(cb + 136) == 5 && (iwl_le32(cb + 52) & (1u << 6)) && iwl_le32(cb + 104) == 0 && iwl_le32(cb + 124) == 100,
+          "MAC_CONTEXT sin DTIM conocido: no se marca asociada y deja pasar balizas (como Linux)");
+    check(iwl_binding_montar(cb, IWL_ACAO_ADD, 0, true) == 28 && iwl_le32(cb + 8) == 0 && iwl_le32(cb + 12) == 0xffffffffu && iwl_le32(cb + 24) == 0,
+          "BINDING: MAC 0, las otras dos inválidas, LMAC 2,4 (28 bytes con BINDING_CDB)");
+    check(iwl_binding_montar(cb, IWL_ACAO_ADD, 1, false) == 24 && iwl_le32(cb + 20) == 0, "BINDING sin BINDING_CDB: 24 bytes (v1, sin lmac_id)");
     check(iwl_sta_montar(cb, false, ap) == 48 && cb[0] == 0 && !memcmp(cb + 8, ap, 6) && iwl_le32(cb + 24) == ((3u << 26) | (3u << 28)),
           "ADD_STA: añadir el punto de acceso como estación 0");
     iwl_sta_montar(cb, true, ap);
@@ -286,27 +309,104 @@ static void fase_a(void)
     check(iwl_sessao_montar(cb, IWL_ACAO_ADD, 900) == 24 && iwl_le32(cb + 12) == 900, "SESSION_PROTECTION: 900 TU");
     check(iwl_sf_montar(cb) == 92 && iwl_le32(cb) == 1 && iwl_le32(cb + 12) == 1000000 && iwl_le32(cb + 52 + 16) == 10016, "SF_CFG: lleno, temporizadores");
     check(iwl_mcast_montar(cb, ap) == 12 && cb[0] == 1 && cb[3] == 1 && !memcmp(cb + 4, ap, 6), "MCAST_FILTER: pasa todo");
-    check(iwl_tlc_montar(cb, false, 0, 6) == 28 && cb[5] == 0 && iwl_le16(cb + 10) == 0x0fff && iwl_le16(cb + 24) == 2346, "TLC: legadas en 2,4 GHz");
-    iwl_tlc_montar(cb, true, 0xff, 36);
-    check(cb[5] == 1 && iwl_le16(cb + 10) == 0x0ff0 && iwl_le16(cb + 12) == 0xff && iwl_le16(cb + 24) == 3839, "TLC: HT MCS 0-7 en 5 GHz");
+    check(iwl_tlc_montar(cb, 4, false, 0, 6) == 28 && cb[5] == 0 && iwl_le16(cb + 10) == 0x0fff && iwl_le16(cb + 24) == 2346, "TLC v4: legadas en 2,4 GHz");
+    iwl_tlc_montar(cb, 4, true, 0xff, 36);
+    check(cb[5] == 1 && iwl_le16(cb + 10) == 0x0ff0 && iwl_le16(cb + 12) == 0xff && iwl_le16(cb + 24) == 3839, "TLC v4: HT MCS 0-7 en 5 GHz");
+    check(iwl_tlc_montar(cb, 3, true, 0xff, 6) == 28 && iwl_le16(cb + 12) == 0xff && iwl_le16(cb + 20) == 3839 && iwl_le16(cb + 24) == 0,
+          "TLC v3: max_mpdu_len en 20 (iwx_tlc_config_cmd_v3)");
+    check(iwl_tlc_montar(cb, 2, false, 0, 6) == 24 && iwl_tlc_montar(cb, 5, false, 0, 6) == 0 && iwl_tlc_montar(cb, 1, false, 0, 6) == 0,
+          "TLC v2: 24 bytes; v1 y v5: no se montan");
+    check(iwl_pm_montar(cb, 100, 3) == 40 && iwl_le16(cb + 4) == 0 && iwl_le16(cb + 6) == 25 && iwl_pm_montar(cb, 1000, 10) == 40 &&
+          iwl_le16(cb + 6) == 30, "MAC_PM_POWER_TABLE: 40 bytes, sin ahorro, keep alive max(3 DTIM, 25 s)");
     uint8_t fr[100];
     memset(fr, 0, sizeof fr);
     fr[0] = 0xb0;   /* autenticación */
     uint32_t hl;
-    uint32_t nc = iwl_tx_montar(cb, 7, fr, 30, true, false, 6, &hl);
+    uint32_t nc = iwl_tx_montar(cb, 7, fr, 30, true, false, 6, &hl, IWL_TXQ_DADOS, false, 2);
     check(nc == 48 && hl == 24 && cb[0] == 0x1c && cb[2] == 7 && cb[3] == 1 && iwl_le16(cb + 4) == 30 && iwl_le16(cb + 6) == (12u << 8) &&
           iwl_le32(cb + 8) == (IWL_TX_ENCRYPT_DIS | IWL_TX_RATE_CMD) && iwl_le32(cb + 20) == (1u << 14) && cb[24] == 0xb0,
           "TX de gestión: cabecera estrecha, 30 bytes, cabecera de 24 (12 palabras), tasa fija CCK 1 Mb/s antena A");
     fr[0] = 0x88;   /* datos QoS: cabecera de 26, relleno de 2 */
-    nc = iwl_tx_montar(cb, 8, fr, 60, false, true, 36, &hl);
+    nc = iwl_tx_montar(cb, 8, fr, 60, false, true, 36, &hl, IWL_TXQ_DADOS, false, 2);
     check(nc == 52 && hl == 26 && iwl_le16(cb + 6) == ((13u << 8) | (1u << 13)) && iwl_le32(cb + 8) == (IWL_TX_ENCRYPT_DIS | IWL_TX_HIGH_PRI) &&
           iwl_le32(cb + 20) == 0, "TX de datos QoS (EAPOL): cabecera de 26 con relleno, prioridad alta, tasa del firmware");
+    nc = iwl_tx_montar(cb, 9, fr, 60, true, false, 36, &hl, 5, true, 2);
+    check(nc == 60 && cb[3] == 5 && iwl_le16(cb + 6) == (IWL_TX_ENCRYPT_DIS | IWL_TX_RATE_CMD) && iwl_le32(cb + 8) == ((13u << 8) | (1u << 13)) &&
+          iwl_le32(cb + 20) == ((1u << 14) | (1u << 8)) && cb[32] == 0x88, "TX gen3 (AX210): flags de 16 en 2, offload de 32 en 4, cabecera 802.11 en 28; OFDM 6 Mb/s");
+    check(iwl_taxa_gestao(1, 6) == ((1u << 14) | (1u << 9) | 10u) && iwl_taxa_gestao(1, 36) == ((1u << 14) | 13u) &&
+          iwl_taxa_gestao(2, 6) == (1u << 14) && iwl_taxa_gestao(2, 149) == ((1u << 14) | (1u << 8)),
+          "tasa de gestión: formato 1 (PLCP 10 + CCK, PLCP 13) y formato 2 (índice 0, CCK/OFDM en los bits 8-10)");
+    check(iwl_bc_ent_gen3(1500, 3) == 1500 && iwl_bc_ent_gen3(30, 7) == (30 | (1u << 14)), "tabla de bytes gen3 (AX210): bytes y trozos en los bits 14-15");
+    /* baliza con TIM: marca de tiempo, intervalo, capacidad, SSID y TIM (contador 1, periodo 3) */
+    uint8_t bz[64];
+    memset(bz, 0, sizeof bz);
+    bz[0] = 0x80;
+    for (int i = 0; i < 8; i++) bz[24 + i] = (uint8_t)(0x10 + i);
+    uint8_t ies[] = { 0, 3, 'a', 'b', 'c', 1, 1, 0x82, 5, 4, 1, 3, 0, 0 };
+    memcpy(bz + 36, ies, sizeof ies);
+    uint64_t tsf = 0; uint8_t dc = 0, dp = 0;
+    check(iwl_baliza_tim(bz, 36 + sizeof ies, &tsf, &dc, &dp) && tsf == 0x1716151413121110ull && dc == 1 && dp == 3,
+          "baliza: TSF de la trama y TIM (contador 1, periodo 3) tras SSID y tasas");
+    check(!iwl_baliza_tim(bz, 36 + 9, &tsf, &dc, &dp), "baliza cortada antes del TIM: sin DTIM");
+    bz[36 + 1] = 200;
+    check(!iwl_baliza_tim(bz, 36 + sizeof ies, &tsf, &dc, &dp), "IE que se sale de la trama: sin DTIM (sin leer fuera)");
+    bz[0] = 0x50;
+    check(!iwl_baliza_tim(bz, 36 + sizeof ies, &tsf, &dc, &dp), "respuesta de sondeo: no es baliza");
+    uint8_t ds[64];
+    memset(ds, 0, sizeof ds);
+    iwl_p32(ds + 36, 0xabcdef01u); iwl_p32(ds + 44, 0x12345678u);
+    check(iwl_mpdu_gp2(ds, 48, false) == 0xabcdef01u && iwl_mpdu_gp2(ds, 64, true) == 0x12345678u && iwl_mpdu_gp2(ds, 30, false) == 0,
+          "GP2 del descriptor de RX: 36 (22000), 44 (AX210)");
     uint8_t tf[IWL_TFD_TAM];
     check(iwl_tfd_tx(tf, 0x500000, 48, 0x500030, 6) == 3 && iwl_le16(tf + 2) == 20 && iwl_le16(tf + 12) == 28 && iwl_le32(tf + 14) == 0x500014 &&
           iwl_le16(tf + 22) == 6 && iwl_le32(tf + 24) == 0x500030, "TFD de una trama: 20 + resto de la orden + cuerpo");
     check(iwl_bc_ent(30, 3) == 8 && iwl_bc_ent(1500, 3) == 375, "tabla de bytes: palabras de 4 y un trozo de 64 del TFD");
     fr[0] = 0x08; fr[1] = 0x03;
     check(iwl_cab80211(fr) == 30, "cabecera de datos con cuatro direcciones: 30");
+
+    /* tabla CMD_VERSIONS: búsqueda como Linux (grupo 0 = LONGO, 99 = desconocida, la primera entrada) */
+    static iwl_fw_t tv;
+    memset(&tv, 0, sizeof tv);
+    const iwl_cmdver_t ent[] = { { 0x08, 1, 4, 0 }, { 0x17, 5, 3, 2 }, { 0x28, 1, 6, 0 }, { 0x0f, 5, 99, 0 }, { 0x08, 1, 1, 0 },
+                                 { 0x01, 0, 99, 6 }, { 0x1c, 1, 8, 7 }, { 0x05, 3, 2, 0 } };
+    memcpy(tv.cmdv, ent, sizeof ent);
+    tv.n_cmdv = sizeof ent / sizeof ent[0];
+    check(iwl_fw_cmd_ver(&tv, 0, 0x08, 0) == 4 && iwl_fw_cmd_ver(&tv, 1, 0x08, 0) == 4, "versión: grupo 0 se busca como LONGO; vale la primera entrada");
+    check(iwl_fw_cmd_ver(&tv, 5, 0x0f, 7) == 7 && iwl_fw_cmd_anunciada(&tv, 5, 0x0f), "versión 99: se usa la de omisión, pero consta como anunciada");
+    check(iwl_fw_cmd_ver(&tv, 5, 0x99, 3) == 3 && !iwl_fw_cmd_anunciada(&tv, 5, 0x99), "orden que no está: la de omisión");
+    check(iwl_fw_notif_ver(&tv, 0, 0x01, 0) == 6 && iwl_fw_notif_ver(&tv, 1, 0x01, 0) == 0 && iwl_fw_notif_ver(&tv, 1, 0x1c, 0) == 7,
+          "notificaciones: el grupo tal cual (ALIVE en el 0, TX en el 1)");
+    iwl_ver_t vv = iwl_ordem_ver(&tv, IWL_O_PHY);
+    check(vv.anunciada && vv.fw == 4 && vv.usada == 4 && vv.sabe, "PHY_CONTEXT v4: se sabe");
+    vv = iwl_ordem_ver(&tv, IWL_O_MAC);
+    check(vv.fw == 6 && !vv.sabe, "MAC_CONTEXT v6: el driver no la sabe (no se manda)");
+    vv = iwl_ordem_ver(&tv, IWL_O_TLC);
+    check(vv.anunciada && vv.fw == 0 && !vv.sabe, "TLC con versión 99: sin versión conocida no se monta");
+    vv = iwl_ordem_ver(&tv, IWL_O_SESSAO);
+    check(vv.fw == 2 && !vv.sabe, "SESSION_PROTECTION v2 (por enlace, API MLD): no se sabe");
+    vv = iwl_ordem_ver(&tv, IWL_O_BINDING);
+    check(!vv.anunciada && vv.usada == 1 && vv.sabe, "BINDING sin anunciar: v1 (como Linux)");
+    vv = iwl_ordem_ver(&tv, IWL_O_SCDQ);
+    check(vv.fw == 3 && vv.sabe, "SCD_QUEUE_CONFIG v3: se sabe");
+    check(iwl_taxa_formato(&tv) == 1, "TX_CMD v8: tasa en formato 1 (PLCP) aunque la notificación sea v7 (manda la orden, como Linux)");
+    tv.cmdv[6].ver = 99;
+    check(iwl_taxa_formato(&tv) == 2, "TX_CMD sin versión y notificación v7: formato 2 (como iwx)");
+    tv.cmdv[1].ver = 2;
+    check(!iwl_ordem_ver(&tv, IWL_O_SCDQ).sabe, "SCD_QUEUE_CONFIG v2: no se sabe (iwx solo 0 o 3)");
+    tv.n_cmdv = 0;
+    vv = iwl_ordem_ver(&tv, IWL_O_SCDQ);
+    check(!vv.anunciada && vv.usada == 0 && vv.sabe, "sin tabla: SCD_QUEUE_CONFIG = la orden antigua");
+    check(iwl_ordem_ver(&tv, IWL_O_PHY).usada == 1, "sin tabla: PHY_CONTEXT v1 (Linux)");
+    check(sizeof(iwl_ordens) / sizeof(iwl_ordens[0]) == IWL_O_N && iwl_ordens[IWL_O_N - 1].nome, "cada orden tiene su fila");
+    /* el TLV troceado por iwl_fw_analisar: las entradas se guardan todas en orden */
+    fw_cab();
+    { uint8_t b[16]; uint32_t vf[3] = { 77, 1, 0 }; for (int i = 0; i < 3; i++) iwl_p32(b + 4 * i, vf[i]); fw_tlv(IWL_TLV_FW_VERSION, b, 12, true); }
+    uint8_t cv2[16] = { 0x08, 1, 4, 0,  0x17, 5, 3, 2,  0x01, 0, 99, 6,  0xc8, 1, 1, 5 };
+    fw_tlv(IWL_TLV_CMD_VERSIONS, cv2, 16, true);
+    fw_sec(0x433000, 4, 1); fw_sec(IWL_SEP_CPU1_CPU2, 0, 0); fw_sec(0x0, 4, 2);
+    static iwl_fw_t tf2;
+    check(iwl_fw_analisar(fwbin, nfw, &tf2, &e) == 0 && tf2.n_cmdv == 4 && tf2.phy_ver == 4 && tf2.scdq_ver == 3 && tf2.alive_ver == 6 &&
+          tf2.mcc_cmd_ver == 1 && tf2.mcc_notif_ver == 5 && tf2.cmdv[3].cmd == 0xc8, "CMD_VERSIONS en el analizador: 4 entradas y los campos sueltos de siempre");
 
     /* el firmware de verdad, si esta (input_share, no va en git) */
     const char *rutas[] = { "input_share/firmware/iwlwifi/" IWL_FW_QUZ_HR, "input_share/firmware/iwlwifi/" IWL_FW_TY_GF };
@@ -322,7 +422,135 @@ static void fase_a(void)
               (k == 0 ? g.iml_tam == 0 : g.iml_tam > 0), k == 0 ? "QuZ-a0-hr-b0-77 de verdad: se entiende, sin IML" : "ty-a0-gf-a0-77 de verdad: se entiende, con IML");
         printf("VAL %s: %u secciones (LMAC %u UMAC %u pag %u), IML %u, ALIVE v%u, NVM v%u\n", rutas[k], g.nsec, g.n_lmac, g.n_umac,
                g.n_paging, g.iml_tam, g.alive_ver, g.nvm_info_ver);
+        /* Las versiones de la fase C que anuncia (las mismas que se leyeron a mano en D516) y que el driver las sabe todas. */
+        bool todas = true;
+        for (uint32_t o = 0; o < IWL_O_N; o++) {
+            iwl_ver_t w = iwl_ordem_ver(&g, o);
+            printf("VAL   %-19s %02x:%02x firmware v%u -> v%u %s\n", iwl_ordens[o].nome, iwl_ordens[o].grp, iwl_ordens[o].cmd, w.fw, w.usada,
+                   w.sabe ? "sabe" : "NO SABE");
+            if (!w.sabe) todas = false;
+        }
+        check(todas && g.n_cmdv > 150 && !g.n_cmdv_perdidas, k == 0 ? "QuZ-77: el driver sabe todas las versiones de la fase C (tabla entera)" :
+              "ty-77: el driver sabe todas las versiones de la fase C (tabla entera)");
+        if (k == 0)
+            check(iwl_ordem_ver(&g, IWL_O_PHY).fw == 4 && iwl_ordem_ver(&g, IWL_O_RLC).fw == 2 && iwl_ordem_ver(&g, IWL_O_MAC).fw == 5 &&
+                  iwl_ordem_ver(&g, IWL_O_BINDING).fw == 2 && iwl_ordem_ver(&g, IWL_O_ADD_STA).fw == 12 && iwl_ordem_ver(&g, IWL_O_REMOVE_STA).fw == 2 &&
+                  iwl_ordem_ver(&g, IWL_O_SCDQ).fw == 3 && iwl_ordem_ver(&g, IWL_O_SESSAO).fw == 1 && iwl_ordem_ver(&g, IWL_O_TX).fw == 9 &&
+                  iwl_ordem_ver(&g, IWL_O_TLC).fw == 4 && iwl_ordem_ver(&g, IWL_O_SF).fw == 3 && iwl_ordem_ver(&g, IWL_O_MCAST).fw == 1 &&
+                  iwl_ordem_ver(&g, IWL_O_PM).fw == 1 && iwl_taxa_formato(&g) == 2 && iwl_fw_capa(&g, IWL_CAPA_UHB) &&
+                  iwl_fw_capa(&g, IWL_CAPA_BINDING_CDB) && !iwl_fw_capa(&g, IWL_CAPA_CDB),
+                  "QuZ-77: PHY v4, RLC v2, MAC v5, BINDING v2, ADD_STA v12, REMOVE_STA v2, SCD_QUEUE_CONFIG v3, SESSION v1, TX v9 (tasa v2), TLC v4, SF v3, MCAST v1, PM v1; UHB y BINDING_CDB, sin CDB");
     }
+}
+
+/* ---------------------------------------------------------- reentrada al recibir (fallo del U7411, 2026-12-04) */
+
+/* Simula lo que pasaba en el portátil: la entrega de una trama contesta en el acto (iwl_enviar), que vuelve a atender la
+ * cola RX y encuentra más tramas. Antes se entregaban dentro (anidando sin límite y pisando el búfer de quitar el
+ * relleno); ahora se aplazan al nivel de fuera. */
+static iwl_repartidor_t rrep;
+static uint32_t r_vistos, r_orden_mal, r_dados_mal, r_por_entregar, r_prof_entrega;
+static uint8_t r_seq_esperada, r_vista[64];
+static iwl_rep_cb_t r_cb;
+static iwl_rep_cb_t r_cb_atual(void) { return r_cb; }
+
+static void r_quadro(uint8_t seq, bool pad, uint8_t *buf, uint32_t *n)
+{
+    memset(buf, 0, 64);
+    buf[0] = 0x88; buf[1] = 0x02;          /* datos QoS: cabecera de 26 bytes */
+    uint32_t h = iwl_cab80211(buf), o = h;
+    if (pad) { buf[o++] = 0xee; buf[o++] = 0xee; }
+    for (int i = 0; i < 20; i++) buf[o + i] = (uint8_t)(seq + i);
+    *n = o + 20;
+}
+
+static void r_atender_anidado(void);
+
+static void r_entrega(const uint8_t *q, uint32_t n, int dbm, uint8_t canal)
+{
+    (void)dbm; (void)canal;
+    if (rrep.prof > r_prof_entrega) r_prof_entrega = rrep.prof;
+    uint32_t h = iwl_cab80211(q);
+    uint8_t seq = q[h];
+    if (n != h + 20) r_dados_mal++;
+    /* orden: las de un mismo nivel, en el orden en que llegaron (las aplazadas, detrás de las que el de fuera ya
+     * tenía en la cola RX); aquí basta con que cada una llegue una sola vez */
+    if (seq >= 64 || r_vista[seq]++) r_orden_mal++;
+    r_vistos++;
+    uint8_t copia[64];
+    memcpy(copia, q, n < 64 ? n : 64);
+    if (r_por_entregar) r_atender_anidado();   /* «contesta» y vuelve a atender la cola */
+    if (memcmp(copia, q, n < 64 ? n : 64)) r_dados_mal++;   /* lo que se estaba leyendo no puede cambiar */
+    for (int i = 0; i < 20; i++) if (q[h + i] != (uint8_t)(seq + i)) r_dados_mal++;
+}
+
+static uint8_t r_proxima;
+static uint32_t r_por_vez;
+static void r_atender_anidado(void)
+{
+    iwl_rep_entrar(&rrep);
+    for (uint32_t k = 0; k < r_por_vez && r_por_entregar; k++, r_por_entregar--) {   /* llegan r_por_vez tramas más cada vez */
+        uint8_t b[64];
+        uint32_t n;
+        r_quadro(r_proxima, (r_proxima & 1) != 0, b, &n);
+        r_proxima++;
+        iwl_rep_quadro(&rrep, r_cb, b, n, (b[26] == 0xee), 26, -40, 6);
+    }
+    iwl_rep_sair(&rrep, r_cb_atual);
+}
+
+static uint8_t g_log[16];
+static uint32_t g_n;
+static void g_entrega(const uint8_t *q, uint32_t n, int dbm, uint8_t canal)
+{
+    (void)n; (void)dbm; (void)canal;
+    if (g_n < 16) g_log[g_n] = q[iwl_cab80211(q)];
+    g_n++;
+}
+
+static void reentrada(void)
+{
+    memset(&rrep, 0, sizeof rrep);
+    r_cb = r_entrega;
+    r_proxima = 0; r_seq_esperada = 0; memset(r_vista, 0, sizeof r_vista); r_vistos = r_orden_mal = r_dados_mal = r_prof_entrega = 0;
+    r_por_entregar = 40;
+    r_por_vez = 3;   /* el de fuera encuentra 3; cada respuesta, 3 más (ráfaga: la cola crece 2 por trama) */
+    r_atender_anidado();   /* el nivel de fuera (como iwl_receber -> atender) */
+    printf("VAL reentrada vistos %u prof_max %u prof_entrega %u perdidas %u\n", r_vistos, rrep.prof_max, r_prof_entrega, rrep.perdidas);
+    check(r_vistos == 40 && rrep.perdidas == 0, "reentrada: las 40 tramas se entregan (las anidadas, aplazadas), ninguna perdida");
+    check(r_orden_mal == 0, "reentrada: cada trama una sola vez");
+    check(r_dados_mal == 0, "reentrada: sin el relleno y sin pisar la trama que se está entregando");
+    check(rrep.prof_max == 2 && r_prof_entrega == 1, "reentrada: como mucho dos niveles y solo el de fuera entrega (antes anidaba sin límite)");
+    check(rrep.prof == 0 && rrep.ini == rrep.fim && !rrep.drenando, "reentrada: al salir, nada pendiente");
+    /* cola llena: se cuentan las perdidas, no se escribe fuera */
+    memset(&rrep, 0, sizeof rrep);
+    iwl_rep_entrar(&rrep); iwl_rep_entrar(&rrep);
+    uint8_t b[64]; uint32_t n;
+    r_quadro(0, false, b, &n);
+    for (uint32_t i = 0; i < IWL_PEND_N + 5; i++) iwl_rep_quadro(&rrep, r_cb, b, n, false, 26, -40, 6);
+    check(rrep.perdidas == 6, "reentrada: con la cola llena se pierden (y se cuentan) las que no caben");
+    uint32_t fim = rrep.fim;
+    iwl_rep_quadro(&rrep, 0, b, n, false, 26, -40, 6);
+    check(rrep.fim == fim && rrep.perdidas == 6, "reentrada: sin nadie escuchando no se encola");
+    check(rrep.sem_ouvinte == 1, "reentrada: la tirada sin nadie escuchando se cuenta");
+    /* D612 (745 G3, 2026-12-07): conectada, lo que llega mientras se manda fuera de iwl_receber (el ACK del TCP desde la
+     * tarea de la red) se guarda y se entrega, en orden, en el próximo iwl_receber; antes se perdía ~25 % de la bajada. */
+    memset(&rrep, 0, sizeof rrep);
+    rrep.guardar = true;
+    memset(r_vista, 0, sizeof r_vista); r_vistos = r_orden_mal = r_dados_mal = 0; r_por_entregar = 0;
+    r_cb = 0;
+    iwl_rep_entrar(&rrep);                                   /* g1_enviar -> atender, sin nadie escuchando */
+    for (uint8_t sq = 0; sq < 5; sq++) { r_quadro(sq, false, b, &n); iwl_rep_quadro(&rrep, 0, b, n, false, 26, -40, 6); }
+    iwl_rep_sair(&rrep, r_cb_atual);
+    check(rrep.ini != rrep.fim && r_vistos == 0 && rrep.sem_ouvinte == 0, "guardar: sin oyente, las 5 se quedan en la cola");
+    r_cb = g_entrega; g_n = 0;
+    iwl_rep_entrar(&rrep);                                   /* iwl_receber: llegan dos más, nuevas */
+    for (uint8_t sq = 5; sq < 7; sq++) { r_quadro(sq, false, b, &n); iwl_rep_quadro(&rrep, r_cb, b, n, false, 26, -40, 6); }
+    check(g_n == 0, "guardar: las nuevas no adelantan a las guardadas (el CCMP las tiraría por repetidas)");
+    iwl_rep_sair(&rrep, r_cb_atual);
+    bool en_orden = g_n == 7;
+    for (uint32_t i = 0; i < 7 && en_orden; i++) en_orden = g_log[i] == i;
+    check(en_orden && rrep.ini == rrep.fim, "guardar: las 7 entregadas una vez, en orden, y la cola vacía");
 }
 
 int main(void)
@@ -339,7 +567,7 @@ int main(void)
         if (wpci_catalogo[i].fabricante == WPCI_V_INTEL) intel++;
         if (wpci_catalogo[i].fabricante == WPCI_V_INTEL && wpci_catalogo[i].estado == WPCI_ESTADO_ACTIVO) activas++;
     }
-    check(intel == 9, "nueve IDs Intel iwlwifi en el catalogo");
+    check(intel == 11, "once IDs Intel iwlwifi en el catalogo (con las dos 7265, D612)");
     check(activas == 0, "ninguna Intel iwlwifi marcada con driver (D516: solo reconocimiento)");
     printf("VAL intel %d\n", intel);
 
@@ -366,6 +594,7 @@ int main(void)
     check(IWL_HW_IF_PCI_OWN_SET == 0x00400000u, "PCI_OWN_SET es el bit 22 de CSR_HW_IF_CONFIG");
     printf("VAL rev %08x\n", 0x351u);
     fase_a();
+    reentrada();
 
     printf("%d comprobaciones, %d fallos\n", oks + falhas, falhas);
     if (falhas == 0) printf("TUDO OK\n");

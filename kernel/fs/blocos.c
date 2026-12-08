@@ -22,6 +22,10 @@
  *     SaguiOS del disco de arranque son intocables: nada se escribe ni se descarta
  *     dentro de ellas, y cada escritura del disco entero (MBR, EBR) se simula antes y
  *     solo se hace si la tabla que queda las sigue describiendo igual.
+ *   - D620: en un disco GPT con particiones montadas solo se reserva para «arranque» y
+ *     «actualizar-arranque» (DBLOCO_CONF_SAGUI): entonces solo se escribe DENTRO de la
+ *     partición de SaguiOS sin montar (nunca la tabla, la ESP ni otra partición) y no se
+ *     descarta nada.
  * La reserva caduca sola si el proceso termina sin soltarla. */
 #include "disco.h"
 #include "abi.h"
@@ -32,6 +36,8 @@
 #include "sistema.h"
 #include "texto.h"
 #include "trava.h"
+#include "trim_fs.h"
+#include "caminho.h"
 #include "cpu.h"
 #include "cpu_dados.h"
 #include "info_hardware.h"
@@ -79,6 +85,15 @@ static bool toca_gpt(disco_t *r, uint32_t lba, uint32_t n)
     uint32_t esc = r->bloco_fisico == 4096 ? 8 : 1;   /* D283: 34 y 33 bloques reales (en 4096: la cabecera y 4 bloques de entradas) */
     uint32_t cab = esc == 8 ? 6 * 8 : 34, cola = esc == 8 ? 5 * 8 : 33;
     return lba < cab || lba + n > r->setores - cola;
+}
+
+/* D620: las banderas con las que un disco GPT con particiones montadas se puede reservar: las de «arranque»
+ * (D392) y nada más (DBLOCO_CONF_GPT, que borra la GPT entera, nunca con algo montado). */
+#define CONF_GPT_SAGUI (DBLOCO_CONF_ARRANQUE | DBLOCO_CONF_MONTADO | DBLOCO_CONF_SAGUI)
+/* Reservado así (GPT y DBLOCO_CONF_SAGUI, haya o no algo montado): solo la partición de SaguiOS. */
+static bool gpt_so_sagui(disco_t *r)
+{
+    return r->gpt && (r->reservado_flags & DBLOCO_CONF_MONTADO) && (r->reservado_flags & DBLOCO_CONF_SAGUI);
 }
 
 /* D338: cifras de una reserva (lo que hace un formateo, un cambio de tamaño o el instalador),
@@ -132,8 +147,9 @@ static int reservar(disco_t *d, uint32_t flags)
     if (d->pai) return ERRO_INVALIDO;                 /* se reserva el disco entero */
     if (disco_reservado(d)) return d->reservado_pid == meu_pid() ? 0 : ERRO_OCUPADO;
     /* Desmontar primero; o, con DBLOCO_CONF_MONTADO (D213), lo montado queda protegido
-     * (nunca en un disco GPT, que aquí no se cambia). */
-    if (disco_montado(d) && (!(flags & DBLOCO_CONF_MONTADO) || d->gpt)) return ERRO_OCUPADO;
+     * (en un disco GPT, cuya tabla aquí no se cambia, solo para escribir en la partición de
+     * SaguiOS: D620). */
+    if (disco_montado(d) && (!(flags & DBLOCO_CONF_MONTADO) || (d->gpt && flags != CONF_GPT_SAGUI))) return ERRO_OCUPADO;
     if (disco_pode_ser_arranque(d) && !(flags & DBLOCO_CONF_ARRANQUE)) return ERRO_DISCO_ARRANQUE;
     if (!d->escrever) return ERRO_SO_LEITURA;
     d->reservado_pid = meu_pid();
@@ -157,7 +173,17 @@ static int escrever(disco_t *d, uint32_t lba, uint32_t n, const uint8_t *k)
         klog("[BLOCOS] %s: tabla de particiones incoherente, no se escribe\n", r->nome);
         return ERRO_INVALIDO;
     }
-    if (r->reservado_flags & DBLOCO_CONF_MONTADO) {   /* D213 */
+    if (gpt_so_sagui(r)) {
+        /* D620: un disco GPT con particiones montadas: solo dentro de la partición de SaguiOS sin
+         * montar y sin tocar ninguna otra (la tabla y su copia ya las rechazó toca_gpt). */
+        disco_t *p = disco_so_na_sagui(r, abs, n);
+        if (!p) {
+            klog("[BLOCOS] %s: escritura en los sectores %u-%u rechazada (GPT con particiones montadas: solo la partición de SaguiOS)\n",
+                 r->nome, abs, abs + n - 1);
+            return ERRO_OCUPADO;
+        }
+        klog("[BLOCOS] %s: escritura en la partición de SaguiOS %s (sectores %u-%u, GPT, D620)\n", r->nome, p->nome, abs, abs + n - 1);
+    } else if (r->reservado_flags & DBLOCO_CONF_MONTADO) {   /* D213 */
         disco_t *p = disco_toca_protegida(r, abs, n);
         /* D392: con DBLOCO_CONF_SAGUI, dentro de la partición de SaguiOS (sin montar) del disco de
          * arranque sí: la escritura entera cae en ella, así que no toca ninguna otra. */
@@ -196,6 +222,7 @@ static int descartar(disco_t *d, uint32_t lba, uint32_t n)
     uint32_t abs = d->pai ? d->inicio + lba : lba;
     if (lba >= d->setores || n > d->setores - lba) return ERRO_INVALIDO;
     if (toca_gpt(r, abs, n) || abs == 0) return ERRO_ACESSO;   /* la tabla nunca se descarta */
+    if (gpt_so_sagui(r)) return ERRO_OCUPADO;                  /* D620: ahí solo se escribe */
     if ((r->reservado_flags & DBLOCO_CONF_MONTADO) && disco_toca_protegida(r, abs, n)) return ERRO_OCUPADO;   /* D213 */
     if (!r->descartar || r->trim != TRIM_SIM) return ERRO_NAO_SUPORTADO;
     int x = r->descartar(r, abs, n);
@@ -204,8 +231,27 @@ static int descartar(disco_t *d, uint32_t lba, uint32_t n)
     return x < 0 ? ERRO_ACESSO : 0;
 }
 
+/* D621: TRIM del espacio libre de un sistema de archivos montado. "pnome" es el punto de montaje (no
+ * un disco): no hay reserva, porque no se escriben datos y es el propio kernel quien decide qué está
+ * libre (trim_fs.c). Solo root: lo exige permisos.c (solo DBLOCO_INFO es libre). */
+static int32_t trim_fs_op(uint32_t pponto, uint32_t pres)
+{
+    char ponto[CAMINHO_MAX];
+    int r = usuario_texto((const char *)pponto, ponto, sizeof ponto);
+    if (r < 0) return r;
+    trim_fs_t *t = (trim_fs_t *)pres;
+    if (!usuario_ok(t, sizeof *t, true)) return ERRO_ENDERECO;
+    uint32_t tramos = 0, kb = 0;
+    int x = trim_fs_montagem(ponto, t->min_kb, &tramos, &kb);
+    t->tramos = tramos;
+    t->kb = kb;
+    t->reservado = 0;
+    return x;
+}
+
 int32_t sis_disco_blocos(uint32_t op, uint32_t pnome, uint32_t a, uint32_t b, uint32_t c)
 {
+    if (op == DBLOCO_TRIM_FS) return trim_fs_op(pnome, a);
     char nome[40];
     int r = usuario_texto((const char *)pnome, nome, sizeof nome);
     if (r < 0) return r;

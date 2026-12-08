@@ -41,7 +41,12 @@ typedef struct {
     int tipo;            /* para ordenar por tipo: 0 carpetas y unidades, 1 documentos, 2 programas (D268) */
 } icone_t;
 
-static const icone_t icones[] = {
+/* D540: seis huecos para los accesos directos que crea el menú Inicio (clic derecho en un programa); los rellena
+ * area_atajos_sincronizar() con lo que hay en inicio.conf de la cuenta. Van los últimos: no mueven a los demás. */
+#define N_ATAJOS 6
+static char atajo_nome[N_ATAJOS][48], atajo_prog[N_ATAJOS][CAMINHO_MAX];
+static bool atajo_on[N_ATAJOS];
+static icone_t icones[] = {
     { N_("Archivos"),    "/bin/arquivos",    &arte_icone_arquivos,   "archivos",  0 },
     { N_("Terminal"),    "/bin/terminal",    &arte_icone_terminal,   "terminal",  2 },
     { N_("Editor"),      "/bin/editor",      &arte_icone_editor,     "editor",    1 },
@@ -59,10 +64,14 @@ static const icone_t icones[] = {
     /* D318: solo en el modo en vivo (arrancado de un pendrive o de un CD): el asistente de instalación
      * (sin argumentos y fuera del Terminal, «instalar» abre el asistente). El último: no mueve a los demás. */
     { N_("Instalar SaguiOS"), "/bin/instalar", &arte_icone_discos,   "instalar",  2 },
+    { atajo_nome[0], atajo_prog[0], &arte_inicio, "atajo0", 2 }, { atajo_nome[1], atajo_prog[1], &arte_inicio, "atajo1", 2 },
+    { atajo_nome[2], atajo_prog[2], &arte_inicio, "atajo2", 2 }, { atajo_nome[3], atajo_prog[3], &arte_inicio, "atajo3", 2 },
+    { atajo_nome[4], atajo_prog[4], &arte_inicio, "atajo4", 2 }, { atajo_nome[5], atajo_prog[5], &arte_inicio, "atajo5", 2 },
 };
 #define QTD_ICONES (int)(sizeof icones / sizeof icones[0])
 #define ICONE_PENDRIVE 7
-#define ICONE_INSTALAR (QTD_ICONES - 1)
+#define ICONE_ATAJO0 (QTD_ICONES - N_ATAJOS)
+#define ICONE_INSTALAR (ICONE_ATAJO0 - 1)
 static bool pendrive_visivel;
 static bool instalar_visivel;   /* D318: se decide al arrancar el escritorio */
 static char nome_pendrive[24] = "Pendrive";
@@ -73,6 +82,7 @@ static bool icone_visivel(int i)
 {
     if (i == ICONE_PENDRIVE) return pendrive_visivel;
     if (i == ICONE_INSTALAR) return instalar_visivel;   /* D318 */
+    if (i >= ICONE_ATAJO0) return atajo_on[i - ICONE_ATAJO0];   /* D540 */
     const char *p = icones[i].programa;
     if (!(p[0] == '/' && p[1] == 'a' && p[2] == 'p' && p[3] == 'p' && p[4] == 's' && p[5] == '/')) return true;
     /* Se consulta el VFS como mucho una vez por segundo: esta función se llama muchas veces por dibujo. */
@@ -209,6 +219,7 @@ static int minuscula(int ch) { return ch >= 'A' && ch <= 'Z' ? ch + 32 : ch; }
 static const char *nome_do_icone(int i)
 {
     if (i == ICONE_PENDRIVE) return txt_compara(nome_pendrive, "Pendrive") == 0 ? _("Pendrive") : nome_pendrive;
+    if (i >= ICONE_ATAJO0) return icones[i].nome;   /* D540: el nombre del acceso directo ya viene traducido */
     return _(icones[i].nome);
 }
 
@@ -390,6 +401,31 @@ static bool le_inteiro(const char **p, const char *fim, int *v)
     while (*p < fim && **p >= '0' && **p <= '9') { n = n * 10 + (**p - '0'); (*p)++; algum = true; if (n > 100000) return false; }
     *v = n;
     return algum;
+}
+
+/* D540: los accesos directos de la cuenta (inicio.conf) a los huecos del final de la tabla. */
+void area_atajos_sincronizar(void)
+{
+    idatos_cargar();
+    for (int k = 0; k < N_ATAJOS; k++) atajo_on[k] = false;
+    for (int k = 0; k < idatos_natajos() && k < N_ATAJOS; k++) {
+        const char *e = idatos_atajo(k), *bar = e;
+        for (const char *q = e; *q; q++) if (*q == '|') bar = q;
+        if (*bar != '|') continue;
+        size_t n = (size_t)(bar - e);
+        if (n >= sizeof atajo_nome[0]) n = sizeof atajo_nome[0] - 1;
+        txt_copia_n(atajo_nome[k], e, n + 1); atajo_nome[k][n] = 0;
+        txt_copia_n(atajo_prog[k], bar + 1, sizeof atajo_prog[0]);
+        const desenho_t *ic = barra_icono_de_programa(atajo_prog[k]);
+        icones[ICONE_ATAJO0 + k].desenho = ic ? ic : &arte_inicio;
+        atajo_on[k] = true;
+    }
+}
+
+bool area_atajo_existe(const char *caminho)
+{
+    for (int k = 0; k < N_ATAJOS; k++) if (atajo_on[k] && txt_compara(atajo_prog[k], caminho) == 0) return true;
+    return false;
 }
 
 /* Lee el archivo. Las claves que ya no existen se ignoran; los iconos nuevos (o repetidos) van a la
@@ -666,9 +702,12 @@ bool area_iniciar(void)
     if (!fundo) return false;
     {   /* D318: «Instalar SaguiOS» en el escritorio del modo en vivo (pendrive o CD) */
         disco_t *d = disco_arranque_real();
-        instalar_visivel = d && (d->removivel || d->imagem_cd || d->cd);
+        /* D617: nunca en un disco instalado (su cabecera lleva el identificador de la instalación, «SGIN», D179) */
+        bool instalado = cabecalho_boot[144] == 'S' && cabecalho_boot[145] == 'G' && cabecalho_boot[146] == 'I' && cabecalho_boot[147] == 'N';
+        instalar_visivel = d && !instalado && (d->removivel || d->imagem_cd || d->cd);
     }
     suja_limpar();
+    area_atajos_sincronizar();
     carregar_conf();
     ajustar_casillas();
     registrar_casillas("casillas al arrancar");
@@ -743,6 +782,7 @@ void area_sessao_nova(void)
     automatica = false;
     manual = false;
     casillas_padrao();
+    area_atajos_sincronizar();
     carregar_conf();
     ajustar_casillas();
     registrar_casillas("casillas de la sesion");
@@ -1222,6 +1262,30 @@ void area_menu_fundo(int x, int y)
     menu_abrir(x, y, ml->texto, resposta_fundo, 0, 0);
 }
 
+/* D590: soltar archivos sobre un icono abre su programa con el archivo, como en otros escritorios. Solo los iconos de
+ * programas que reciben una ruta como argumento (Archivos, Editor, Visor, Paint); el pendrive y los demás lo rechazan. */
+bool area_icone_aceita(int i, int tipo)
+{
+    if (i < 0 || i >= QTD_ICONES || tipo != 1 /* ARR_TIPO_URIS */ || !icone_visivel(i)) return false;
+    static const char *const ok[] = { "archivos", "editor", "visor", "paint" };
+    for (unsigned k = 0; k < sizeof ok / sizeof ok[0]; k++) if (txt_compara(icones[i].chave, ok[k]) == 0) return true;
+    return false;
+}
+
+void area_icone_soltar(int i, const char *rutas)
+{
+    if (!area_icone_aceita(i, 1) || !rutas || rutas[0] != '/') return;
+    static char ruta[CAMINHO_MAX];
+    size_t n = 0;
+    while (rutas[n] && rutas[n] != '\n' && n < sizeof ruta - 1) { ruta[n] = rutas[n]; n++; }
+    ruta[n] = 0;
+    const char *nome_exe = icones[i].programa;
+    for (const char *q = nome_exe; *q; q++) if (*q == '/') nome_exe = q + 1;
+    char *argv[] = { (char *)nome_exe, ruta, NULL };
+    int pid = processo_executar(icones[i].programa, 2, argv, NULL);
+    klog("[GUI] arrastre sobre el icono %s -> %s %s (pid %d)\n", icones[i].nome, icones[i].programa, ruta, pid);
+}
+
 /* Abre el programa del ícono (H28). No tiene padre: nadie espera por él. */
 void area_icone_abrir(int i)
 {
@@ -1247,4 +1311,38 @@ void area_icone_abrir(int i)
     char *argv[] = { (char *)nome_exe, NULL };
     int pid = processo_executar(icones[i].programa, 1, argv, NULL);
     klog("[GUI] icone %s -> %s (pid %d)\n", icones[i].nome, icones[i].programa, pid);
+}
+
+/* D540: crea (o quita) un acceso directo a un programa en el escritorio; el icono ocupa la casilla libre más cercana a la esquina. */
+bool area_atajo_crear(const char *nome, const char *caminho, const char *processo, const desenho_t *ic)
+{
+    (void)processo; (void)ic;
+    if (!fundo || area_atajo_existe(caminho)) return false;
+    if (!idatos_atajo_poner(nome, caminho, true)) return false;
+    area_atajos_sincronizar();
+    for (int k = 0; k < N_ATAJOS; k++) {
+        if (!atajo_on[k] || txt_compara(atajo_prog[k], caminho) != 0) continue;
+        int i = ICONE_ATAJO0 + k, c = 0, f = 0;
+        if (!livre_perto(0, 0, i, &c, &f)) { idatos_atajo_poner(nome, caminho, false); area_atajos_sincronizar(); return false; }
+        ic_c[i] = id_c[i] = c; ic_f[i] = id_f[i] = f;
+        manual = true;
+        guardar_conf();
+        desenhar_fundo();
+        gui_redesenhar(0, 0, larg, alt);
+        klog("[ICONOS] acceso directo %s en (%d,%d)\n", caminho, c, f);
+        return true;
+    }
+    return false;
+}
+
+bool area_atajo_quitar(const char *caminho)
+{
+    if (!area_atajo_existe(caminho)) return false;
+    const char *nome = "";
+    for (int k = 0; k < N_ATAJOS; k++) if (atajo_on[k] && txt_compara(atajo_prog[k], caminho) == 0) nome = atajo_nome[k];
+    bool r = idatos_atajo_poner(nome, caminho, false);
+    area_atajos_sincronizar();
+    desenhar_fundo();
+    gui_redesenhar(0, 0, larg, alt);
+    return r;
 }

@@ -88,7 +88,7 @@ def com_smp():
         verificar("[FREQ] CPU 1: P0 -> P1 (a demanda" in s and "[FREQ] CPU 1: P1 -> P2 (a demanda" in s,
                   "a demanda: la CPU 1 baja por escalones")
         out = m.comando("frecuencia -c -n 1", 20)
-        verificar(re.search(r"CPU0 P0 CPU1 P2 CPU2 P2 CPU3 P0", out), "frecuencia -c: el estado de cada CPU")
+        verificar(re.search(r"CPU0 P0( \(\d+\))? CPU1 P2( \(\d+\))? CPU2 P2( \(\d+\))? CPU3 P0", out), "frecuencia -c: el estado de cada CPU")
 
         # Paquete: todas el de la más cargada.
         out = m.comando("frecuencia --paquete", 20)
