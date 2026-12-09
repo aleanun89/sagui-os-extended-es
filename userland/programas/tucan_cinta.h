@@ -19,6 +19,7 @@ enum {
     A_FORMA0 = 1020,       /* insertar la forma i */
     A_ALINEAR0 = 1040,     /* alinear: izq, centro, der, arriba, medio, abajo */
     A_GRAF0 = 1050,        /* insertar un gráfico de tipo i */
+    A_TAB0 = 1060,         /* órdenes de tabla (D655): ver tabla_orden() */
 };
 
 #define CT(idv, tp, fl, tx, tp_tip, kt_, ic) { .id = (idv), .tipo = (tp), .flags = (fl), .texto = (tx), .tip = (tp_tip), .kt = (kt_), .icone = (ic) }
@@ -28,9 +29,12 @@ static const int ids_layout_a[] = { A_APLICAR0, A_APLICAR0 + 1, A_APLICAR0 + 2, 
 static const int ids_formas[] = { A_FORMA0, A_FORMA0 + 1, A_FORMA0 + 2, A_FORMA0 + 3, A_FORMA0 + 4, A_FORMA0 + 5, A_FORMA0 + 6, A_FORMA0 + 7 };
 static const int ids_alinear[] = { A_ALINEAR0, A_ALINEAR0 + 1, A_ALINEAR0 + 2, 0, A_ALINEAR0 + 3, A_ALINEAR0 + 4, A_ALINEAR0 + 5 };
 static const int ids_graf[] = { A_GRAF0, A_GRAF0 + 1, A_GRAF0 + 2 };
+static const int ids_tab[] = { A_TAB0, A_TAB0 + 1, A_TAB0 + 2, A_TAB0 + 3, A_TAB0 + 4, A_TAB0 + 5, 0, A_TAB0 + 6, A_TAB0 + 7, A_TAB0 + 8, A_TAB0 + 9, 0,
+                               A_TAB0 + 10, A_TAB0 + 11, A_TAB0 + 12, A_TAB0 + 13 };
 static const char *const menu_layout = NMENU_("Diapositiva de título\nTítulo y contenido\nDos columnas\nSolo el título\nEn blanco");
 static const char *const menu_formas = NMENU_("Rectángulo\nRectángulo redondeado\nElipse\nTriángulo\nRombo\nFlecha\nLínea\nEstrella");
 static const char *const menu_alinear = NMENU_("Alinear a la izquierda\nCentrar horizontalmente\nAlinear a la derecha\n-\nAlinear arriba\nCentrar verticalmente\nAlinear abajo");
+static const char *const menu_tabla = NMENU_("Insertar fila arriba\nInsertar fila abajo\nInsertar columna a la izquierda\nInsertar columna a la derecha\nEliminar fila\nEliminar columna\n-\nFila de encabezado\nFilas con bandas\nBordes\nPrimera columna en negrita\n-\nEsquema de color: tema\nEsquema de color: gris\nEsquema de color: oscuro\nEsquema de color: suave");
 static const char *const menu_graf = NMENU_("Gráfico de barras\nGráfico de líneas\nGráfico de sectores");
 static const char *const tams_txt[] = { "8", "10", "12", "14", "16", "18", "20", "24", "28", "32", "36", "40", "44", "48", "60", "72", "96" };
 static const char *const grosores_txt[] = { "0", "1", "2", "3", "4", "6", "8" };
@@ -110,6 +114,9 @@ static cinta_ctrl_t cc_ins_objetos[] = {
     { .id = A_GRAF0, .tipo = CC_DESPLEG, .flags = CCF_GRANDE, .texto = N_("Gráfico"), .tip = N_("Gráfico\nInserta un gráfico de barras, líneas o sectores"), .kt = "G", .icone = ic_grafico, .menu = NULL, .ids = ids_graf },
     CT(A_WORDART, CC_BOTON, CCF_GRANDE, N_("WordArt"), N_("WordArt\nInserta un texto decorativo"), "W", ic_wordart),
 };
+static cinta_ctrl_t cc_ins_tabla[] = {
+    { .id = A_TAB0, .tipo = CC_DESPLEG, .flags = CCF_GRANDE, .texto = N_("Editar tabla"), .tip = N_("Editar tabla\nAñade o quita filas y columnas y cambia el estilo de la tabla elegida"), .kt = "TE", .icone = ic_tabla, .menu = NULL, .ids = ids_tab },
+};
 static cinta_ctrl_t cc_ins_pie[] = {
     CT(A_NUM_DIAP, CC_CONMUT, 0, N_("Número de diapositiva"), N_("Número de diapositiva\nMuestra el número al pie de cada diapositiva"), "NU", NULL),
     CT(A_PIE, CC_BOTON, 0, N_("Pie de página"), N_("Pie de página\nTexto al pie de todas las diapositivas"), "PI", NULL),
@@ -179,6 +186,7 @@ static cinta_grupo_t cg_inicio[] = {
 static cinta_grupo_t cg_insertar[] = {
     CINTA_GRUPO(N_("Básicos"), cc_ins_basicos, 0, 1),
     CINTA_GRUPO(N_("Objetos"), cc_ins_objetos, 0, 2),
+    CINTA_GRUPO(N_("Tabla"), cc_ins_tabla, 0, 4),
     CINTA_GRUPO(N_("Pie"), cc_ins_pie, 0, 3),
 };
 static cinta_grupo_t cg_diseno[] = {
@@ -204,7 +212,7 @@ static cinta_grupo_t cg_ver[] = {
 };
 static cinta_pest_t cp_tucan[] = {
     { .nome = N_("Inicio"), .kt = "I", .grupos = cg_inicio, .n = 6 },
-    { .nome = N_("Insertar"), .kt = "N", .grupos = cg_insertar, .n = 3 },
+    { .nome = N_("Insertar"), .kt = "N", .grupos = cg_insertar, .n = 4 },
     { .nome = N_("Diseño"), .kt = "D", .grupos = cg_diseno, .n = 4 },
     { .nome = N_("Transiciones"), .kt = "T", .grupos = cg_trans, .n = 3 },
     { .nome = N_("Presentación"), .kt = "P", .grupos = cg_present, .n = 3 },

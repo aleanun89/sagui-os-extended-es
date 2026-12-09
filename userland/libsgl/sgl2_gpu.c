@@ -23,6 +23,7 @@
 #include "sgl_r600.h"   /* D491: el código de las R6xx/R7xx */
 #include "sgl_r500.h"   /* D490: el código de las R5xx */
 #include "sgl_intel.h"  /* D518: la ISA de las EU de Intel Gen9/Gen12 */
+#include "sgl_gcn.h"    /* D642: la ISA de GCN 3 (Carrizo) */
 
 #ifdef SGL_ANFITRIAO
 #include "../../kernel/inc/abi.h"
@@ -35,6 +36,8 @@ typedef gpu3d_v4_atrib_t v4_atrib_t;
 
 /* de sgl.c (la ES 1.1 de siempre): la autoprueba usa un contexto en memoria, y la GPU de ES 1.1 y la de ES 2.0 no se mezclan */
 struct sgl_ctx *sgl_criar_contexto_mem(uint32_t *px, int larg, int alt, int zbits);
+struct sgl_ctx *sgl_contexto_atual(void);
+void sgl_usar_contexto(struct sgl_ctx *c);
 void sgl_destruir_contexto(struct sgl_ctx *c);
 int  sgl_gpu_ativa(void);
 
@@ -56,6 +59,8 @@ static struct {
     /* D490: lo propio de la R500 (sgl_r500.c), solo con caps.formato == G3D4_FMT_R500 */
     uint32_t r5_opcoes;       /* SGL_R5_OP_* que decidió la autoprueba */
     uint32_t r5_sem;          /* R5S_*: lo que la autoprueba vio mal y va por la CPU */
+    uint32_t gcn_sem;         /* D642: G4V4_SEM_* que la autoprueba de GCN vio mal (se suma a formato_info al traducir) */
+    int      gcn_mip_nao;     /* D642: la autoprueba de GCN vio mal los niveles: las texturas con mipmaps, por la CPU */
     sgl_r5_prog_t r5_limpar;  /* el programa de las limpiezas parciales */
     char     r5_mot[8][72]; unsigned r5_motn[8]; int r5_nmot;   /* por qué hay programas que van por la CPU */
     unsigned r5_trad, r5_var;  /* traducciones y variantes */
@@ -112,6 +117,15 @@ static int env_zero(const char *nome)
 #if G_TEM_KERNEL
     const char *e = obter_env(nome);
     return e && e[0] == '0';
+#else
+    (void)nome; return 0;
+#endif
+}
+static int env_um(const char *nome)
+{
+#if G_TEM_KERNEL
+    const char *e = obter_env(nome);
+    return e && e[0] == '1';
 #else
     (void)nome; return 0;
 #endif
@@ -177,6 +191,7 @@ const char *sgl2_gpu_nome(void)
     switch (G.caps.formato) {
     case G3D4_FMT_R600: return (G.caps.formato_info & R6V4_CAPS_R7) ? "SaguiGL 2.0 (Radeon R7xx)" : "SaguiGL 2.0 (Radeon R6xx)";
     case G3D4_FMT_R500: return "SaguiGL 2.0 (Radeon R5xx)";
+    case G3D4_FMT_GCN: return "SaguiGL 2.0 (Radeon GCN)";
     case G3D4_FMT_INTEL: return I4V4_CAPS_GEN(G.caps.formato_info) >= 12 ? "SaguiGL 2.0 (Intel Gen12)" : "SaguiGL 2.0 (Intel Gen9)";
     case G3D4_FMT_TGSI: return "SaguiGL 2.0 (VirGL)";
     default: return "SaguiGL 2.0 (GPU)";
@@ -246,6 +261,10 @@ static uint32_t tex_gpu(s2_tex_t *t)
     if (n0->z) { tex_mot = "muestrea una textura de profundidad (D486)"; return 0; }    /* D486: solo existe en la CPU */
     if (G_R500 && (((G.r5_sem & R5S_MIP) && t->nniv > 1) || ((G.r5_sem & R5S_CUBO) && cubo))) {   /* D490 */
         tex_mot = "textura con mipmaps o cubo (apagado por la autoprueba R500)"; return 0;
+    }
+    if (G.caps.formato == G3D4_FMT_GCN) {   /* D642 */
+        if (cubo) { tex_mot = "textura cubo (por la CPU en GCN)"; return 0; }
+        if (G.gcn_mip_nao && t->nniv > 1) { tex_mot = "textura con mipmaps (apagado por la autoprueba de GCN)"; return 0; }
     }
     if (n0->larg > (int)G.caps.max_lado || n0->alt > (int)G.caps.max_lado) { tex_mot = "textura mas grande que el maximo de la GPU"; return 0; }
     int tipo = cubo ? G3D4_R_CUBO : G3D4_R_ALVO;
@@ -339,7 +358,7 @@ static int alvo_gpu(sgl2_ctx_t *c, s2_alvo_t *a)
  *     (r5_variante, hasta R5_VARIANTES por programa).
  * prog_preparar hace ese despacho en cada dibujo y limpar_programa el del programa de las limpiezas parciales;
  * sesion_abrir no abre la GPU con un formato que no conoce. */
-static int formato_conhecido(unsigned f) { return f == G3D4_FMT_TGSI || f == G3D4_FMT_R600 || f == G3D4_FMT_R500 || f == G3D4_FMT_INTEL; }
+static int formato_conhecido(unsigned f) { return f == G3D4_FMT_TGSI || f == G3D4_FMT_R600 || f == G3D4_FMT_R500 || f == G3D4_FMT_INTEL || f == G3D4_FMT_GCN; }
 
 /* una etapa en el formato del driver (TGSI o R600); n = bytes con el 0 final */
 static int traduzir(const ri_prog_t *p, const int *gen, char *s, int max, char *erro, int max_erro)
@@ -347,6 +366,7 @@ static int traduzir(const ri_prog_t *p, const int *gen, char *s, int max, char *
     switch (G.caps.formato) {
     case G3D4_FMT_R600: return sgl_r600_gerar(p, gen, G.caps.formato_info, s, max, erro, max_erro);
     case G3D4_FMT_INTEL: return sgl_intel_gerar(p, gen, G.caps.formato_info, s, max, erro, max_erro);   /* D518 */
+    case G3D4_FMT_GCN: return sgl_gcn_gerar(p, gen, G.caps.formato_info | G.gcn_sem, s, max, erro, max_erro);   /* D642 */
     case G3D4_FMT_TGSI: { int n = sgl_tgsi_gerar(p, gen, s, max, erro, max_erro); return n < 0 ? n : n + 1; }
     default: copia_texto(erro, "formato de programas sin traductor por etapas", (size_t)max_erro); return -1;
     }
@@ -554,6 +574,8 @@ static void volcar_fontes(s2_prog_t *p)
 void sgl_r600_sim_programa(s2_prog_t *p, const char *fichero) __attribute__((weak));
 /* D518: el simulador de las EU de Intel (tests/sgl/intel_sim.c) */
 void sgl_intel_sim_programa(s2_prog_t *p, const char *fichero) __attribute__((weak));
+/* D642: el simulador de GCN 3 (tests/sgl/gcn_sim.c) */
+void sgl_gcn_sim_programa(s2_prog_t *p, const char *fichero) __attribute__((weak));
 #endif
 
 void sgl2_gpu_prog_ligado(s2_prog_t *p)
@@ -566,6 +588,9 @@ void sgl2_gpu_prog_ligado(s2_prog_t *p)
     /* D518: con SGL2_INTEL=fichero, lo mismo para las EU de Intel (Gen9 y Gen12) */
     const char *fi = getenv("SGL2_INTEL");
     if (fi && sgl_intel_sim_programa) sgl_intel_sim_programa(p, fi);
+    /* D642: con SGL2_GCN=fichero, lo mismo para la ISA de GCN 3 (Carrizo) */
+    const char *fg = getenv("SGL2_GCN");
+    if (fg && sgl_gcn_sim_programa) sgl_gcn_sim_programa(p, fg);
     /* pruebas del PC: con SGL2_TGSI=fichero se traduce cada programa al enlazar y se añade su TGSI al fichero;
      * si no se traduce, una línea «; ERROR» (la prueba h480 lo cuenta) */
     const char *fn = getenv("SGL2_TGSI");
@@ -814,6 +839,11 @@ static int ler_indice(const void *idx, GLenum tipo, int i)
     uint32_t v; memcpy(&v, (const uint8_t *)idx + 4 * i, 4); return v > 0x7FFFFFFFu ? 0x7FFFFFFF : (int)v;
 }
 
+/* D639b: el instanciado por la GPU (un dibujo normal por instancia) queda APAGADO de serie: con VirGL cada dibujo cuesta unos
+ * 0,7 ms y la CPU hace 10000 cubos en 60 ms, así que partir el dibujo es ~100 veces más lento (ver docs/saguigl2.md). */
+int sgl2_inst_gpu = 0;
+void sgl2_gpu_inst_modo(int on) { sgl2_inst_gpu = on; }
+
 /* ------------------------------------------------------------ dibujar */
 int sgl2_gpu_desenhar(sgl2_ctx_t *c, GLenum modo, GLint primeiro, GLsizei n, GLenum tipo_idx, const void *idx)
 {
@@ -878,10 +908,11 @@ int sgl2_gpu_desenhar(sgl2_ctx_t *c, GLenum modo, GLint primeiro, GLsizei n, GLe
             v4_atrib_t *x = &d->at[r];
             int loc = p->atr_loc[r];
             const at_fonte_t *f = loc >= 0 ? &at[loc] : NULL;
-            if (!f || !f->ptr) {
+            if (!f || !f->ptr || f->div > 0) {
                 const float *v = f ? f->atual : NULL;
                 float k[4] = { 0, 0, 0, 1 };
                 if (v) memcpy(k, v, 16);
+                if (f && f->ptr) sgl2_at_ler(f, 0, k);   /* D639b: atributo con divisor = valor constante de esta instancia */
                 x->ativo = 0;
                 for (int q = 0; q < 4; q++) x->cte[q] = fb(k[q]);
                 continue;
@@ -1189,10 +1220,12 @@ static void ap_solida(GLenum alvo, int nivel, int l, int a, uint32_t c)
     glTexImage2D(alvo, nivel, GL_RGBA, l, a, 0, GL_RGBA, GL_UNSIGNED_BYTE, b);
 }
 
+static int ap_mip_nivel = 1;      /* D642: el nivel que la escena hace elegir (2^n texels por píxel): 1 salvo en el diagnóstico de GCN */
 static int ap_mip(unsigned char *px)
 {
-    GLuint p = ap_prog(AP_VS2, "precision mediump float; uniform sampler2D s; varying vec2 v; void main() { gl_FragColor = texture2D(s, v * vec2(3.6, 2.7)); }\n");
+    GLuint p = ap_prog(AP_VS2, "precision mediump float; uniform sampler2D s; uniform vec2 k; varying vec2 v; void main() { gl_FragColor = texture2D(s, v * k); }\n");
     if (!p) return 0;
+    glUniform2f(glGetUniformLocation(p, "k"), 1.8f * (float)(1 << ap_mip_nivel), 1.35f * (float)(1 << ap_mip_nivel));
     GLuint t;
     glGenTextures(1, &t); glBindTexture(GL_TEXTURE_2D, t);
     for (int k = 0, l = 32; l >= 1; k++, l /= 2) ap_solida(GL_TEXTURE_2D, k, l, l, ap_cor(k));
@@ -1383,10 +1416,11 @@ static int ap_dif(int (*f)(unsigned char *), int *usada)
 static int r5_provas(void)
 {
     static uint32_t destino[AP_L * AP_A];
+    struct sgl_ctx *es1_antes = sgl_contexto_atual();   /* D642: crear el de la autoprueba lo cambia; al destruirlo se repone */
     struct sgl_ctx *base = sgl_criar_contexto_mem(destino, AP_L, AP_A, 24);
     if (!base) return 1;
     sgl2_ctx_t *anterior = sgl2_C, *c = sgl2_criar(base, 24, 8);
-    if (!c) { sgl_destruir_contexto(base); return 1; }
+    if (!c) { sgl_destruir_contexto(base); sgl_usar_contexto(es1_antes); return 1; }
     sgl2_usar(c);
     int bien_todo = 1;
     char t[150];
@@ -1418,6 +1452,147 @@ static int r5_provas(void)
     sgl2_usar(anterior);
     sgl2_destruir(c);
     sgl_destruir_contexto(base);
+    sgl_usar_contexto(es1_antes);
+    return bien_todo;
+}
+
+/* ------------------------------------------------------------ D642: la autoprueba de GCN (Carrizo), escena a escena
+ * Como la de la R500: cada escena por la CPU y por la GPU, y se comparan. Las tres primeras son la base (vértices con
+ * índices, Z y descarte de caras; IF, bucle y discard, que es todo el manejo de EXEC; y dibujar en un FBO y muestrearlo):
+ * si una no cuadra, la GPU no se usa. Las demás apagan solo su pieza (G4V4_SEM_*: el traductor deja de usarla y esos
+ * programas van por la CPU; los niveles de las texturas, G.gcn_mip_nao). */
+static int ap_duas(unsigned char *px)
+{
+    GLuint p = ap_prog(AP_VS2, "precision mediump float; uniform sampler2D s; uniform sampler2D r; varying vec2 v;\n"
+                               "void main() { gl_FragColor = vec4(texture2D(s, v).rg, texture2D(r, v.yx).b, 1.0); }\n");
+    if (!p) return 0;
+    GLuint t[2];
+    glGenTextures(2, t);
+    for (int k = 0; k < 2; k++) {
+        static unsigned char b[8 * 8 * 4];
+        for (int i = 0; i < 64; i++) { b[i * 4] = (unsigned char)(k ? 40 : 30 * (i % 8)); b[i * 4 + 1] = (unsigned char)(k ? 90 : 30 * (i / 8)); b[i * 4 + 2] = (unsigned char)(k ? 28 * (i % 8) + 20 : 10); b[i * 4 + 3] = 255; }
+        glActiveTexture(GL_TEXTURE0 + (GLenum)k);
+        glBindTexture(GL_TEXTURE_2D, t[k]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 8, 8, 0, GL_RGBA, GL_UNSIGNED_BYTE, b);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    }
+    glActiveTexture(GL_TEXTURE0);
+    glUniform1i(glGetUniformLocation(p, "s"), 0); glUniform1i(glGetUniformLocation(p, "r"), 1);
+    ap_inicio(); ap_quad();
+    glDeleteTextures(2, t);
+    return ap_fim(p, px);
+}
+static int ap_indice(unsigned char *px)
+{
+    GLuint p = ap_prog(AP_VS2, "precision mediump float; uniform vec3 k[4]; varying vec2 v;\n"
+                               "void main() { int i = int(v.x * 3.99); gl_FragColor = vec4(k[i] * (0.5 + 0.5 * v.y), 1.0); }\n");
+    if (!p) return 0;
+    static const float k[12] = { 0.9f, 0.1f, 0.2f, 0.2f, 0.8f, 0.3f, 0.1f, 0.3f, 0.9f, 0.8f, 0.8f, 0.1f };
+    glUniform3fv(glGetUniformLocation(p, "k"), 4, k);
+    ap_inicio(); ap_quad();
+    return ap_fim(p, px);
+}
+static int ap_face(unsigned char *px)
+{
+    GLuint p = ap_prog(AP_VS2, "precision mediump float; varying vec2 v;\n"
+                               "void main() { gl_FragColor = gl_FrontFacing ? vec4(0.2, 0.8, v.x, 1.0) : vec4(0.9, 0.2, v.y, 1.0); }\n");
+    if (!p) return 0;
+    /* dos triángulos: uno antihorario (de frente) y otro horario (de espaldas) */
+    static const float q[6][2] = { { -0.9f, -0.9f }, { 0.0f, -0.9f }, { -0.45f, 0.9f }, { 0.1f, -0.9f }, { 0.5f, 0.9f }, { 0.9f, -0.9f } };
+    static const float t[6][2] = { { 0, 0 }, { 1, 0 }, { 0.5f, 1 }, { 0, 0 }, { 0.5f, 1 }, { 1, 0 } };
+    ap_inicio();
+    glEnableVertexAttribArray(0); glEnableVertexAttribArray(1);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, q); glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 0, t);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glDisableVertexAttribArray(0); glDisableVertexAttribArray(1);
+    return ap_fim(p, px);
+}
+
+/* La escena de los mipmaps no cuadró: qué color (de qué nivel) leyó la GPU en cada nivel, para dar con la disposición
+ * que espera el hardware (cada nivel de la textura es de un color: ap_cor). Una línea por nivel en el registro. */
+static void gcn_mip_diag(void)
+{
+    static unsigned char g[AP_L * AP_A * 4];
+    char t[150];
+    for (int n = 0; n <= 5 && G.estado > 0; n++) {
+        int de[6] = { 0, 0, 0, 0, 0, 0 }, outros = 0, fundo = 0;
+        uint32_t primeiro = 0;
+        unsigned d0 = G.n_des;
+        ap_mip_nivel = n;
+        int ok = ap_mip(g);
+        ap_mip_nivel = 1;
+        if (!ok || G.n_des == d0) continue;
+        for (int i = 0; i < AP_L * AP_A; i++) {
+            int r = g[i * 4], v = g[i * 4 + 1], b = g[i * 4 + 2], k;
+            if (r > 28 && r < 48 && v > 15 && v < 36 && b > 66 && b < 87) { fundo++; continue; }   /* el borrado (0.15, 0.1, 0.3) */
+            for (k = 0; k < 6; k++) {
+                uint32_t c = ap_cor(k);
+                int dr = r - (int)((c >> 16) & 255), dv = v - (int)((c >> 8) & 255), db = b - (int)(c & 255);
+                if (dr > -11 && dr < 11 && dv > -11 && dv < 11 && db > -11 && db < 11) break;
+            }
+            if (k < 6) de[k]++;
+            else if (!outros++) primeiro = (uint32_t)r << 16 | (uint32_t)v << 8 | (uint32_t)b;
+        }
+        formatar_texto(t, sizeof t, "autoprueba GCN, mipmaps: pidiendo el nivel %d la GPU da %d %d %d %d %d %d pixeles con el color de los niveles 0-5 y %d de otro (el primero %x)",
+                       n, de[0], de[1], de[2], de[3], de[4], de[5], outros, primeiro);
+        r5_anotar(t);
+    }
+}
+
+typedef struct { const char *nome; int (*f)(unsigned char *); uint32_t sem; int mip, base; const char *se_mal; } ap_gcn_t;
+static const ap_gcn_t AP_GCN[] = {
+    { "vertices", ap_vertices, 0, 0, 1, "la GPU no se usa" },
+    { "control de flujo", ap_fluxo, G4V4_SEM_FLUXO, 0, 1, "la GPU no se usa" },
+    { "fbo", ap_fbo, 0, 0, 1, "la GPU no se usa" },
+    { "mipmaps", ap_mip, 0, 1, 0, "texturas con mipmaps por la CPU" },
+    { "seno", ap_seno, G4V4_SEM_TRIG, 0, 0, "seno, coseno, exp2, log2 y pow por la CPU" },
+    { "derivadas", ap_deriv, G4V4_SEM_DERIV, 0, 0, "dFdx/dFdy por la CPU" },
+    { "gl_FragCoord", ap_fcoord, G4V4_SEM_POS, 0, 0, "gl_FragCoord por la CPU" },
+    { "gl_FrontFacing", ap_face, G4V4_SEM_FACE, 0, 0, "gl_FrontFacing por la CPU" },
+    { "dos texturas", ap_duas, G4V4_SEM_TAB, 0, 0, "los programas con mas de una textura por la CPU" },
+    { "indice dinamico", ap_indice, G4V4_SEM_IND, 0, 0, "uniformes con indice dinamico por la CPU" },
+};
+
+/* 0 si una de las escenas de base no cuadra (no hay que usar la GPU) */
+static int gcn_provas(void)
+{
+    static uint32_t destino[AP_L * AP_A];
+    struct sgl_ctx *es1_antes = sgl_contexto_atual();   /* D642: crear el de la autoprueba lo cambia; al destruirlo se repone */
+    struct sgl_ctx *base = sgl_criar_contexto_mem(destino, AP_L, AP_A, 24);
+    if (!base) return 1;
+    sgl2_ctx_t *anterior = sgl2_C, *c = sgl2_criar(base, 24, 8);
+    if (!c) { sgl_destruir_contexto(base); sgl_usar_contexto(es1_antes); return 1; }
+    sgl2_usar(c);
+    int bien_todo = 1;
+    char t[150];
+    for (unsigned i = 0; i < sizeof AP_GCN / sizeof AP_GCN[0] && G.estado > 0; i++) {
+        const ap_gcn_t *e = &AP_GCN[i];
+        if (e->sem && (G.caps.formato_info & e->sem)) {          /* ya apagada por gpu3d-gcn.conf */
+            formatar_texto(t, sizeof t, "autoprueba GCN, %s: sin probar (pieza apagada por la configuracion)", e->nome);
+            r5_anotar(t);
+            continue;
+        }
+        int usada = 0, d = ap_dif(e->f, &usada), lim = AP_L * AP_A / 25;
+        int bien = d >= 0 && usada && d <= lim;
+        if (G.estado <= 0) { formatar_texto(t, sizeof t, "autoprueba GCN, %s: la GPU dejo de responder", e->nome); r5_anotar(t); bien_todo = 0; break; }
+        if (bien) formatar_texto(t, sizeof t, "autoprueba GCN, %s: BIEN (%d pixeles distintos de %d)", e->nome, d, AP_L * AP_A);
+        else {
+            formatar_texto(t, sizeof t, "autoprueba GCN, %s: MAL (%d pixeles distintos%s): %s", e->nome, d, !usada ? ", la GPU no dibujo" : "", e->se_mal);
+            if (e->base) bien_todo = 0;
+            else if (e->mip) G.gcn_mip_nao = 1;
+            else G.gcn_sem |= e->sem;
+        }
+        r5_anotar(t);
+        /* el detalle por niveles: si la escena falló, o si se pide con SAGUI_GL_V4_MIPDIAG=1 (la escena solo mira el nivel 1) */
+        if (e->mip && usada && (!bien || env_um("SAGUI_GL_V4_MIPDIAG"))) { int era = G.gcn_mip_nao; G.gcn_mip_nao = 0; gcn_mip_diag(); G.gcn_mip_nao = era; }
+        if (!bien_todo) break;
+    }
+    formatar_texto(t, sizeof t, "autoprueba GCN: piezas apagadas %x (por la configuracion %x), mipmaps %s", G.gcn_sem, G.caps.formato_info, G.gcn_mip_nao ? "por la CPU" : "por la GPU");
+    r5_anotar(t);
+    sgl2_usar(anterior);
+    sgl2_destruir(c);
+    sgl_destruir_contexto(base);
+    sgl_usar_contexto(es1_antes);
     return bien_todo;
 }
 
@@ -1429,7 +1604,7 @@ int sgl2_gpu_informe(char *s, int max)
     if (max < 1) return 0;
     s[0] = 0;
     n += formatar_texto(s + n, (size_t)(max - n), "gpu3d v4: estado %d, formato %s, caras %s; %u dibujos y %u limpiezas por la GPU, %u devueltos a la CPU\n",
-                        G.estado, G.estado > 0 ? (G_R500 ? "R500 (D490)" : G.caps.formato == G3D4_FMT_R600 ? "R600 (D491)" : G.caps.formato == G3D4_FMT_INTEL ? "Intel (D518)" : "TGSI (D480)") : "-", G.inv_frente ? "invertidas" : "como ES 2.0", G.n_des, G.n_lim, G.n_cpu);
+                        G.estado, G.estado > 0 ? (G_R500 ? "R500 (D490)" : G.caps.formato == G3D4_FMT_R600 ? "R600 (D491)" : G.caps.formato == G3D4_FMT_INTEL ? "Intel (D518)" : G.caps.formato == G3D4_FMT_GCN ? "GCN (D642)" : "TGSI (D480)") : "-", G.inv_frente ? "invertidas" : "como ES 2.0", G.n_des, G.n_lim, G.n_cpu);
     if (G_R500 && n < max) n += formatar_texto(s + n, (size_t)(max - n), "R500: %u traducciones (%u con variantes por uniformes), opciones %x, apagado %x\n",
                                             G.r5_trad, G.r5_var, G.r5_opcoes, G.r5_sem);
     for (int i = 0; i < G.r5_nres && n < max; i++) n += formatar_texto(s + n, (size_t)(max - n), "  %s\n", G.r5_res[i]);
@@ -1441,10 +1616,11 @@ int sgl2_gpu_informe(char *s, int max)
 static int autoprova(void)
 {
     static uint32_t destino[AP_L * AP_A];
+    struct sgl_ctx *es1_antes = sgl_contexto_atual();   /* D642: crear el de la autoprueba lo cambia; al destruirlo se repone */
     struct sgl_ctx *base = sgl_criar_contexto_mem(destino, AP_L, AP_A, 16);
     if (!base) return 1;      /* sin memoria: no se puede probar, se confía */
     sgl2_ctx_t *anterior = sgl2_C, *c = sgl2_criar(base, 16, 0);
-    if (!c) { sgl_destruir_contexto(base); return 1; }
+    if (!c) { sgl_destruir_contexto(base); sgl_usar_contexto(es1_antes); return 1; }
     static unsigned char cpu[AP_L * AP_A * 4], gpu[AP_L * AP_A * 4];
     int modo = G.modo;
     sgl2_usar(c);
@@ -1459,6 +1635,7 @@ static int autoprova(void)
     G.modo = modo;
     sgl2_destruir(c);
     sgl_destruir_contexto(base);
+    sgl_usar_contexto(es1_antes);
     unsigned dif = 0;
     if (b) {
         for (int i = 0; i < AP_L * AP_A; i++) {
@@ -1470,5 +1647,6 @@ static int autoprova(void)
     int bien = a && b && usada && orient && dif <= (unsigned)(AP_L * AP_A) / 25;    /* hasta un 4 % de píxeles distintos (bordes) */
     op(GPU3D_OP_V4_INFORME, bien ? 1 : 2, dif, (unsigned)G.inv_frente, 0);
     if (bien && G_R500) bien = r5_provas();   /* D490: las escenas de lo nuevo de la R500 */
+    if (bien && G.caps.formato == G3D4_FMT_GCN) bien = gcn_provas();   /* D642: las de GCN */
     return bien;
 }

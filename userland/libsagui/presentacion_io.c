@@ -72,7 +72,7 @@ char *pr_a_texto(const pr_deck_t *d, int *nout)
 {
     buf_t b = { 0 };
     int e = 0;
-    e |= b_txt(&b, "TUCAN 1\n");
+    e |= b_txt(&b, "TUCAN 2\n");   /* 2: las tablas llevan tabest y tabcw (D655); un lector de TUCAN 1 los ignora */
     e |= b_fmt(&b, "deck ancho=%d alto=%d tema=%d num=%d pie=%d auto=%d ftit=", d->ancho, d->alto, d->tema, d->num, d->con_pie, d->auto_avance);
     e |= b_esc(&b, d->f_titulo); e |= b_txt(&b, " fcue="); e |= b_esc(&b, d->f_cuerpo); e |= b_txt(&b, "\n");
     e |= b_txt(&b, "pietxt "); e |= b_esc(&b, d->pie); e |= b_txt(&b, "\n");
@@ -88,6 +88,13 @@ char *pr_a_texto(const pr_deck_t *d, int *nout)
                        o->tipo, o->forma, o->rol, o->anim, o->alin, o->valign, o->lista, o->est, o->tam, o->borde, o->rellena, o->wa_estilo, o->graf, o->filas, o->cols,
                        o->x, o->y, o->w, o->h, o->grupo, o->medio, (unsigned)o->relleno, (unsigned)o->borde_col, (unsigned)o->col);
             e |= b_esc(&b, o->fuente);
+            if (o->tipo == PR_TABLA) {
+                e |= b_fmt(&b, " tabest=%d", o->tab_est);
+                if (o->tab_cw[0]) {
+                    e |= b_txt(&b, " tabcw=");
+                    for (int q = 0; q < o->cols && q < PR_TAB_COLS; q++) e |= b_fmt(&b, q ? ",%d" : "%d", o->tab_cw[q]);
+                }
+            }
             e |= b_txt(&b, "\n");
             if (o->texto && o->texto[0]) { e |= b_txt(&b, "txt "); e |= b_esc(&b, o->texto); e |= b_txt(&b, "\n"); }
         }
@@ -211,6 +218,16 @@ pr_deck_t *pr_de_texto(const char *t, int n, pr_deck_t *base)
             o->relleno = hex_clave(l, ln, "relleno", PR_COL_TEMA); o->borde_col = hex_clave(l, ln, "bcol", PR_COL_TEMA); o->col = hex_clave(l, ln, "col", PR_COL_TEMA);
             int vn; const char *v = clave(l, ln, "fuente", &vn);
             if (v) desescapar(v, vn, o->fuente, sizeof o->fuente);
+            if (tipo == PR_TABLA) {   /* D655: los .tcn antiguos no traen estos dos y quedan como siempre (encabezado, bandas y bordes) */
+                o->tab_est = (uint8_t)num_clave(l, ln, "tabest", PR_TAB_DEFECTO);
+                v = clave(l, ln, "tabcw", &vn);
+                for (int q = 0, k = 0; v && q < PR_TAB_COLS && k < vn; q++) {
+                    int w = 0;
+                    while (k < vn && v[k] >= '0' && v[k] <= '9') w = w * 10 + (v[k++] - '0');
+                    o->tab_cw[q] = (uint8_t)(w > 255 ? 255 : w);
+                    if (k < vn && v[k] == ',') k++;
+                }
+            }
         } else if (o && ln >= 3 && memcmp(l, "txt", 3) == 0) {
             char *tx = aloca((size_t)ln + 1);
             if (!tx) { pr_liberar(d); return NULL; }

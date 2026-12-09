@@ -206,8 +206,9 @@ static void ew_obj(ew_t *w, pr_obj_t *o, int idx, int slide_n)
         if (F < 1 || C < 1) break;
         xfmt(b, "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"%d\" name=\"Tabla %d\"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp=\"1\"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>", id, idx + 1);
         ew_geom(b, o->x, o->y, o->w, o->h, "p:xfrm");
-        xt(b, "<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/table\"><a:tbl><a:tblPr firstRow=\"1\" bandRow=\"1\"/><a:tblGrid>");
-        for (int c = 0; c < C; c++) xfmt(b, "<a:gridCol w=\"%d\"/>", o->w / C * EMU);
+        xt(b, "<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/table\"><a:tbl>");
+        xfmt(b, "<a:tblPr firstRow=\"%d\" bandRow=\"%d\"/><a:tblGrid>", (o->tab_est & PR_TAB_ENCAB) != 0, (o->tab_est & PR_TAB_BANDAS) != 0);
+        for (int c = 0; c < C; c++) xfmt(b, "<a:gridCol w=\"%d\"/>", (pr_tabla_x(o, c + 1) - pr_tabla_x(o, c)) * EMU);
         xt(b, "</a:tblGrid>");
         const char *t = o->texto ? o->texto : "";
         for (int f = 0; f < F; f++) {
@@ -218,7 +219,7 @@ static void ew_obj(ew_t *w, pr_obj_t *o, int idx, int slide_n)
                 int n = 0; while (p[n] && p[n] != '\x1f') n++;
                 char tmp[200]; if (n > 199) n = 199; memcpy(tmp, p, (size_t)n); tmp[n] = 0;
                 xt(b, "<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p>");
-                if (n) { xfmt(b, "<a:r><a:rPr lang=\"es-ES\" sz=\"%d\" b=\"%d\" dirty=\"0\"/><a:t>", o->tam * 100, f == 0); xesc(b, tmp); xt(b, "</a:t></a:r>"); }
+                if (n) { xfmt(b, "<a:r><a:rPr lang=\"es-ES\" sz=\"%d\" b=\"%d\" dirty=\"0\"/><a:t>", o->tam * 100, (f == 0 && (o->tab_est & PR_TAB_ENCAB)) != 0); xesc(b, tmp); xt(b, "</a:t></a:r>"); }
                 else xfmt(b, "<a:endParaRPr lang=\"es-ES\" sz=\"%d\"/>", o->tam * 100);
                 xt(b, "</a:p></a:txBody><a:tcPr/></a:tc>");
             }

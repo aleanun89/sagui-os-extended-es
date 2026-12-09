@@ -55,6 +55,7 @@
 #include "gpt.h"
 #include "pbkdf2.h"
 #include "conf_maquina.h"
+#include "teclados.h"   /* D645 */
 
 #define MB 2048u
 #define CAB_ASSINATURA 0x44484753u
@@ -157,7 +158,7 @@ typedef struct {
     /* D318: opciones del sistema instalado (van a SAGUI-CONF y a /home) */
     char     nome_equipo[32];
     char     zona[40];
-    int      teclado;            /* -1 = el de ahora; TECLADO_ES o TECLADO_ABNT2 */
+    int      teclado;            /* -1 = el de ahora; TECLADO_* */
     char     senha_root[64], senha_usuario[64];
     char     conta[32];          /* D371: la cuenta de la persona (uid 1000); "" = sagui */
     bool     conta_admin;        /* D371 (P1 b): la cuenta es administradora (grupo admin, su propia contraseña) */
@@ -1644,7 +1645,7 @@ static int opcoes_home(plano_t *p, const char *ponto)
     criar_pasta(c);
     if (p->teclado >= 0) {
         caminho_juntar(c, sizeof c, ponto, ".config/sagui.conf");
-        int r = fixar_linha(c, "teclado", p->teclado == TECLADO_ABNT2 ? "abnt2" : "es", '=');
+        int r = fixar_linha(c, "teclado", teclado_codigo(p->teclado), '=');
         if (r < 0) return r;
     }
     if (p->zona[0] && texto_zona(p->zona, t, sizeof t)) {
@@ -1698,7 +1699,7 @@ static int opcoes_conf(plano_t *p, const char *ponto, char *erro, int max)
         if (info_arquivo(c, &ia) < 0)
             r = escrever_texto_arquivo(c, p->inicio_auto ? "# Configuración de la máquina (D371): solo la cambia el administrador.\ninicio_automatico=si\n"
                                                          : "# Configuración de la máquina (D371): solo la cambia el administrador.\ninicio_automatico=no\n");
-        if (r == 0 && p->teclado >= 0) r = fixar_linha(c, "teclado", p->teclado == TECLADO_ABNT2 ? "abnt2" : "es", '=');
+        if (r == 0 && p->teclado >= 0) r = fixar_linha(c, "teclado", teclado_codigo(p->teclado), '=');
     }
     if (r == 0 && p->nome_equipo[0]) {
         caminho_juntar(c, sizeof c, ponto, "etc/hostname");
@@ -2856,7 +2857,7 @@ static int terminal(int argc, char **argv)
             copia_texto(p.zona, zona_achar(argv[++i])->nome, sizeof p.zona);
             continue;
         }
-        if (compara_texto(argv[i], "--teclado") == 0 && i + 1 < argc) { p.teclado = compara_texto(argv[++i], "abnt2") == 0 ? TECLADO_ABNT2 : TECLADO_ES; continue; }
+        if (compara_texto(argv[i], "--teclado") == 0 && i + 1 < argc) { { int k = teclado_por_nome(argv[++i]); p.teclado = k < 0 ? TECLADO_ES : k; } continue; }
         if (compara_texto(argv[i], "--clave-root") == 0 && i + 1 < argc) { copia_texto(p.senha_root, argv[++i], sizeof p.senha_root); continue; }
         if (compara_texto(argv[i], "--clave-usuario") == 0 && i + 1 < argc) { copia_texto(p.senha_usuario, argv[++i], sizeof p.senha_usuario); continue; }
         if (compara_texto(argv[i], "--cuenta") == 0 && i + 1 < argc) {   /* D371 */
@@ -2909,7 +2910,7 @@ static int terminal(int argc, char **argv)
                                "                      [--clasico [--sin-jogos] [--sin-apps] [--sin-home] [--home-mb N] [--apps-mb N] [--jogos-mb N]\n"
                                "                                 [--tmp-mb N] [--logs-mb N] [--fat32 home,apps,...]]  (el reparto de antes)\n"
                                "                      [--fs-raiz ext2|ext3|ext4] [--fs-home ext2|ext3|ext4 (con --clasico)]   (ext3 y ext4: BETA, D628)\n"
-                               "                      [--nombre EQUIPO] [--zona Z] [--teclado es|abnt2] [--clave-root X] [--clave-usuario X]\n"
+                               "                      [--nombre EQUIPO] [--zona Z] [--teclado es|abnt2|la|pt|us|us-intl|uk|fr|de|it] [--clave-root X] [--clave-usuario X]\n"
                                "                      [--sshd] [--vncd] [--copiar-config prefs,wifi,ssh,correo,ia,ia-clave,docs|todo] [-s]]\n"
                                "     instalar --ventana   (el asistente; también «instalar» sin nada fuera del Terminal)\n");
             return 2;

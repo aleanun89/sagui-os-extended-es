@@ -134,7 +134,7 @@ def validar_tcn(datos):
     z = zipfile.ZipFile(io.BytesIO(datos))
     assert z.testzip() is None
     txt = z.read("tucan.txt").decode("latin-1")
-    assert txt.startswith("TUCAN 1\n")
+    assert txt.startswith(("TUCAN 1\n", "TUCAN 2\n"))
     lineas = txt.splitlines()
     n_diap = sum(1 for l in lineas if l.startswith("diap "))
     n_obj = sum(1 for l in lineas if l.startswith("obj "))

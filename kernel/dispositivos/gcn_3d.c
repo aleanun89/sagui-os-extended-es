@@ -52,7 +52,7 @@ uint32_t gcn3d_vs(uint32_t *p, uint32_t cap, uint32_t tipo)
     gcn_isa_t b;
     gcn_isa_iniciar(&b, p, cap);
     const uint8_t pos[4] = { 1, 2, 3, 17 }, cor[4] = { 5, 6, 7, 8 }, esp[4] = { 9, 10, 11, 12 }, tc[4] = { 13, 14, 15, 16 };
-    if (tipo >= GCN3D_N_VS) return 0;
+    if (tipo >= GCN3D_VS_V3) return 0;
     gcn_mubuf(&b, GCN_MUBUF_LOAD_FORMAT_XYZW, 1, 0, 0, GCN_CERO, 0, true, false);
     gcn_mubuf(&b, GCN_MUBUF_LOAD_FORMAT_XYZW, 5, 0, 4, GCN_CERO, 16, true, false);
     gcn_mubuf(&b, GCN_MUBUF_LOAD_FORMAT_XYZW, 9, 0, 4, GCN_CERO, 20, true, false);
@@ -72,6 +72,111 @@ uint32_t gcn3d_vs(uint32_t *p, uint32_t cap, uint32_t tipo)
     gcn_exp(&b, GCN_EXP_PARAM(2), 0xF, esp, false, false, false);
     gcn_s_endpgm(&b);
     return b.erro ? 0 : b.n;
+}
+
+/* ---- D640: el VS de gpu3d v3 ----
+ * Registros: v0 el índice; v1-v4 la posición; v5-v8 el color; v9-v12 las coordenadas; v13 el índice de la constante
+ * que se carga; v14 de paso; v16-v31 la matriz en curso (cuatro columnas de cuatro); v32-v35 el recorte; v36-v39 neb_a
+ * y neb_b; v40-v43 el color de la niebla; v44-v46 el ojo (v44 acaba siendo el factor); v48-v51 el especular; v52-v55
+ * las coordenadas transformadas. */
+#define K_MVP   0u
+#define K_MV    4u
+#define K_TEX   8u
+#define K_NEB   12u
+#define K_NEBC  13u
+#define K_COR   14u
+#define K_TC    15u
+
+static void carga_const(gcn_isa_t *b, uint32_t vdst, uint32_t k)
+{
+    gcn_vop1(b, GCN_VOP1_MOV_B32, 13, GCN_INT(k), 0);
+    gcn_mubuf(b, GCN_MUBUF_LOAD_FORMAT_XYZW, vdst, 13, 12, GCN_CERO, 0, true, false);
+}
+
+/* dst = fila «l» de la matriz de v16-v31 por el vector de x..x+3: m0*x + m4*y, + m8*z, + m12*w (el orden de «fila» en
+ * gpu3d_v3.c, para que el redondeo sea el mismo). */
+static void fila3(gcn_isa_t *b, uint32_t l, uint32_t x, uint32_t dst)
+{
+    gcn_vop2(b, GCN_VOP2_MUL_F32, dst, GCN_V(16 + l), x, 0);
+    for (uint32_t c = 1; c < 4u; c++) {
+        gcn_vop2(b, GCN_VOP2_MUL_F32, 14, GCN_V(16 + 4u * c + l), x + c, 0);
+        gcn_vop2(b, GCN_VOP2_ADD_F32, dst, GCN_V(dst), 14, 0);
+    }
+}
+
+uint32_t gcn3d_vs3(uint32_t *p, uint32_t cap, uint32_t var)
+{
+    gcn_isa_t b;
+    gcn_isa_iniciar(&b, p, cap);
+    uint32_t neb = var >> 3;
+    const uint8_t pos[4] = { 32, 33, 34, 35 }, cor[4] = { 5, 6, 7, 8 }, esp[4] = { 48, 49, 50, 51 };
+    if (var >= GCN3D_V3_VARIANTES) return 0;
+    uint32_t t0 = var & GCN3D_V3_TEX_MAT ? 52u : 9u;
+    const uint8_t tc[4] = { (uint8_t)t0, (uint8_t)(t0 + 1u), (uint8_t)(t0 + 2u), (uint8_t)(t0 + 3u) };
+    gcn_mubuf(&b, GCN_MUBUF_LOAD_FORMAT_XYZW, 1, 0, 0, GCN_CERO, 0, true, false);
+    if (var & GCN3D_V3_COR_CONST) carga_const(&b, 5, K_COR);
+    else gcn_mubuf(&b, GCN_MUBUF_LOAD_FORMAT_XYZW, 5, 0, 4, GCN_CERO, 0, true, false);
+    if (var & GCN3D_V3_TC_CONST) carga_const(&b, 9, K_TC);
+    else gcn_mubuf(&b, GCN_MUBUF_LOAD_FORMAT_XYZW, 9, 0, 8, GCN_CERO, 0, true, false);
+    for (uint32_t c = 0; c < 4u; c++) carga_const(&b, 16 + 4u * c, K_MVP + c);
+    gcn_s_waitcnt(&b, GCN_ESPERA_VM0);
+    for (uint32_t l = 0; l < 4u; l++) fila3(&b, l, 1, 32 + l);
+    gcn_exp(&b, GCN_EXP_POS(0), 0xF, pos, true, false, false);
+    for (uint32_t k = 0; k < 4u; k++) {      /* el color, a 0..1 (puede venir en float) */
+        gcn_vop2(&b, GCN_VOP2_MAX_F32, 5 + k, GCN_CERO, 5 + k, 0);
+        gcn_vop2(&b, GCN_VOP2_MIN_F32, 5 + k, GCN_F_UM, 5 + k, 0);
+    }
+    for (uint32_t k = 0; k < 3u; k++) gcn_vop1(&b, GCN_VOP1_MOV_B32, 48 + k, GCN_CERO, 0);
+    gcn_vop1(&b, GCN_VOP1_MOV_B32, 51, GCN_F_UM, 0);
+    if (neb) {
+        for (uint32_t c = 0; c < 4u; c++) carga_const(&b, 16 + 4u * c, K_MV + c);
+        carga_const(&b, 36, K_NEB);
+        if (neb == 2u) carga_const(&b, 40, K_NEBC);
+        gcn_s_waitcnt(&b, GCN_ESPERA_VM0);
+        for (uint32_t l = 0; l < 3u; l++) fila3(&b, l, 1, 44 + l);
+        for (uint32_t l = 0; l < 3u; l++) gcn_vop2(&b, GCN_VOP2_MUL_F32, 44 + l, GCN_V(44 + l), 44 + l, 0);
+        gcn_vop2(&b, GCN_VOP2_ADD_F32, 44, GCN_V(44), 45, 0);
+        gcn_vop2(&b, GCN_VOP2_ADD_F32, 44, GCN_V(44), 46, 0);
+        gcn_vop1(&b, GCN_VOP1_SQRT_F32, 44, GCN_V(44), 0);           /* la distancia al ojo */
+        gcn_vop2(&b, GCN_VOP2_MUL_F32, 44, GCN_V(44), 37, 0);
+        gcn_vop2(&b, GCN_VOP2_SUB_F32, 44, GCN_V(36), 44, 0);        /* neb_a - d * neb_b */
+        gcn_vop2(&b, GCN_VOP2_MAX_F32, 44, GCN_CERO, 44, 0);
+        gcn_vop2(&b, GCN_VOP2_MIN_F32, 44, GCN_F_UM, 44, 0);
+        if (neb == 1u) gcn_vop1(&b, GCN_VOP1_MOV_B32, 51, GCN_V(44), 0);
+        else {
+            gcn_vop2(&b, GCN_VOP2_SUB_F32, 14, GCN_F_UM, 44, 0);     /* 1 - f */
+            for (uint32_t k = 0; k < 3u; k++) {
+                gcn_vop2(&b, GCN_VOP2_MUL_F32, 5 + k, GCN_V(5 + k), 44, 0);
+                gcn_vop2(&b, GCN_VOP2_MUL_F32, 48 + k, GCN_V(40 + k), 14, 0);
+            }
+        }
+    }
+    if (var & GCN3D_V3_TEX_MAT) {
+        for (uint32_t c = 0; c < 4u; c++) carga_const(&b, 16 + 4u * c, K_TEX + c);
+        gcn_s_waitcnt(&b, GCN_ESPERA_VM0);
+        for (uint32_t l = 0; l < 4u; l++) fila3(&b, l, 9, 52 + l);
+    }
+    gcn_exp(&b, GCN_EXP_PARAM(0), 0xF, cor, false, false, false);
+    gcn_exp(&b, GCN_EXP_PARAM(1), 0xF, tc, false, false, false);
+    gcn_exp(&b, GCN_EXP_PARAM(2), 0xF, esp, false, false, false);
+    gcn_s_endpgm(&b);
+    return b.erro ? 0 : b.n;
+}
+
+void gcn3d_v3_consts(uint32_t c[GCN3D_V3_CONST_DW], const gcn3d_v3_transf_t *t)
+{
+    static const uint8_t desl[4] = { 16, 8, 0, 24 };   /* r g b a en 0xAARRGGBB */
+    for (uint32_t i = 0; i < 16u; i++) {
+        c[K_MVP * 4u + i] = t->mvp[i];
+        c[K_MV * 4u + i] = t->mv[i];
+        c[K_TEX * 4u + i] = t->tex ? t->tex[i] : (i % 5u ? 0u : F_UM);
+    }
+    c[K_NEB * 4u] = t->neb_a; c[K_NEB * 4u + 1u] = t->neb_b; c[K_NEB * 4u + 2u] = c[K_NEB * 4u + 3u] = 0;
+    for (uint32_t k = 0; k < 4u; k++) {
+        c[K_NEBC * 4u + k] = k < 3u ? gcn3d_f_razao((t->neb_cor >> desl[k]) & 0xFFu, 255) : 0u;
+        c[K_COR * 4u + k] = gcn3d_f_razao((t->cor >> desl[k]) & 0xFFu, 255);
+        c[K_TC * 4u + k] = t->tc ? t->tc[k] : (k == 3u ? F_UM : 0u);
+    }
 }
 
 static void interp(gcn_isa_t *b, uint32_t vdst, uint32_t attr, uint32_t canais)
@@ -209,7 +314,14 @@ void gcn3d_vdesc(uint32_t d[4], uint64_t mc, uint32_t bytes, uint32_t passo, uin
     d[1] = ((uint32_t)(mc >> 32) & 0xFFFFu) | (passo & 0x3FFFu) << 16;
     d[2] = bytes;   /* en GFX8, con VMEM y sin SWIZZLE_ENABLE, NUM_RECORDS va en bytes (si_descriptors.c) */
     d[3] = fmt == GCN3D_FMT_BGRA8 ? SEL(6, 5, 4, 7) | 0u << 12 | 10u << 15 :
-           fmt == GCN3D_FMT_FLOAT2 ? SEL(4, 5, 0, 1) | 7u << 12 | 11u << 15 : SEL(4, 5, 6, 7) | 7u << 12 | 14u << 15;
+           fmt == GCN3D_FMT_RGBA8 ? SEL(4, 5, 6, 7) | 0u << 12 | 10u << 15 :
+           fmt == GCN3D_FMT_FLOAT2 ? SEL(4, 5, 0, 1) | 7u << 12 | 11u << 15 :
+           fmt == GCN3D_FMT_FLOAT3 ? SEL(4, 5, 6, 1) | 7u << 12 | 13u << 15 : SEL(4, 5, 6, 7) | 7u << 12 | 14u << 15;
+}
+
+uint32_t gcn3d_fmt_bytes(uint32_t fmt)
+{
+    return fmt == GCN3D_FMT_BGRA8 || fmt == GCN3D_FMT_RGBA8 ? 4u : fmt == GCN3D_FMT_FLOAT2 ? 8u : fmt == GCN3D_FMT_FLOAT3 ? 12u : 16u;
 }
 
 void gcn3d_tdesc(uint32_t d[8], uint64_t mc, uint32_t larg, uint32_t alt, uint32_t passo_px)
@@ -235,6 +347,7 @@ void gcn3d_sdesc(uint32_t d[4], uint32_t env_s, uint32_t env_t, bool lin_mag, bo
 
 #define TL_SEM_JANELA 0x80000000u
 #define RSRC1_VS  (0x002C0000u | 2u << 6 | 4u)    /* 20 VGPR, 24 SGPR, FLOAT_MODE 0xC0, DX10_CLAMP; VGPR_COMP_CNT 0 */
+#define RSRC1_VS3 (0x002C0000u | 2u << 6 | 13u)   /* D640: 56 VGPR (el VS de v3 usa hasta v55) */
 #define RSRC1_PS  (0x002C0000u | 2u << 6 | 7u)    /* 32 VGPR (la combinación general usa hasta v31) */
 
 typedef struct { uint16_t reg; uint32_t valor; } par_t;
@@ -286,6 +399,15 @@ static bool alvo_ok(const gcn3d_alvo_t *a)
            !(a->z_mc & 0xFFu) && !(a->z_mc >> 40) && (!a->z_mc || a->zbits == 16u || a->zbits == 24u);
 }
 
+/* La ventana de los vértices ya en la pantalla: de [-1, 1] a [0, W] y [0, H] (y = -1 arriba), z tal cual; y 2/W y 2/H
+ * para el VS fijo. */
+static bool vista_fixa(gcn_pm4_t *b, const gcn3d_alvo_t *a)
+{
+    const uint32_t vp[6] = { gcn3d_f_razao(a->larg, 2), gcn3d_f_razao(a->larg, 2), gcn3d_f_razao(a->alt, 2), gcn3d_f_razao(a->alt, 2), F_UM, 0 };
+    const uint32_t k[2] = { gcn3d_f_razao(2, a->larg), gcn3d_f_razao(2, a->alt) };
+    return gcn_pm4_regs(b, 0xA10Fu, vp, 6) && gcn_pm4_regs(b, 0x2C4Cu + 12u, k, 2);
+}
+
 bool gcn3d_alvo(gcn_pm4_t *b, const gcn3d_alvo_t *a)
 {
     if (!alvo_ok(a)) { b->erro = true; return false; }
@@ -305,13 +427,47 @@ bool gcn3d_alvo(gcn_pm4_t *b, const gcn3d_alvo_t *a)
         const uint32_t db[2] = { 0, 0 };
         if (!gcn_pm4_regs(b, 0xA010u, db, 2)) return false;
     }
-    /* La ventana: de [-1, 1] a [0, W] y [0, H] (y = -1 arriba), z tal cual. */
-    const uint32_t vp[6] = { gcn3d_f_razao(a->larg, 2), gcn3d_f_razao(a->larg, 2), gcn3d_f_razao(a->alt, 2), gcn3d_f_razao(a->alt, 2), F_UM, 0 };
-    if (!gcn_pm4_regs(b, 0xA10Fu, vp, 6)) return false;
+    if (!vista_fixa(b, a)) return false;
     /* Los cuatro recortes al tamaño visible: ningún estado puede escribir fuera de la memoria del destino (D634). */
-    const uint32_t vs[2] = { TL_SEM_JANELA, br }, k[2] = { gcn3d_f_razao(2, a->larg), gcn3d_f_razao(2, a->alt) };
-    return gcn_pm4_reg(b, 0xA00Du, br) && gcn_pm4_reg(b, 0xA082u, br) && gcn_pm4_reg(b, 0xA091u, br) && gcn_pm4_regs(b, 0xA094u, vs, 2) &&
-           gcn_pm4_regs(b, 0x2C4Cu + 12u, k, 2);
+    const uint32_t vs[2] = { TL_SEM_JANELA, br };
+    return gcn_pm4_reg(b, 0xA00Du, br) && gcn_pm4_reg(b, 0xA082u, br) && gcn_pm4_reg(b, 0xA091u, br) && gcn_pm4_regs(b, 0xA094u, vs, 2);
+}
+
+/* ---- D640: gpu3d v3 ---- */
+
+bool gcn3d_v3_raster(gcn_pm4_t *b, const uint32_t escala[3], const uint32_t desloc[3], uint32_t descarte, bool inv)
+{
+    /* PA_CL_CLIP_CNTL: recorte en x, y y z con el volumen de GL (sin DX_CLIP_SPACE_DEF) y los atributos recortados
+     * linealmente (DX_LINEAR_ATTR_CLIP_ENA, como radeonsi). PA_SU_SC_MODE_CNTL: FACE = 1 (la cara de delante es la de
+     * las agujas del reloj) y CULL_FRONT (bit 0) o CULL_BACK (bit 1): con la y hacia abajo, el área > 0 de abi.h es la
+     * de delante (el mismo convenio que confirmó la HD 4500 en la D457; la autoprueba v3 lo comprueba en cada encendido). */
+    const uint32_t vp[6] = { escala[0], desloc[0], escala[1], desloc[1], escala[2], desloc[2] };
+    uint32_t pos = inv ? 2u : 1u, neg = inv ? 1u : 2u;
+    if (descarte > 2u) { b->erro = true; return false; }
+    return gcn_pm4_reg(b, 0xA204u, 1u << 24) && gcn_pm4_regs(b, 0xA10Fu, vp, 6) &&
+           gcn_pm4_reg(b, 0xA205u, 1u << 2 | (descarte == 1u ? pos : descarte == 2u ? neg : 0u));
+}
+
+bool gcn3d_v3_sair(gcn_pm4_t *b, const gcn3d_alvo_t *a)
+{
+    if (!alvo_ok(a)) { b->erro = true; return false; }
+    return gcn_pm4_reg(b, 0xA204u, 0x0C000000u) && gcn_pm4_reg(b, 0xA205u, 0) && vista_fixa(b, a);
+}
+
+bool gcn3d_desenho3(gcn_pm4_t *b, const gcn3d_v3_atrib_t at[3], uint64_t const_mc, uint32_t modo, uint32_t n, uint64_t idx_mc, uint32_t idx_max)
+{
+    static const uint8_t prim[3] = { GCN_PRIM_TRIANGULOS, GCN_PRIM_TIRA, GCN_PRIM_ABANICO };
+    uint32_t d[16];
+    if (n < 3u || n > 65535u || modo > 2u || (modo == 0u && n % 3u) || (const_mc & 3u) || (const_mc >> 40) || !const_mc || !at[0].bytes) { b->erro = true; return false; }
+    for (uint32_t i = 0; i < 3u; i++) {
+        if (!at[i].bytes) { d[4u * i] = d[4u * i + 1u] = d[4u * i + 2u] = d[4u * i + 3u] = 0; continue; }
+        if ((at[i].mc & 3u) || (at[i].mc >> 40) || (at[i].passo & 3u) || at[i].passo > 252u || at[i].fmt > GCN3D_FMT_RGBA8 ||
+            at[i].bytes < gcn3d_fmt_bytes(at[i].fmt)) { b->erro = true; return false; }
+        gcn3d_vdesc(d + 4u * i, at[i].mc, at[i].bytes, at[i].passo, at[i].fmt);
+    }
+    gcn3d_vdesc(d + 12, const_mc, GCN3D_V3_CONST_BYTES, 16, GCN3D_FMT_FLOAT4);
+    return gcn_pm4_regs(b, 0x2C4Cu, d, 16) && gcn_pm4_reg_idx(b, GCN_mmVGT_PRIMITIVE_TYPE, 1, prim[modo]) &&
+           (idx_mc ? gcn_pm4_desenhar_idx(b, idx_mc, idx_max, n) : gcn_pm4_desenhar(b, n));
 }
 
 bool gcn3d_estado(gcn_pm4_t *b, const gcn3d_alvo_t *a, const gcn3d_estado_t *e, const gcn3d_progs_t *pr, uint32_t vs_tipo)
@@ -338,7 +494,7 @@ bool gcn3d_estado(gcn_pm4_t *b, const gcn3d_alvo_t *a, const gcn3d_estado_t *e, 
     }
     const uint32_t tj[2] = { TL_SEM_JANELA | y0 << 16 | x0, y1 << 16 | x1 };
     const uint32_t vsp[2] = { (uint32_t)(pr->vs_mc >> 8), (uint32_t)(pr->vs_mc >> 40) }, psp[2] = { (uint32_t)(pr->ps_mc >> 8), (uint32_t)(pr->ps_mc >> 40) };
-    const uint32_t vsr[2] = { RSRC1_VS, GCN3D_VS_USER_SGPR << 1 }, psr[2] = { RSRC1_PS, GCN3D_PS_USER_SGPR << 1 };
+    const uint32_t vsr[2] = { vs_tipo >= GCN3D_VS_V3 ? RSRC1_VS3 : RSRC1_VS, (vs_tipo >= GCN3D_VS_V3 ? GCN3D_VS3_USER_SGPR : GCN3D_VS_USER_SGPR) << 1 }, psr[2] = { RSRC1_PS, GCN3D_PS_USER_SGPR << 1 };
     const uint32_t ud[4] = { e->ref_alfa_f, e->neblina_f[0], e->neblina_f[1], e->neblina_f[2] };
     return gcn_pm4_reg(b, 0xA200u, z ? 2u | (e->z_escrita ? 4u : 0u) | (uint32_t)e->z_func << 4 : 0u) &&          /* DB_DEPTH_CONTROL */
            gcn_pm4_reg(b, 0xA203u, 0x10u | (e->ps & GCN3D_PS_ALFA ? 0x40u : 0u)) &&                             /* DB_SHADER_CONTROL: KILL_ENABLE */
@@ -365,7 +521,7 @@ bool gcn3d_textura(gcn_pm4_t *b, const uint32_t t[8], const uint32_t s[4])
 
 bool gcn3d_desenho(gcn_pm4_t *b, uint64_t mc, uint32_t nvert, uint32_t vs_tipo)
 {
-    if (!nvert || nvert % 3u || vs_tipo >= GCN3D_N_VS || (mc & 3u) || (mc >> 40)) { b->erro = true; return false; }
+    if (!nvert || nvert % 3u || vs_tipo >= GCN3D_VS_V3 || (mc & 3u) || (mc >> 40)) { b->erro = true; return false; }
     uint32_t passo = gcn3d_vert_bytes(vs_tipo), bytes = nvert * passo, d[12];
     gcn3d_vdesc(d, mc, bytes, passo, GCN3D_FMT_FLOAT4);
     gcn3d_vdesc(d + 4, mc, bytes, passo, GCN3D_FMT_BGRA8);

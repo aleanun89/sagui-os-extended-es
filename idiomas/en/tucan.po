@@ -8,101 +8,114 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: userland/programas/tucan.c:422
+#: userland/programas/tucan.c:425
 #, c-format
 msgid "%s - Tucán%s"
 msgstr "%s - Tucán%s"
 
-#: userland/programas/tucan.c:422
+#: userland/programas/tucan.c:425
 msgid "Presentación1"
 msgstr "Presentation1"
 
-#: userland/programas/tucan.c:561
+#: userland/programas/tucan.c:641
 msgid "Notas del orador"
 msgstr "Speaker notes"
 
-#: userland/programas/tucan.c:570
+#: userland/programas/tucan.c:650
 #, c-format
 msgid "Diapositiva %d de %d   %s   Tema: %s%s"
 msgstr "Slide %d of %d   %s   Theme: %s%s"
 
-#: userland/programas/tucan.c:570
+#: userland/programas/tucan.c:650
 msgid "   (modificada)"
 msgstr "   (modified)"
 
-#: userland/programas/tucan.c:656
+#: userland/programas/tucan.c:736
 msgid "No se puede añadir otra diapositiva."
 msgstr "Cannot add another slide."
 
-#: userland/programas/tucan.c:667
+#: userland/programas/tucan.c:747
 msgid "Hay demasiados objetos en la diapositiva."
 msgstr "There are too many objects on the slide."
 
-#: userland/programas/tucan.c:698
+#: userland/programas/tucan.c:778
 msgid "Insertar imagen"
 msgstr "Insert picture"
 
-#: userland/programas/tucan.c:698
+#: userland/programas/tucan.c:778
 msgid "Imágenes (*.bmp;*.png;*.jpg;*.jpeg;*.gif)|*.bmp;*.png;*.jpg;*.jpeg;*.gif|Todos los archivos (*.*)|*"
 msgstr "Pictures (*.bmp;*.png;*.jpg;*.jpeg;*.gif)|*.bmp;*.png;*.jpg;*.jpeg;*.gif|All files (*.*)|*"
 
-#: userland/programas/tucan.c:701
+#: userland/programas/tucan.c:781
 msgid "No se ha podido leer el archivo."
 msgstr "The file could not be read."
 
-#: userland/programas/tucan.c:705
+#: userland/programas/tucan.c:785
 msgid "No se ha podido leer la imagen."
 msgstr "The picture could not be read."
 
-#: userland/programas/tucan.c:720 userland/programas/tucan.c:723 userland/programas/tucan.c:733 userland/programas/tucan.c:735
+#: userland/programas/tucan.c:800 userland/programas/tucan.c:803 userland/programas/tucan.c:813 userland/programas/tucan.c:815
 msgid "WordArt"
 msgstr "WordArt"
 
-#: userland/programas/tucan.c:720 userland/programas/tucan.c:733
+#: userland/programas/tucan.c:800 userland/programas/tucan.c:813
 msgid "Texto:"
 msgstr "Text:"
 
-#: userland/programas/tucan.c:723 userland/programas/tucan.c:735
+#: userland/programas/tucan.c:803 userland/programas/tucan.c:815
 msgid "Estilo (0 a 19):"
 msgstr "Style (0 to 19):"
 
-#: userland/programas/tucan.c:747 userland/programas/tucan_cinta.h:109
-msgid "Tabla"
-msgstr "Table"
-
-#: userland/programas/tucan.c:747
-msgid "Filas x columnas (por ejemplo 3x4):"
-msgstr "Rows x columns (for example 3x4):"
-
-#: userland/programas/tucan.c:752
+#: userland/programas/tucan.c:829 userland/programas/tucan.c:1305
 msgid "La tabla puede tener de 1 a 20 filas y de 1 a 10 columnas."
 msgstr "The table can have 1 to 20 rows and 1 to 10 columns."
 
-#: userland/programas/tucan.c:777 userland/programas/tucan_cinta.h:110
+#: userland/programas/tucan.c:855 userland/programas/tucan_cinta.h:114
 msgid "Gráfico"
 msgstr "Chart"
 
-#: userland/programas/tucan.c:777
+#: userland/programas/tucan.c:855
 msgid "Datos (etiqueta=valor, separados por comas):"
 msgstr "Data (label=value, separated by commas):"
 
-#: userland/programas/tucan.c:1057
+#: userland/programas/tucan.c:1290
+msgid "Elige o edita una tabla primero."
+msgstr "Choose or edit a table first."
+
+#: userland/programas/tucan.c:1326
+msgid "Insertar tabla"
+msgstr "Insert table"
+
+#: userland/programas/tucan.c:1336
+#, c-format
+msgid "%d filas x %d columnas"
+msgstr "%d rows x %d columns"
+
+#: userland/programas/tucan.c:1345
+msgid "Clic para insertar; Esc para cancelar."
+msgstr "Click to insert; Esc to cancel."
+
+#: userland/programas/tucan.c:1346
+msgid "Cancelar"
+msgstr "Cancel"
+
+#: userland/programas/tucan.c:1380
 msgid "Presentaciones (*.tcn;*.pptx)|*.tcn;*.pptx|Todos los archivos (*.*)|*"
 msgstr "Presentations (*.tcn;*.pptx)|*.tcn;*.pptx|All files (*.*)|*"
 
-#: userland/programas/tucan.c:1058
+#: userland/programas/tucan.c:1381
 msgid "Presentación de Tucán (*.tcn)|*.tcn|PowerPoint (*.pptx)|*.pptx"
 msgstr "Tucán presentation (*.tcn)|*.tcn|PowerPoint (*.pptx)|*.pptx"
 
-#: userland/programas/tucan.c:1070
+#: userland/programas/tucan.c:1393
 msgid "No se ha podido guardar la presentación."
 msgstr "The presentation could not be saved."
 
-#: userland/programas/tucan.c:1080
+#: userland/programas/tucan.c:1403
 msgid "Guardar como"
 msgstr "Save as"
 
-#: userland/programas/tucan.c:1088
+#: userland/programas/tucan.c:1411
 msgid ""
 "La presentación tiene cambios sin guardar.\n"
 "¿Guardarlos antes de continuar?"
@@ -110,81 +123,81 @@ msgstr ""
 "The presentation has unsaved changes.\n"
 "Save them before continuing?"
 
-#: userland/programas/tucan.c:1109 userland/programas/tucan.c:1669
+#: userland/programas/tucan.c:1432 userland/programas/tucan.c:2123
 msgid "No se ha podido abrir el archivo."
 msgstr "The file could not be opened."
 
-#: userland/programas/tucan.c:1116
+#: userland/programas/tucan.c:1439
 #, c-format
 msgid "Importado con avisos: %s"
 msgstr "Imported with warnings: %s"
 
-#: userland/programas/tucan.c:1130
+#: userland/programas/tucan.c:1453
 msgid "PowerPoint (*.pptx)|*.pptx"
 msgstr "PowerPoint (*.pptx)|*.pptx"
 
-#: userland/programas/tucan.c:1130
+#: userland/programas/tucan.c:1453
 msgid "Documento PDF (*.pdf)|*.pdf"
 msgstr "PDF document (*.pdf)|*.pdf"
 
-#: userland/programas/tucan.c:1130
+#: userland/programas/tucan.c:1453
 msgid "Imagen PNG (*.png)|*.png"
 msgstr "PNG image (*.png)|*.png"
 
-#: userland/programas/tucan.c:1131 userland/programas/tucan_cinta.h:198
+#: userland/programas/tucan.c:1454 userland/programas/tucan_cinta.h:206
 msgid "Exportar"
 msgstr "Export"
 
-#: userland/programas/tucan.c:1149
+#: userland/programas/tucan.c:1472
 msgid "No se ha podido exportar."
 msgstr "The file could not be exported."
 
-#: userland/programas/tucan.c:1150
+#: userland/programas/tucan.c:1473
 #, c-format
 msgid "Exportado: %s"
 msgstr "Exported: %s"
 
-#: userland/programas/tucan.c:1179
+#: userland/programas/tucan.c:1503
 msgid "Abrir"
 msgstr "Open"
 
-#: userland/programas/tucan.c:1228 userland/programas/tucan_cinta.h:115
+#: userland/programas/tucan.c:1552 userland/programas/tucan_cinta.h:122
 msgid "Pie de página"
 msgstr "Footer"
 
-#: userland/programas/tucan.c:1228
+#: userland/programas/tucan.c:1552
 msgid "Texto al pie de las diapositivas:"
 msgstr "Footer text on the slides:"
 
-#: userland/programas/tucan.c:1241 userland/programas/tucan_cinta.h:127
+#: userland/programas/tucan.c:1565 userland/programas/tucan_cinta.h:134
 msgid "Color de fondo"
 msgstr "Background color"
 
-#: userland/programas/tucan.c:1246
+#: userland/programas/tucan.c:1570
 msgid "Color de arriba"
 msgstr "Top color"
 
-#: userland/programas/tucan.c:1246
+#: userland/programas/tucan.c:1570
 msgid "Color de abajo"
 msgstr "Bottom color"
 
-#: userland/programas/tucan.c:1251 userland/programas/tucan_cinta.h:129
+#: userland/programas/tucan.c:1575 userland/programas/tucan_cinta.h:136
 msgid "Imagen de fondo"
 msgstr "Background picture"
 
-#: userland/programas/tucan.c:1251
+#: userland/programas/tucan.c:1575
 msgid "Imágenes (*.bmp;*.png;*.jpg;*.jpeg;*.gif)|*.bmp;*.png;*.jpg;*.jpeg;*.gif"
 msgstr "Pictures (*.bmp;*.png;*.jpg;*.jpeg;*.gif)|*.bmp;*.png;*.jpg;*.jpeg;*.gif"
 
-#: userland/programas/tucan.c:1282
+#: userland/programas/tucan.c:1606
 msgid "Atajos: Ctrl+M diapositiva nueva, Ctrl+D duplicar, Ctrl+Z/Y deshacer y rehacer, Ctrl+C/X/V copiar, cortar y pegar objetos, Ctrl+G agrupar, F5 presentar, Mayús+F5 desde la actual. Doble clic en un texto para escribir; Tab baja el nivel de un párrafo. En la presentación: flechas, clic o rueda para avanzar; B pantalla negra, L láser, número+Intro ir a una diapositiva, Esc salir."
 msgstr "Shortcuts: Ctrl+M new slide, Ctrl+D duplicate, Ctrl+Z/Y undo and redo, Ctrl+C/X/V copy, cut and paste objects, Ctrl+G group, F5 present, Shift+F5 from the current slide. Double click on a text to type; Tab lowers the level of a paragraph. In the presentation: arrows, click or wheel to advance; B black screen, L laser, number+Enter go to a slide, Esc exit."
 
-#: userland/programas/tucan.c:1284
+#: userland/programas/tucan.c:1608
 msgid "Acerca de Tucán"
 msgstr "About Tucán"
 
-#: userland/programas/tucan.c:1284
+#: userland/programas/tucan.c:1608
 msgid ""
 "Tucán - presentaciones de SaguiOS (D369).\n"
 "Formatos: .tcn, .pptx, PDF y PNG."
@@ -192,67 +205,107 @@ msgstr ""
 "Tucán - presentations for SaguiOS (D369).\n"
 "Formats: .tcn, .pptx, PDF and PNG."
 
-#: userland/programas/tucan.c:1331
+#: userland/programas/tucan.c:1655
 msgid "Diapositiva nueva"
 msgstr "New slide"
 
-#: userland/programas/tucan.c:1331
+#: userland/programas/tucan.c:1655
 msgid "Duplicar diapositiva"
 msgstr "Duplicate slide"
 
-#: userland/programas/tucan.c:1331
+#: userland/programas/tucan.c:1655
 msgid "Eliminar diapositiva"
 msgstr "Delete slide"
 
-#: userland/programas/tucan.c:1331
+#: userland/programas/tucan.c:1655
 msgid "Ocultar o mostrar"
 msgstr "Hide or show"
 
-#: userland/programas/tucan.c:1331
+#: userland/programas/tucan.c:1655
 msgid "Subir"
 msgstr "Move up"
 
-#: userland/programas/tucan.c:1331
+#: userland/programas/tucan.c:1655
 msgid "Bajar"
 msgstr "Move down"
 
-#: userland/programas/tucan.c:1335 userland/programas/tucan_cinta.h:52
+#: userland/programas/tucan.c:1659 userland/programas/tucan_cinta.h:37
+msgid "Insertar fila arriba"
+msgstr "Insert row above"
+
+#: userland/programas/tucan.c:1659 userland/programas/tucan_cinta.h:37
+msgid "Insertar fila abajo"
+msgstr "Insert row below"
+
+#: userland/programas/tucan.c:1659 userland/programas/tucan_cinta.h:37
+msgid "Insertar columna a la izquierda"
+msgstr "Insert column to the left"
+
+#: userland/programas/tucan.c:1659 userland/programas/tucan_cinta.h:37
+msgid "Insertar columna a la derecha"
+msgstr "Insert column to the right"
+
+#: userland/programas/tucan.c:1659 userland/programas/tucan_cinta.h:37
+msgid "Eliminar fila"
+msgstr "Delete row"
+
+#: userland/programas/tucan.c:1659 userland/programas/tucan_cinta.h:37
+msgid "Eliminar columna"
+msgstr "Delete column"
+
+#: userland/programas/tucan.c:1659 userland/programas/tucan_cinta.h:37
+msgid "Fila de encabezado"
+msgstr "Header row"
+
+#: userland/programas/tucan.c:1659 userland/programas/tucan_cinta.h:37
+msgid "Filas con bandas"
+msgstr "Banded rows"
+
+#: userland/programas/tucan.c:1659 userland/programas/tucan_cinta.h:37
+msgid "Bordes"
+msgstr "Borders"
+
+#: userland/programas/tucan.c:1659 userland/programas/tucan_cinta.h:37
+msgid "Primera columna en negrita"
+msgstr "Bold first column"
+
+#: userland/programas/tucan.c:1663 userland/programas/tucan_cinta.h:56
 msgid "Cortar"
 msgstr "Cut"
 
-#: userland/programas/tucan.c:1335 userland/programas/tucan_cinta.h:53
+#: userland/programas/tucan.c:1663 userland/programas/tucan_cinta.h:57
 msgid "Copiar"
 msgstr "Copy"
 
-#: userland/programas/tucan.c:1335 userland/programas/tucan_cinta.h:51
+#: userland/programas/tucan.c:1663 userland/programas/tucan_cinta.h:55
 msgid "Pegar"
 msgstr "Paste"
 
-#: userland/programas/tucan.c:1335 userland/programas/tucan_cinta.h:87
+#: userland/programas/tucan.c:1663 userland/programas/tucan_cinta.h:91
 msgid "Traer al frente"
 msgstr "Bring to front"
 
-#: userland/programas/tucan.c:1335 userland/programas/tucan_cinta.h:88
+#: userland/programas/tucan.c:1663 userland/programas/tucan_cinta.h:92
 msgid "Enviar al fondo"
 msgstr "Send to back"
 
-#: userland/programas/tucan.c:1335 userland/programas/tucan_cinta.h:60
+#: userland/programas/tucan.c:1663 userland/programas/tucan_cinta.h:64
 msgid "Eliminar"
 msgstr "Delete"
 
-#: userland/programas/tucan.c:1613
+#: userland/programas/tucan.c:2066
 msgid "Clic para agregar un título"
 msgstr "Click to add a title"
 
-#: userland/programas/tucan.c:1614
+#: userland/programas/tucan.c:2067
 msgid "Clic para agregar texto"
 msgstr "Click to add text"
 
-#: userland/programas/tucan.c:1615
+#: userland/programas/tucan.c:2068
 msgid "Clic para agregar un subtítulo"
 msgstr "Click to add a subtitle"
 
-#: userland/programas/tucan.c:1638
+#: userland/programas/tucan.c:2091
 msgid "Presentación1 - Tucán"
 msgstr "Presentation1 - Tucán"
 
@@ -260,123 +313,139 @@ msgstr "Presentation1 - Tucán"
 msgid "No se ha podido crear el panel del asistente."
 msgstr "The assistant panel could not be created."
 
-#: userland/programas/tucan_cinta.h:31
+#: userland/programas/tucan_cinta.h:34
 msgid "Diapositiva de título"
 msgstr "Title slide"
 
-#: userland/programas/tucan_cinta.h:31
+#: userland/programas/tucan_cinta.h:34
 msgid "Título y contenido"
 msgstr "Title and content"
 
-#: userland/programas/tucan_cinta.h:31
+#: userland/programas/tucan_cinta.h:34
 msgid "Dos columnas"
 msgstr "Two columns"
 
-#: userland/programas/tucan_cinta.h:31
+#: userland/programas/tucan_cinta.h:34
 msgid "Solo el título"
 msgstr "Title only"
 
-#: userland/programas/tucan_cinta.h:31
+#: userland/programas/tucan_cinta.h:34
 msgid "En blanco"
 msgstr "Blank"
 
-#: userland/programas/tucan_cinta.h:32
+#: userland/programas/tucan_cinta.h:35
 msgid "Rectángulo"
 msgstr "Rectangle"
 
-#: userland/programas/tucan_cinta.h:32
+#: userland/programas/tucan_cinta.h:35
 msgid "Rectángulo redondeado"
 msgstr "Rounded rectangle"
 
-#: userland/programas/tucan_cinta.h:32
+#: userland/programas/tucan_cinta.h:35
 msgid "Elipse"
 msgstr "Ellipse"
 
-#: userland/programas/tucan_cinta.h:32
+#: userland/programas/tucan_cinta.h:35
 msgid "Triángulo"
 msgstr "Triangle"
 
-#: userland/programas/tucan_cinta.h:32
+#: userland/programas/tucan_cinta.h:35
 msgid "Rombo"
 msgstr "Diamond"
 
-#: userland/programas/tucan_cinta.h:32
+#: userland/programas/tucan_cinta.h:35
 msgid "Flecha"
 msgstr "Arrow"
 
-#: userland/programas/tucan_cinta.h:32
+#: userland/programas/tucan_cinta.h:35
 msgid "Línea"
 msgstr "Line"
 
-#: userland/programas/tucan_cinta.h:32
+#: userland/programas/tucan_cinta.h:35
 msgid "Estrella"
 msgstr "Star"
 
-#: userland/programas/tucan_cinta.h:33 userland/programas/tucan_cinta.h:72
+#: userland/programas/tucan_cinta.h:36 userland/programas/tucan_cinta.h:76
 msgid "Alinear a la izquierda"
 msgstr "Align left"
 
-#: userland/programas/tucan_cinta.h:33
+#: userland/programas/tucan_cinta.h:36
 msgid "Centrar horizontalmente"
 msgstr "Center horizontally"
 
-#: userland/programas/tucan_cinta.h:33 userland/programas/tucan_cinta.h:74
+#: userland/programas/tucan_cinta.h:36 userland/programas/tucan_cinta.h:78
 msgid "Alinear a la derecha"
 msgstr "Align right"
 
-#: userland/programas/tucan_cinta.h:33
+#: userland/programas/tucan_cinta.h:36
 msgid "Alinear arriba"
 msgstr "Align top"
 
-#: userland/programas/tucan_cinta.h:33
+#: userland/programas/tucan_cinta.h:36
 msgid "Centrar verticalmente"
 msgstr "Center vertically"
 
-#: userland/programas/tucan_cinta.h:33
+#: userland/programas/tucan_cinta.h:36
 msgid "Alinear abajo"
 msgstr "Align bottom"
 
-#: userland/programas/tucan_cinta.h:34
+#: userland/programas/tucan_cinta.h:37
+msgid "Esquema de color: tema"
+msgstr "Colour scheme: theme"
+
+#: userland/programas/tucan_cinta.h:37
+msgid "Esquema de color: gris"
+msgstr "Colour scheme: grey"
+
+#: userland/programas/tucan_cinta.h:37
+msgid "Esquema de color: oscuro"
+msgstr "Colour scheme: dark"
+
+#: userland/programas/tucan_cinta.h:37
+msgid "Esquema de color: suave"
+msgstr "Colour scheme: soft"
+
+#: userland/programas/tucan_cinta.h:38
 msgid "Gráfico de barras"
 msgstr "Bar chart"
 
-#: userland/programas/tucan_cinta.h:34
+#: userland/programas/tucan_cinta.h:38
 msgid "Gráfico de líneas"
 msgstr "Line chart"
 
-#: userland/programas/tucan_cinta.h:34
+#: userland/programas/tucan_cinta.h:38
 msgid "Gráfico de sectores"
 msgstr "Pie chart"
 
-#: userland/programas/tucan_cinta.h:39
+#: userland/programas/tucan_cinta.h:43
 msgid "Corte"
 msgstr "Cut"
 
-#: userland/programas/tucan_cinta.h:39 userland/programas/tucan_cinta.h:40
+#: userland/programas/tucan_cinta.h:43 userland/programas/tucan_cinta.h:44
 msgid "Fundido"
 msgstr "Fade"
 
-#: userland/programas/tucan_cinta.h:39
+#: userland/programas/tucan_cinta.h:43
 msgid "Desplazar"
 msgstr "Push"
 
-#: userland/programas/tucan_cinta.h:39
+#: userland/programas/tucan_cinta.h:43
 msgid "Barrido"
 msgstr "Wipe"
 
-#: userland/programas/tucan_cinta.h:40
+#: userland/programas/tucan_cinta.h:44
 msgid "Ninguna"
 msgstr "None"
 
-#: userland/programas/tucan_cinta.h:40
+#: userland/programas/tucan_cinta.h:44
 msgid "Aparecer"
 msgstr "Appear"
 
-#: userland/programas/tucan_cinta.h:44 userland/programas/tucan_cinta.h:215
+#: userland/programas/tucan_cinta.h:48 userland/programas/tucan_cinta.h:223
 msgid "Guardar"
 msgstr "Save"
 
-#: userland/programas/tucan_cinta.h:44
+#: userland/programas/tucan_cinta.h:48
 msgid ""
 "Guardar\n"
 "Guarda la presentación\n"
@@ -386,11 +455,11 @@ msgstr ""
 "Saves the presentation\n"
 "Ctrl+S"
 
-#: userland/programas/tucan_cinta.h:45
+#: userland/programas/tucan_cinta.h:49
 msgid "Deshacer"
 msgstr "Undo"
 
-#: userland/programas/tucan_cinta.h:45
+#: userland/programas/tucan_cinta.h:49
 msgid ""
 "Deshacer\n"
 "Deshace la última acción\n"
@@ -400,11 +469,11 @@ msgstr ""
 "Undoes the last action\n"
 "Ctrl+Z"
 
-#: userland/programas/tucan_cinta.h:46
+#: userland/programas/tucan_cinta.h:50
 msgid "Rehacer"
 msgstr "Redo"
 
-#: userland/programas/tucan_cinta.h:46
+#: userland/programas/tucan_cinta.h:50
 msgid ""
 "Rehacer\n"
 "Repite lo deshecho\n"
@@ -414,7 +483,7 @@ msgstr ""
 "Repeats what was undone\n"
 "Ctrl+Y"
 
-#: userland/programas/tucan_cinta.h:51
+#: userland/programas/tucan_cinta.h:55
 msgid ""
 "Pegar\n"
 "Pega el objeto copiado\n"
@@ -424,7 +493,7 @@ msgstr ""
 "Pastes the copied object\n"
 "Ctrl+V"
 
-#: userland/programas/tucan_cinta.h:52
+#: userland/programas/tucan_cinta.h:56
 msgid ""
 "Cortar\n"
 "Quita el objeto y lo guarda\n"
@@ -434,7 +503,7 @@ msgstr ""
 "Removes the object and keeps it\n"
 "Ctrl+X"
 
-#: userland/programas/tucan_cinta.h:53
+#: userland/programas/tucan_cinta.h:57
 msgid ""
 "Copiar\n"
 "Guarda una copia del objeto\n"
@@ -444,11 +513,11 @@ msgstr ""
 "Keeps a copy of the object\n"
 "Ctrl+C"
 
-#: userland/programas/tucan_cinta.h:56
+#: userland/programas/tucan_cinta.h:60
 msgid "Nueva diapositiva"
 msgstr "New slide"
 
-#: userland/programas/tucan_cinta.h:56
+#: userland/programas/tucan_cinta.h:60
 msgid ""
 "Nueva diapositiva\n"
 "Añade una diapositiva después de la actual\n"
@@ -458,11 +527,11 @@ msgstr ""
 "Adds a slide after the current one\n"
 "Ctrl+M"
 
-#: userland/programas/tucan_cinta.h:58 userland/programas/tucan_cinta.h:208
+#: userland/programas/tucan_cinta.h:62 userland/programas/tucan_cinta.h:216
 msgid "Diseño"
 msgstr "Design"
 
-#: userland/programas/tucan_cinta.h:58
+#: userland/programas/tucan_cinta.h:62
 msgid ""
 "Diseño\n"
 "Cambia la disposición de la diapositiva actual"
@@ -470,11 +539,11 @@ msgstr ""
 "Design\n"
 "Changes the layout of the current slide"
 
-#: userland/programas/tucan_cinta.h:59
+#: userland/programas/tucan_cinta.h:63
 msgid "Duplicar"
 msgstr "Duplicate"
 
-#: userland/programas/tucan_cinta.h:59
+#: userland/programas/tucan_cinta.h:63
 msgid ""
 "Duplicar\n"
 "Copia la diapositiva actual justo detrás"
@@ -482,7 +551,7 @@ msgstr ""
 "Duplicate\n"
 "Copies the current slide just after it"
 
-#: userland/programas/tucan_cinta.h:60
+#: userland/programas/tucan_cinta.h:64
 msgid ""
 "Eliminar\n"
 "Quita la diapositiva actual\n"
@@ -492,7 +561,7 @@ msgstr ""
 "Removes the current slide\n"
 "Del in the list"
 
-#: userland/programas/tucan_cinta.h:63
+#: userland/programas/tucan_cinta.h:67
 msgid ""
 "Fuente\n"
 "Familia de la letra del objeto"
@@ -500,7 +569,7 @@ msgstr ""
 "Font\n"
 "Typeface of the object's text"
 
-#: userland/programas/tucan_cinta.h:64
+#: userland/programas/tucan_cinta.h:68
 msgid ""
 "Tamaño\n"
 "Tamaño de la letra en puntos"
@@ -508,11 +577,11 @@ msgstr ""
 "Size\n"
 "Font size in points"
 
-#: userland/programas/tucan_cinta.h:66
+#: userland/programas/tucan_cinta.h:70
 msgid "N"
 msgstr "B"
 
-#: userland/programas/tucan_cinta.h:66
+#: userland/programas/tucan_cinta.h:70
 msgid ""
 "Negrita\n"
 "Pone el texto del objeto en negrita\n"
@@ -522,11 +591,11 @@ msgstr ""
 "Makes the object's text bold\n"
 "Ctrl+B"
 
-#: userland/programas/tucan_cinta.h:67
+#: userland/programas/tucan_cinta.h:71
 msgid "K"
 msgstr "I"
 
-#: userland/programas/tucan_cinta.h:67
+#: userland/programas/tucan_cinta.h:71
 msgid ""
 "Cursiva\n"
 "Pone el texto del objeto en cursiva\n"
@@ -536,11 +605,11 @@ msgstr ""
 "Makes the object's text italic\n"
 "Ctrl+I"
 
-#: userland/programas/tucan_cinta.h:68
+#: userland/programas/tucan_cinta.h:72
 msgid "S"
 msgstr "U"
 
-#: userland/programas/tucan_cinta.h:68
+#: userland/programas/tucan_cinta.h:72
 msgid ""
 "Subrayado\n"
 "Subraya el texto del objeto\n"
@@ -550,11 +619,11 @@ msgstr ""
 "Underlines the object's text\n"
 "Ctrl+U"
 
-#: userland/programas/tucan_cinta.h:69
+#: userland/programas/tucan_cinta.h:73
 msgid "Color de la letra"
 msgstr "Font color"
 
-#: userland/programas/tucan_cinta.h:69
+#: userland/programas/tucan_cinta.h:73
 msgid ""
 "Color de la letra\n"
 "Cambia el color del texto del objeto"
@@ -562,27 +631,27 @@ msgstr ""
 "Font color\n"
 "Changes the color of the object's text"
 
-#: userland/programas/tucan_cinta.h:72
+#: userland/programas/tucan_cinta.h:76
 msgid "Izquierda"
 msgstr "Left"
 
-#: userland/programas/tucan_cinta.h:73
+#: userland/programas/tucan_cinta.h:77
 msgid "Centro"
 msgstr "Center"
 
-#: userland/programas/tucan_cinta.h:73
+#: userland/programas/tucan_cinta.h:77
 msgid "Centrar"
 msgstr "Center"
 
-#: userland/programas/tucan_cinta.h:74
+#: userland/programas/tucan_cinta.h:78
 msgid "Derecha"
 msgstr "Right"
 
-#: userland/programas/tucan_cinta.h:75
+#: userland/programas/tucan_cinta.h:79
 msgid "Viñetas"
 msgstr "Bullets"
 
-#: userland/programas/tucan_cinta.h:75
+#: userland/programas/tucan_cinta.h:79
 msgid ""
 "Viñetas\n"
 "Lista con viñetas"
@@ -590,11 +659,11 @@ msgstr ""
 "Bullets\n"
 "Bulleted list"
 
-#: userland/programas/tucan_cinta.h:76
+#: userland/programas/tucan_cinta.h:80
 msgid "Numeración"
 msgstr "Numbering"
 
-#: userland/programas/tucan_cinta.h:76
+#: userland/programas/tucan_cinta.h:80
 msgid ""
 "Numeración\n"
 "Lista numerada"
@@ -602,11 +671,11 @@ msgstr ""
 "Numbering\n"
 "Numbered list"
 
-#: userland/programas/tucan_cinta.h:77
+#: userland/programas/tucan_cinta.h:81
 msgid "Subir nivel"
 msgstr "Promote"
 
-#: userland/programas/tucan_cinta.h:77
+#: userland/programas/tucan_cinta.h:81
 msgid ""
 "Subir nivel\n"
 "Quita un nivel de sangría al párrafo (Mayús+Tab)"
@@ -614,11 +683,11 @@ msgstr ""
 "Promote\n"
 "Removes one indent level from the paragraph (Shift+Tab)"
 
-#: userland/programas/tucan_cinta.h:78
+#: userland/programas/tucan_cinta.h:82
 msgid "Bajar nivel"
 msgstr "Demote"
 
-#: userland/programas/tucan_cinta.h:78
+#: userland/programas/tucan_cinta.h:82
 msgid ""
 "Bajar nivel\n"
 "Añade un nivel de sangría al párrafo (Tab)"
@@ -626,11 +695,11 @@ msgstr ""
 "Demote\n"
 "Adds one indent level to the paragraph (Tab)"
 
-#: userland/programas/tucan_cinta.h:81 userland/programas/tucan_cinta.h:106
+#: userland/programas/tucan_cinta.h:85 userland/programas/tucan_cinta.h:110
 msgid "Formas"
 msgstr "Shapes"
 
-#: userland/programas/tucan_cinta.h:81 userland/programas/tucan_cinta.h:106
+#: userland/programas/tucan_cinta.h:85 userland/programas/tucan_cinta.h:110
 msgid ""
 "Formas\n"
 "Inserta una forma en la diapositiva"
@@ -638,11 +707,11 @@ msgstr ""
 "Shapes\n"
 "Inserts a shape on the slide"
 
-#: userland/programas/tucan_cinta.h:82
+#: userland/programas/tucan_cinta.h:86
 msgid "Relleno"
 msgstr "Fill"
 
-#: userland/programas/tucan_cinta.h:82
+#: userland/programas/tucan_cinta.h:86
 msgid ""
 "Relleno de forma\n"
 "Color de relleno de la forma elegida"
@@ -650,11 +719,11 @@ msgstr ""
 "Shape fill\n"
 "Fill color of the chosen shape"
 
-#: userland/programas/tucan_cinta.h:83
+#: userland/programas/tucan_cinta.h:87
 msgid "Contorno"
 msgstr "Outline"
 
-#: userland/programas/tucan_cinta.h:83
+#: userland/programas/tucan_cinta.h:87
 msgid ""
 "Contorno de forma\n"
 "Color del contorno de la forma elegida"
@@ -662,7 +731,7 @@ msgstr ""
 "Shape outline\n"
 "Outline color of the chosen shape"
 
-#: userland/programas/tucan_cinta.h:84
+#: userland/programas/tucan_cinta.h:88
 msgid ""
 "Grosor\n"
 "Grosor del contorno en puntos (0 = sin contorno)"
@@ -670,7 +739,7 @@ msgstr ""
 "Weight\n"
 "Outline thickness in points (0 = no outline)"
 
-#: userland/programas/tucan_cinta.h:87
+#: userland/programas/tucan_cinta.h:91
 msgid ""
 "Traer al frente\n"
 "Pone el objeto encima de los demás"
@@ -678,7 +747,7 @@ msgstr ""
 "Bring to front\n"
 "Puts the object above the others"
 
-#: userland/programas/tucan_cinta.h:88
+#: userland/programas/tucan_cinta.h:92
 msgid ""
 "Enviar al fondo\n"
 "Pone el objeto debajo de los demás"
@@ -686,11 +755,11 @@ msgstr ""
 "Send to back\n"
 "Puts the object below the others"
 
-#: userland/programas/tucan_cinta.h:89
+#: userland/programas/tucan_cinta.h:93
 msgid "Agrupar"
 msgstr "Group"
 
-#: userland/programas/tucan_cinta.h:89
+#: userland/programas/tucan_cinta.h:93
 msgid ""
 "Agrupar\n"
 "Une los objetos elegidos para moverlos juntos\n"
@@ -700,11 +769,11 @@ msgstr ""
 "Joins the chosen objects to move them together\n"
 "Ctrl+G"
 
-#: userland/programas/tucan_cinta.h:90
+#: userland/programas/tucan_cinta.h:94
 msgid "Desagrupar"
 msgstr "Ungroup"
 
-#: userland/programas/tucan_cinta.h:90
+#: userland/programas/tucan_cinta.h:94
 msgid ""
 "Desagrupar\n"
 "Separa los objetos del grupo"
@@ -712,11 +781,11 @@ msgstr ""
 "Ungroup\n"
 "Separates the objects in the group"
 
-#: userland/programas/tucan_cinta.h:91
+#: userland/programas/tucan_cinta.h:95
 msgid "Alinear"
 msgstr "Align"
 
-#: userland/programas/tucan_cinta.h:91
+#: userland/programas/tucan_cinta.h:95
 msgid ""
 "Alinear\n"
 "Alinea los objetos elegidos o los centra en la diapositiva"
@@ -724,11 +793,11 @@ msgstr ""
 "Align\n"
 "Aligns the chosen objects or centers them on the slide"
 
-#: userland/programas/tucan_cinta.h:92
+#: userland/programas/tucan_cinta.h:96
 msgid "Seleccionar todo"
 msgstr "Select all"
 
-#: userland/programas/tucan_cinta.h:92
+#: userland/programas/tucan_cinta.h:96
 msgid ""
 "Seleccionar todo\n"
 "Elige todos los objetos de la diapositiva\n"
@@ -738,11 +807,11 @@ msgstr ""
 "Selects all the objects on the slide\n"
 "Ctrl+A"
 
-#: userland/programas/tucan_cinta.h:93
+#: userland/programas/tucan_cinta.h:97
 msgid "Borrar objeto"
 msgstr "Delete object"
 
-#: userland/programas/tucan_cinta.h:93
+#: userland/programas/tucan_cinta.h:97
 msgid ""
 "Borrar objeto\n"
 "Quita los objetos elegidos\n"
@@ -752,11 +821,11 @@ msgstr ""
 "Removes the chosen objects\n"
 "Del"
 
-#: userland/programas/tucan_cinta.h:96
+#: userland/programas/tucan_cinta.h:100
 msgid "Asistente IA"
 msgstr "AI assistant"
 
-#: userland/programas/tucan_cinta.h:96
+#: userland/programas/tucan_cinta.h:100
 msgid ""
 "Asistente IA\n"
 "Abre el panel del asistente\n"
@@ -766,11 +835,11 @@ msgstr ""
 "Opens the assistant panel\n"
 "F12"
 
-#: userland/programas/tucan_cinta.h:99 userland/programas/tucan_cinta.h:203
+#: userland/programas/tucan_cinta.h:103 userland/programas/tucan_cinta.h:211
 msgid "Ayuda"
 msgstr "Help"
 
-#: userland/programas/tucan_cinta.h:99
+#: userland/programas/tucan_cinta.h:103
 msgid ""
 "Ayuda\n"
 "Atajos y modo presentación\n"
@@ -780,11 +849,11 @@ msgstr ""
 "Shortcuts and presentation mode\n"
 "F1"
 
-#: userland/programas/tucan_cinta.h:104
+#: userland/programas/tucan_cinta.h:108
 msgid "Cuadro de texto"
 msgstr "Text box"
 
-#: userland/programas/tucan_cinta.h:104
+#: userland/programas/tucan_cinta.h:108
 msgid ""
 "Cuadro de texto\n"
 "Dibuja un cuadro de texto en la diapositiva"
@@ -792,11 +861,11 @@ msgstr ""
 "Text box\n"
 "Draws a text box on the slide"
 
-#: userland/programas/tucan_cinta.h:105
+#: userland/programas/tucan_cinta.h:109
 msgid "Imagen"
 msgstr "Picture"
 
-#: userland/programas/tucan_cinta.h:105
+#: userland/programas/tucan_cinta.h:109
 msgid ""
 "Imagen\n"
 "Inserta una imagen BMP, PNG, JPEG o GIF"
@@ -804,7 +873,11 @@ msgstr ""
 "Picture\n"
 "Inserts a BMP, PNG, JPEG or GIF picture"
 
-#: userland/programas/tucan_cinta.h:109
+#: userland/programas/tucan_cinta.h:113 userland/programas/tucan_cinta.h:189
+msgid "Tabla"
+msgstr "Table"
+
+#: userland/programas/tucan_cinta.h:113
 msgid ""
 "Tabla\n"
 "Inserta una tabla sencilla"
@@ -812,7 +885,7 @@ msgstr ""
 "Table\n"
 "Inserts a simple table"
 
-#: userland/programas/tucan_cinta.h:110
+#: userland/programas/tucan_cinta.h:114
 msgid ""
 "Gráfico\n"
 "Inserta un gráfico de barras, líneas o sectores"
@@ -820,7 +893,7 @@ msgstr ""
 "Chart\n"
 "Inserts a bar, line or pie chart"
 
-#: userland/programas/tucan_cinta.h:111
+#: userland/programas/tucan_cinta.h:115
 msgid ""
 "WordArt\n"
 "Inserta un texto decorativo"
@@ -828,11 +901,21 @@ msgstr ""
 "WordArt\n"
 "Inserts decorative text"
 
-#: userland/programas/tucan_cinta.h:114
+#: userland/programas/tucan_cinta.h:118
+msgid "Editar tabla"
+msgstr "Edit table"
+
+#: userland/programas/tucan_cinta.h:118
+msgid ""
+"Editar tabla\n"
+"Añade o quita filas y columnas y cambia el estilo de la tabla elegida"
+msgstr "Edit table\nAdds or removes rows and columns and changes the style of the chosen table"
+
+#: userland/programas/tucan_cinta.h:121
 msgid "Número de diapositiva"
 msgstr "Slide number"
 
-#: userland/programas/tucan_cinta.h:114
+#: userland/programas/tucan_cinta.h:121
 msgid ""
 "Número de diapositiva\n"
 "Muestra el número al pie de cada diapositiva"
@@ -840,7 +923,7 @@ msgstr ""
 "Slide number\n"
 "Shows the number at the foot of each slide"
 
-#: userland/programas/tucan_cinta.h:115
+#: userland/programas/tucan_cinta.h:122
 msgid ""
 "Pie de página\n"
 "Texto al pie de todas las diapositivas"
@@ -848,15 +931,15 @@ msgstr ""
 "Footer\n"
 "Text at the foot of all slides"
 
-#: userland/programas/tucan_cinta.h:120
+#: userland/programas/tucan_cinta.h:127
 msgid "Panorámica 16:9"
 msgstr "Widescreen 16:9"
 
-#: userland/programas/tucan_cinta.h:121
+#: userland/programas/tucan_cinta.h:128
 msgid "Estándar 4:3"
 msgstr "Standard 4:3"
 
-#: userland/programas/tucan_cinta.h:124
+#: userland/programas/tucan_cinta.h:131
 msgid ""
 "Temas\n"
 "Colores, fuentes y fondo de toda la presentación"
@@ -864,7 +947,7 @@ msgstr ""
 "Themes\n"
 "Colors, fonts and background of the whole presentation"
 
-#: userland/programas/tucan_cinta.h:127
+#: userland/programas/tucan_cinta.h:134
 msgid ""
 "Color de fondo\n"
 "Un color liso para esta diapositiva"
@@ -872,11 +955,11 @@ msgstr ""
 "Background color\n"
 "A solid color for this slide"
 
-#: userland/programas/tucan_cinta.h:128
+#: userland/programas/tucan_cinta.h:135
 msgid "Degradado"
 msgstr "Gradient"
 
-#: userland/programas/tucan_cinta.h:128
+#: userland/programas/tucan_cinta.h:135
 msgid ""
 "Degradado\n"
 "De un color a otro, de arriba abajo"
@@ -884,7 +967,7 @@ msgstr ""
 "Gradient\n"
 "From one color to another, top to bottom"
 
-#: userland/programas/tucan_cinta.h:129
+#: userland/programas/tucan_cinta.h:136
 msgid ""
 "Imagen de fondo\n"
 "Una imagen que cubre la diapositiva"
@@ -892,11 +975,11 @@ msgstr ""
 "Background picture\n"
 "A picture that covers the slide"
 
-#: userland/programas/tucan_cinta.h:130
+#: userland/programas/tucan_cinta.h:137
 msgid "Fondo del tema"
 msgstr "Theme background"
 
-#: userland/programas/tucan_cinta.h:130
+#: userland/programas/tucan_cinta.h:137
 msgid ""
 "Fondo del tema\n"
 "Vuelve al fondo del tema"
@@ -904,7 +987,7 @@ msgstr ""
 "Theme background\n"
 "Returns to the theme background"
 
-#: userland/programas/tucan_cinta.h:133
+#: userland/programas/tucan_cinta.h:140
 msgid ""
 "Fuente de los títulos\n"
 "La fuente de todos los títulos (diapositiva maestra)"
@@ -912,7 +995,7 @@ msgstr ""
 "Title font\n"
 "The font of all titles (slide master)"
 
-#: userland/programas/tucan_cinta.h:134
+#: userland/programas/tucan_cinta.h:141
 msgid ""
 "Fuente del cuerpo\n"
 "La fuente de todo el texto (diapositiva maestra)"
@@ -920,7 +1003,7 @@ msgstr ""
 "Body font\n"
 "The font of all the text (slide master)"
 
-#: userland/programas/tucan_cinta.h:139
+#: userland/programas/tucan_cinta.h:146
 msgid ""
 "Transición\n"
 "Cómo entra esta diapositiva en la presentación"
@@ -928,7 +1011,7 @@ msgstr ""
 "Transition\n"
 "How this slide enters the presentation"
 
-#: userland/programas/tucan_cinta.h:142
+#: userland/programas/tucan_cinta.h:149
 msgid ""
 "Duración\n"
 "Cuánto dura la transición"
@@ -936,7 +1019,7 @@ msgstr ""
 "Duration\n"
 "How long the transition lasts"
 
-#: userland/programas/tucan_cinta.h:143
+#: userland/programas/tucan_cinta.h:150
 msgid ""
 "Avanzar\n"
 "Pasa sola a la siguiente tras unos segundos (con «Tiempos automáticos»)"
@@ -944,11 +1027,11 @@ msgstr ""
 "Advance\n"
 "Goes on to the next slide by itself after a few seconds (with \"Automatic timings\")"
 
-#: userland/programas/tucan_cinta.h:144
+#: userland/programas/tucan_cinta.h:151
 msgid "Aplicar a todas"
 msgstr "Apply to all"
 
-#: userland/programas/tucan_cinta.h:144
+#: userland/programas/tucan_cinta.h:151
 msgid ""
 "Aplicar a todas\n"
 "Usa esta transición y estos tiempos en todas las diapositivas"
@@ -956,7 +1039,7 @@ msgstr ""
 "Apply to all\n"
 "Uses this transition and these timings on all slides"
 
-#: userland/programas/tucan_cinta.h:147
+#: userland/programas/tucan_cinta.h:154
 msgid ""
 "Animación de entrada\n"
 "Cómo aparece el objeto elegido, con cada clic"
@@ -964,11 +1047,11 @@ msgstr ""
 "Entrance animation\n"
 "How the chosen object appears, on each click"
 
-#: userland/programas/tucan_cinta.h:152
+#: userland/programas/tucan_cinta.h:159
 msgid "Desde el principio"
 msgstr "From beginning"
 
-#: userland/programas/tucan_cinta.h:152
+#: userland/programas/tucan_cinta.h:159
 msgid ""
 "Desde el principio\n"
 "Pantalla completa desde la primera diapositiva\n"
@@ -978,11 +1061,11 @@ msgstr ""
 "Full screen from the first slide\n"
 "F5"
 
-#: userland/programas/tucan_cinta.h:153
+#: userland/programas/tucan_cinta.h:160
 msgid "Desde la actual"
 msgstr "From current slide"
 
-#: userland/programas/tucan_cinta.h:153
+#: userland/programas/tucan_cinta.h:160
 msgid ""
 "Desde la actual\n"
 "Pantalla completa desde esta diapositiva\n"
@@ -992,11 +1075,11 @@ msgstr ""
 "Full screen from this slide\n"
 "Shift+F5"
 
-#: userland/programas/tucan_cinta.h:156
+#: userland/programas/tucan_cinta.h:163
 msgid "Ocultar diapositiva"
 msgstr "Hide slide"
 
-#: userland/programas/tucan_cinta.h:156
+#: userland/programas/tucan_cinta.h:163
 msgid ""
 "Ocultar diapositiva\n"
 "No se muestra ni se exporta a PDF"
@@ -1004,11 +1087,11 @@ msgstr ""
 "Hide slide\n"
 "It is not shown or exported to PDF"
 
-#: userland/programas/tucan_cinta.h:157
+#: userland/programas/tucan_cinta.h:164
 msgid "Tiempos automáticos"
 msgstr "Automatic timings"
 
-#: userland/programas/tucan_cinta.h:157
+#: userland/programas/tucan_cinta.h:164
 msgid ""
 "Tiempos automáticos\n"
 "Avanza sola según los segundos de cada diapositiva"
@@ -1016,11 +1099,11 @@ msgstr ""
 "Automatic timings\n"
 "Advances by itself according to the seconds of each slide"
 
-#: userland/programas/tucan_cinta.h:158
+#: userland/programas/tucan_cinta.h:165
 msgid "Puntero láser"
 msgstr "Laser pointer"
 
-#: userland/programas/tucan_cinta.h:158
+#: userland/programas/tucan_cinta.h:165
 msgid ""
 "Puntero láser\n"
 "Un punto rojo sigue al ratón (tecla L durante la presentación)"
@@ -1028,11 +1111,11 @@ msgstr ""
 "Laser pointer\n"
 "A red dot follows the mouse (L key during the presentation)"
 
-#: userland/programas/tucan_cinta.h:161
+#: userland/programas/tucan_cinta.h:168
 msgid "Exportar a PDF"
 msgstr "Export to PDF"
 
-#: userland/programas/tucan_cinta.h:161
+#: userland/programas/tucan_cinta.h:168
 msgid ""
 "Exportar a PDF\n"
 "Una diapositiva por página"
@@ -1040,11 +1123,11 @@ msgstr ""
 "Export to PDF\n"
 "One slide per page"
 
-#: userland/programas/tucan_cinta.h:162
+#: userland/programas/tucan_cinta.h:169
 msgid "PDF con notas"
 msgstr "PDF with notes"
 
-#: userland/programas/tucan_cinta.h:162
+#: userland/programas/tucan_cinta.h:169
 msgid ""
 "PDF con notas\n"
 "Cada página lleva la diapositiva y sus notas"
@@ -1052,11 +1135,11 @@ msgstr ""
 "PDF with notes\n"
 "Each page has the slide and its notes"
 
-#: userland/programas/tucan_cinta.h:167
+#: userland/programas/tucan_cinta.h:174
 msgid "Notas"
 msgstr "Notes"
 
-#: userland/programas/tucan_cinta.h:167
+#: userland/programas/tucan_cinta.h:174
 msgid ""
 "Notas\n"
 "Muestra u oculta el panel de notas del orador"
@@ -1064,11 +1147,11 @@ msgstr ""
 "Notes\n"
 "Shows or hides the speaker notes panel"
 
-#: userland/programas/tucan_cinta.h:168
+#: userland/programas/tucan_cinta.h:175
 msgid "Miniaturas"
 msgstr "Thumbnails"
 
-#: userland/programas/tucan_cinta.h:168
+#: userland/programas/tucan_cinta.h:175
 msgid ""
 "Miniaturas\n"
 "Muestra u oculta la lista de diapositivas"
@@ -1076,139 +1159,139 @@ msgstr ""
 "Thumbnails\n"
 "Shows or hides the slide list"
 
-#: userland/programas/tucan_cinta.h:172
+#: userland/programas/tucan_cinta.h:179
 msgid "Portapapeles"
 msgstr "Clipboard"
 
-#: userland/programas/tucan_cinta.h:173
+#: userland/programas/tucan_cinta.h:180
 msgid "Diapositivas"
 msgstr "Slides"
 
-#: userland/programas/tucan_cinta.h:174
+#: userland/programas/tucan_cinta.h:181
 msgid "Fuente"
 msgstr "Font"
 
-#: userland/programas/tucan_cinta.h:175
+#: userland/programas/tucan_cinta.h:182
 msgid "Párrafo"
 msgstr "Paragraph"
 
-#: userland/programas/tucan_cinta.h:176
+#: userland/programas/tucan_cinta.h:183
 msgid "Dibujo"
 msgstr "Drawing"
 
-#: userland/programas/tucan_cinta.h:177
+#: userland/programas/tucan_cinta.h:184
 msgid "Organizar"
 msgstr "Arrange"
 
-#: userland/programas/tucan_cinta.h:180
+#: userland/programas/tucan_cinta.h:187
 msgid "Básicos"
 msgstr "Basics"
 
-#: userland/programas/tucan_cinta.h:181
+#: userland/programas/tucan_cinta.h:188
 msgid "Objetos"
 msgstr "Objects"
 
-#: userland/programas/tucan_cinta.h:182
+#: userland/programas/tucan_cinta.h:190
 msgid "Pie"
 msgstr "Footer"
 
-#: userland/programas/tucan_cinta.h:185
+#: userland/programas/tucan_cinta.h:193
 msgid "Tamaño"
 msgstr "Size"
 
-#: userland/programas/tucan_cinta.h:186
+#: userland/programas/tucan_cinta.h:194
 msgid "Temas"
 msgstr "Themes"
 
-#: userland/programas/tucan_cinta.h:187
+#: userland/programas/tucan_cinta.h:195
 msgid "Fondo"
 msgstr "Background"
 
-#: userland/programas/tucan_cinta.h:188
+#: userland/programas/tucan_cinta.h:196
 msgid "Diapositiva maestra"
 msgstr "Slide master"
 
-#: userland/programas/tucan_cinta.h:191
+#: userland/programas/tucan_cinta.h:199
 msgid "Transición"
 msgstr "Transition"
 
-#: userland/programas/tucan_cinta.h:192
+#: userland/programas/tucan_cinta.h:200
 msgid "Tiempo"
 msgstr "Timing"
 
-#: userland/programas/tucan_cinta.h:193
+#: userland/programas/tucan_cinta.h:201
 msgid "Animación"
 msgstr "Animation"
 
-#: userland/programas/tucan_cinta.h:196
+#: userland/programas/tucan_cinta.h:204
 msgid "Iniciar"
 msgstr "Start"
 
-#: userland/programas/tucan_cinta.h:197
+#: userland/programas/tucan_cinta.h:205
 msgid "Configurar"
 msgstr "Setup"
 
-#: userland/programas/tucan_cinta.h:201
+#: userland/programas/tucan_cinta.h:209
 msgid "Paneles"
 msgstr "Panels"
 
-#: userland/programas/tucan_cinta.h:202
+#: userland/programas/tucan_cinta.h:210
 msgid "Asistente"
 msgstr "Assistant"
 
-#: userland/programas/tucan_cinta.h:206
+#: userland/programas/tucan_cinta.h:214
 msgid "Inicio"
 msgstr "Home"
 
-#: userland/programas/tucan_cinta.h:207
+#: userland/programas/tucan_cinta.h:215
 msgid "Insertar"
 msgstr "Insert"
 
-#: userland/programas/tucan_cinta.h:209
+#: userland/programas/tucan_cinta.h:217
 msgid "Transiciones"
 msgstr "Transitions"
 
-#: userland/programas/tucan_cinta.h:210
+#: userland/programas/tucan_cinta.h:218
 msgid "Presentación"
 msgstr "Slide Show"
 
-#: userland/programas/tucan_cinta.h:211
+#: userland/programas/tucan_cinta.h:219
 msgid "Ver"
 msgstr "View"
 
-#: userland/programas/tucan_cinta.h:215
+#: userland/programas/tucan_cinta.h:223
 msgid "Nueva"
 msgstr "New"
 
-#: userland/programas/tucan_cinta.h:215
+#: userland/programas/tucan_cinta.h:223
 msgid "Abrir..."
 msgstr "Open..."
 
-#: userland/programas/tucan_cinta.h:215
+#: userland/programas/tucan_cinta.h:223
 msgid "Guardar como..."
 msgstr "Save as..."
 
-#: userland/programas/tucan_cinta.h:215
+#: userland/programas/tucan_cinta.h:223
 msgid "Exportar a PDF..."
 msgstr "Export to PDF..."
 
-#: userland/programas/tucan_cinta.h:215
+#: userland/programas/tucan_cinta.h:223
 msgid "Exportar a PDF con notas..."
 msgstr "Export to PDF with notes..."
 
-#: userland/programas/tucan_cinta.h:215
+#: userland/programas/tucan_cinta.h:223
 msgid "Exportar a PowerPoint (.pptx)..."
 msgstr "Export to PowerPoint (.pptx)..."
 
-#: userland/programas/tucan_cinta.h:215
+#: userland/programas/tucan_cinta.h:223
 msgid "Exportar diapositiva actual a PNG..."
 msgstr "Export current slide to PNG..."
 
-#: userland/programas/tucan_cinta.h:215
+#: userland/programas/tucan_cinta.h:223
 msgid "Exportar todas a PNG..."
 msgstr "Export all slides to PNG..."
 
-#: userland/programas/tucan_cinta.h:215
+#: userland/programas/tucan_cinta.h:223
 msgid "Salir"
 msgstr "Exit"
 

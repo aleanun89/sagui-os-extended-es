@@ -11,6 +11,7 @@ que funciona en todas las máquinas (las mismas que la SaguiGL de siempre: SSE2)
 | 2 | VirGL (QEMU y Proxmox): RI -> TGSI, gpu3d v4 | **hecha (D480)** |
 | 3 | X1400 (R5xx) y HD 4500 (R7xx) | **3a R5xx escrita (D490)** y **3b HD 4500 y las R6xx/R7xx escrita (D491)**, validadas en sus simuladores; la 3b **probada en el dv7** (es20conf 156/0 por la GPU, glmark2 482; 2026-11-26) |
 | 4 | UHD 620 (Gen9), HD 7600M (Evergreen), HD 4000 (Gen7) y Xe | **Xe: preparado el terreno (D500)**: gpu3d v1-v3 de Gen12 escritos (EXPERIMENTAL, sin probar en hardware) y el ensamblador de las EU de Gen12 comprobado contra Mesa; **el traductor de la RI y gpu3d v4 no están** (después de probar v1-v3 en el portátil) |
+| 4a | Radeon GCN de gfx8: la APU Carrizo del HP 745 G3 | **escrita (D642)**: RI -> ISA de GCN 3 y gpu3d v4 en `gpu3d_gcn`, validada en su simulador (90 programas iguales a la CPU) y **probada en el 745 G3** (es20conf 156/0 con 77 dibujos por la GPU, raylib por la GPU; 2026-12-09) |
 | 5 | WebGL 1 del Cipó sobre SaguiGL 2.0 | |
 
 ## Cómo se usa
@@ -177,12 +178,39 @@ Medidas con QEMU TCG: por VirGL 3/1/3/0 ms por cuadro contra 12/48/139/269 ms po
 ## El formato de los programas de cada driver (D490, D491)
 
 El driver dice en `gpu3d_v4_caps_t.formato` (abi.h) qué espera `V4_PROGRAMA`, y en `formato_info` lo que su traductor necesite:
-`G3D4_FMT_TGSI` (0, VirGL: no lo toca), `G3D4_FMT_R600` (1, D491: la familia en `formato_info`) o `G3D4_FMT_R500` (2, D490). En
+`G3D4_FMT_TGSI` (0, VirGL: no lo toca), `G3D4_FMT_R600` (1, D491: la familia en `formato_info`), `G3D4_FMT_R500` (2, D490), `G3D4_FMT_INTEL` (3, D518) o `G3D4_FMT_GCN` (4, D642: en `formato_info`, lo que el traductor no debe usar). En
 `sgl2_gpu.c`, `prog_preparar` hace el despacho de cada dibujo (TGSI y R600: una traducción por etapa con `traduzir`; R500: las dos
 etapas juntas con variantes por uniformes, `r5_variante`) y `limpar_programa` el del programa de las limpiezas parciales (TGSI: un
 texto fijo; los demás: el mismo GLSL compilado a la RI y traducido). Con un formato desconocido la libsgl no abre la GPU. Un driver
 nuevo con su ISA añade un `G3D4_FMT_*`, su traductor y un caso en esas tres funciones (`formato_conhecido`, `traduzir` o su propia
 ruta en `prog_preparar`, y `limpar_programa`).
+
+## Fase 4a: Radeon GCN, la APU Carrizo del HP 745 G3 (D642)
+
+Con un driver que anuncia gpu3d v4 con `formato = G3D4_FMT_GCN` (4; hoy `gpu3d_gcn`), `sgl2_gpu.c` traduce cada etapa con
+`sgl_gcn_gerar` (`sgl_gcn.c`) al formato de `kernel/inc/gcn_v4.h` (cabecera + palabras de la ISA de GCN 3), y el kernel la
+comprueba entera antes de aceptarla (`g4v4_validar`).
+
+```
+RI ──(por componente: un VGPR por float)──> bajadas ──> registros por intervalos de vida ──> palabras de GCN 3
+     IF / ELSE / ENDIF = máscaras de EXEC (sin saltos); bucles = s_cbranch_execnz con un tope de 16384 vueltas
+     BRK / CONT / KILL = las vías activas a una máscara y fuera de EXEC
+```
+
+- **Registros**: `v0` el índice del vértice (o `v0`, `v1` las baricéntricas; detrás `gl_FragCoord` y la cara si se usan);
+  entradas, uniformes leídos, salidas, `a0`, 20 de paso y los temporales. SGPR: 16 de usuario (los descriptores que pone
+  el driver), las máscaras del control de flujo desde el 18 y, si hay tabla de texturas, sus descriptores desde el 52.
+- **Uniformes y atributos**: `buffer_load_format_xyzw` con índice (los uniformes, al empezar; con `a0`, en el sitio). El
+  driver deja los atributos del dibujo intercalados como float4.
+- **Texturas**: una en fragmentos, por los SGPR de usuario; más (hasta 4), o en vértices, por una tabla con
+  `s_load_dwordx8/x4`. Los cubos, por la CPU.
+- **`formato_info`** lleva lo que el traductor NO debe usar (`G4V4_SEM_*`): lo pone `gpu3d-gcn.conf` (`inicio 28ffc N`) y
+  la libsgl le suma lo que su autoprueba por escenas (`gcn_provas`) vea mal en la máquina.
+- **En el PC**: `tests/sgl/gcn_sim.c` (con `SGL2_GCN=fichero`; `SGL2_GCN_SEM=N` apaga piezas) ejecuta cada programa
+  enlazado contra la CPU: 90 programas de es20conf, es20demo, es20ext y glmark2 iguales. `tests/h638_gcn_v4.py`.
+- **`glGetString(GL_RENDERER)`**: «SaguiGL 2.0 (Radeon GCN)».
+
+Qué ejecutar en la máquina y cómo leer el registro: `docs/gpu3d.md`, «v4 en GCN Carrizo».
 
 ## Fase 3a: Radeon R5xx, la X1400 del Amilo (D490)
 
@@ -393,3 +421,11 @@ cae a la CPU con el destino en la GPU: **`ideas` (líneas y puntos) 5 FPS** cont
 
 Capturas (datos de glmark2, GPL): `docs/capturas/H481-1-medusa.png` (`jellyfish`) y `docs/capturas/H481-2-terreno.png` (`terrain`),
 ambas en SaguiOS con SaguiGL 2.0 por la CPU.
+
+## Instanciado (`GL_EXT_instanced_arrays`, D639) y la GPU
+
+`glDrawArraysInstancedEXT` / `glDrawElementsInstancedEXT` / `glVertexAttribDivisorEXT` los lleva la CPU (cada instancia, un dibujo; un atributo con
+divisor lee el elemento `instancia / divisor`). Por la GPU **no**: se probó partir el dibujo en N dibujos normales con los atributos con divisor como
+valores constantes y es ~100 veces más lento con VirGL (0,7 ms por dibujo; 10000 cubos: CPU 60 ms, GPU partida 6920 ms; ver D639, ampliación del
+2026-12-08). Queda detrás de `sgl2_gpu_inst_modo(1)` (apagado de serie); `es20demo -i N [cuadros]` compara y mide los dos caminos. El instanciado
+nativo exigiría un campo de instancias y divisores en gpu3d v4 y cada driver (VirGL, R6xx e Intel lo traen en hardware; la R500 es más difícil).

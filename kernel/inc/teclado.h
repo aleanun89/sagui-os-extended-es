@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-/* teclado.h - teclado PS/2 con diseños ES (por defecto) y ABNT2.
+/* teclado.h - teclado PS/2 con diseños ES (por defecto), ABNT2 y otros ocho (D645).
  *
  * Cada tecla se convierte en un código: de 1 a 255 es un carácter Latin-1 (con Ctrl+letra
  * que da el código de control 1-26, como Ctrl+C = 3); de 0x100 en adelante son
@@ -31,7 +31,10 @@ int      teclado_pendentes(void); /* D317: cuántas teclas esperan en el búfer,
 bool     teclado_contem(int t);   /* D317: ¿está la tecla t en el búfer? (sin sacarla) */
 int      teclado_tentar_mods(uint32_t *m);   /* igual, y los modificadores de cuando se pulsó (D119) */
 uint32_t teclado_modificadores(void);
-int      teclado_layout(int novo);   /* TECLADO_ES o TECLADO_ABNT2; -1 solo consulta. Devuelve el actual. */
+int      teclado_layout(int novo);   /* TECLADO_* (0..TECLADO_N-1); -1 solo consulta. Devuelve el actual. */
+int      teclado_valor(int lay, int sc, int plano);   /* D645: carácter de una tecla (0 normal, 1 Shift, 2 AltGr, 3 Shift+AltGr) */
+uint32_t teclado_repeticao_atraso(void);   /* D645: retardo y período de la repetición, en tics (hid.c) */
+uint32_t teclado_repeticao_cada(void);
 const void *teclado_canal(void);
 void     teclado_seguradas(uint8_t mapa[32]);   /* un bit por código de rastreo (128+ = extendida) */
 uint32_t teclado_ultima_tecla(void);   /* D407: tic de la última tecla pulsada (0 = ninguna aún) */

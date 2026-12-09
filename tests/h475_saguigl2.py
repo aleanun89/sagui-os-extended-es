@@ -36,7 +36,7 @@ INC = os.path.join(RAIZ, "userland", "inc")
 FLAGS = ["-O2", "-msse2", "-mfpmath=sse", "-ffp-contract=off", "-fno-math-errno", "-w", "-DSGL_ANFITRIAO",
          "-I" + INC, "-I" + LIB]
 SGL1 = [os.path.join(LIB, f) for f in ("sgl.c", "sgl_fixo.c", "sgl_egl.c")]
-SGL2 = SGL1 + [os.path.join(LIB, f + ".c") for f in ("sgl2", "sgl2_desenho", "sgl2_despacho", "sgl2_gpu", "sgl_glsl", "sgl_ri", "sgl_ri_cpu", "sgl_tgsi", "sgl_r600", "sgl_ri_plano", "sgl_r500", "sgl_intel")]
+SGL2 = SGL1 + [os.path.join(LIB, f + ".c") for f in ("sgl2", "sgl2_desenho", "sgl2_despacho", "sgl2_gpu", "sgl_glsl", "sgl_ri", "sgl_ri_cpu", "sgl_tgsi", "sgl_r600", "sgl_ri_plano", "sgl_r500", "sgl_intel", "sgl_gcn")]
 TMP = os.path.join(RAIZ, "build", "h475")
 NOMES = ("triangulo", "cubo", "fbo", "plasma")
 

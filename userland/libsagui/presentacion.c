@@ -209,6 +209,7 @@ pr_obj_t *pr_obj_nuevo(pr_diap_t *s, int tipo)
     o->tam = 24;
     o->col = PR_COL_TEMA; o->relleno = PR_COL_TEMA; o->borde_col = PR_COL_TEMA;
     o->medio = -1;
+    if (tipo == PR_TABLA) o->tab_est = PR_TAB_DEFECTO;
     o->x = 60; o->y = 60; o->w = 300; o->h = 100;
     if (!pr_obj_poner_texto(o, "")) return NULL;
     s->n++;
@@ -1034,6 +1035,43 @@ static const char *celda(const char *t, int idx, int *n)
     return p;
 }
 
+/* Peso del ancho de la columna c (0 en todas = iguales). */
+static int tabla_peso(const pr_obj_t *o, int c)
+{
+    if (o->tab_cw[0] == 0 || c >= PR_TAB_COLS) return 100;
+    return o->tab_cw[c] ? o->tab_cw[c] : 100;
+}
+
+int pr_tabla_x(const pr_obj_t *o, int c)
+{
+    int C = o->cols;
+    if (C < 1) return 0;
+    if (c < 0) c = 0;
+    if (c > C) c = C;
+    int tot = 0, acum = 0;
+    for (int i = 0; i < C; i++) { int w = tabla_peso(o, i); tot += w; if (i < c) acum += w; }
+    return o->w * acum / tot;
+}
+
+int pr_tabla_col_en(const pr_obj_t *o, int x)
+{
+    for (int c = 0; c < o->cols; c++) if (x < pr_tabla_x(o, c + 1)) return c;
+    return o->cols > 0 ? o->cols - 1 : 0;
+}
+
+/* Colores del esquema: encabezado y color de las líneas. */
+static void tabla_colores(const pr_deck_t *d, const pr_obj_t *o, uint32_t *cab, uint32_t *texto_cab)
+{
+    const pr_tema_t *t = tema_de(d);
+    switch (PR_TAB_ESQ(o->tab_est)) {
+    case 1: *cab = 0x5F6B76; break;
+    case 2: *cab = t->texto & 0xFFFFFF; break;
+    case 3: *cab = mezclar(t->fondo1, t->acento, 70); break;
+    default: *cab = t->acento; break;
+    }
+    *texto_cab = ((*cab >> 16 & 255) * 30 + (*cab >> 8 & 255) * 59 + (*cab & 255) * 11) / 100 > 140 ? 0x202020 : 0xFFFFFF;
+}
+
 /* La celda (f, c) de una tabla como un objeto de texto suelto (tmp), con su texto en buf y su color. */
 static void celda_obj(const pr_deck_t *d, const pr_obj_t *o, int f, int c, pr_obj_t *tmp, char *buf, uint32_t *col)
 {
@@ -1042,11 +1080,25 @@ static void celda_obj(const pr_deck_t *d, const pr_obj_t *o, int f, int c, pr_ob
     if (n > 199) n = 199;
     memcpy(buf, tx, (size_t)n); buf[n] = 0;
     *tmp = *o;
-    tmp->w = (int16_t)(o->w / o->cols); tmp->h = (int16_t)(o->h / o->filas); tmp->valign = 1; tmp->lista = 0;
-    if (f == 0) tmp->est |= PR_NEGRITA;
+    tmp->w = (int16_t)(pr_tabla_x(o, c + 1) - pr_tabla_x(o, c)); tmp->h = (int16_t)(o->h / o->filas); tmp->valign = 1; tmp->lista = 0;
+    bool cab = (o->tab_est & PR_TAB_ENCAB) && f == 0;
+    if (cab || ((o->tab_est & PR_TAB_PRIMCOL) && c == 0)) tmp->est |= PR_NEGRITA;
     if (!(o->col & PR_COL_TEMA)) *col = o->col & 0xFFFFFF;
-    else if (f == 0) *col = ((t->acento >> 16 & 255) * 30 + (t->acento >> 8 & 255) * 59 + (t->acento & 255) * 11) / 100 > 140 ? 0x202020 : 0xFFFFFF;
+    else if (cab) { uint32_t fc, tc; tabla_colores(d, o, &fc, &tc); *col = tc; }
     else *col = t->texto;
+}
+
+bool pr_tabla_celda(const pr_deck_t *d, const pr_obj_t *o, int f, int c, pr_obj_t *tmp, char *buf, pr_comp_t *comp, int *ini)
+{
+    uint32_t col;
+    celda_obj(d, o, f, c, tmp, buf, &col);
+    tmp->texto = buf;
+    tmp->x = (int16_t)(o->x + pr_tabla_x(o, c)); tmp->y = (int16_t)(o->y + f * (o->h / o->filas));
+    int k = 0, idx = f * o->cols + c;
+    const char *t = o->texto ? o->texto : "";
+    for (int q = 0; q < idx && t[k]; k++) if (t[k] == '\x1f') q++;
+    if (ini) *ini = k;
+    return pr_componer(d, tmp, buf, comp);
 }
 
 static void tabla_dib(sup_t *s, const pr_deck_t *d, const pr_obj_t *o, bool sin_texto)
@@ -1054,20 +1106,26 @@ static void tabla_dib(sup_t *s, const pr_deck_t *d, const pr_obj_t *o, bool sin_
     int F = o->filas, C = o->cols;
     if (F < 1 || C < 1) return;
     const pr_tema_t *t = tema_de(d);
-    int cw = o->w / C, ch = o->h / F;
+    int ch = o->h / F;
+    uint32_t cabc, cabt;
+    tabla_colores(d, o, &cabc, &cabt);
+    bool encab = (o->tab_est & PR_TAB_ENCAB) != 0, bandas = (o->tab_est & PR_TAB_BANDAS) != 0, bordes = (o->tab_est & PR_TAB_BORDES) != 0;
     for (int f = 0; f < F; f++)
         for (int c = 0; c < C; c++) {
-            int x0 = PX(s, o->x + c * cw), y0 = PX(s, o->y + f * ch), x1 = PX(s, o->x + (c + 1) * cw), y1 = PX(s, o->y + (f + 1) * ch);
-            uint32_t fondo = f == 0 ? t->acento : (f & 1 ? mezclar(t->fondo1, t->acento, 28) : mezclar(t->fondo1, t->acento, 8));
+            int x0 = PX(s, o->x + pr_tabla_x(o, c)), y0 = PX(s, o->y + f * ch), x1 = PX(s, o->x + pr_tabla_x(o, c + 1)), y1 = PX(s, o->y + (f + 1) * ch);
+            int fb = encab ? f - 1 : f;   /* fila del cuerpo (0 = la primera) */
+            uint32_t fondo = (encab && f == 0) ? cabc : (bandas && (fb & 1) == 0 ? mezclar(t->fondo1, cabc, 28) : mezclar(t->fondo1, cabc, 8));
             rect_c(s, x0, y0, x1, y1, fondo, 255);
-            rect_c(s, x0, y0, x1, y0 + 1, t->acento, 255);
-            rect_c(s, x0, y0, x0 + 1, y1, t->acento, 255);
-            rect_c(s, x1 - 1, y0, x1, y1, t->acento, 255);
-            rect_c(s, x0, y1 - 1, x1, y1, t->acento, 255);
+            if (bordes) {
+                rect_c(s, x0, y0, x1, y0 + 1, cabc, 255);
+                rect_c(s, x0, y0, x0 + 1, y1, cabc, 255);
+                rect_c(s, x1 - 1, y0, x1, y1, cabc, 255);
+                rect_c(s, x0, y1 - 1, x1, y1, cabc, 255);
+            }
             if (sin_texto) continue;
             pr_obj_t tmp; char buf[200]; uint32_t col;
             celda_obj(d, o, f, c, &tmp, buf, &col);
-            texto_dib(s, d, &tmp, buf, o->x + c * cw, o->y + f * ch, false, col);
+            texto_dib(s, d, &tmp, buf, o->x + pr_tabla_x(o, c), o->y + f * ch, false, col);
         }
 }
 
@@ -1146,7 +1204,7 @@ void pr_recorrer_textos(pr_deck_t *d, int i, pr_texto_cb cb, void *ctx)
                 for (int c = 0; c < o->cols; c++) {
                     pr_obj_t tmp; char buf[200]; uint32_t col;
                     celda_obj(d, o, f, c, &tmp, buf, &col);
-                    if (buf[0]) cb(ctx, &tmp, buf, o->x + c * (o->w / o->cols), o->y + f * (o->h / o->filas), col);
+                    if (buf[0]) cb(ctx, &tmp, buf, o->x + pr_tabla_x(o, c), o->y + f * (o->h / o->filas), col);
                 }
     }
     pr_obj_t tmp;

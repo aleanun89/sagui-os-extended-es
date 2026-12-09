@@ -3530,3 +3530,47 @@ msgstr ""
 #: D603
 msgid "Servidor de pruebas"
 msgstr ""
+
+#: userland/programas/configuracion.c
+msgid "Arriba: con Mayús · Abajo: normal · A la derecha: con AltGr (el euro sale como ¤: no existe en Latin-1)"
+msgstr ""
+
+#: userland/programas/configuracion.c
+msgid "Prueba: la ñ, la ç, la ü, la ß y los acentos cambian según la distribución."
+msgstr ""
+
+#: userland/programas/configuracion.c
+msgid "Prueba"
+msgstr ""
+
+#: userland/programas/configuracion.c
+msgid "Alt+Mayús alterna entre dos distribuciones"
+msgstr ""
+
+#: userland/programas/configuracion.c
+msgid "Primera:"
+msgstr ""
+
+#: userland/programas/configuracion.c
+msgid "Segunda:"
+msgstr ""
+
+#: userland/programas/configuracion.c
+msgid "Cambio rápido de distribución"
+msgstr ""
+
+#: userland/programas/configuracion.c
+msgid "Retardo:"
+msgstr ""
+
+#: userland/programas/configuracion.c
+msgid "Velocidad:"
+msgstr ""
+
+#: userland/programas/configuracion.c
+msgid "%d por segundo"
+msgstr ""
+
+#: userland/programas/configuracion.c
+msgid "Repetición de teclas"
+msgstr ""

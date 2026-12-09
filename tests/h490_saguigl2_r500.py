@@ -165,7 +165,7 @@ def falso():
     fl = ["-O1", "-g", "-msse2", "-mfpmath=sse", "-ffp-contract=off", "-fno-math-errno", "-w", "-DSGL_ANFITRIAO", "-DSGL_ES2",
           "-I" + os.path.join(RAIZ, "userland", "inc"), "-I" + L, "-I" + os.path.join(RAIZ, "tests", "sgl")]
     src = [os.path.join(L, f + ".c") for f in ("sgl", "sgl_fixo", "sgl_egl", "sgl2", "sgl2_desenho", "sgl2_despacho", "sgl2_gpu", "sgl_glsl",
-                                                 "sgl_ri", "sgl_ri_cpu", "sgl_tgsi", "sgl_r600", "sgl_ri_plano", "sgl_r500", "sgl_intel")] + [os.path.join(RAIZ, "tests/sgl/r500_falso.c")]
+                                                 "sgl_ri", "sgl_ri_cpu", "sgl_tgsi", "sgl_r600", "sgl_ri_plano", "sgl_r500", "sgl_intel", "sgl_gcn")] + [os.path.join(RAIZ, "tests/sgl/r500_falso.c")]
     os.makedirs(DIR, exist_ok=True)
     exes = {}
     for nome, fonte in (("es20conf", "tests/sgl/es20_conformidad.c"), ("es20ext", "tests/sgl/es20_ext486.c"), ("es20demo", "userland/programas/es20demo.c")):

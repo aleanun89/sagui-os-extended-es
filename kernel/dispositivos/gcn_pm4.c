@@ -145,6 +145,18 @@ bool gcn_pm4_desenhar(gcn_pm4_t *b, uint32_t nvert)
            pacote(b, GCN_PM4_DRAW_INDEX_AUTO, d, 2);
 }
 
+bool gcn_pm4_desenhar_idx(gcn_pm4_t *b, uint64_t mc, uint32_t max, uint32_t n) { return gcn_pm4_desenhar_idx_t(b, mc, max, n, false); }
+
+/* D642: lo mismo con índices de 16 o de 32 bits (VGT_INDEX_32 = 1). */
+bool gcn_pm4_desenhar_idx_t(gcn_pm4_t *b, uint64_t mc, uint32_t max, uint32_t n, bool de32)
+{
+    if (!n || n > max || (mc & (de32 ? 3u : 1u)) || (mc >> 40) || !cabe(b, 2u + 2u + 6u)) { b->erro = true; return false; }
+    uint32_t z = de32 ? 1u : 0u, um = 1;
+    const uint32_t d[5] = { max, (uint32_t)mc, (uint32_t)(mc >> 32), n, 0u /* DI_SRC_SEL_DMA */ };
+    return pacote(b, GCN_PM4_INDEX_TYPE, &z, 1) && pacote(b, GCN_PM4_NUM_INSTANCES, &um, 1) &&
+           pacote(b, GCN_PM4_DRAW_INDEX_2, d, 5);
+}
+
 bool gcn_pm4_inicio_gfx(gcn_pm4_t *b, uint32_t rc, uint32_t rc1)
 {
     const uint32_t r[2] = { rc, rc1 };

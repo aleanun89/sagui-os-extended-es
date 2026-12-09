@@ -203,6 +203,15 @@ static void ecoar_teclado(void)
 
 static void teste_teclado(void)    { teclado_layout(TECLADO_ABNT2); ecoar_teclado(); }
 static void teste_teclado_es(void) { teclado_layout(TECLADO_ES); ecoar_teclado(); }
+/* D645: el resto de distribuciones (h645). */
+static void teste_teclado_la(void)     { teclado_layout(TECLADO_LA); ecoar_teclado(); }
+static void teste_teclado_pt(void)     { teclado_layout(TECLADO_PT); ecoar_teclado(); }
+static void teste_teclado_us(void)     { teclado_layout(TECLADO_US); ecoar_teclado(); }
+static void teste_teclado_usintl(void) { teclado_layout(TECLADO_USINTL); ecoar_teclado(); }
+static void teste_teclado_uk(void)     { teclado_layout(TECLADO_UK); ecoar_teclado(); }
+static void teste_teclado_fr(void)     { teclado_layout(TECLADO_FR); ecoar_teclado(); }
+static void teste_teclado_de(void)     { teclado_layout(TECLADO_DE); ecoar_teclado(); }
+static void teste_teclado_it(void)     { teclado_layout(TECLADO_IT); ecoar_teclado(); }
 
 /* H08: lista todas las entradas y lee el leia-me.txt entero, en trozos. */
 static void listar_sgfs(const char *pasta, int nivel)
@@ -690,6 +699,10 @@ static const autoteste_t testes[] = {
     { "memoria", teste_memoria },
     { "teclado", teste_teclado },
     { "teclado_es", teste_teclado_es },
+    { "teclado_la", teste_teclado_la },     { "teclado_pt", teste_teclado_pt },
+    { "teclado_us", teste_teclado_us },     { "teclado_usintl", teste_teclado_usintl },
+    { "teclado_uk", teste_teclado_uk },     { "teclado_fr", teste_teclado_fr },
+    { "teclado_de", teste_teclado_de },     { "teclado_it", teste_teclado_it },
     { "sgfs", teste_sgfs },
     { "paginacao", teste_paginacao },
     { "falta_pagina", teste_falta_pagina },

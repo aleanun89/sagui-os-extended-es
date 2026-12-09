@@ -62,7 +62,7 @@ def zlineas():
     import subprocess
     lib = os.path.join(RAIZ, "userland", "libsgl")
     fuentes = [os.path.join(lib, f + ".c") for f in ("sgl", "sgl_fixo", "sgl_egl", "sgl2", "sgl2_desenho", "sgl2_despacho", "sgl2_gpu", "sgl_glsl",
-                                                      "sgl_ri", "sgl_ri_cpu", "sgl_tgsi", "sgl_r600", "sgl_ri_plano", "sgl_r500", "sgl_intel")]
+                                                      "sgl_ri", "sgl_ri_cpu", "sgl_tgsi", "sgl_r600", "sgl_ri_plano", "sgl_r500", "sgl_intel", "sgl_gcn")]
     os.makedirs(os.path.join(SAIDA, "h635"), exist_ok=True)
     exe = os.path.join(SAIDA, "h635", "zlineas")
     subprocess.run(["gcc", "-O2", "-msse2", "-mfpmath=sse", "-ffp-contract=off", "-fno-math-errno", "-w", "-DSGL_ANFITRIAO", "-DSGL_ES2",
@@ -441,14 +441,14 @@ def vao():
     import subprocess
     lib = os.path.join(RAIZ, "userland", "libsgl")
     fuentes = [os.path.join(lib, f + ".c") for f in ("sgl", "sgl_fixo", "sgl_egl", "sgl2", "sgl2_desenho", "sgl2_despacho", "sgl2_gpu", "sgl_glsl",
-                                                      "sgl_ri", "sgl_ri_cpu", "sgl_tgsi", "sgl_r600", "sgl_ri_plano", "sgl_r500", "sgl_intel")]
+                                                      "sgl_ri", "sgl_ri_cpu", "sgl_tgsi", "sgl_r600", "sgl_ri_plano", "sgl_r500", "sgl_intel", "sgl_gcn")]
     os.makedirs(os.path.join(SAIDA, "h635"), exist_ok=True)
     exe = os.path.join(SAIDA, "h635", "vao_inst")
     subprocess.run(["gcc", "-O2", "-msse2", "-mfpmath=sse", "-ffp-contract=off", "-fno-math-errno", "-w", "-DSGL_ANFITRIAO", "-DSGL_ES2",
                     "-I" + os.path.join(RAIZ, "userland", "inc"), "-I" + lib, "-o", exe, os.path.join(RAIZ, "tests", "sgl", "es20_vao_inst.c")] + fuentes + ["-lm"], check=True)
     r = subprocess.run([exe], capture_output=True, text=True)
     print("   ", r.stdout.strip().replace("\n", "\n    "))
-    verificar("vao_inst: 14 bien, 0 mal" in r.stdout, "VAO e instanciado de SaguiGL: 14 comprobaciones")
+    verificar("vao_inst: 16 bien, 0 mal" in r.stdout, "VAO e instanciado de SaguiGL: 16 comprobaciones")
 
 
 def menu():

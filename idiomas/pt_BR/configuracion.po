@@ -3203,3 +3203,47 @@ msgstr "O servidor escuta no seu 127.0.0.1 e nessa porta, e a encaminha para o S
 #: userland/programas/configuracion.c:5293
 msgid "Servidor de pruebas"
 msgstr "Servidor de testes"
+
+#: userland/programas/configuracion.c
+msgid "Arriba: con Mayús · Abajo: normal · A la derecha: con AltGr (el euro sale como ¤: no existe en Latin-1)"
+msgstr "Em cima: com Shift · Embaixo: normal · À direita: com AltGr (o euro sai como ¤: não existe em Latin-1)"
+
+#: userland/programas/configuracion.c
+msgid "Prueba: la ñ, la ç, la ü, la ß y los acentos cambian según la distribución."
+msgstr "Teste: ñ, ç, ü, ß e os acentos mudam conforme a distribuição."
+
+#: userland/programas/configuracion.c
+msgid "Prueba"
+msgstr "Teste"
+
+#: userland/programas/configuracion.c
+msgid "Alt+Mayús alterna entre dos distribuciones"
+msgstr "Alt+Shift alterna entre duas distribuições"
+
+#: userland/programas/configuracion.c
+msgid "Primera:"
+msgstr "Primeira:"
+
+#: userland/programas/configuracion.c
+msgid "Segunda:"
+msgstr "Segunda:"
+
+#: userland/programas/configuracion.c
+msgid "Cambio rápido de distribución"
+msgstr "Troca rápida de distribuição"
+
+#: userland/programas/configuracion.c
+msgid "Retardo:"
+msgstr "Atraso:"
+
+#: userland/programas/configuracion.c
+msgid "Velocidad:"
+msgstr "Velocidade:"
+
+#: userland/programas/configuracion.c
+msgid "%d por segundo"
+msgstr "%d por segundo"
+
+#: userland/programas/configuracion.c
+msgid "Repetición de teclas"
+msgstr "Repetição de teclas"

@@ -27,6 +27,7 @@
 #define GCN_PM4_SET_BASE         0x11u
 #define GCN_PM4_CLEAR_STATE      0x12u
 #define GCN_PM4_CONTEXT_CONTROL  0x28u
+#define GCN_PM4_DRAW_INDEX_2     0x27u   /* D640: con índices en la memoria */
 #define GCN_PM4_INDEX_TYPE       0x2Au
 #define GCN_PM4_DRAW_INDEX_AUTO  0x2Du
 #define GCN_PM4_NUM_INSTANCES    0x2Fu
@@ -55,6 +56,8 @@
 #define GCN_EV_SAMPLE_PIPELINESTAT       0x1Eu   /* D634: con EVENT_INDEX 2 y una dirección */
 #define GCN_PRIM_TRIANGULOS              0x04u   /* DI_PT_TRILIST */
 #define GCN_PRIM_RETANGULOS              0x11u   /* DI_PT_RECTLIST */
+#define GCN_PRIM_ABANICO                 0x05u   /* DI_PT_TRIFAN (D640) */
+#define GCN_PRIM_TIRA                    0x06u   /* DI_PT_TRISTRIP */
 #define GCN_DI_AUTO_INDEX                0x02u   /* DI_SRC_SEL_AUTO_INDEX */
 
 /* Registros (en palabras; por MMIO se multiplican por 4). */
@@ -223,6 +226,10 @@ bool gcn_pm4_escrever(gcn_pm4_t *b, uint64_t end, const uint32_t *v, uint32_t n)
 /* Dibujo sin índices: INDEX_TYPE 16 bits, NUM_INSTANCES 1, DRAW_INDEX_AUTO de «nvert». VGT_PRIMITIVE_TYPE (uconfig)
  * lo pone quien llama. */
 bool gcn_pm4_desenhar(gcn_pm4_t *b, uint32_t nvert);
+/* D640: dibujo con índices de 16 bits leídos de «mc» (alineada a 2): INDEX_TYPE 16 bits, NUM_INSTANCES 1 y DRAW_INDEX_2
+ * de «n» índices; «max» es cuántos índices hay desde «mc» (la GPU no lee más allá: n <= max). */
+bool gcn_pm4_desenhar_idx(gcn_pm4_t *b, uint64_t mc, uint32_t max, uint32_t n);
+bool gcn_pm4_desenhar_idx_t(gcn_pm4_t *b, uint64_t mc, uint32_t max, uint32_t n, bool de32);   /* D642: de 16 o de 32 bits */
 /* El arranque del GFX (gfx_v8_0_cp_gfx_start sin la tabla del estado limpio): preámbulo, CONTEXT_CONTROL,
  * PA_SC_RASTER_CONFIG(_1), fin del preámbulo, CLEAR_STATE y SET_BASE del CE. */
 bool gcn_pm4_inicio_gfx(gcn_pm4_t *b, uint32_t raster_config, uint32_t raster_config_1);

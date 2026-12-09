@@ -81,7 +81,7 @@ static const kconf_op_t ops[] = {
     { "smu_gcn",            KC_SMU_GCN,            KCONF_LISTA, CAB_GCN_SMU,   0,                      1, 1, 5 },
     /* v8.5.9r3c (D618): el anillo GFX de Carrizo (CP con su microcódigo): 1 no, 2 anillo (cargar el CP y probar el anillo:
      * registro, WRITE_DATA y valla), 3 triangulo (D634: lo mismo y el primer triángulo dibujado por la GPU, comprobado
-     * leyendo la memoria); 0 (automático) = no, mientras no esté probado. Con valor de la imagen (CAB_GCN_GFX,
+     * leyendo la memoria); 4 3d (D638); 0 (automático) = 3d desde la D640 (gcn_gfx_modo; solo Carrizo). Con valor de la imagen (CAB_GCN_GFX,
      * mkimagem.py --gfx-gcn). acel_gcn_gfx.c lo lee con kconf_valor(). */
     { "gfx_gcn",            KC_GFX_GCN,            KCONF_LISTA, CAB_GCN_GFX,   0,                      1, 1, 4 },
 };

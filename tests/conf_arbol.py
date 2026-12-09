@@ -12,7 +12,7 @@ BORDA, TITULO = 2, 24
 SECCIONES = ("sistema", "tela", "aceleracion", "energia", "kernel", "zona", "idioma", "usuarios",
              "escritorio-cat", "escritorio", "estilos", "barra", "widgets", "lince", "fuentes", "capturas", "sonidos", "cursores",
              "dispositivos", "teclado", "mandos", "sonido", "impresoras",
-             "redes", "interfaces", "red", "vpn", "unidades-red", "vnc", "ia", "ialocal")
+             "redes", "interfaces", "red", "vpn", "unidades-red", "vnc", "tunel", "ia", "ialocal")
 
 
 def ventana(m, desde=0):

@@ -309,7 +309,9 @@ static void atualizar_zona_cursor(void)
 {
     janela_t *j = ativa ? focada() : NULL;
     int x = 0, y = 0, l = 0, a = 0;
-    if (j && (j->estilo & JAN_SEM_CURSOR) && !pd_ativo() && !sessao_ativa() && !menu_aberto() && !barra_popup_visivel() && !atalhos_visivel() &&
+    if (ativa && ocio_cobre()) {   /* salvapantallas o pantalla apagada (D422): sin puntero; el primer movimiento despierta */
+        l = (int)video_largura(); a = (int)video_altura();
+    } else if (j && (j->estilo & JAN_SEM_CURSOR) && !pd_ativo() && !sessao_ativa() && !menu_aberto() && !barra_popup_visivel() && !atalhos_visivel() &&
         arrastando < 0 && redimensionando < 0) {
         if (j->tela_cheia) {
             geometria_tela_cheia(j, &x, &y, &l, &a);

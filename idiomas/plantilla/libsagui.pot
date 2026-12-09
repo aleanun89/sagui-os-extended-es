@@ -44,158 +44,187 @@ msgstr ""
 msgid "Sin efecto con el reloj oculto"
 msgstr ""
 
-#: userland/libsagui/gui.c:875 userland/libsagui/gui_arquivos.c:694
+#: userland/libsagui/galeria_dialogo.c:90
+msgid "Licencia"
+msgstr ""
+
+#: userland/libsagui/galeria_dialogo.c:92
+msgid "Elige un elemento"
+msgstr ""
+
+#: userland/libsagui/galeria_dialogo.c:92
+msgid "Sin resultados"
+msgstr ""
+
+#: userland/libsagui/galeria_dialogo.c:114
+msgid "La galería no está instalada."
+msgstr ""
+
+#: userland/libsagui/galeria_dialogo.c:116
+msgid "Todas"
+msgstr ""
+
+#: userland/libsagui/galeria_dialogo.c:125
+msgid "Buscar por nombre o palabra clave"
+msgstr ""
+
+#: userland/libsagui/gui.c:1012 userland/libsagui/gui_arquivos.c:702
 msgid "Sí"
 msgstr ""
 
-#: userland/libsagui/gui.c:875 userland/libsagui/gui_arquivos.c:695
+#: userland/libsagui/gui.c:1012 userland/libsagui/gui_arquivos.c:703
 msgid "No"
 msgstr ""
 
-#: userland/libsagui/gui.c:890 userland/libsagui/gui.c:899 userland/libsagui/gui.c:910
+#: userland/libsagui/gui.c:1027 userland/libsagui/gui.c:1036 userland/libsagui/gui.c:1047
 msgid "OK"
 msgstr ""
 
-#: userland/libsagui/gui.c:899 userland/libsagui/gui.c:910 userland/libsagui/gui_arquivos.c:498 userland/libsagui/gui_arquivos.c:1025
+#: userland/libsagui/gui.c:1036 userland/libsagui/gui.c:1047 userland/libsagui/gui_arquivos.c:499 userland/libsagui/gui_arquivos.c:1095
 msgid "Cancelar"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:320
+#: userland/libsagui/gui_arquivos.c:321
 msgid "Todos los archivos (*.*)"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:378 userland/libsagui/gui_arquivos.c:948
+#: userland/libsagui/gui_arquivos.c:379 userland/libsagui/gui_arquivos.c:1018
 msgid "Sin permiso para entrar en esa carpeta."
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:378 userland/libsagui/gui_arquivos.c:948
+#: userland/libsagui/gui_arquivos.c:379 userland/libsagui/gui_arquivos.c:1018
 msgid "No se puede abrir esa carpeta."
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:393
+#: userland/libsagui/gui_arquivos.c:394
 msgid "Carpeta"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:394
+#: userland/libsagui/gui_arquivos.c:395
 msgid "Programa"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:397 userland/libsagui/gui_cinta.c:187 userland/libsagui/gui_cinta.c:379
+#: userland/libsagui/gui_arquivos.c:398 userland/libsagui/gui_cinta.c:187 userland/libsagui/gui_cinta.c:379
 msgid "Archivo"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:402
+#: userland/libsagui/gui_arquivos.c:403
 #, c-format
 msgid "Archivo %s"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:436
+#: userland/libsagui/gui_arquivos.c:437
 msgid "Nombre"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:436
+#: userland/libsagui/gui_arquivos.c:437
 msgid "Tamaño"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:436
+#: userland/libsagui/gui_arquivos.c:437
 msgid "Tipo"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:486
+#: userland/libsagui/gui_arquivos.c:487
 msgid "Buscar en:"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:488
+#: userland/libsagui/gui_arquivos.c:489
 msgid "Subir"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:489
+#: userland/libsagui/gui_arquivos.c:490
 msgid "Nueva"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:490
+#: userland/libsagui/gui_arquivos.c:491
 msgid "Lista"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:490
+#: userland/libsagui/gui_arquivos.c:491
 msgid "Detalles"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:492
+#: userland/libsagui/gui_arquivos.c:493
 msgid "Nombre de archivo:"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:495
+#: userland/libsagui/gui_arquivos.c:496
 msgid "Guardar"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:495
+#: userland/libsagui/gui_arquivos.c:496
 msgid "Abrir"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:496
+#: userland/libsagui/gui_arquivos.c:497
 msgid "Guardar como tipo:"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:496
+#: userland/libsagui/gui_arquivos.c:497
 msgid "Tipo:"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:503
+#: userland/libsagui/gui_arquivos.c:504
 #, c-format
 msgid "%d elementos"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:612
+#: userland/libsagui/gui_arquivos.c:615
+#, c-format
+msgid "Red: %s (%s)"
+msgstr ""
+
+#: userland/libsagui/gui_arquivos.c:620
 #, c-format
 msgid "Unidad: %s"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:621
+#: userland/libsagui/gui_arquivos.c:629
 #, c-format
 msgid "Reciente: %s"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:646 userland/libsagui/gui_arquivos.c:1023 userland/libsagui/gui_arquivos.c:1033
+#: userland/libsagui/gui_arquivos.c:654 userland/libsagui/gui_arquivos.c:1093 userland/libsagui/gui_arquivos.c:1103
 msgid "Nueva carpeta"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:646 userland/libsagui/gui_arquivos.c:1033
+#: userland/libsagui/gui_arquivos.c:654 userland/libsagui/gui_arquivos.c:1103
 msgid "Nombre de la carpeta:"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:649 userland/libsagui/gui_arquivos.c:1036
+#: userland/libsagui/gui_arquivos.c:657 userland/libsagui/gui_arquivos.c:1106
 msgid "No se pudo crear la carpeta."
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:679
+#: userland/libsagui/gui_arquivos.c:687
 msgid "Guardar como"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:728
+#: userland/libsagui/gui_arquivos.c:736
 msgid "No se encuentra el archivo."
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:730
+#: userland/libsagui/gui_arquivos.c:738
 msgid "La carpeta no existe."
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:733
+#: userland/libsagui/gui_arquivos.c:741
 #, c-format
 msgid ""
 "%s ya existe.\n"
 "¿Quieres reemplazarlo?"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:991
+#: userland/libsagui/gui_arquivos.c:1061
 msgid "Elige una carpeta:"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:1018
+#: userland/libsagui/gui_arquivos.c:1088
 msgid "Carpeta:"
 msgstr ""
 
-#: userland/libsagui/gui_arquivos.c:1024 userland/libsagui/gui_selcor.c:278
+#: userland/libsagui/gui_arquivos.c:1094 userland/libsagui/gui_selcor.c:278
 msgid "Aceptar"
 msgstr ""
 
@@ -243,11 +272,11 @@ msgstr ""
 msgid "Limpiar"
 msgstr ""
 
-#: userland/libsagui/gui_inspetor.c:453
+#: userland/libsagui/gui_inspetor.c:462
 msgid "Elegir color"
 msgstr ""
 
-#: userland/libsagui/gui_inspetor.c:461
+#: userland/libsagui/gui_inspetor.c:470
 msgid "Elegir archivo"
 msgstr ""
 
@@ -509,60 +538,108 @@ msgstr ""
 msgid "La tarjeta trae cada cuadro del 3D a la ventana del programa sin que la CPU lea la memoria de vídeo (Radeon X1000). Solo se usa si su autoprueba pasa; con «no», lo lee la CPU."
 msgstr ""
 
-#: userland/libsagui/opcoes_kernel.c:86
+#: userland/libsagui/opcoes_kernel.c:31
+msgid "2D por el SDMA de las Radeon GCN 1.1-1.2"
+msgstr ""
+
+#: userland/libsagui/opcoes_kernel.c:31
+msgid "Carrizo, Kaveri, Kabini, Bonaire, Hawaii, Tonga, Fiji...: la tarjeta copia y rellena con su SDMA y el microcódigo de linux-firmware. Solo se usa si su autoprueba pasa; con «no», la tarjeta no se toca y copia la CPU."
+msgstr ""
+
+#: userland/libsagui/opcoes_kernel.c:32
+msgid "Reloj de la GPU de Carrizo/Stoney (SMU)"
+msgstr ""
+
+#: userland/libsagui/opcoes_kernel.c:32
+msgid "EXPERIMENTAL: «alto» sube la SCLK al nivel más alto mientras el 2D usa la GPU (y la deja como estaba al apagarlo); «dpm» además enciende el DPM de la SCLK; «libre» solo enciende el DPM y deja que el SMU suba y baje el reloj (menos calor); «ahorro» es «libre» y además apaga el decodificador y el codificador de vídeo (UVD y VCE) y deja que la GPU pare sus relojes en reposo. Automático o «no»: el reloj se queda como lo dejó la BIOS. Un fallo del SMU solo se arregla apagando el equipo."
+msgstr ""
+
+#: userland/libsagui/opcoes_kernel.c:33
+msgid "Anillo GFX y 3D de Carrizo"
+msgstr ""
+
+#: userland/libsagui/opcoes_kernel.c:33
+msgid "De serie (automático) es «3d». «anillo» carga el microcódigo del procesador de órdenes (CP) al encender el 2D y prueba el anillo GFX; si algo falla, se para y todo sigue como antes; «triangulo» además dibuja un triángulo de prueba con la GPU y lo comprueba (el resultado, en dmesg); «3d» pone en marcha el anillo, dibuja una escena de prueba y deja que SaguiGL dibuje por la GPU (si falla, sigue por software). «no»: el CP no se toca y SaguiGL dibuja por software."
+msgstr ""
+
+#: userland/libsagui/opcoes_kernel.c:34
+msgid "Interrupciones por mensaje (MSI)"
+msgstr ""
+
+#: userland/libsagui/opcoes_kernel.c:34
+msgid "El USB 3.0 y el sonido avisan con un mensaje al procesador, sin línea de interrupción (los portátiles UEFI recientes no les dan una). Cada uno solo lo usa si su autoprueba pasa; con «no», todo como antes (línea o sondeo)."
+msgstr ""
+
+#: userland/libsagui/opcoes_kernel.c:92
 msgid "sí"
 msgstr ""
 
-#: userland/libsagui/opcoes_kernel.c:86
+#: userland/libsagui/opcoes_kernel.c:92
 msgid "no"
 msgstr ""
 
-#: userland/libsagui/opcoes_kernel.c:87
+#: userland/libsagui/opcoes_kernel.c:93
 msgid "automático"
 msgstr ""
 
-#: userland/libsagui/opcoes_kernel.c:89
+#: userland/libsagui/opcoes_kernel.c:95
 msgid "rendimiento"
 msgstr ""
 
-#: userland/libsagui/opcoes_kernel.c:89
+#: userland/libsagui/opcoes_kernel.c:95
 msgid "ahorro"
 msgstr ""
 
-#: userland/libsagui/opcoes_kernel.c:89
+#: userland/libsagui/opcoes_kernel.c:95
 msgid "a demanda"
 msgstr ""
 
-#: userland/libsagui/opcoes_kernel.c:91
+#: userland/libsagui/opcoes_kernel.c:97
 msgid "BIOS (sin tocar)"
 msgstr ""
 
-#: userland/libsagui/opcoes_kernel.c:91
+#: userland/libsagui/opcoes_kernel.c:97
 msgid "bajo"
 msgstr ""
 
-#: userland/libsagui/opcoes_kernel.c:91
+#: userland/libsagui/opcoes_kernel.c:97
 msgid "alto"
 msgstr ""
 
-#: userland/libsagui/opcoes_kernel.c:91
+#: userland/libsagui/opcoes_kernel.c:97
 msgid "dinámico"
 msgstr ""
 
-#: userland/libsagui/opcoes_kernel.c:93
+#: userland/libsagui/opcoes_kernel.c:103
 msgid "rescate"
 msgstr ""
 
-#: userland/libsagui/opcoes_kernel.c:93
+#: userland/libsagui/opcoes_kernel.c:103
 msgid "instalado"
 msgstr ""
 
-#: userland/libsagui/opcoes_kernel.c:93
+#: userland/libsagui/opcoes_kernel.c:103
 msgid "live"
 msgstr ""
 
-#: userland/libsagui/opcoes_kernel.c:93
+#: userland/libsagui/opcoes_kernel.c:103
 msgid "toram"
+msgstr ""
+
+#: userland/libsagui/unidades_red.c:125
+msgid "conectada"
+msgstr ""
+
+#: userland/libsagui/unidades_red.c:126
+msgid "desconectada"
+msgstr ""
+
+#: userland/libsagui/unidades_red.c:127
+msgid "conectando"
+msgstr ""
+
+#: userland/libsagui/unidades_red.c:128
+msgid "sin montar"
 msgstr ""
 
 #: userland/libsagui/widget.c:14

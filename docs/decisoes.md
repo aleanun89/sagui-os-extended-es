@@ -32615,3 +32615,469 @@ menu, ejemplos2 (12 ejemplos + lanzador), pantalla, teclado2, sonido2 (WAV con e
 (pico 8644 al pulsar «Pickup/Coin»). h101 y h475 (sumas de conformidad de SaguiGL) sin cambios; h315, h455, h540 y h363 (menú, idiomas y ayuda) bien.
 El instanciado dibuja 10000 cubos a 1 FPS por la CPU. **Pendiente**: aristas coplanares de líneas (SaguiGL), rGuiStyler/rGuiLayout/rIconPacker,
 mandos y táctil, SetWindowSize/Position, y medir con la GPU cuando el 3D vaya por ella.
+
+## D640. gpu3d v3 en la APU Carrizo: búferes de vértices residentes y transformación por la GPU (2026-12-08; rama `v8.5.9r6-gcn-v3`, `especialista-drivers`, EXPERIMENTAL)
+
+**Problema.** `gpu3d_gcn` (D638) anunciaba v1 y v2: SaguiGL transformaba cada vértice con la CPU y lo mandaba ya en
+píxeles. En el 745 G3, Brumacanto (unos 60 000 vértices por cuadro) gastaba ~51 ms por cuadro en eso frente a 5-7 ms de la
+GPU, y se quedaba en 14 fps.
+
+**Decisión.** v3 (D457) en `gpu3d_gcn`, sin tocar v1 ni v2 y detrás de la misma opción (`kconfig gfx_gcn=3d`, solo
+Carrizo `1002:9874`). Cuatro tramos:
+
+1. **Búferes residentes** (`gcn_vbuf`): un bloque de la memoria del 3D (mitad de lo libre de la parte sin vista por la
+   RAM, de 256 KB a 16 MB, con 64 bytes de guarda; vuelve a las texturas cuando no queda ningún búfer) repartido con la
+   pieza común `g3d_vbmonte_t`. Se valida el hueco y que el trozo cabe en lo reservado; si hay dibujos v3 mandados, se
+   espera a su valla (con plazo, cediendo la CPU) antes de crear, escribir o soltar.
+2. **El VS a mano** (`gcn3d_vs3`, 24 variantes): matriz modelo-vista-proyección, color en array (bytes o float) o
+   constante, coordenadas con su matriz, niebla lineal en las dos salidas de la v3. Recorte y vista por el hardware
+   (`PA_CL_CLIP_CNTL`, `PA_CL_VPORT_*`) y descarte de caras en `PA_SU_SC_MODE_CNTL`.
+3. **Se anuncia** `0x23b` (`V3`, `NEBLINA`, `TEX_MAT`, `INDICES`, `TIRAS`, `COR_FLOAT`) solo con la escena del arranque
+   superada, y la capa lo pone a prueba contra la CPU (autoprueba v3, tres escenas): si falla, v3 queda apagado y v2
+   sigue igual.
+4. **Medidas** en el 745 G3 (addenda de abajo).
+
+**Por qué así.**
+
+- **Constantes por un descriptor y no por SGPR**: el VS solo tiene 16 SGPR de usuario y la TRANSF son más de 60
+  palabras. Las alternativas eran `s_load_dword` (SMEM) desde un puntero, o un descriptor de búfer más. Se eligió el
+  descriptor porque `buffer_load_format_xyzw` con índice es **la forma de instrucción que el VS fijo ya ejecuta en el
+  745 G3**; el índice de la constante va en un VGPR (`v_mov_b32 v13, k`). Así lo único nuevo para el hardware en el
+  sombreador es `v_sqrt_f32` (niebla) y `v_min/v_max` en un VS. Además el descriptor lleva su tope (256 bytes).
+- **Constantes en el búfer de paso**: los dibujos se encolan sin esperar; cada `TRANSF` nueva necesita su copia viva
+  hasta que la GPU la lea. El búfer de vértices de paso ya tiene esa vida (se vacía solo tras esperar a la valla): al
+  vaciarlo se marca que las constantes ya no valen.
+- **Un programa para todos los formatos**: el formato del array va en el descriptor (float2/3/4 con relleno 0 y 1, bytes
+  normalizados), no en el código: 24 variantes fijas en vez de una caché de programas generados.
+- **Variantes en trozos fijos, montadas al pedirlas**: nadie usa un trozo antes de montarlo (no hay que esperar a la
+  GPU) y `sh_por` marca la caché de instrucciones para invalidarla (`SURFACE_SYNC` con `SH_ICACHE`) antes del primer
+  uso: el fallo de la D638 no puede repetirse por aquí. Los PS pasan del trozo 2 al 26 (64 trozos).
+- **Sin índices: la base del array se adelanta** `primeiro × paso` (como en R6xx), y no se usa `VGT_INDX_OFFSET`: el
+  índice que ve el VS es siempre relativo al array y `NUM_RECORDS` es exactamente lo que el dibujo necesita.
+- **El orden de las cuentas es el de `g3d_v3_cpu`** (mul, mul, suma, mul, suma, mul, suma; sin `v_mac`/`v_mad`): con la
+  misma aritmética IEEE la posición de recorte sale idéntica bit a bit y la autoprueba compara imágenes casi iguales.
+
+**Seguridad.** Con `gfx_gcn` distinto de «3d», en otra GCN o en QEMU no corre nada de esto (el driver ni se elige).
+Ninguna espera duerme ni cierra interrupciones: todas son `terminar()` (valla con `GPU3D_PRAZO_MS`, cediendo con
+`gpu3d_respirar`). La GPU no lee fuera de las ventanas del 3D: cada array, hasta el final del último vértice que la capa
+comprobó contra lo subido (y dentro de su hueco: se vuelve a comprobar en el driver); los índices, solo los del dibujo
+y dentro de lo subido; las constantes, 256 bytes. No escribe fuera del destino: los cuatro recortes siguen a su tamaño y
+v3 no los toca (la vista de la `TRANSF` la valida la capa). Las banderas de `gpu3d-gcn.conf` (`28ffc`) no se escriben
+como registro. Si una valla no llega: diagnóstico, anillo parado, `G3D_FALHA` y SaguiGL por software, como en la D638.
+
+**Diagnóstico.** `[GPU3D] gcn: 3d v3: monton de vertices…`, `primer dibujo desde buferes…`; la línea `v3 (D640)` de
+`gpu3d probar --detalle` y de `acel2d gcn cuentas`; `inicio 28ffc 4` (los 8 primeros dibujos v3 esperados uno a uno con los
+contadores de la tubería: vértices que ve el IA, invocaciones del VS, primitivas que entran y salen del recorte, píxeles
+del PS); `8` (descarte al revés), `10` (sin índices), `1` (sin v3).
+
+**Pruebas.** `tests/h636_gcn_v3.py` (fuentes y unidad) y `tests/gcn_3d_unidad.c`: la GPU de software ahora recorta al
+volumen de vista, descarta caras, monta tiras y abanicos y lee índices; doce escenas v3 contra `g3d_v3_cpu` (0 píxeles
+distintos) y los límites de los paquetes. `v_sqrt_f32` en `tests/gcn3d_unidad.c` con los bytes de LLVM. Siguen pasando
+h634, h630, h623, h616, h633, h101 y h457.
+
+**Referencias** (D073; código propio, sin copiar): Mesa radeonsi (`si_state.c`: `PA_CL_CLIP_CNTL`, `PA_SU_SC_MODE_CNTL`;
+`si_descriptors.c`: `NUM_RECORDS` en bytes en GFX8; `si_state_draw.c`: `DRAW_INDEX_2`), los números de la ISA de GCN 3 de
+LLVM (`v_sqrt_f32`) y `sid.h` de Linux; MIT.
+
+**Sin hacer.** Luces por vértice (ningún driver las anuncia), niebla exponencial, varias unidades de textura, v4.
+
+### D640, las pruebas en el 745 G3 (2026-12-08)
+
+Kernel de prueba por SSH (`actualizar_remoto.sh --probar`, commit 243be21d con `SAGUI_VERSAO "v8.5.9"` como cambio local
+sin confirmar; sha256 `fa6b44e5…`), con `gfx_gcn=3d` y `smu_gcn=libre`. Registros en
+`/home/alejandro/SO/debug/hp-pruebas/20261208-v3-*.txt`.
+
+- **La autoprueba v3 sale a la primera:** las tres escenas con **0 píxeles distintos** de 12288 (perspectiva con recorte,
+  color y Z; índices, tira y descarte; textura con matriz y niebla), en 879 us; `bits 0x23b`. El convenio del descarte
+  (`FACE` = 1, área > 0 = `CULL_FRONT`) es el bueno también en Carrizo. La escena del arranque (v1/v2) sigue saliendo,
+  `sgldemo -g` BIEN, `es11demo -g 5` 743 píxeles distintos del software de 76800 (Intel Gen9 daba 736), 0 fallos de la GPU.
+- **Medidas, v2 (`SAGUI_GL_V3=0`) frente a v3, mismo kernel y mismo arranque:**
+
+| Prueba | v2 (la CPU transforma) | v3 (la GPU transforma) |
+| --- | --- | --- |
+| Brumacanto `--seed Prueba --size 160x160x48 --bench 300 --view 64` (ventana de 1000x562) | **14,9 fps** (20,1 s; 46-54 ms por cuadro en SaguiGL; 56 000-75 000 vértices por cuadro tras el recorte de la CPU) | **42,7 fps** (7,0 s; 1-3 ms en SaguiGL; 255 000-285 000 vértices por cuadro en 61-64 dibujos; ahora lo que más pesa es volver el cuadro a la RAM, 4-7 ms) |
+| `es11demo -n 300`, mundo | 62 fps | **379 fps** |
+| `es11demo -n 300`, partículas / sombra / lightmap | 379 / 47 / 20 fps | 379 / 48 / 20 fps |
+| `es11demo -n 300`, reflejo | 25 fps | 20 fps (**peor**: ver abajo) |
+| `sgldemo -p 200` (paisaje, 640x480; no usa VBO) | 19,8 fps | 19,8 fps |
+| Cube (640x480 en ventana; no usa VBO) | 148-150 fps | 148-150 fps |
+
+  Brumacanto: 16 946 dibujos desde búferes y 79,6 millones de vértices en los 300 cuadros, 681 transformaciones, 225
+  subidas (10,3 MB), **0 expulsiones** (el montón de 16 MB basta para ese mundo). El peor cuadro sigue en 360-390 ms (la
+  malla de un trozo nuevo: es de la CPU).
+- **Lo que queda a la vista:** (a) el «reflejo» de es11demo va más lento con v3 (20 frente a 25 fps): lo más probable es
+  la espera a la valla en `gcn_vbuf` antes de cada subida cuando hay dibujos v3 pendientes (un programa que sube búferes
+  en cada cuadro paga una espera por subida); se arreglaría subiendo a un sitio nuevo del montón en vez de esperar. Sin
+  medir todavía. (b) El paisaje de sgldemo da 19,8 fps con y sin v3, y en la D638 dio 37,3: no es de v3 (no usa VBO);
+  sin mirar (reloj de la GPU o del procesador en ese arranque). (c) Con v3 el cuello de Brumacanto pasa a ser la vuelta
+  del cuadro a la RAM: el paso siguiente es validar la presentación directa (D432), que sigue apagada.
+- **Sin probar:** las banderas `4`, `8` y `10`, la niebla mezclada y el color en float fuera de la autoprueba, un mundo
+  que no quepa en el montón (expulsiones), varias horas de uso, suspensión, `make SEM_GPL=1`.
+
+### D640, revisión de `depurador-drivers` y 3D de serie en Carrizo (2026-12-08)
+
+(Sin número nuevo: Synco no contestaba para reservarlo; va como addenda de la D640.)
+
+- **Revisión del driver** (`gpu3d_gcn.c`, `gcn_3d.c`, la capa `gpu3d.c`): sin fallos. Cada array lleva `NUM_RECORDS` en
+  bytes (GFX8, como `si_descriptors.c` de Mesa) hasta el final del vértice mayor que la capa comprobó y dentro de su hueco
+  del montón (más 64 bytes de guarda); con índices, el máximo lo calcula la capa al subir y aunque otro hilo cambiara los
+  índices después, el hardware devuelve 0 fuera de `NUM_RECORDS`: no lee fuera. Los índices, solo los del dibujo
+  (`INDEX_BUFFER_SIZE` = n) y dentro de lo subido. Ninguna espera cierra interrupciones ni duerme: todas son
+  `terminar()` (valla con plazo, cediendo). La espera a la valla en `gcn_vbuf` con dibujos v3 pendientes es la forma segura
+  (el sitio puede estar leyéndose) y se queda. `gcn_desligar` deja `b_vbm` a cero sin soltarlo, igual que las texturas: el
+  siguiente `ligar` vuelve a empezar las arenas, así que no se pierde memoria. Descarte validado por la escena 1; la
+  presentación directa sigue apagada y v3 no la toca.
+- **El «reflejo» de es11demo no empeoró con v3:** no usa VBO (arrays del programa), así que `es_v3_desenhar` sale en
+  `!C->v_vbo` y el camino es el mismo con y sin `SAGUI_GL_V3`. En el mismo kernel `fa6b44e5`, tres pares alternados v3/v2:
+  30/30, 30/30, 30/30 fps (20 frente a 25 era el estado del equipo en aquella pasada: las demás escenas también iban más
+  lentas). No había nada que corregir.
+- **De serie:** `kconfig gfx_gcn` automático (0) es ahora `3d` en Carrizo `1002:9874` (`gcn_gfx_modo()` en `gcn_gfx.h`,
+  usado por `acel_gcn_sdma.c` y `gpu3d_gcn.c`). Sigue decidiendo la escena del arranque (si falla, 3D apagado y SaguiGL por
+  software), y la autoprueba v3 de la capa decide v3. `kconfig gfx_gcn=no` (o Configuración > Pantalla > Kernel) lo apaga
+  del todo; `anillo` y `triangulo` siguen como eran; `inicio 28ffc 1` apaga solo v3. Las demás GPU y `smu_gcn` no
+  cambian (su automático sigue siendo «no tocar»).
+- **Probado en el 745 G3** con `gfx_gcn` y `smu_gcn` en automático (el de serie real; kernel de prueba `48932c4d…`):
+  anillo en marcha, escena del arranque BIEN (0 distintos), `3D (D638/D640 …) de serie: se prueba con el primer uso`;
+  `gpu3d probar --detalle` BIEN y autoprueba v3 BIEN (`bits 0x23b`), `sgldemo -g` BIEN, `es11demo -g 5` 743 distintos (como
+  antes). Con la SCLK como la deja la BIOS: es11demo v3/v2 lightmap 44/43, partículas 731/750, sombra 100/100,
+  **reflejo 43/44**, mundo **750/86** fps; Brumacanto (`--bench 300 --view 64`) **47,0 fps**, peor cuadro 290 ms; 0 fallos de
+  la GPU. Registros: `~/SO/debug/hp-pruebas/20261208-v3r-*.txt`. Después se devolvieron `smu_gcn=libre` y `gfx_gcn=3d`
+  guardados en el HP, como estaban.
+- **Sin probar:** suspensión con el anillo en marcha, varias horas de uso, otra máquina Carrizo, `make SEM_GPL=1`.
+
+## D641. C&C: el sonido cortado era la OpenAL movida solo por el principal; ahora tiene hilo propio, y el juego pide el renderizador por GPU (2026-12-08; rama `v8.5.9.2-cnc-gpu`)
+
+**Pedido del mantenedor:** C&C «va muy mal» en el HP EliteBook 745 G3 (Carrizo, 1366x768), ya en el menú.
+
+**Medido en el HP** (`/apps/bin/conquer --sdl-medir`, menú, en ventana 640x400 y en pantalla completa 1366x768 con el lienzo
+escalado a 1024x768): **59 fps**, con el limitador de 60 del juego; por cuadro, paleta 0,37 ms, escalado 0,87 ms, presentar
+0,39 ms (0,58 en pantalla completa): menos de 2 ms de trabajo. CPU del proceso: 28 % en ventana, 4 % a pantalla completa
+(`ps`). En QEMU con KVM, menú y misión también a 59 fps. **El dibujo no era el cuello de botella.** El mantenedor precisó
+que lo que nota es «sonido entrecortado».
+
+**Causa del sonido:** la OpenAL del sistema (D230, `userland/libopenal/openal_sagui.c`) mezclaba **solo cuando el hilo principal
+la llamaba** (una vez por cuadro del juego) y dejaba **80 ms** por delante, por debajo de la latencia del kernel en el HP
+(100 ms; el hilo de audio de la SDL usa latencia + 60 ms, mínimo 120). Cualquier cuadro largo del juego (carga, dibujo
+escalado en un portátil lento) vaciaba el flujo. La música de C&C va por dos búferes de OpenAL rellenados desde ese mismo
+bucle.
+
+**Cambios:**
+- **Hilo del mezclador** en la OpenAL: mezcla en cuanto la tarjeta tiene sitio, latencia del kernel + 60 ms por delante
+  (mínimo 120; se relee cada 500 ms de `INFO_AUDIO`), alta prioridad de audio (`PLAN_AUDIO`) salvo `SDL_SAGUI_AUDIO_PRIO=0`,
+  como AoEN y el hilo de la SDL. Toda la API pública toma un cerrojo recursivo (envoltorios al final del fichero;
+  `i_alXxx` son las funciones de antes). `AL_SAGUI_HILO=0` vuelve al modo de antes. `sagui_al_bombear` no hace nada con el hilo vivo.
+- **GPU:** `video_sdl2.cpp` pide `SDL_RENDERER_ACCELERATED` (antes solo `TARGETTEXTURE`: en el modo automático de D323/D288 la
+  SDL del sistema solo usa la GPU con ese indicador, así que C&C dibujaba siempre por software). Con GPU 3D, el escalado y la
+  presentación pasan a la GPU; la paleta sigue en la CPU (0,4 ms) y el cuadro se sube entero (no se midió que mereciera más).
+- **Pruebas:** `tests/h637_cnc_gpu.py` (unidad de la OpenAL con el cerrojo, `tests/openal_unidad.c`; y C&C en QEMU: renderizador
+  elegido, hilo del mezclador, fps, sin fallos); h230 (unidad) y h246 siguen valiendo.
+- **Pendiente:** medir en el HP el sonido con la imagen nueva (contadores `[AUDIO]` del kernel, hueco máximo) y la GPU encendida (`gfx_gcn=3d`); no se puede inyectar ratón por SSH para llegar a una misión, hace falta que el mantenedor juegue unos minutos.
+
+**Addenda (2026-12-08, en el HP 745 G3):** con `conquer` de esta rama (hilo del mezclador en marcha, alta prioridad de audio,
+22050 Hz estéreo) el mantenedor confirma que **el sonido ya va bien**. Menú a 59-60 fps (un cuadro de juego de 27 ms suelto).
+Pendiente: con el kernel de gpu3d v3 (D640) y `gfx_gcn=3d` activo, el juego sigue eligiendo el renderizador por software
+(«sin GPU 3D que lo lleve; 640x400»), aunque Brumacanto sí usa «SaguiGL (GPU v3)»: pedir `SDL_RENDERER_ACCELERATED` no basta;
+hay que ver qué condición de la SDL del sistema lo descarta.
+
+### D639, ampliación (2026-12-08, rama `v8.5.9.2-es2-instancias`): instanciado de ES 2.0 por la GPU: probado, **no sirve, apagado**
+
+**Idea.** Con `GL_EXT_instanced_arrays` (D639) el dibujo instanciado iba siempre por la CPU. Se probó partirlo en la capa común de la libsgl
+en N dibujos normales por la GPU (gpu3d v4: VirGL, X1400, HD 4500) y pasar cada atributo con divisor como **valor constante**
+(`sgl2_gpu_desenhar` ya manda al driver un atributo desactivado con su valor en `cte`, sin tocar ningún driver; el valor es el elemento
+`instancia / divisor` del búfer, leído con `sgl2_at_ler`). Sin divisores todo sigue igual; si un dibujo de la GPU falla, esa instancia cae a la CPU.
+
+**Medida** (`es20demo -i N [cuadros]`, nuevo: N cubos de 36 vértices con desplazamiento y color con divisor 1, 320x240, QEMU con KVM,
+VirGL `virtio-vga-gl`; ms por cuadro):
+
+| Instancias | CPU | GPU partida (antes: no existía) | Notas |
+| --- | --- | --- | --- |
+| 10 | 0 | 8 | |
+| 100 | 3 | 50 | 164 píxeles distintos (bordes) |
+| 1000 | 10 | 635 | 236 píxeles distintos |
+| 10000 | 60 | 6920 | 940 píxeles distintos |
+
+Corrección: la GPU partida da lo mismo que la CPU salvo bordes (<= 1,2 % de píxeles, máximo 180 en algún canal en aristas), pero **cuesta
+unos 0,65 a 0,7 ms por dibujo** (cada dibujo de gpu3d v4 revisa índices, sube los atributos de ese dibujo y espera al driver), constante
+con el número de instancias: de 17 a 115 veces más lento que la CPU en este caso (cubos pequeños, donde la CPU rasteriza poco). Solo podría
+ganar con pocas instancias muy grandes y sombreadores de fragmentos muy caros, que no es el caso de raylib (`shaders_mesh_instancing`, 10000 cubos).
+**Condición del mantenedor** (solo se queda si mejora): no mejora, así que `sgl2_inst_gpu` vale 0 de serie (`sgl2_gpu_inst_modo(1)` lo enciende: lo
+hacen `es20demo -i` y la prueba) y el instanciado de raylib sigue por la CPU como en D639. Límites de la medida: no se midió el ejemplo
+de raylib en sí (no imprime los cuadros por segundo y es código de terceros que no se toca), sino el mismo patrón de dibujo; VirGL en un
+anfitrión con KVM puede tener un coste por dibujo distinto al de una GPU real, pero el coste por dibujo de un driver de hardware real (anillo de órdenes,
+espera de la GPU) tampoco bajaría de forma que llegue a 10000 dibujos por cuadro a 60 fps.
+
+**Qué haría falta para el instanciado nativo (no hecho; los nombres de registros son de memoria y hay que verificarlos contra la documentación de cada chip).** Un dibujo, no N: gpu3d v4 necesitaría un campo `instancias` y divisores por atributo en
+`gpu3d_v4_atrib_t` (hoy `ativo/comps/passo/dados/cte`), y cada driver los usa así: **VirGL**: es lo más fácil, `VIRGL_CCMD_DRAW_VBO` ya lleva
+`instance_count`, y el elemento de vértice (`VIRGL_OBJ_VERTEX_ELEMENTS`) lleva `instance_divisor` por atributo; los datos van en un búfer
+por atributo con el paso de la instancia. **R5xx (X1400)**: el vertex fetch de la R500 lleva un contador de instancias solo con el
+bloque VAP de instanciado (`VAP_PROG_STREAM_CNTL` y las colas de instancias del 3D, poco documentado para R500); lo realista es dibujar
+con el índice de instancia como un atributo más generado por el driver (un búfer expandido) o seguir por la CPU. **R6xx/R7xx (HD 4500)**: `VGT_INSTANCE`/`NUM_INSTANCES` en `DRAW_INDEX_AUTO`
+y el recuperador de vértices (`SQ_VTX_FETCH` con `SRC_SEL`/`STEP_RATE`-divisor en el recurso de vértices) lo hacen de verdad; hay que añadirlo al
+traductor (`sgl_r600.c`) y al driver. **Intel Gen9/Gen12**: `3DSTATE_VERTEX_ELEMENTS` con `3DSTATE_VF_INSTANCING` (divisor) y `INSTANCE_COUNT` en `3DPRIMITIVE`.
+En todos los casos hace falta además la autoprueba contra la CPU con un caso instanciado, y cambiar `instanciado()` de `sgl2.c` para llamar a la GPU una sola vez.
+
+## D654. Selección de texto en los campos de una línea y en el texto de Tucán (issue #59, v8.5.9.2)
+
+- **Causa:** `caixa_t` (cuadro de una línea de la libsagui) solo tenía `cursor`; `campo_busca_t`, el dibujo propio de Archivos
+  (D423) y el texto de los objetos de Tucán no seleccionaban arrastrando. Tucán ni siquiera tenía selección de texto.
+- **Motor común en `gui.c`** (modelo: `area_t`, D074): `caixa_selecao`, `caixa_ini`, `caixa_sel_pintar`, `caixa_rato` y
+  `caixa_teclar`. Lo usan `caixa_tratar`/`caixa_desenhar`, `campo_busca_tratar` y `campo_desenhar` (de ahí también el campo
+  de ruta y de búsqueda de Archivos, que ya dibuja con `campo_desenhar`): arrastrar, Mayús+clic, Mayús+flechas/Inicio/Fin
+  (las flechas sin Mayús saltan al borde de la selección), doble clic = palabra, Ctrl+A/C/X/V, escribir y borrar sobre la
+  selección, fondo dibujado con `COR_SEL_SUAVE`. Con `oculta` (claves) no se copia ni se corta; doble clic = todo.
+- **Campos nuevos al final de `caixa_t`** (`sel`, `ancora`, `arrastando`, `rolar`): a cero valen «sin selección» y «sin
+  desplazar», así que los inicializadores posicionales y `caixa_t` de otros programas siguen valiendo. `rolar` es el primer
+  carácter visible y sustituye al «cursor menos lo que cabe»: el texto ya no salta mientras se arrastra (en el texto que cabe
+  no cambia nada). `caixa_definir` lo reinicia.
+- **Cipo** conserva su propia selección del campo de dirección (`end_anc`, dibujo propio): no pasa por el motor.
+- **Tucán:** el objeto en edición tiene ancla (`edit_anc`) y el arrastre `DR_TEXTO` (antes, un clic dentro del cuadro en
+  edición solo movía el cursor y nunca movía el objeto; ahora selecciona): arrastrar, Mayús+clic, doble clic, Mayús+flechas,
+  Ctrl+A/C/X/V, sustituir al escribir, fondo translúcido en el lienzo. En una tabla la selección no sale de su celda.
+- **Quati y Pluma:** Pluma edita con `edicao_rica` (ya tiene ancla y arrastre) y Quati usa diálogos con `caixa_t` para sus
+  celdas (ahora seleccionables); no se vio el mismo fallo. Queda sin revisar el texto de los cuadros de Quati en el lienzo.
+- **Prueba:** `tests/h650_seleccion_campos.py` (campo de búsqueda de `componentes --moderno`: arrastrar, Mayús+Inicio,
+  Mayús+flechas, doble clic, Ctrl+A/C/V/X y el fondo de la selección por píxeles) y la parte B de `tests/h651_tucan_tablas.py`.
+- **Sin probar:** Mayús+clic en la prueba automática (QEMU no mantiene Mayús pulsada con el ratón); copiar en un campo `oculta`.
+
+## D655. Tablas amigables de Tucán (issue #58, v8.5.9.2)
+
+- **Clic para editar la celda:** un clic dentro de una tabla (salvo en el marco de 5 px, que sigue moviendo la tabla) la
+  pone en edición en esa celda, **resaltada** con un tinte y un marco naranja; un clic en otra celda cambia de celda. El cursor
+  de texto de la celda se calcula con la composición de la celda (`pr_tabla_celda`), no con el texto entero de la tabla (antes
+  el cursor se dibujaba mal dentro de las celdas).
+- **Insertar con rejilla:** Insertar > Tabla abre «Insertar tabla» con una rejilla de 8 x 10 (ratón o flechas, Intro/clic).
+  Límites 20 filas x 10 columnas, como antes.
+- **Filas y columnas:** Insertar > Editar tabla y el menú contextual de la tabla (botón derecho): insertar fila arriba o
+  abajo, columna a izquierda o derecha, eliminar fila o columna; cada fila conserva su alto y los anchos de columna se conservan
+  (la nueva toma el promedio). Con deshacer.
+- **Ancho de columna:** arrastrar el borde entre dos columnas (vista previa en vivo); solo se reparte el ancho de las dos
+  columnas vecinas (mínimo 12/100 de peso).
+- **Estilos:** encabezado, bandas, bordes, primera columna en negrita y cuatro esquemas de color (tema, gris, oscuro, suave),
+  en el mismo menú. Salen del tema: nada de colores fijos.
+- **Formato (versionado): TUCAN 2.** El .tcn pasa a empezar con `TUCAN 2`; cada tabla añade a su línea `obj` `tabest=<bits>` y,
+  si hay anchos propios, `tabcw=<pesos separados por comas>`. Un TUCAN 1 antiguo se abre igual y queda con `tabest=7`
+  (encabezado, bandas y bordes = lo de siempre) y columnas iguales; un lector antiguo ignora las claves nuevas. `pr_obj_t` gana
+  `tab_est` y `tab_cw[12]` al final. El PPTX lleva los anchos en `gridCol` y el estilo en `tblPr` (`firstRow`, `bandRow`); al
+  importar un PPTX los anchos aún se igualan (pendiente).
+- **Quati (D537):** su tabla es de texto con tabuladores y se edita por diálogos; no había nada de código que reutilizar, solo la
+  idea de reconstruir las celdas conservando el contenido al cambiar filas o columnas (`tabla_reajustar`).
+- **Prueba:** `tests/h651_tucan_tablas.py` (A: formato y PPTX sin ventana; B: clics, selección, menú de tabla, ancho de columna,
+  rejilla y guardado a 1024x768). Capturas `H651-*`.
+- **Pendiente:** alto de fila arrastrando, combinar celdas, colores por celda, anchos al importar PPTX, marcar con una señal el
+  estado del menú (encabezado, bandas...), Mayús+clic y arrastre en varias celdas (la selección no sale de una celda).
+## D642. SaguiGL 2.0 por la GPU en la APU Carrizo: traductor de la RI a la ISA de GCN 3 y gpu3d v4 en `gpu3d_gcn` (2026-12-08; rama `v8.5.9.2-gcn-v4`, `especialista-drivers`, EXPERIMENTAL)
+
+(Número: Synco no contestaba —el servidor no estaba a mano desde este PC—; la D641 y la h637 las tenía ya la rama
+`v8.5.9.2-cnc-gpu`: se tomaron la D642 y la h638 tras mirar `docs/decisoes.md` y `tests/` de todas las ramas 8.5.9.)
+
+**Qué.** Cuarta GPU con OpenGL ES 2.0 (D475) por hardware, tras VirGL (D480), las R5xx (D490), las R6xx/R7xx (D491) y lo
+escrito para Intel (D518): la Radeon R6 de la APU Carrizo del HP EliteBook 745 G3 (`1002:9874`), que ya tenía v1-v3 (D638,
+D640). Cuatro piezas:
+
+1. **El traductor** (`userland/libsgl/sgl_gcn.c`): la RI de cada sombreador a la ISA de GCN 3 (gfx8), en el formato de
+   `kernel/inc/gcn_v4.h` (`G3D4_FMT_GCN` = 4 en `gpu3d_v4_caps_t.formato`).
+2. **El comprobador y el estado** (`kernel/dispositivos/gcn_v4.c`, lógica pura): `g4v4_validar` y los paquetes de un dibujo.
+3. **El driver** (`kernel/dispositivos/gpu3d_gcn_v4.inc`, incluido en `gpu3d_gcn.c`): programas, recursos, dibujos, leer.
+4. **El simulador del PC** (`tests/sgl/gcn_sim.c`) y la autoprueba por escenas de la libsgl (`gcn_provas`).
+
+**Decisiones del traductor.**
+
+- **Escalarizado por componente, como el de Intel (D518)** y no VLIW como el de las R6xx: GCN es una máquina de «ondas» (un
+  float por vía en cada VGPR), así que cada componente de un registro de la RI es un VGPR. Reparto de registros por
+  intervalos de vida, como `sgl_intel.c` (lo que toca un bucle vive el bucle entero); hasta 240 VGPR.
+- **La máscara EXEC hace el control de flujo.** Una instrucción vectorial solo escribe en las vías activas: es justo lo que
+  piden `IF`, los bucles y `discard`. `IF` = `v_cmp_neq_f32` + `s_and_saveexec_b64` (y la máscara del `ELSE` con `s_xor_b64`);
+  `ELSE` y `ENDIF` solo cambian EXEC. **No hay saltos hacia delante** (no se salta el código de una rama vacía: menos formas
+  nuevas que probar en la máquina). Los bucles sí saltan hacia atrás (`s_cbranch_execnz`), **con un contador que los corta a
+  las 16384 vueltas** por entrada: una GPU que no termina es una GPU colgada (D244). `BRK`, `CONT` y `KILL` apuntan sus vías
+  en una máscara (un par de SGPR) y las quitan de EXEC; `ENDIF` y `ENDLOOP` las descuentan. Al exportar, EXEC = píxeles
+  cubiertos menos los descartados (la exportación lleva «vm»), como el PS fijo de la D638.
+- **Uniformes y atributos por `buffer_load_format_xyzw` con índice**, la forma que el VS de la D640 ya ejecuta en el 745 G3,
+  y no por `s_load_dword` a SGPR (más barato en registros, pero SMEM no se había ejecutado nunca en esta máquina): los
+  uniformes que el programa lee se cargan al empezar (el índice en un VGPR); con índice dinámico (`a0`), la carga se hace en
+  el sitio con el índice sujeto a los bordes, como la CPU. Los atributos, de **un solo V#**: el driver deja los vértices del
+  dibujo intercalados, un float4 por atributo (los que faltan, 0 0 0 1), y el atributo k se lee con el desplazamiento 16 k.
+  Así el VS gasta 8 SGPR de usuario (vértices y uniformes) de los 16 que hay.
+- **Texturas.** Una sola en fragmentos (lo normal): T# y S# en los SGPR de usuario, palabra por palabra la forma de la D638.
+  Más de una, o en vértices: no caben (12 SGPR cada una) y van por una **tabla** (48 bytes por sampler) que el programa
+  carga al empezar con `s_load_dwordx8/x4`; es lo único que usa SMEM y la autoprueba lo mira aparte («dos texturas»). Hasta 4
+  por etapa. `image_sample` en fragmentos (con `s_wqm_b64`), `_b`, `_l` y `_lz` (vértices).
+- **Derivadas con DPP** (`quad_perm`), como ACO en gfx8, finas como la CPU. Una vía inactiva no se puede leer por DPP, así
+  que dentro de un `IF`/bucle o tras un `discard` EXEC se abre al cuadrado entero (`s_wqm_b64`) mientras se calcula a
+  registros de paso, y lo mismo al preparar las coordenadas de un muestreo con derivadas.
+- **Bajadas**: MAD = MUL + ADD y DPn en el orden de la CPU, SLT/SGE/SEQ/SNE = `v_cmp` + `v_cndmask` (0.0/1.0), saturar =
+  `v_max 0` + `v_min 1` (NaN → 0), SIN/COS = `v_sin`/`v_cos` de `fract(x / 2 pi)` (la entrada va en vueltas y solo vale de -256
+  a 256), POW = `exp2(b · log2 a)`. Los modificadores (negar, valor absoluto) con las formas VOP3; un literal no cabe en una
+  VOP3 y pasa por un registro de paso.
+- **Por la CPU**: los cubos (`v_cube*` y la disposición de las caras: sin escribir), `gl_PointCoord` (los puntos van por la
+  CPU en todos los backends), más de 4 texturas en una etapa (1 de los 44 programas de glmark2) y lo que no quepa en los
+  registros.
+
+**El comprobador es la frontera** (`g4v4_validar`): el programa llega de un proceso de usuario y se ejecuta con VMID 0. Solo
+pasan las instrucciones que emite el traductor y, sobre todo: ninguna que escriba en la memoria; las lecturas solo con los
+descriptores del driver (los SGPR de usuario, que el programa no puede escribir, o los que carga de la tabla del driver en
+SGPR que ninguna otra instrucción puede tocar); los SGPR que el programa escribe son solo los de sus máscaras y
+contadores; saltos al principio de una instrucción del programa, que acaba en `s_endpgm`; registros dentro de los
+declarados. `tests/gcn_v4_unidad.c` lo ataca con 42 mutaciones (almacenes, MTBUF, DS, SMEM sin tabla, otros descriptores,
+exportar a MRTZ o a `pos1`, `s_mov` a los SGPR de usuario, saltos fuera o al medio de una instrucción...). Un bucle sin fin
+no se puede descartar ahí: lo corta la valla (anillo parado y 3D apagado).
+
+**El driver.**
+
+- **Memoria propia**: la arena del driver solo tiene 48 bloques y v4 maneja hasta 512 recursos y 64 programas; al primer
+  uso toma dos zonas (la «legible», de los 8 MB que la CPU lee por la RAM con caché, y la general) y reparte dentro con un
+  primer hueco libre. Un recurso que se usa de destino de color se lleva a la zona legible (leer el cuadro por el BAR 0 sin
+  caché son 10 MB/s, D618). Un anillo de 4 MB para los vértices, índices, uniformes y tablas de cada dibujo, que vuelve a
+  empezar en cada espera a la valla.
+- **Cada dibujo pone todo su estado** (`g4v4_desenho`: Z, mezcla separada con color constante, máscara, tijera, vista de
+  GL, descarte, desplazamiento de polígonos, las entradas del PS, programas y sus SGPR), como la decisión 8 de la D491; el
+  destino solo cuando cambia. Al volver a v1-v3 (o al limpiar, que es el rectángulo de v1 en el destino v4), `g4v4_sair`
+  repone lo que v4 tocó del estado fijo.
+- **Esperas**: antes de cambiar de destino, de subir a un recurso, de leerlo, de soltar algo o de muestrear una textura en
+  la que se dibujó desde la última espera, `terminar()` (la valla con `GPU3D_PRAZO_MS`, cediendo la CPU; nunca dormida ni con
+  las interrupciones cerradas: D637). Es más de lo necesario (radeonsi vacía cachés con eventos sin esperar): primero que
+  salga bien.
+- **Tras escribir un programa**, `sh_sujo`: la caché de instrucciones de las CU se invalida antes del primer dibujo
+  (la lección de la D638).
+- **Texturas con niveles** solo si los dos lados son potencia de 2, con la disposición que el hardware deduce de la
+  dirección del nivel 0: el paso de cada nivel es el del nivel 0 desplazado y alineado a 16 píxeles (64 bytes); filas a
+  múltiplos de 8; niveles seguidos; `POW2_PAD`. La primera versión alineaba a 64 píxeles (lo que se recordaba de addrlib) y
+  en el 745 G3 la GPU leía la mitad de las filas de otro sitio: la regla se midió allí (addenda). La escena «mipmaps» de la
+  autoprueba la vigila (si no cuadra, las texturas con mipmaps van por la CPU), y `SAGUI_GL_V4_MIPDIAG=1` dice, nivel a nivel,
+  de qué nivel es el color que lee la GPU; los bits `10000` a `100000` de las banderas eligen otra regla sin recompilar.
+- **Sin esténcil ni cubos** (no se anuncian `G3D4_C_ESTENCIL` ni `G3D4_C_CUBO`): esos dibujos los hace la CPU.
+- **No se anuncia solo**: `inicio 28ffc 40` en `/sistema/conf/gpu3d-gcn.conf` lo pide (y hace falta la escena del arranque
+  superada); `80` lo quita; `20` espera y anota los 16 primeros dibujos con los contadores de la tubería; los bits `100` a
+  `4000` apagan piezas del traductor (bucles, derivadas, tabla de texturas, `gl_FragCoord`, `gl_FrontFacing`,
+  transcendentes, índice dinámico). Aun anunciado, la libsgl hace su **autoprueba contra la CPU**: la de la D480 y diez
+  escenas (`gcn_provas`): vértices con índices, Z y descarte; control de flujo; FBO (las tres de base: si una falla, la GPU
+  no se usa); mipmaps, seno, derivadas, `gl_FragCoord`, `gl_FrontFacing`, dos texturas e índice dinámico (cada una apaga
+  solo su pieza). El resultado, línea a línea, en `dmesg` (`[GPU3D] v4 (libsgl): autoprueba GCN, ...`).
+
+**Validación sin hardware.** `tests/sgl/gcn_sim.c`: un simulador escrito aparte (decodifica cada palabra por los campos de
+la ISA; no usa nada del traductor) con una onda de 8 vías, EXEC/VCC/SCC, las máscaras de 64 bits, `s_wqm`, DPP (con la regla
+de las vías inactivas), saltos, las cargas por etiquetas (leer con un descriptor que no es del driver es un error), el
+muestreador, `v_interp` y las exportaciones (el color, comprimido en medios float y con EXEC de máscara). Los registros
+empiezan con basura. Resultado: **90 programas iguales a la CPU** (40 de es20conf, 4 de es20demo, 3 de es20ext y 43 de los
+44 de glmark2), y cada uno pasa también por `g4v4_validar`. Pruebas de mutación del traductor (cambiar la máscara del
+`ELSE`, no descontar los `break`, cruzar los operandos de MAD...) salen como «DIF».
+
+**Lo que el simulador no puede saber** (lo dirá el 745 G3): si el hardware entiende igual DPP, SMEM, los saltos y
+`s_and_saveexec`; `buffer_load` en un PS; la precisión de las transcendentes; el convenio de `gl_FrontFacing` y de
+`gl_FragCoord`; la disposición de los niveles; el desplazamiento de polígonos; el orden de las vías en un cuadrado.
+
+**Referencias** (D073; números y codificaciones; código propio): el manual «AMD GCN3 ISA»; `aco_opcodes.py` de Mesa 23.1.9
+(MIT; la columna de gfx8) y las pruebas de MC de LLVM (VI); Mesa radeonsi (`si_state.c`: desplazamiento de polígonos,
+`SPI_BARYC_CNTL`; `si_descriptors.c`: T# con niveles) y addrlib (la disposición de los niveles); MIT. Vale para `SEM_GPL=1`
+en lo que toca al kernel (la libsgl de ES 2.0 es GPL-3.0-only desde la D475).
+
+**Pruebas:** `tests/h638_gcn_v4.py` (`fuentes`, `unidad`, `simulador`, `qemu`).
+
+### D642, las pruebas en el 745 G3 (2026-12-08)
+
+Kernels de prueba por SSH (`actualizar_remoto.sh --probar`, con `SAGUI_VERSAO "v8.5.9"` como cambio local sin confirmar; el
+mantenedor reinició cada vez), `inicio 28ffc 60` y después `40` en `/sistema/conf/gpu3d-gcn.conf`. La raíz del HP es la
+v8.5.9: los programas de ES 2.0 con la libsgl nueva se llevaron con `scp` a `/home/v4` (es20conf, es20ext, es20demo y cinco
+ejemplos de raylib). Registros en `/home/alejandro/SO/debug/hp-pruebas/20261208-v4-*.txt`.
+
+1. **Primer kernel (`b37d0b8b`): sale a la primera.** `autoprueba v4 (libsgl, contra la CPU): BIEN, 5 pixeles distintos, caras
+   de frente como en ES 2.0`; los 16 primeros dibujos esperados uno a uno, todos «bien» y con los contadores de la tubería
+   cuadrando; de las diez escenas de GCN, nueve BIEN con 0 a 4 píxeles distintos (vértices, **control de flujo** —IF, bucle y
+   `discard` con las máscaras de EXEC y el salto hacia atrás—, FBO, seno, **derivadas** (DPP), `gl_FragCoord`,
+   `gl_FrontFacing`, **dos texturas** (la tabla por SMEM) e índice dinámico) y una MAL: **mipmaps** (1276 de 3072). `es20conf`
+   **156 bien, 0 mal, con 77 dibujos por la GPU** y 16 por la CPU (5 esténcil, 6 cubos, 3 mipmaps, 2 puntos). Ni un programa
+   rechazado, ni una valla perdida.
+2. **Limpiar por la GPU y dibujar después por la CPU daba otra imagen** (el cubo de es20demo, con textura con mipmaps: 16 230
+   píxeles distintos; la prueba de esténcil de es20ext: MAL): el Z y el esténcil de la CPU no se sincronizan nunca con los de
+   la GPU, y si la GPU hacía la limpieza los de la CPU se quedaban con lo del cuadro anterior (y sin soporte de esténcil en el
+   driver, la limpieza del esténcil se perdía). **Arreglo en la libsgl** (`sgl2_limpar`, común a todos los drivers): si
+   limpia la GPU, el Z y el esténcil de la CPU se limpian también. Con eso, es20demo cubo y fbo 0 píxeles distintos y
+   es20ext 106 bien, 0 mal.
+3. **La disposición de los niveles, medida.** Con un diagnóstico que dibuja pidiendo cada nivel de una textura de 32x32 con
+   un color por nivel y cuenta qué color lee la GPU (`SAGUI_GL_V4_MIPDIAG=1`), y variantes de la regla elegibles por
+   `gpu3d-gcn.conf` sin recompilar (segundo kernel, `e83fa26f`): con el paso de los niveles alineado a 64 píxeles la GPU leía
+   bien la mitad de las filas del nivel 1 y los demás niveles de dentro del sitio del 1; alineado a 8, bien los niveles 1 y 2
+   y la mitad del 3; **alineado a 16 píxeles (64 bytes) y con las filas sin relleno, bien los niveles de 32, 16, 8 y 4 de
+   lado**. Los de 2x2 y 1x1 no cuadraron con ninguna regla sencilla (el de 2x2 lee su segunda fila 128 bytes más allá): **no
+   se guardan** (la GPU se queda en el de 4x4) y las texturas de menos de 32 de lado con mipmaps van por la CPU (la prueba
+   de es20conf usa una de 4x4 con un color por nivel).
+4. **Tercer kernel (`b60b7b02`, paso a 16):** las diez escenas BIEN (mipmaps 0 píxeles distintos). es20demo, las cuatro
+   escenas por la GPU con 11, 6, 29 y 0 píxeles distintos de 76 800 (bordes), 0 dibujos a la CPU; **por cuadro (320x240):
+   triángulo 2 ms, cubo 0, FBO 0, plasma 0 ms por la GPU frente a 2, 12, 34 y 88 ms por la CPU.** es20ext 106/0. es20conf
+   154/2 (los dos de la textura de 4x4 con mipmaps: lo del punto 3; arreglado en el cuarto kernel).
+5. **raylib (D639) por la GPU:** `rl_core_2d_camera` 514 dibujos y 518 limpiezas en 10 s (unos 57 cuadros por segundo con el
+   arranque y la autoprueba dentro), `rl_models_mesh_generation` 1505 dibujos y 516 limpiezas, `rl_textures_logo_raylib` y
+   `rl_shapes_colors_palette` bien; 0 dibujos rechazados por el driver, 0 fallos de la GPU. Los ejemplos que dibujan
+   **líneas** las hacen por la CPU (la GPU solo hace triángulos): cada cuadro vuelve a la RAM y se sube otra vez
+   (mesh_generation: 3 lecturas y 2 subidas por cuadro; colors_palette se queda en pocos cuadros por segundo).
+6. **La ventana se quedaba gris por la GPU** (lo vio el mantenedor con `rl_models_mesh_generation`; con es20demo en ventana
+   pasaba igual): no era del driver. Las autopruebas de la libsgl (`autoprova`, `r5_provas`, `gcn_provas`) crean un contexto
+   de ES 1.1 en memoria, que pasa a ser el actual, y al destruirlo el actual queda a cero: `eglSwapBuffers` → `sgl_trocar()`
+   salía sin copiar el cuadro a la ventana (por la CPU no hay autoprueba y se veía; los contadores de dibujos y lecturas
+   eran los buenos, por eso no saltó en las primeras pruebas, que no miraron la pantalla). **Arreglo**: las tres autopruebas
+   guardan y reponen el contexto de ES 1.1. Comprobado con capturas en el HP: mesh_generation, 2d_camera y es20demo en
+   ventana se ven por la GPU como por la CPU.
+7. **Cuarto kernel (`752247d7`, los niveles como en el punto 3):** las diez escenas BIEN, **es20conf 156 bien, 0 mal con 77
+   dibujos por la GPU** y 16 por la CPU (5 esténcil, 6 cubos, 3 de la textura de 4x4 con mipmaps, 2 puntos), es20ext 106/0,
+   es20demo en ventana 1400-2200 cuadros por segundo (320x240, con la vuelta a la RAM de cada cuadro). 0 programas
+   rechazados y 0 fallos de la GPU en toda la sesión (cuatro kernels).
+8. **Sin probar:** glmark2 (sus fuentes no están en este PC ni el programa en la raíz v8.5.9 del HP; sus 43 sombreadores
+   solo en el simulador); `glPolygonOffset` y los índices de 32 bits fuera de es20conf; texturas en el sombreador de vértices
+   en la máquina; un programa con el anillo de 4 MB dando la vuelta; varias horas de uso; suspensión; v4 en otra Carrizo.
+   **v4 sigue sin anunciarse solo** (`inicio 28ffc 40`): `v4_confirmada()` devuelve falso hasta la revisión de
+   `depurador-drivers`. El HP quedó con el kernel `752247d7` **confirmado como último bueno** (`arranque confirmar`, por orden
+   del mantenedor, 2026-12-09) y con esa línea en `/sistema/conf/gpu3d-gcn.conf`.
+
+### D642, revisión de `depurador-drivers` y v4 de serie en Carrizo (2026-12-09)
+
+1. **Agujero en el comprobador (corregido):** con tabla de texturas (`G4V4_F_TAB`), `image_sample` solo exigía que el T#/S#
+   estuviera en `s[52+12k ...]`, pero no que el programa los hubiera cargado ni esperado. Un programa sin los
+   `s_load_dwordx8/x4` (o sin `s_waitcnt lgkmcnt(0)`, o con un salto que se los saltara) muestreaba con lo que otra onda dejó
+   en esos SGPR, o con un descriptor a medio cargar: una lectura de cualquier dirección del MC con VMID 0. Ahora las cargas de
+   la tabla y su espera van antes de cualquier salto, no hay cargas después de la espera y el muestreo con tabla solo vale
+   tras la espera y con todas las entradas cargadas (es lo que ya emitía `sgl_gcn.c`). Cuatro mutaciones nuevas en
+   `tests/gcn_v4_unidad.c` (436 comprobaciones); el simulador de h638 sigue con todos los programas iguales a la CPU.
+2. **Revisado sin cambios:** la lista blanca (VOP1/VOP2/VOPC/VOP3/DPP/VINTRP/EXP/SMEM/MUBUF/MIMG/SOP*: nada escribe memoria,
+   ni SDWA, ni `s_setpc`/`s_sendmsg`/`s_setreg`, ni SOPK; los SGPR de descriptores no se pueden escribir); los V# llevan el
+   tamaño en NUM_RECORDS (bytes en gfx8); `v4_ler` y los punteros del dibujo con `usuario_ok`; esperas solo por `terminar()` con
+   plazo; el asignador de zonas termina. En la libsgl común, `sgl2_limpar` y la reposición del contexto de ES 1.1 en las tres
+   autopruebas son correctos para todos los drivers.
+3. **Lo que queda abierto:** un bucle sin fin hecho a mano (sin el contador que emite el traductor) no se rechaza: lo corta la
+   valla (anillo parado y 3D apagado hasta reiniciar). Es un cuelgue del 3D, no una escritura en memoria; exigir bucles con
+   contador en el comprobador queda para después.
+4. **De serie:** `v4_confirmada()` devuelve verdadero (el 3D de GCN solo arranca en `1002:9874`); hace falta la escena del
+   arranque, la autoprueba por escenas sigue decidiendo por proceso, e `inicio 28ffc 80` en `/sistema/conf/gpu3d-gcn.conf`
+   lo quita. El registro ya no dice «sin anunciar» cuando sí se anuncia (salía también con v4 anunciado).
+### D645 — Diez distribuciones de teclado, atajo de cambio y repetición de teclas (v8.5.9.2)
+
+- **Qué:** además de ES (0) y ABNT2 (1), que conservan su valor del ABI y su código en `teclado=`, entran LA (2, español de
+  Latinoamérica), PT (3, portugués de Portugal), US (4), US-Intl (5, con teclas muertas), UK (6), FR (7, AZERTY), DE (8,
+  QWERTZ) e IT (9). Catalán es el mismo teclado que ES: alias `ca` (también `br`, `latam`, `gb`, `azerty`…), sin entrada propia.
+  `TECLADO_N` = 10 en `kernel/inc/abi.h`; los nombres y alias viven una vez en `userland/inc/teclados.h` y los usan `teclado`,
+  Configuración, Instalar e `infopc`.
+- **Mapas** (`kernel/dispositivos/teclado.c`): cada distribución es una lista de las teclas que **difieren de la base US**, con
+  cuatro planos (normal, Mayús, AltGr, Mayús+AltGr); al elegir una se arma la tabla activa. Escritos a mano desde la
+  disposición física de cada país y cotejados con lo que recogen xkeyboard-config y kbd (datos de disposición, sin copiar ningún
+  fichero GPL). ES y ABNT2 se pasaron al formato nuevo sin cambiar un solo carácter (la prueba `h07` sigue pasando).
+  Teclas muertas: `´ ` ^ ~ ¨`; en US-Intl, acento + espacio da el signo ASCII (`'`, `"`) y `'` + `c` = `ç`.
+  Bloq Mayús cambia solo las letras (incluidas ñ, ç, ü, è...) y no la fila de números del AZERTY. El punto del teclado
+  numérico es coma en ABNT2, PT, DE e IT.
+- **Latin-1:** el texto sale en ISO-8859-1 y el **€ no existe**. Donde una distribución lo da (AltGr+E, AltGr+5...) se produce
+  `0xA4`, el hueco que ISO-8859-15 reserva al euro; la fuente del sistema dibuja ahí `¤`. Los caracteres de otros alfabetos no
+  se ofrecen.
+- **ABI:** `SIS_TECLADO` con primer argumento negativo: -1 leer, -2 valor de una tecla (layout, código de rastreo, plano; lo usa la
+  vista previa, así los datos están una sola vez, en el kernel), -3/-4 fijar/leer la repetición, -5/-6 fijar/leer el atajo, -7
+  contador de cambios por atajo. El teclado USB (`hid.c`) ya entraba por `teclado_byte()` con códigos de rastreo, así que
+  usa el mapa elegido sin cambios; el terminal también (lee el búfer del teclado). Se probó con inyección de teclas.
+- **Atajo Alt+Mayús** (opcional, entre las dos distribuciones elegidas): se arma al tener las dos teclas y se decide al soltar
+  si no se pulsó otra de por medio (así Alt+Mayús+Tab no cambia nada). Guardado en `teclado_atajo=us,es`.
+- **Repetición:** retardo 0-3 (250/500/750/1000 ms) y velocidad 0-31 en el formato del comando `0xF3` del i8042; el teclado USB
+  repite por software en `hid.c` con esos mismos valores (por defecto 500 ms y 30 por segundo, lo de antes). Guardado en
+  `teclado_repeticion=retardo,velocidad` y aplicado por `configuracion --aplicar`.
+- **Configuración > Teclado:** lista de distribuciones (nombre y código) en vez de dos radios, vista previa dibujada con las cuatro
+  filas de teclas (Mayús arriba, normal abajo, AltGr a la derecha), caja de prueba, casilla del atajo con dos selectores y
+  retardo/velocidad de repetición. `configuracion teclado X`, Instalar (selector con « y ») y `instalar --teclado X` aceptan las nuevas.
+- **h83 «pestaña IA: la página cambia»:** no era el árbol: `tests/conf_arbol.py` no conocía la fila «Acceso remoto de pruebas»
+  (D603, `S_TUNEL`), así que sus índices desde IA llevaban una fila de menos. Se añadió `tunel` a `SECCIONES`.
+- **Pendiente:** indicador de la distribución en la bandeja (el sistema de iconos de `barra.c` pide más de lo que cabía aquí;
+  el kernel ya cuenta los cambios por atajo con `-7`); AltGr+Mayús solo definido donde hace falta (IT, US-Intl).

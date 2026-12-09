@@ -161,6 +161,34 @@ int main(void)
             bind(0);
         }
     }
+    /* 4) D639b: el instanciado por la GPU (partido en dibujos normales con los atributos con divisor como constantes) y el de la CPU
+     * dan los mismos píxeles. En el anfitrión no hay GPU: aquí se comprueba que el interruptor no cambia nada; la comparación
+     * con la GPU de verdad (VirGL) la hace tests/h480_saguigl2_virgl.py con «es20demo -i». */
+    {
+        extern void sgl2_gpu_inst_modo(int on);
+        static unsigned char c1[L * A * 4];
+        bind(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glUseProgram(pr);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, seis);
+        glBindBuffer(GL_ARRAY_BUFFER, vb[1]);
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 0, 0);
+        div(1, 1);
+        sgl2_gpu_inst_modo(1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        dai(GL_TRIANGLES, 0, 6, 3);
+        ler();
+        memcpy(c1, px, sizeof c1);
+        sgl2_gpu_inst_modo(0);
+        glClear(GL_COLOR_BUFFER_BIT);
+        dai(GL_TRIANGLES, 0, 6, 3);
+        ler();
+        sgl2_gpu_inst_modo(1);
+        ok(memcmp(c1, px, sizeof c1) == 0, "el instanciado da los mismos píxeles con el interruptor de la GPU encendido y apagado");
+        ok(cor(L / 2 - 36, A / 2, 255, 0, 0) && cor(L / 2 + 36, A / 2, 255, 0, 0), "...y dibuja las instancias");
+    }
     div(1, 0);
     bind(vao);
     del(1, &vao);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* gpu3d_gcn.c - 3D por la GPU en la APU AMD Carrizo (Radeon R6 del HP EliteBook 745 G3, 1002:9874), debajo de la capa
- * común gpu3d (D638; la capa es la de la D285). EXPERIMENTAL: solo con «kconfig gfx_gcn=3d» (apagado de serie).
+ * común gpu3d (D638; la capa es la de la D285). De serie desde la D640 («kconfig gfx_gcn» automático o 3d; «no» lo apaga): solo se usa si sale la escena del arranque.
  *
  * El anillo GFX lo pone en marcha el driver del 2D al arrancar (acel_gcn_gfx.c, D618-D634); aquí va lo que se dibuja
  * por él, con la lógica pura en gcn_3d.c:
@@ -21,25 +21,37 @@
  * y la compara píxel a píxel con la referencia calculada por la CPU; lo de v2 (alfa, niebla) solo se anuncia si sale.
  * «acel2d gcn escena» la repite a mano, con los contadores de la tubería de cada dibujo en el registro.
  *
+ * gpu3d v3 (D640): los búferes de vértices y de índices del programa viven en un bloque de la memoria del 3D (b_vbm,
+ * repartido por huecos con g3d_vbmonte_t) y la GPU los transforma con el VS de gcn3d_vs3 (24 variantes, cada una
+ * en su trozo, montada la primera vez que se pide): las matrices y lo demás de la TRANSF van en un bloque de constantes
+ * de 256 bytes en el búfer de vértices de paso; el recorte, la vista y el descarte de caras los hace el hardware. La
+ * GPU solo lee cada array hasta donde la capa comprobó (NUM_RECORDS) y solo los índices del dibujo. La capa lo pone a
+ * prueba contra la CPU (autoprueba v3) antes de anunciarlo a los programas.
+ *
  * Qué toca: por MMIO, solo lo del anillo (acel_gcn_gfx.c); por el anillo, registros de contexto y de sombreadores. Los
  * cuatro recortes van siempre al tamaño del destino: la GPU no puede escribir fuera de su memoria. */
 #include "gpu3d.h"
 #include "console.h"
 #include "gcn_3d.h"
+#include "gcn_v4d.h"
 #include "gcn_gfx.h"
 #include "gcn_tri.h"
 #include "kconf.h"
 #include "prazo.h"
 #include "texto.h"
 #include "video.h"
+#include "sistema.h"   /* usuario_ok (D642) */
 
 #define VB_BYTES     (1024u * 1024u)
-#define SH_TROZOS    32u
+#define SH_TROZOS    64u       /* 2 VS fijos, 24 del VS de v3 (D640) y 38 variantes del PS */
+#define VBM_MAX      (16u << 20)   /* D640: el montón de los búferes residentes: la mitad de lo libre, hasta 16 MB */
+#define VBM_MIN      (256u << 10)
+#define VBM_GUARDA   64u       /* sin repartir al final del montón: una carga de 16 bytes que empiece en el último vértice no sale de él */
 #define SH_BYTES     (SH_TROZOS * GCN3D_SOMBRA_BYTES)
 #define MAX_ALVO     2048
 #define MAX_TEX      2048
 #define LOTE_DW      GCN_GFX_3D_LOTE_MAX
-#define RESERVA_DW   (GCN3D_ESTADO_DW + GCN3D_TEXTURA_DW + GCN3D_DESENHO_DW + GCN3D_INV_DW + 3u * G3D_AJUSTES_MAX + 16u)
+#define RESERVA_DW   (GCN3D_ESTADO_DW + GCN3D_TEXTURA_DW + GCN3D_DESENHO_DW + GCN3D_INV_DW + GCN3D_V3_SAIR_DW + G4V4_SAIR_DW + 3u * G3D_AJUSTES_MAX + 16u)
 
 static gcn_gfx_mem3d_t mem;
 static bool ligado, cena_bem, cena_feita;
@@ -63,8 +75,36 @@ static uint32_t n_entregas, n_desenhos, n_esperas, n_ler, us_max_espera;
 /* D638 (medidas en el 745 G3): las cuentas desde la última «acel2d gcn cuentas» y la traza de las llamadas. */
 static uint32_t n_apres_mal;             /* presentaciones con píxeles distintos */
 static bool apres_ativa;                /* presentar directo: apagado de serie (D638: corrompió la pantalla del 745 G3) */
-static struct { uint32_t desenhos, vertices, estados, entregas, esperas, us_espera, tex, tex_kb, us_tex, ler, us_ler, us_ler_valla, apres, us_apres, limpar; } ct;
+static struct { uint32_t desenhos, vertices, estados, entregas, esperas, us_espera, tex, tex_kb, us_tex, ler, us_ler, us_ler_valla, apres, us_apres, limpar;
+                uint32_t desenhos3, vertices3, transf3, subidas3, kb3; } ct;
 static int traza;
+/* D640 (gpu3d v3). */
+static g3d_buffer_t b_vbm;                 /* el bloque de los búferes residentes (arena_g) */
+static g3d_vbmonte_t vbm;
+static uint32_t vs3_feito;                 /* bit i: la variante i del VS de v3 está montada en su trozo (GCN3D_VS_V3 + i) */
+static bool modo_v3;                       /* el rasterizador está como lo dejó un dibujo v3 (recorte, descarte, vista) */
+static bool raster3_valido;                /* ... y con la vista y el descarte de t3_posto */
+static bool const3_valido;                 /* el bloque de constantes de t3_posto sigue en el búfer de paso (const3_mc) */
+static uint64_t const3_mc;
+static gpu3d_transf_t t3_posto;
+static bool v3_pend;                       /* hay dibujos v3 mandados sin esperar: la GPU puede estar leyendo el montón */
+static uint32_t dep;                       /* banderas de gpu3d-gcn.conf («inicio 28ffc N», se suman; no es un registro) */
+#define DEP_REG        0x28FFCu
+#define DEP_SEM_V3     0x01u               /* no anunciar v3 */
+#define DEP_SINC       0x04u               /* los 8 primeros dibujos v3, esperados y con los contadores de la tubería */
+#define DEP_DESC_INV   0x08u               /* el descarte de caras con la otra convención */
+#define DEP_SEM_IDX    0x10u               /* v3 sin índices */
+#define DEP_V4_SINC    0x20u               /* D642: los 16 primeros dibujos v4, esperados y con los contadores de la tubería */
+#define DEP_COM_V4     0x40u               /* D642: anunciar v4 (EXPERIMENTAL) */
+#define DEP_SEM_V4     0x80u               /* D642: no anunciar v4 aunque la máquina esté confirmada */
+/* D642 (gpu3d v4, gpu3d_gcn_v4.inc): los bits 0x100 a 0x4000 de las banderas son G4V4_SEM_* << 8 (piezas del traductor apagadas). */
+static uint32_t v4_pos;                    /* lo usado del anillo de los dibujos v4: vuelve a 0 cuando la GPU termina con todo */
+static uint32_t v4_dcor, v4_dze;           /* el destino v4 puesto (0: ninguno o el de v1) */
+static uint32_t v4_ger = 1;                /* sube con cada espera: un destino dibujado en esta «generación» aún puede estar en las cachés de la GPU */
+static bool estado_v4;                     /* la GPU tiene el estado de un dibujo v4: v1-v3 reponen lo suyo (g4v4_sair) */
+static void v4_zerar(void);
+static void v4_detalle(const char *fase);
+static uint32_t v3_dibujos, v3_vertices, v3_transf, v3_subidas, v3_kb, v3_montes, v3_vs_gerados, v3_sinc;
 #define TRAZA(...) do { if (traza > 0) { traza--; klog("[GPU3D] gcn: 3d traza: " __VA_ARGS__); } } while (0)
 static uint32_t us_de(uint64_t t0) { uint32_t khz = hw_tsc_khz(); return khz ? (uint32_t)((prazo_tsc() - t0) * 1000u / khz) : 0; }
 
@@ -79,7 +119,7 @@ static bool aj_proibido(uint32_t r)   /* r en palabras */
      * PA_SU_HARDWARE_SCREEN_OFFSET (0xA08D; desplaza las coordenadas de pantalla que limitan los recortes). */
     return (r >= 0xA318u && r <= 0xA38Fu) || r == 0xA002u || r == 0xA005u || r == 0xA08Du || (r >= 0xA00Cu && r <= 0xA017u) || r == 0xA081u || r == 0xA082u ||
            r == 0xA090u || r == 0xA091u || r == 0xA094u || r == 0xA095u || r == 0x2C08u || r == 0x2C09u || r == 0x2C48u || r == 0x2C49u ||
-           (r >= 0x2C0Cu && r <= 0x2C1Bu) || (r >= 0x2C4Cu && r <= 0x2C5Bu);
+           (r >= 0x2C0Cu && r <= 0x2C1Bu) || (r >= 0x2C4Cu && r <= 0x2C5Bu) || r == DEP_REG / 4u;
 }
 
 static void ajustes_por(int quando)
@@ -108,6 +148,16 @@ static const volatile uint32_t *vista_lei(const g3d_buffer_t *b, uint32_t bytes)
     for (; a < fim; a += 64u) __asm__ volatile("clflush (%0)" :: "r"(a) : "memory");
     __asm__ volatile("mfence" ::: "memory");
     return (const volatile uint32_t *)(mem.lei + off);
+}
+
+/* D640: copia bytes sueltos (los búferes de vértices del programa no tienen por qué ir alineados). */
+static void escrever_b(volatile uint8_t *d, const uint8_t *o, uint32_t n)
+{
+    uint32_t i = 0;
+    if (!((uint32_t)d & 3u))
+        for (; i + 4u <= n; i += 4u)
+            *(volatile uint32_t *)(d + i) = (uint32_t)o[i] | (uint32_t)o[i + 1u] << 8 | (uint32_t)o[i + 2u] << 16 | (uint32_t)o[i + 3u] << 24;
+    for (; i < n; i++) d[i] = o[i];
 }
 
 static void soltar(g3d_buffer_t *b)
@@ -173,6 +223,10 @@ static int terminar(uint32_t ms)
     if (!submeter()) return falhou("el anillo no admite la entrega");
     if (!vala_esperar(ult_vala, ms)) return falhou("la valla no llega en el plazo");
     vb_usado = 0;
+    const3_valido = false;     /* D640: el bloque de constantes estaba en ese búfer */
+    v3_pend = false;
+    v4_pos = 0;                /* D642: el anillo de v4 */
+    v4_ger++;
     return G3D_OK;
 }
 
@@ -235,7 +289,15 @@ static int ligar(char *m, int nm)
     }
     g3d_arena_iniciar(&arena_v, mem.mc, (uint8_t *)mem.esc, mem.lei_bytes);
     g3d_arena_iniciar(&arena_g, mem.mc + mem.lei_bytes, (uint8_t *)mem.esc + mem.lei_bytes, mem.bytes - mem.lei_bytes);
-    b_sh = b_vb = b_cor = b_z = (g3d_buffer_t){ 0 };
+    b_sh = b_vb = b_cor = b_z = b_vbm = (g3d_buffer_t){ 0 };
+    g3d_vbmonte_iniciar(&vbm, 0);
+    v4_zerar();                /* D642: las zonas de v4 eran de las arenas de antes */
+    vs3_feito = 0;
+    modo_v3 = raster3_valido = const3_valido = v3_pend = false;
+    v3_dibujos = v3_vertices = v3_transf = v3_subidas = v3_kb = v3_montes = v3_vs_gerados = v3_sinc = 0;
+    dep = 0;
+    for (int i = 0; i < gpu3d_ajustes.n; i++) if (gpu3d_ajustes.reg[i] == DEP_REG) dep = gpu3d_ajustes.val[i];
+    if (dep) klog("[GPU3D] gcn: 3d: banderas de gpu3d-gcn.conf (D640): %x\n", dep);
     for (int i = 0; i < GPU3D_TEXTURAS; i++) b_tex[i] = (g3d_buffer_t){ 0 };
     if (!g3d_buffer_criar(&arena_g, &b_sh, G3D_BUF_LOTE, SH_BYTES, 4096) || !g3d_buffer_criar(&arena_g, &b_vb, G3D_BUF_LOTE, VB_BYTES, 4096)) {
         snformatar(m, (size_t)nm, "sin sitio para los sombreadores y los vertices");
@@ -244,13 +306,13 @@ static int ligar(char *m, int nm)
     /* Los sombreadores de vértices y una palabra de prueba leída de vuelta por el BAR 0. */
     uint32_t w[GCN3D_SOMBRA_DW];
     ligado = true;
-    for (uint32_t i = 0; i < GCN3D_N_VS; i++) {
+    for (uint32_t i = 0; i < GCN3D_VS_V3; i++) {
         uint32_t n = gcn3d_vs(w, GCN3D_SOMBRA_DW, i);
         if (!sh_por(i, w, n)) { ligado = false; snformatar(m, (size_t)nm, "el sombreador de vertices %u no se monta", i); return G3D_NAO; }
         ps_chave[i] = i;
     }
     ps_n = GCN3D_N_VS;
-    if (*(volatile uint32_t *)(b_sh.cpu + (GCN3D_N_VS - 1u) * GCN3D_SOMBRA_BYTES) != w[0]) {
+    if (*(volatile uint32_t *)(b_sh.cpu + (GCN3D_VS_V3 - 1u) * GCN3D_SOMBRA_BYTES) != w[0]) {
         ligado = false;
         snformatar(m, (size_t)nm, "la memoria del 3D no guarda lo escrito (esperado %x)", w[0]);
         return G3D_NAO;
@@ -283,7 +345,7 @@ static int gcn_iniciar(const pci_disp_t *d, int geracao, const acel_tela_t *t, u
         snformatar(m, (size_t)nm, "el 3D de GCN solo esta hecho para Carrizo 1002:9874");
         return G3D_NAO;
     }
-    if (kconf_valor(KC_GFX_GCN) != 4) { snformatar(m, (size_t)nm, "hace falta kconfig gfx_gcn=3d y reiniciar"); return G3D_NAO; }
+    if (gcn_gfx_modo(kconf_valor(KC_GFX_GCN)) != 4) { snformatar(m, (size_t)nm, "kconfig gfx_gcn no es 3d (de serie lo es): hace falta reiniciar con 3d"); return G3D_NAO; }
     return ligar(m, nm);
 }
 
@@ -296,6 +358,9 @@ static void gcn_desligar(void)
     if (carga_smu) { carga_smu = false; gcn_smu_carga_3d(false); }
     ligado = false;
     tem_alvo = est_valido = false;
+    b_vbm = (g3d_buffer_t){ 0 };
+    g3d_vbmonte_iniciar(&vbm, 0);
+    v4_zerar();
     klog("[GPU3D] gcn: 3d: apagado (%u entregas, %u dibujos, %u esperas, la mas larga %u us, %u cuadros leidos); el anillo GFX %s\n",
          n_entregas, n_desenhos, n_esperas, us_max_espera, n_ler, gcn_gfx_ativo() ? "sigue en marcha" : "esta parado");
 }
@@ -307,6 +372,11 @@ static void gcn_detalle(const char *fase)
          "lote %u palabras, vertices %u KB\n", fase, ligado ? "encendido" : "apagado", tem_alvo ? alvo.larg : 0u, tem_alvo ? alvo.alt : 0u,
          tem_alvo ? alvo.passo_px : 0u, tem_alvo && alvo.z_mc ? alvo.zbits : 0u, tem_alvo && !alvo.z_mc ? ": sin Z" : "", ps_n - GCN3D_N_VS,
          n_entregas, n_desenhos, n_esperas, us_max_espera, lt.n, vb_usado >> 10);
+    klog("[GPU3D] gcn: 3d, %s: v3 (D640): banderas %x; %u dibujos desde buferes (%u vertices), %u transformaciones, %u subidas (%u KB); monton %u KB "
+         "(%u usados en %u buferes, %u creados); %u variantes del VS montadas (mascara %x)%s\n", fase, dep, v3_dibujos, v3_vertices, v3_transf,
+         v3_subidas, v3_kb, b_vbm.usado ? vbm.total >> 10 : 0u, vbm.usado >> 10, (uint32_t)vbm.n, v3_montes, v3_vs_gerados, vs3_feito,
+         modo_v3 ? "; el rasterizador esta en v3" : "");
+    v4_detalle(fase);
     gcn_gfx_detalle(fase);
 }
 
@@ -344,6 +414,8 @@ static int gcn_alvo(int larg, int alt, int zbits)
     TRAZA("destino %dx%d (paso %u), Z %d bits; color en %x, Z en %x\n", larg, alt, passo, zbits, (uint32_t)b_cor.gpu, (uint32_t)b_z.gpu);
     tem_alvo = true;
     est_valido = false;
+    raster3_valido = false;    /* D640: el destino puso su vista */
+    v4_dcor = v4_dze = 0;      /* D642: el destino ya no es un recurso de v4 */
     return G3D_OK;
 }
 
@@ -351,10 +423,20 @@ static int gcn_alvo(int larg, int alt, int zbits)
 static int por_estado(const gcn3d_estado_t *e, int tex, uint32_t samp, uint32_t vs)
 {
     if (est_valido && est_tex == tex && est_vs == (int)vs && (tex < 0 || est_samp == samp) && !memcmp(&est_posto, e, sizeof *e)) return G3D_OK;
+    if (vs >= GCN3D_VS_V3 && !(vs3_feito & 1u << (vs - GCN3D_VS_V3))) {
+        /* D640: la variante del VS de v3, a su trozo (nadie lo usa todavía: no hay que esperar a la GPU). */
+        static uint32_t w3[GCN3D_SOMBRA_DW];
+        uint32_t n = gcn3d_vs3(w3, GCN3D_SOMBRA_DW, vs - GCN3D_VS_V3);
+        if (!n || !sh_por(vs, w3, n)) return G3D_NAO;
+        vs3_feito |= 1u << (vs - GCN3D_VS_V3);
+        v3_vs_gerados++;
+    }
     int tz = ps_trozo(e->ps, e->ps & GCN3D_PS_ALFA ? e->func_alfa : 0u, &e->comb);
     if (tz < 0) return ligado ? G3D_NAO : G3D_FALHA;
     if (!garantir(RESERVA_DW)) return falhou("el anillo no admite la entrega");
     if (sh_sujo) { gcn3d_invalidar_sombras(&lt); sh_sujo = false; }
+    if (estado_v4) { g4v4_sair(&lt, &alvo); estado_v4 = false; modo_v3 = raster3_valido = false; }   /* D642: lo que tocó el último dibujo v4 */
+    if (vs < GCN3D_VS_V3 && modo_v3) { gcn3d_v3_sair(&lt, &alvo); modo_v3 = false; }   /* D640: los vértices vuelven a venir en píxeles */
     gcn3d_progs_t pr = { sh_mc(vs), sh_mc((uint32_t)tz) };
     gcn3d_estado(&lt, &alvo, e, &pr, vs);
     if (tex >= 0) {
@@ -500,6 +582,7 @@ static int gcn_desenhar(const gpu3d_estado_t *s, const gpu3d_vert_t *v, int n, g
 static int gcn_ler(uint32_t *dest, int passo_px)
 {
     if (!ligado || !tem_alvo) return G3D_FALHA;
+    if (v4_dcor) return G3D_NAO;   /* D642: el destino puesto es un recurso de v4 (se lee con V4_LER), no b_cor */
     uint64_t t0 = prazo_tsc();
     if (terminar(GPU3D_PRAZO_MS) != G3D_OK) return G3D_FALHA;
     ct.us_ler_valla += us_de(t0);
@@ -519,7 +602,7 @@ static int gcn_ler(uint32_t *dest, int passo_px)
 static void gcn_vistas(g3d_vista_t *c, g3d_vista_t *z)
 {
     (void)z;
-    if (!ligado || !tem_alvo || !b_cor.usado) return;
+    if (!ligado || !tem_alvo || !b_cor.usado || v4_dcor) return;
     uint32_t off = (uint32_t)(b_cor.gpu - mem.mc);
     if (off + alvo.passo_px * alvo.alt_buf * 4u > mem.lei_bytes) return;
     *c = (g3d_vista_t){ mem.lei + off, alvo.passo_px * 4u, (int)alvo.larg, (int)alvo.alt, 32, 0, 0, true };
@@ -558,7 +641,7 @@ static int gcn_apresentar(const g3d_apres_t *p)
         return serve ? G3D_OK : G3D_NAO;
     }
     if (!ligado) return G3D_FALHA;
-    if (!serve || !tem_alvo) return G3D_NAO;
+    if (!serve || !tem_alvo || v4_dcor) return G3D_NAO;
     int src = -1;
     if (p->vaga >= 0) {
         if (p->vaga >= GPU3D_TEXTURAS || !b_tex[p->vaga].usado) return G3D_NAO;
@@ -574,6 +657,7 @@ static int gcn_apresentar(const g3d_apres_t *p)
     if (!garantir(GCN3D_ALVO_DW) || !gcn3d_alvo(&lt, &tl)) return falhou("el destino de la pantalla no se pudo mandar");
     alvo = tl;
     est_valido = false;
+    raster3_valido = false;
     gcn3d_estado_t e;
     memset(&e, 0, sizeof e);
     e.mascara_cor = 0xF;
@@ -602,6 +686,7 @@ static int gcn_apresentar(const g3d_apres_t *p)
     /* 4. El destino del programa, para lo que venga. */
     alvo = meu;
     est_valido = false;
+    raster3_valido = false;
     if (!garantir(GCN3D_ALVO_DW) || !gcn3d_alvo(&lt, &alvo)) return falhou("el destino del programa no se pudo reponer");
     if (r != G3D_OK) return r;
     ct.apres++; ct.us_apres += us_de(t0);
@@ -643,6 +728,11 @@ static void gcn_capacidades(gpu3d_capas_t *c)
     c->formatos = 1u << G3D_FMT_ARGB8888;
     c->zbits = 3;
     c->estencil_bits = 0;
+    /* D640: v3. La capa lo dibuja contra la CPU (autoprueba v3) antes de dejar que se use; si no cuadra, sigue v2. */
+    if (!(dep & DEP_SEM_V3)) {
+        c->bits3 = G3D_C3_V3 | G3D_C3_NEBLINA | G3D_C3_TEX_MAT | G3D_C3_TIRAS | G3D_C3_COR_FLOAT | (dep & DEP_SEM_IDX ? 0u : G3D_C3_INDICES);
+        c->vbufs = GPU3D_VBUFS;
+    } else klog("[GPU3D] gcn: 3d: v3 (D640) sin anunciar: lo quita gpu3d-gcn.conf\n");
 }
 
 _Static_assert(GCN3D_CB_SUBST == G3D_CB_SUBSTITUIR && GCN3D_CB_MODULAR == G3D_CB_MODULAR && GCN3D_CB_SOMAR == G3D_CB_SOMAR &&
@@ -688,44 +778,186 @@ static bool unidade_fixa(const gpu3d_unidade_t *u, uint32_t *bits)
     return true;
 }
 
-static int gcn_desenhar2(const gpu3d_estado2_t *s, const gpu3d_vert2_t *v, int n, g3d_vala_t *vala)
+/* El ESTADO2 de la capa en el estado de aquí (y su textura y muestreador). G3D_OK, o G3D_NAO si no cabe en los
+ * sombreadores fijos (lo dibuja SaguiGL). */
+static int estado2_de(const gpu3d_estado2_t *s, gcn3d_estado_t *e, int *tex, uint32_t *samp)
 {
-    if (!ligado || !tem_alvo) return G3D_FALHA;
-    if (n <= 0) return G3D_OK;
     if (s->flags & (G3D2_ESTENCIL | G3D2_LOGICA)) return G3D_NAO;
-    gcn3d_estado_t e;
-    memset(&e, 0, sizeof e);
-    int tex = -1;
-    uint32_t samp = 0;
+    memset(e, 0, sizeof *e);
+    *tex = -1;
+    *samp = 0;
     if (s->unidades > 1) return G3D_NAO;
     if (s->unidades == 1 && s->u[0].ativa) {
         const gpu3d_unidade_t *u = &s->u[0];
         if (u->tipo != G3D_TEX_2D || u->vaga >= GPU3D_TEXTURAS || !b_tex[u->vaga].usado || u->coord != 0 || u->env_s > G3D_ENV_BORDE ||
-            u->env_t > G3D_ENV_BORDE || !unidade_ps(u, &e.ps, &e.comb)) return G3D_NAO;
-        tex = u->vaga;
-        samp = (uint32_t)u->env_s | (uint32_t)u->env_t << 2 | (u->filtro & G3D_FIL_LINEAR_MAG ? 16u : 0u) | (u->filtro & G3D_FIL_LINEAR_MIN ? 32u : 0u);
+            u->env_t > G3D_ENV_BORDE || !unidade_ps(u, &e->ps, &e->comb)) return G3D_NAO;
+        *tex = u->vaga;
+        *samp = (uint32_t)u->env_s | (uint32_t)u->env_t << 2 | (u->filtro & G3D_FIL_LINEAR_MAG ? 16u : 0u) | (u->filtro & G3D_FIL_LINEAR_MIN ? 32u : 0u);
     }
-    e.z_teste = (s->flags & G3D2_Z_TESTE) != 0; e.z_escrita = (s->flags & G3D2_Z_ESCRITA) != 0;
-    e.z_func = s->func_z & 7;
-    e.mezcla = (s->flags & G3D2_MEZCLA) != 0;
-    if (e.mezcla) {
+    e->z_teste = (s->flags & G3D2_Z_TESTE) != 0; e->z_escrita = (s->flags & G3D2_Z_ESCRITA) != 0;
+    e->z_func = s->func_z & 7;
+    e->mezcla = (s->flags & G3D2_MEZCLA) != 0;
+    if (e->mezcla) {
         if (s->mez_orig_rgb > 10 || s->mez_dest_rgb > 10 || s->mez_orig_alfa > 10 || s->mez_dest_alfa > 10 || s->mez_eq_rgb > 2 || s->mez_eq_alfa > 2) return G3D_NAO;
-        e.orig_rgb = s->mez_orig_rgb; e.dest_rgb = s->mez_dest_rgb; e.orig_a = s->mez_orig_alfa; e.dest_a = s->mez_dest_alfa;
-        e.eq_rgb = s->mez_eq_rgb; e.eq_a = s->mez_eq_alfa;
+        e->orig_rgb = s->mez_orig_rgb; e->dest_rgb = s->mez_dest_rgb; e->orig_a = s->mez_orig_alfa; e->dest_a = s->mez_dest_alfa;
+        e->eq_rgb = s->mez_eq_rgb; e->eq_a = s->mez_eq_alfa;
     }
-    e.mascara_cor = s->mascara_cor & 0xF;
-    if (s->flags & G3D2_TIJERA) { e.tijera = true; e.tx = s->tijera_x; e.ty = s->tijera_y; e.tl = s->tijera_l; e.ta = s->tijera_a; }
+    e->mascara_cor = s->mascara_cor & 0xF;
+    if (s->flags & G3D2_TIJERA) { e->tijera = true; e->tx = s->tijera_x; e->ty = s->tijera_y; e->tl = s->tijera_l; e->ta = s->tijera_a; }
     if ((s->flags & G3D2_ALFA_TESTE) && (s->func_alfa & 7) != G3D_CMP_SEMPRE) {
-        e.ps |= GCN3D_PS_ALFA; e.func_alfa = s->func_alfa & 7; e.ref_alfa_f = gcn3d_f_razao(s->ref_alfa, 255);
+        e->ps |= GCN3D_PS_ALFA; e->func_alfa = s->func_alfa & 7; e->ref_alfa_f = gcn3d_f_razao(s->ref_alfa, 255);
     }
     if (s->flags & G3D2_NEBLINA) {
-        e.ps |= GCN3D_PS_NEBLINA;
-        for (int c = 0; c < 3; c++) e.neblina_f[c] = gcn3d_f_razao((s->cor_neblina >> (16 - 8 * c)) & 0xFFu, 255);
+        e->ps |= GCN3D_PS_NEBLINA;
+        for (int c = 0; c < 3; c++) e->neblina_f[c] = gcn3d_f_razao((s->cor_neblina >> (16 - 8 * c)) & 0xFFu, 255);
     }
+    return G3D_OK;
+}
+
+static int gcn_desenhar2(const gpu3d_estado2_t *s, const gpu3d_vert2_t *v, int n, g3d_vala_t *vala)
+{
+    if (!ligado || !tem_alvo) return G3D_FALHA;
+    if (n <= 0) return G3D_OK;
+    gcn3d_estado_t e;
+    int tex;
+    uint32_t samp;
+    if (estado2_de(s, &e, &tex, &samp) != G3D_OK) return G3D_NAO;
     int r = por_estado(&e, tex, samp, GCN3D_VS_V2);
     if (r != G3D_OK) return r;
     r = vertices(v, n, GCN3D_VS_V2);
     if (r != G3D_OK) return r;
+    if (vala) {
+        if (!submeter()) return falhou("el anillo no admite la entrega");
+        *vala = ult_vala;
+    }
+    return G3D_OK;
+}
+
+/* ------------------------------------------------------------------ gpu3d v3 (D640): búferes residentes y transformación */
+
+static int gcn_vbuf(int vaga, uint32_t bytes, uint32_t desloc, const void *dados, uint32_t n)
+{
+    if (!ligado) return G3D_FALHA;
+    if (vaga < 0 || vaga >= GPU3D_VBUFS) return G3D_NAO;
+    if (!dados && !bytes && !vbm.tam[vaga]) return G3D_OK;
+    /* Un dibujo mandado puede estar leyendo ese búfer (o el sitio que va a ocupar): que termine, con plazo. */
+    if (v3_pend && terminar(GPU3D_PRAZO_MS) != G3D_OK) return G3D_FALHA;
+    if (dados) {
+        if (!b_vbm.usado || !vbm.tam[vaga] || desloc > vbm.tam[vaga] || n > vbm.tam[vaga] - desloc) return G3D_NAO;
+        escrever_b(b_vbm.cpu + vbm.off[vaga] + desloc, (const uint8_t *)dados, n);
+        gcn_gfx_3d_escrito();
+        v3_subidas++; v3_kb += n >> 10;
+        ct.subidas3++; ct.kb3 += n >> 10;
+        return G3D_OK;
+    }
+    g3d_vbmonte_soltar(&vbm, vaga);
+    if (!bytes) {
+        if (b_vbm.usado && !vbm.n) soltar(&b_vbm);   /* nadie usa búferes: la memoria vuelve a las texturas */
+        return G3D_OK;
+    }
+    if (!b_vbm.usado) {
+        uint64_t livre = g3d_arena_livre(&arena_g) / 2u;
+        uint32_t t = livre > VBM_MAX ? VBM_MAX : (uint32_t)livre & ~(VBM_MIN - 1u);
+        for (; t >= VBM_MIN; t = (t / 2u) & ~(VBM_MIN - 1u))
+            if (g3d_buffer_criar(&arena_g, &b_vbm, G3D_BUF_VERTICES, t, 4096)) break;
+        if (t < VBM_MIN) return G3D_NAO;
+        g3d_vbmonte_iniciar(&vbm, t - VBM_GUARDA);
+        if (!v3_montes++) klog("[GPU3D] gcn: 3d v3: monton de vertices de %u KB en el MC %x:%x\n", t >> 10, (uint32_t)(b_vbm.gpu >> 32), (uint32_t)b_vbm.gpu);
+    }
+    if (!g3d_vbmonte_criar(&vbm, vaga, bytes)) {
+        if (!vbm.n) soltar(&b_vbm);
+        return G3D_NAO;      /* la capa expulsa el búfer que lleva más tiempo sin usarse y repite */
+    }
+    return G3D_OK;
+}
+
+/* Un array del dibujo: dónde empieza («primeiro» vértices más allá) y cuánto puede leer la GPU: hasta el final del
+ * vértice «ult», que tiene que caber en su hueco (la capa ya comprobó que cabe en lo subido). */
+static bool atrib3(gcn3d_v3_atrib_t *o, const gpu3d_atrib_t *a, uint32_t primeiro, uint32_t ult)
+{
+    static const uint8_t fmt[6] = { 0xFF, 0xFF, GCN3D_FMT_FLOAT2, GCN3D_FMT_FLOAT3, GCN3D_FMT_FLOAT4, GCN3D_FMT_RGBA8 };
+    if (a->formato > G3D_AT_UBYTE4N || fmt[a->formato] == 0xFF || a->vaga >= GPU3D_VBUFS || !vbm.tam[a->vaga] || a->passo < 4 || (a->passo & 3) ||
+        (a->desloc & 3u)) return false;
+    uint64_t des = (uint64_t)a->desloc + (uint64_t)primeiro * a->passo, precisa = (uint64_t)ult * a->passo + gcn3d_fmt_bytes(fmt[a->formato]);
+    if (des + precisa > vbm.tam[a->vaga]) return false;
+    *o = (gcn3d_v3_atrib_t){ b_vbm.gpu + vbm.off[a->vaga] + des, (uint32_t)precisa, a->passo, fmt[a->formato] };
+    return true;
+}
+
+static int gcn_desenhar3(const g3d_desenho3_t *d, g3d_vala_t *vala)
+{
+    if (!ligado || !tem_alvo) return G3D_FALHA;
+    const gpu3d_transf_t *t = d->t;
+    const gpu3d_desenho3_t *g = &d->d;
+    bool idx = g->indices != GPU3D_SEM_INDICES;
+    if (!b_vbm.usado || (t->flags & G3D3_LUZ) || ((t->flags & G3D3_NEBLINA) && t->neb_modo != G3D_NEB_LINEAR) || g->modo > G3D_PRIM_ABANICO || g->n < 3 ||
+        g->n > GPU3D_MAX_VERT3 || (g->modo == G3D_PRIM_TRIANGULOS && g->n % 3u) || t->descarte > G3D_DESC_NEG || (idx && (dep & DEP_SEM_IDX))) return G3D_NAO;
+    /* la parte de los píxeles: la de v2 */
+    gcn3d_estado_t e;
+    int tex;
+    uint32_t samp, var = 0;
+    if (estado2_de(d->e, &e, &tex, &samp) != G3D_OK) return G3D_NAO;
+    /* los arrays: sin índices empiezan en «primeiro» y la GPU lee n vértices; con índices, hasta el mayor del búfer */
+    gcn3d_v3_atrib_t at[3] = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 } };
+    uint32_t prim = idx ? 0u : g->primeiro, ult = idx ? d->max_vert : g->n - 1u;
+    if (g->pos.formato == G3D_AT_UBYTE4N || !atrib3(&at[0], &g->pos, prim, ult)) return G3D_NAO;
+    if (g->cor_a.formato == G3D_AT_NADA) var |= GCN3D_V3_COR_CONST;
+    else if ((g->cor_a.formato != G3D_AT_UBYTE4N && g->cor_a.formato != G3D_AT_FLOAT4) || !atrib3(&at[1], &g->cor_a, prim, ult)) return G3D_NAO;
+    if (tex < 0 || g->tc[0].formato == G3D_AT_NADA) var |= GCN3D_V3_TC_CONST;
+    else if (g->tc[0].formato == G3D_AT_UBYTE4N || !atrib3(&at[2], &g->tc[0], prim, ult)) return G3D_NAO;
+    if (tex >= 0 && (t->flags & G3D3_TEX_MAT(0))) var |= GCN3D_V3_TEX_MAT;
+    if (t->flags & G3D3_NEBLINA) var |= GCN3D_V3_NEB(t->flags & G3D3_NEB_MEZCLADA ? 2u : 1u);
+    /* los índices: solo los del dibujo, dentro de lo subido a su hueco */
+    uint64_t idx_mc = 0;
+    if (idx) {
+        uint64_t fim = ((uint64_t)g->primeiro + g->n) * 2u;
+        if (g->indices >= GPU3D_VBUFS || !vbm.tam[g->indices] || fim > vbm.tam[g->indices] || fim > d->bytes_indices) return G3D_NAO;
+        idx_mc = b_vbm.gpu + vbm.off[g->indices] + g->primeiro * 2u;
+    }
+    int r = por_estado(&e, tex, samp, GCN3D_VS_V3 + var);
+    if (r != G3D_OK) return r;
+    /* las constantes de la transformación, al búfer de paso (otra vez si cambió o si el búfer volvió a empezar) */
+    if (!const3_valido || memcmp(t, &t3_posto, sizeof *t)) {
+        static uint32_t c[GCN3D_V3_CONST_DW];
+        if (vb_usado + GCN3D_V3_CONST_BYTES > b_vb.bytes && terminar(GPU3D_PRAZO_MS) != G3D_OK) return G3D_FALHA;
+        gcn3d_v3_transf_t k = { t->mvp, t->mv, t->flags & G3D3_TEX_MAT(0) ? t->tex[0] : NULL, t->tc_const[0], t->neb_a, t->neb_b, t->neb_cor, t->cor };
+        gcn3d_v3_consts(c, &k);
+        escrever(b_vb.cpu + vb_usado, c, GCN3D_V3_CONST_BYTES);
+        gcn_gfx_3d_escrito();
+        const3_mc = b_vb.gpu + vb_usado;
+        vb_usado += GCN3D_V3_CONST_BYTES;
+        memcpy(&t3_posto, t, sizeof *t);
+        const3_valido = true;
+        raster3_valido = false;
+        v3_transf++; ct.transf3++;
+    }
+    bool sinc = (dep & DEP_SINC) && v3_sinc < 8u;
+    if (!garantir(GCN3D_V3_RASTER_DW + GCN3D_DESENHO3_DW + (sinc ? 64u : 0u))) return falhou("el anillo no admite la entrega");
+    if (!modo_v3 || !raster3_valido) {
+        gcn3d_v3_raster(&lt, t->vp_escala, t->vp_desloc, t->descarte, (dep & DEP_DESC_INV) != 0);
+        modo_v3 = raster3_valido = true;
+    }
+    if (sinc) gcn_gfx_3d_estat(&lt, false);
+    gcn3d_desenho3(&lt, at, const3_mc, g->modo, g->n, idx_mc, g->n);
+    v3_pend = true;
+    n_desenhos++; ct.desenhos3++; ct.vertices3 += g->n;
+    v3_vertices += g->n;
+    if (!v3_dibujos++)
+        klog("[GPU3D] gcn: 3d v3: primer dibujo desde buferes: %u %s (modo %u), variante %x del VS, posicion en %x (%u bytes, paso %u), "
+             "constantes en %x, vista %x %x / %x %x, descarte %u\n", g->n, idx ? "indices" : "vertices", g->modo, var, (uint32_t)at[0].mc, at[0].bytes,
+             at[0].passo, (uint32_t)const3_mc, t->vp_escala[0], t->vp_desloc[0], t->vp_escala[1], t->vp_desloc[1], t->descarte);
+    TRAZA("dibujo v3: %u %s (modo %u), variante %x, textura %d\n", g->n, idx ? "indices" : "vertices", g->modo, var, tex);
+    if (sinc) {
+        uint32_t st[11];
+        gcn_gfx_3d_estat(&lt, true);
+        r = terminar(GPU3D_PRAZO_MS);
+        if (r == G3D_OK) gcn_gfx_3d_estat_ler(st);
+        klog("[GPU3D] gcn: 3d v3 sinc %u: %u %s (modo %u, variante %x): %s", v3_sinc++, g->n, idx ? "indices" : "vertices", g->modo, var,
+             r == G3D_OK ? "bien" : "LA GPU NO TERMINA\n");
+        if (r != G3D_OK) return r;
+        klog("; IA %u vertices y %u primitivas, VS %u, recorte entran %u y salen %u, PS %u pixeles\n", st[GCN_ESTAT_IA_VERT], st[GCN_ESTAT_IA_PRIM],
+             st[GCN_ESTAT_VS], st[GCN_ESTAT_C_INV], st[GCN_ESTAT_C_PRIM], st[GCN_ESTAT_PS]);
+    }
     if (vala) {
         if (!submeter()) return falhou("el anillo no admite la entrega");
         *vala = ult_vala;
@@ -893,16 +1125,22 @@ bool gpu3d_gcn_medidas(int op)
     klog("[GPU3D] gcn: 3d cuentas: %u dibujos (%u vertices, %u cambios de estado), %u limpiezas, %u entregas, %u esperas (%u us en total), "
          "%u texturas subidas (%u KB, %u us), %u cuadros leidos (%u us, de ellos %u esperando la valla), %u presentados (%u us)\n", ct.desenhos, ct.vertices,
          ct.estados, ct.limpar, ct.entregas, ct.esperas, ct.us_espera, ct.tex, ct.tex_kb, ct.us_tex, ct.ler, ct.us_ler, ct.us_ler_valla, ct.apres, ct.us_apres);
+    klog("[GPU3D] gcn: 3d cuentas: v3 (D640): %u dibujos desde buferes (%u vertices), %u transformaciones, %u subidas (%u KB); monton %u KB, %u usados en %u buferes\n",
+         ct.desenhos3, ct.vertices3, ct.transf3, ct.subidas3, ct.kb3, b_vbm.usado ? vbm.total >> 10 : 0u, vbm.usado >> 10, (uint32_t)vbm.n);
     memset(&ct, 0, sizeof ct);
     return true;
 }
 
+#include "gpu3d_gcn_v4.inc"
+
 /* Para la capa: ¿se eligió el 3D de GCN y pasó la escena del arranque? */
-int gpu3d_gcn_disponible(void) { return kconf_valor(KC_GFX_GCN) != 4 ? 0 : !gcn_gfx_ativo() ? 1 : cena_feita && !cena_bem ? 2 : 3; }
+int gpu3d_gcn_disponible(void) { return gcn_gfx_modo(kconf_valor(KC_GFX_GCN)) != 4 ? 0 : !gcn_gfx_ativo() ? 1 : cena_feita && !cena_bem ? 2 : 3; }
 
 const gpu3d_driver_t gpu3d_gcn = {
     "gcn", gcn_iniciar, gcn_alvo, gcn_limpar, gcn_textura, gcn_desenhar, gcn_esperar, gcn_ler, gcn_desligar, gcn_detalle, gcn_memoria,
     "gcn", faixas, (int)(sizeof faixas / sizeof faixas[0]), gcn_vistas,
     gcn_capacidades, gcn_desenhar2, gcn_textura2, gcn_limpar2, NULL,
     gcn_apresentar,                 /* D432 */
+    gcn_vbuf, gcn_desenhar3,        /* D640: gpu3d v3 */
+    &gcn_v4,                        /* D642: gpu3d v4 */
 };

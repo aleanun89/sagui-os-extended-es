@@ -49,7 +49,8 @@
 #include <stdint.h>
 
 #define AL_FREQ_SAIDA   22050
-#define AL_ADIANTO_MS   80     /* lo que se deja mezclado por delante */
+#define AL_ADIANTO_MS   120    /* lo que se deja mezclado por delante (mínimo; con hilo: latencia del kernel + 60 ms, D641) */
+#define AL_ADIANTO_EXTRA 60    /* sobre la latencia del kernel */
 #define AL_BLOCO        256    /* cuadros por vuelta del mezclador (~12 ms) */
 #define MAX_FONTES      64
 #define MAX_BUFERES     1024
@@ -98,14 +99,80 @@ static void erro(ALenum e)
     if (erro_al == AL_NO_ERROR) erro_al = e;
 }
 
-ALenum alGetError(void)
+/* ------------------------------------------------------------------ D641: hilo del mezclador
+ * Antes la mezcla avanzaba solo cuando el principal llamaba a la OpenAL o a la SDL (una vez por cuadro del juego, con
+ * 80 ms por delante): un cuadro largo (cargar, dibujar a 1366x768 en un portátil lento) dejaba el sonido sin datos y
+ * cortado. Ahora un hilo propio mezcla en cuanto la tarjeta tiene sitio (como el hilo de audio de la SDL 2 y el
+ * mezclador de AoEN), con la latencia del kernel + 60 ms por delante. Toda la API pública toma un cerrojo
+ * recursivo (los envoltorios del final) que comparte con el hilo. AL_SAGUI_HILO=0 vuelve al modo de antes. */
+static mutex_t al_cerrojo = MUTEX_INICIAL;
+static volatile int al_dono = 0, al_prof = 0;
+static thread_t *al_hilo = NULL;
+static volatile int al_hilo_parar = 0, al_hilo_vivo = 0;
+static int adianto_ms = AL_ADIANTO_MS;
+static struct { long vueltas; unsigned hueco_max, ult; } al_est;
+
+static void al_entrar(void)
+{
+    int t = thread_id();
+    if (al_dono == t) { al_prof++; return; }
+    mutex_tomar(&al_cerrojo);
+    al_dono = t;
+    al_prof = 1;
+}
+static void al_salir(void)
+{
+    if (--al_prof > 0) return;
+    al_dono = 0;
+    mutex_largar(&al_cerrojo);
+}
+static void i_sagui_al_bombear(void);
+static void *al_hilo_fn(void *arg)
+{
+    (void)arg;
+    static info_audio_t ia;
+    const char *e = getenv("SDL_SAGUI_AUDIO_PRIO");
+    int prio = !(e && e[0] == '0') && planificador_hilo_audio(1) >= 0;   /* alta prioridad: de serie sí; el kernel la quita a quien gasta mucho */
+    unsigned visto = 0;
+    while (!al_hilo_parar) {
+        unsigned ahora = tempo_ms();
+        if (!visto || ahora - visto >= 500) {
+            visto = ahora ? ahora : 1;
+            if (info_sistema(INFO_AUDIO, &ia, sizeof ia) >= 0 && ia.estado == AUDIO_FUNCIONANDO) {
+                int l = ia.latencia_ms < 10 ? 10 : ia.latencia_ms > 1000 ? 1000 : (int)ia.latencia_ms;
+                adianto_ms = l + AL_ADIANTO_EXTRA > AL_ADIANTO_MS ? l + AL_ADIANTO_EXTRA : AL_ADIANTO_MS;
+            }
+        }
+        if (al_est.ult && ahora - al_est.ult > al_est.hueco_max) al_est.hueco_max = ahora - al_est.ult;
+        al_est.ult = ahora;
+        al_entrar();
+        i_sagui_al_bombear();
+        al_salir();
+        al_est.vueltas++;
+        dormir(5);
+    }
+    if (prio) planificador_hilo_audio(0);
+    return NULL;
+}
+static void al_hilo_arrancar(void)
+{
+    const char *e = getenv("AL_SAGUI_HILO");
+    if (al_hilo || (e && e[0] == '0')) return;
+    al_hilo_parar = 0;
+    al_hilo = thread_create(al_hilo_fn, NULL, 0);
+    if (!al_hilo) { registrar("[OPENAL] no se pudo crear el hilo del mezclador: lo mueve el principal"); return; }
+    al_hilo_vivo = 1;
+    registrar("[OPENAL] hilo del mezclador (latencia del kernel + %d ms por delante)", AL_ADIANTO_EXTRA);
+}
+
+static ALenum i_alGetError(void)
 {
     ALenum e = erro_al;
     erro_al = AL_NO_ERROR;
     return e;
 }
 
-const ALchar *alGetString(ALenum p)
+static const ALchar *i_alGetString(ALenum p)
 {
     switch (p) {
     case AL_VENDOR: return "SaguiOS";
@@ -121,8 +188,8 @@ const ALchar *alGetString(ALenum p)
     default: erro(AL_INVALID_ENUM); return NULL;
     }
 }
-ALboolean alIsExtensionPresent(const ALchar *nome) { (void)nome; return AL_FALSE; }
-void alDistanceModel(ALenum m) { (void)m; }
+static ALboolean i_alIsExtensionPresent(const ALchar *nome) { (void)nome; return AL_FALSE; }
+static void i_alDistanceModel(ALenum m) { (void)m; }
 
 /* ------------------------------------------------------------------ búferes */
 
@@ -132,7 +199,7 @@ static bufer_t *bufer(ALuint id)
     return &buferes[id];
 }
 
-void alGenBuffers(ALsizei n, ALuint *ids)
+static void i_alGenBuffers(ALsizei n, ALuint *ids)
 {
     if (n < 0 || (n && !ids)) { erro(AL_INVALID_VALUE); return; }
     int feitos = 0;
@@ -151,7 +218,7 @@ void alGenBuffers(ALsizei n, ALuint *ids)
     }
 }
 
-void alDeleteBuffers(ALsizei n, const ALuint *ids)
+static void i_alDeleteBuffers(ALsizei n, const ALuint *ids)
 {
     if (n < 0) { erro(AL_INVALID_VALUE); return; }
     for (int i = 0; i < n; i++) {
@@ -168,9 +235,9 @@ void alDeleteBuffers(ALsizei n, const ALuint *ids)
     }
 }
 
-ALboolean alIsBuffer(ALuint id) { return (id == 0 || bufer(id)) ? AL_TRUE : AL_FALSE; }
+static ALboolean i_alIsBuffer(ALuint id) { return (id == 0 || bufer(id)) ? AL_TRUE : AL_FALSE; }
 
-void alBufferData(ALuint id, ALenum formato, const ALvoid *dados, ALsizei tamanho, ALsizei freq)
+static void i_alBufferData(ALuint id, ALenum formato, const ALvoid *dados, ALsizei tamanho, ALsizei freq)
 {
     bufer_t *b = bufer(id);
     if (!b) { erro(AL_INVALID_NAME); return; }
@@ -202,7 +269,7 @@ void alBufferData(ALuint id, ALenum formato, const ALvoid *dados, ALsizei tamanh
     b->bits_orig = bits;
 }
 
-void alGetBufferi(ALuint id, ALenum p, ALint *v)
+static void i_alGetBufferi(ALuint id, ALenum p, ALint *v)
 {
     bufer_t *b = bufer(id);
     if (!b) { erro(AL_INVALID_NAME); return; }
@@ -235,7 +302,7 @@ static void soltar_fila(fonte_t *f)
     f->pos = 0;
 }
 
-void alGenSources(ALsizei n, ALuint *ids)
+static void i_alGenSources(ALsizei n, ALuint *ids)
 {
     if (n < 0 || (n && !ids)) { erro(AL_INVALID_VALUE); return; }
     int feitos = 0;
@@ -255,7 +322,7 @@ void alGenSources(ALsizei n, ALuint *ids)
     }
 }
 
-void alDeleteSources(ALsizei n, const ALuint *ids)
+static void i_alDeleteSources(ALsizei n, const ALuint *ids)
 {
     if (n < 0) { erro(AL_INVALID_VALUE); return; }
     for (int i = 0; i < n; i++)
@@ -268,9 +335,9 @@ void alDeleteSources(ALsizei n, const ALuint *ids)
     }
 }
 
-ALboolean alIsSource(ALuint id) { return fonte(id) ? AL_TRUE : AL_FALSE; }
+static ALboolean i_alIsSource(ALuint id) { return fonte(id) ? AL_TRUE : AL_FALSE; }
 
-void alSourcef(ALuint id, ALenum p, ALfloat v)
+static void i_alSourcef(ALuint id, ALenum p, ALfloat v)
 {
     fonte_t *f = fonte(id);
     if (!f) { erro(AL_INVALID_NAME); return; }
@@ -285,21 +352,21 @@ void alSourcef(ALuint id, ALenum p, ALfloat v)
     default: erro(AL_INVALID_ENUM); break;
     }
 }
-void alSource3f(ALuint id, ALenum p, ALfloat a, ALfloat b, ALfloat c)
+static void i_alSource3f(ALuint id, ALenum p, ALfloat a, ALfloat b, ALfloat c)
 {
     (void)a; (void)b; (void)c;
     if (!fonte(id)) { erro(AL_INVALID_NAME); return; }
     if (p != AL_POSITION && p != AL_VELOCITY && p != AL_DIRECTION) erro(AL_INVALID_ENUM);
 }
-void alSourcefv(ALuint id, ALenum p, const ALfloat *v)
+static void i_alSourcefv(ALuint id, ALenum p, const ALfloat *v)
 {
     if (!v) { erro(AL_INVALID_VALUE); return; }
     if (p == AL_POSITION || p == AL_VELOCITY || p == AL_DIRECTION) alSource3f(id, p, v[0], v[1], v[2]);
     else alSourcef(id, p, v[0]);
 }
-void alSource3i(ALuint id, ALenum p, ALint a, ALint b, ALint c) { alSource3f(id, p, (float)a, (float)b, (float)c); }
+static void i_alSource3i(ALuint id, ALenum p, ALint a, ALint b, ALint c) { alSource3f(id, p, (float)a, (float)b, (float)c); }
 
-void alSourcei(ALuint id, ALenum p, ALint v)
+static void i_alSourcei(ALuint id, ALenum p, ALint v)
 {
     fonte_t *f = fonte(id);
     if (!f) { erro(AL_INVALID_NAME); return; }
@@ -334,9 +401,9 @@ static int processados(const fonte_t *f)
     return f->atual;
 }
 
-void alGetSourcei(ALuint id, ALenum p, ALint *v)
+static void i_alGetSourcei(ALuint id, ALenum p, ALint *v)
 {
-    sagui_al_bombear();
+    if (!al_hilo_vivo) i_sagui_al_bombear();   /* con hilo, lo mueve él */
     fonte_t *f = fonte(id);
     if (!f) { erro(AL_INVALID_NAME); return; }
     if (!v) { erro(AL_INVALID_VALUE); return; }
@@ -359,7 +426,7 @@ void alGetSourcei(ALuint id, ALenum p, ALint *v)
     default: erro(AL_INVALID_ENUM); break;
     }
 }
-void alGetSourcef(ALuint id, ALenum p, ALfloat *v)
+static void i_alGetSourcef(ALuint id, ALenum p, ALfloat *v)
 {
     fonte_t *f = fonte(id);
     if (!f) { erro(AL_INVALID_NAME); return; }
@@ -371,7 +438,7 @@ void alGetSourcef(ALuint id, ALenum p, ALfloat *v)
     }
 }
 
-void alSourcePlay(ALuint id)
+static void i_alSourcePlay(ALuint id)
 {
     fonte_t *f = fonte(id);
     if (!f) { erro(AL_INVALID_NAME); return; }
@@ -386,7 +453,7 @@ void alSourcePlay(ALuint id)
     f->pos = 0;
     f->estado = f->n_fila ? AL_PLAYING : AL_STOPPED;
 }
-void alSourceStop(ALuint id)
+static void i_alSourceStop(ALuint id)
 {
     fonte_t *f = fonte(id);
     if (!f) { erro(AL_INVALID_NAME); return; }
@@ -395,13 +462,13 @@ void alSourceStop(ALuint id)
     f->atual = f->n_fila;
     f->pos = 0;
 }
-void alSourcePause(ALuint id)
+static void i_alSourcePause(ALuint id)
 {
     fonte_t *f = fonte(id);
     if (!f) { erro(AL_INVALID_NAME); return; }
     if (f->estado == AL_PLAYING) f->estado = AL_PAUSED;
 }
-void alSourceRewind(ALuint id)
+static void i_alSourceRewind(ALuint id)
 {
     fonte_t *f = fonte(id);
     if (!f) { erro(AL_INVALID_NAME); return; }
@@ -410,11 +477,11 @@ void alSourceRewind(ALuint id)
     f->atual = 0;
     f->pos = 0;
 }
-void alSourcePlayv(ALsizei n, const ALuint *ids) { for (int i = 0; i < n; i++) alSourcePlay(ids[i]); }
-void alSourceStopv(ALsizei n, const ALuint *ids) { for (int i = 0; i < n; i++) alSourceStop(ids[i]); }
-void alSourcePausev(ALsizei n, const ALuint *ids) { for (int i = 0; i < n; i++) alSourcePause(ids[i]); }
+static void i_alSourcePlayv(ALsizei n, const ALuint *ids) { for (int i = 0; i < n; i++) alSourcePlay(ids[i]); }
+static void i_alSourceStopv(ALsizei n, const ALuint *ids) { for (int i = 0; i < n; i++) alSourceStop(ids[i]); }
+static void i_alSourcePausev(ALsizei n, const ALuint *ids) { for (int i = 0; i < n; i++) alSourcePause(ids[i]); }
 
-void alSourceQueueBuffers(ALuint id, ALsizei n, const ALuint *ids)
+static void i_alSourceQueueBuffers(ALuint id, ALsizei n, const ALuint *ids)
 {
     fonte_t *f = fonte(id);
     if (!f) { erro(AL_INVALID_NAME); return; }
@@ -435,9 +502,9 @@ void alSourceQueueBuffers(ALuint id, ALsizei n, const ALuint *ids)
     }
 }
 
-void alSourceUnqueueBuffers(ALuint id, ALsizei n, ALuint *ids)
+static void i_alSourceUnqueueBuffers(ALuint id, ALsizei n, ALuint *ids)
 {
-    sagui_al_bombear();
+    if (!al_hilo_vivo) i_sagui_al_bombear();   /* con hilo, lo mueve él */
     fonte_t *f = fonte(id);
     if (!f) { erro(AL_INVALID_NAME); return; }
     if (n < 0 || n > processados(f) || f->tipo != AL_STREAMING) { if (n) erro(AL_INVALID_VALUE); return; }
@@ -453,13 +520,13 @@ void alSourceUnqueueBuffers(ALuint id, ALsizei n, ALuint *ids)
     if (f->atual < 0) f->atual = 0;
 }
 
-void alListenerf(ALenum p, ALfloat v)
+static void i_alListenerf(ALenum p, ALfloat v)
 {
     if (p == AL_GAIN) { if (v < 0) erro(AL_INVALID_VALUE); else ganho_ouvinte = v; }
 }
-void alListener3f(ALenum p, ALfloat a, ALfloat b, ALfloat c) { (void)p; (void)a; (void)b; (void)c; }
-void alListenerfv(ALenum p, const ALfloat *v) { if (p == AL_GAIN && v) alListenerf(p, v[0]); }
-void alGetListenerf(ALenum p, ALfloat *v)
+static void i_alListener3f(ALenum p, ALfloat a, ALfloat b, ALfloat c) { (void)p; (void)a; (void)b; (void)c; }
+static void i_alListenerfv(ALenum p, const ALfloat *v) { if (p == AL_GAIN && v) alListenerf(p, v[0]); }
+static void i_alGetListenerf(ALenum p, ALfloat *v)
 {
     if (!v) { erro(AL_INVALID_VALUE); return; }
     if (p == AL_GAIN) *v = ganho_ouvinte;
@@ -543,7 +610,7 @@ static int alguma_tocando(void)
     return 0;
 }
 
-void sagui_al_bombear(void)
+static void i_sagui_al_bombear(void)
 {
     ALCdevice *d = &dispositivo;
     if (!d->aberto || !contexto_atual) return;
@@ -565,7 +632,7 @@ void sagui_al_bombear(void)
     }
     /* Con tarjeta: se rellena hasta AL_ADIANTO_MS por delante. */
     for (int vezes = 0; vezes < 16; vezes++) {
-        if (audio_pendente(d->fd) >= AL_ADIANTO_MS) return;
+        if (audio_pendente(d->fd) >= adianto_ms) return;
         if (audio_livre(d->fd) < (int)sizeof bloco) return;
         if (!alguma_tocando()) {
             /* Nada que tocar: no se escribe silencio (el flujo se vacía y
@@ -579,7 +646,7 @@ void sagui_al_bombear(void)
 
 /* ------------------------------------------------------------------ dispositivo y contexto */
 
-ALCdevice *alcOpenDevice(const ALCchar *nome)
+static ALCdevice *i_alcOpenDevice(const ALCchar *nome)
 {
     (void)nome;
     if (dispositivo.aberto) { erro_alc = ALC_INVALID_DEVICE; return NULL; }
@@ -590,10 +657,11 @@ ALCdevice *alcOpenDevice(const ALCchar *nome)
     dispositivo.ultimo_ms = tempo_ms();
     registrar("[OPENAL] dispositivo abierto: %d Hz, estereo, 16 bits (%s)", AL_FREQ_SAIDA,
               dispositivo.fd >= 0 ? "con tarjeta" : "mudo");
+    al_hilo_arrancar();
     return &dispositivo;
 }
 
-ALCboolean alcCloseDevice(ALCdevice *d)
+static ALCboolean i_alcCloseDevice_(ALCdevice *d)
 {
     if (d != &dispositivo || !d->aberto) { erro_alc = ALC_INVALID_DEVICE; return ALC_FALSE; }
     if (d->fd >= 0) audio_fechar(d->fd, 0);
@@ -602,41 +670,41 @@ ALCboolean alcCloseDevice(ALCdevice *d)
     return ALC_TRUE;
 }
 
-ALCcontext *alcCreateContext(ALCdevice *d, const ALCint *atributos)
+static ALCcontext *i_alcCreateContext(ALCdevice *d, const ALCint *atributos)
 {
     (void)atributos;
     if (d != &dispositivo || !d->aberto) { erro_alc = ALC_INVALID_DEVICE; return NULL; }
     contexto.d = d;
     return &contexto;
 }
-void alcDestroyContext(ALCcontext *c)
+static void i_alcDestroyContext(ALCcontext *c)
 {
     if (c != &contexto) { erro_alc = ALC_INVALID_CONTEXT; return; }
     if (contexto_atual == c) contexto_atual = NULL;
     for (int i = 1; i <= MAX_FONTES; i++)
         if (fontes[i].usado) { soltar_fila(&fontes[i]); fontes[i].usado = 0; }
 }
-ALCboolean alcMakeContextCurrent(ALCcontext *c)
+static ALCboolean i_alcMakeContextCurrent(ALCcontext *c)
 {
     if (c && c != &contexto) { erro_alc = ALC_INVALID_CONTEXT; return ALC_FALSE; }
     contexto_atual = c;
     if (c) dispositivo.ultimo_ms = tempo_ms();
     return ALC_TRUE;
 }
-ALCcontext *alcGetCurrentContext(void) { return contexto_atual; }
-ALCdevice *alcGetContextsDevice(ALCcontext *c) { return c ? c->d : NULL; }
+static ALCcontext *i_alcGetCurrentContext(void) { return contexto_atual; }
+static ALCdevice *i_alcGetContextsDevice(ALCcontext *c) { return c ? c->d : NULL; }
 /* Como en OpenAL Soft: suspender solo aplaza los cambios; la mezcla sigue. */
-void alcProcessContext(ALCcontext *c) { (void)c; }
-void alcSuspendContext(ALCcontext *c) { (void)c; }
+static void i_alcProcessContext(ALCcontext *c) { (void)c; }
+static void i_alcSuspendContext(ALCcontext *c) { (void)c; }
 
-ALCenum alcGetError(ALCdevice *d)
+static ALCenum i_alcGetError(ALCdevice *d)
 {
     (void)d;
     ALCenum e = erro_alc;
     erro_alc = ALC_NO_ERROR;
     return e;
 }
-const ALCchar *alcGetString(ALCdevice *d, ALCenum p)
+static const ALCchar *i_alcGetString(ALCdevice *d, ALCenum p)
 {
     (void)d;
     switch (p) {
@@ -645,7 +713,7 @@ const ALCchar *alcGetString(ALCdevice *d, ALCenum p)
     default: return "";
     }
 }
-void alcGetIntegerv(ALCdevice *d, ALCenum p, ALCsizei n, ALCint *v)
+static void i_alcGetIntegerv(ALCdevice *d, ALCenum p, ALCsizei n, ALCint *v)
 {
     (void)d;
     if (!v || n < 1) return;
@@ -658,4 +726,69 @@ void alcGetIntegerv(ALCdevice *d, ALCenum p, ALCsizei n, ALCint *v)
     default: *v = 0; break;
     }
 }
-ALCboolean alcIsExtensionPresent(ALCdevice *d, const ALCchar *nome) { (void)d; (void)nome; return ALC_FALSE; }
+static ALCboolean i_alcIsExtensionPresent(ALCdevice *d, const ALCchar *nome) { (void)d; (void)nome; return ALC_FALSE; }
+
+/* ------------------------------------------------------------------ cerrojo y hilo del mezclador (D641) */
+/* Envoltorios de la API publica: cada llamada toma el cerrojo (recursivo) que comparte con el hilo del mezclador. */
+ALenum alGetError(void) { al_entrar(); ALenum r_ = i_alGetError(); al_salir(); return r_; }
+const ALchar *alGetString(ALenum p) { al_entrar(); const ALchar * r_ = i_alGetString(p); al_salir(); return r_; }
+ALboolean alIsExtensionPresent(const ALchar *nome) { al_entrar(); ALboolean r_ = i_alIsExtensionPresent(nome); al_salir(); return r_; }
+void alDistanceModel(ALenum m) { al_entrar(); i_alDistanceModel(m); al_salir(); }
+void alGenBuffers(ALsizei n, ALuint *ids) { al_entrar(); i_alGenBuffers(n, ids); al_salir(); }
+void alDeleteBuffers(ALsizei n, const ALuint *ids) { al_entrar(); i_alDeleteBuffers(n, ids); al_salir(); }
+ALboolean alIsBuffer(ALuint id) { al_entrar(); ALboolean r_ = i_alIsBuffer(id); al_salir(); return r_; }
+void alBufferData(ALuint id, ALenum formato, const ALvoid *dados, ALsizei tamanho, ALsizei freq) { al_entrar(); i_alBufferData(id, formato, dados, tamanho, freq); al_salir(); }
+void alGetBufferi(ALuint id, ALenum p, ALint *v) { al_entrar(); i_alGetBufferi(id, p, v); al_salir(); }
+void alGenSources(ALsizei n, ALuint *ids) { al_entrar(); i_alGenSources(n, ids); al_salir(); }
+void alDeleteSources(ALsizei n, const ALuint *ids) { al_entrar(); i_alDeleteSources(n, ids); al_salir(); }
+ALboolean alIsSource(ALuint id) { al_entrar(); ALboolean r_ = i_alIsSource(id); al_salir(); return r_; }
+void alSourcef(ALuint id, ALenum p, ALfloat v) { al_entrar(); i_alSourcef(id, p, v); al_salir(); }
+void alSource3f(ALuint id, ALenum p, ALfloat a, ALfloat b, ALfloat c) { al_entrar(); i_alSource3f(id, p, a, b, c); al_salir(); }
+void alSourcefv(ALuint id, ALenum p, const ALfloat *v) { al_entrar(); i_alSourcefv(id, p, v); al_salir(); }
+void alSource3i(ALuint id, ALenum p, ALint a, ALint b, ALint c) { al_entrar(); i_alSource3i(id, p, a, b, c); al_salir(); }
+void alSourcei(ALuint id, ALenum p, ALint v) { al_entrar(); i_alSourcei(id, p, v); al_salir(); }
+void alGetSourcei(ALuint id, ALenum p, ALint *v) { al_entrar(); i_alGetSourcei(id, p, v); al_salir(); }
+void alGetSourcef(ALuint id, ALenum p, ALfloat *v) { al_entrar(); i_alGetSourcef(id, p, v); al_salir(); }
+void alSourcePlay(ALuint id) { al_entrar(); i_alSourcePlay(id); al_salir(); }
+void alSourceStop(ALuint id) { al_entrar(); i_alSourceStop(id); al_salir(); }
+void alSourcePause(ALuint id) { al_entrar(); i_alSourcePause(id); al_salir(); }
+void alSourceRewind(ALuint id) { al_entrar(); i_alSourceRewind(id); al_salir(); }
+void alSourcePlayv(ALsizei n, const ALuint *ids) { al_entrar(); i_alSourcePlayv(n, ids); al_salir(); }
+void alSourceStopv(ALsizei n, const ALuint *ids) { al_entrar(); i_alSourceStopv(n, ids); al_salir(); }
+void alSourcePausev(ALsizei n, const ALuint *ids) { al_entrar(); i_alSourcePausev(n, ids); al_salir(); }
+void alSourceQueueBuffers(ALuint id, ALsizei n, const ALuint *ids) { al_entrar(); i_alSourceQueueBuffers(id, n, ids); al_salir(); }
+void alSourceUnqueueBuffers(ALuint id, ALsizei n, ALuint *ids) { al_entrar(); i_alSourceUnqueueBuffers(id, n, ids); al_salir(); }
+void alListenerf(ALenum p, ALfloat v) { al_entrar(); i_alListenerf(p, v); al_salir(); }
+void alListener3f(ALenum p, ALfloat a, ALfloat b, ALfloat c) { al_entrar(); i_alListener3f(p, a, b, c); al_salir(); }
+void alListenerfv(ALenum p, const ALfloat *v) { al_entrar(); i_alListenerfv(p, v); al_salir(); }
+void alGetListenerf(ALenum p, ALfloat *v) { al_entrar(); i_alGetListenerf(p, v); al_salir(); }
+ALCdevice *alcOpenDevice(const ALCchar *nome) { al_entrar(); ALCdevice * r_ = i_alcOpenDevice(nome); al_salir(); return r_; }
+ALCcontext *alcCreateContext(ALCdevice *d, const ALCint *atributos) { al_entrar(); ALCcontext * r_ = i_alcCreateContext(d, atributos); al_salir(); return r_; }
+void alcDestroyContext(ALCcontext *c) { al_entrar(); i_alcDestroyContext(c); al_salir(); }
+ALCboolean alcMakeContextCurrent(ALCcontext *c) { al_entrar(); ALCboolean r_ = i_alcMakeContextCurrent(c); al_salir(); return r_; }
+ALCcontext *alcGetCurrentContext(void) { al_entrar(); ALCcontext * r_ = i_alcGetCurrentContext(); al_salir(); return r_; }
+ALCdevice *alcGetContextsDevice(ALCcontext *c) { al_entrar(); ALCdevice * r_ = i_alcGetContextsDevice(c); al_salir(); return r_; }
+void alcProcessContext(ALCcontext *c) { al_entrar(); i_alcProcessContext(c); al_salir(); }
+void alcSuspendContext(ALCcontext *c) { al_entrar(); i_alcSuspendContext(c); al_salir(); }
+ALCenum alcGetError(ALCdevice *d) { al_entrar(); ALCenum r_ = i_alcGetError(d); al_salir(); return r_; }
+const ALCchar *alcGetString(ALCdevice *d, ALCenum p) { al_entrar(); const ALCchar * r_ = i_alcGetString(d, p); al_salir(); return r_; }
+void alcGetIntegerv(ALCdevice *d, ALCenum p, ALCsizei n, ALCint *v) { al_entrar(); i_alcGetIntegerv(d, p, n, v); al_salir(); }
+ALCboolean alcIsExtensionPresent(ALCdevice *d, const ALCchar *nome) { al_entrar(); ALCboolean r_ = i_alcIsExtensionPresent(d, nome); al_salir(); return r_; }
+
+/* Cerrar: se para y espera al hilo SIN tener el cerrojo (él lo toma en cada vuelta). */
+void sagui_al_bombear(void)
+{
+    if (al_hilo_vivo) return;
+    al_entrar(); i_sagui_al_bombear(); al_salir();
+}
+ALCboolean alcCloseDevice(ALCdevice *d)
+{
+    if (al_hilo) {
+        al_hilo_parar = 1;
+        thread_join(al_hilo);
+        al_hilo = NULL;
+        al_hilo_vivo = 0;
+        registrar("[OPENAL] hilo del mezclador parado; %ld vueltas, hueco máximo %u ms", al_est.vueltas, al_est.hueco_max);
+    }
+    al_entrar(); ALCboolean r_ = i_alcCloseDevice_(d); al_salir(); return r_;
+}

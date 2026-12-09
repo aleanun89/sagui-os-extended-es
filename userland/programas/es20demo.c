@@ -20,9 +20,12 @@
  *                       formato, la autoprueba escena a escena, las cuatro escenas comparadas con la CPU y sus ms por cuadro
  *                       por la GPU y por la CPU, y por qué hay programas que van por la CPU; cada línea va también al registro
  *                       del kernel («[GPU3D] v4 (libsgl): ...», dmesg)
+ *   es20demo -i N [q]   D639b: N cubos con un dibujo instanciado (GL_EXT_instanced_arrays: desplazamiento y color con divisor 1); compara la
+ *                       CPU y la GPU (que parte el dibujo en N dibujos normales) y mide los ms por cuadro de cada camino
  *   --cpu (al final)    sin GPU, aunque haya gpu3d v4
  * En el anfitrión (-DSGL_ANFITRIAO): «-c N», «-m N» y «-p N fichero.ppm» (la imagen, para docs/capturas). */
 #include <GLES2/gl2.h>
+#include <GLES2/gl2ext.h>
 #include <EGL/egl.h>
 
 #define L 320
@@ -34,6 +37,8 @@ int  sgl2_gpu_estado(void);
 void sgl2_gpu_contadores(unsigned *des, unsigned *lim, unsigned *cpu);
 int  sgl2_gpu_informe(char *s, int max);
 void sgl2_gpu_anotar(const char *t);
+void sgl2_gpu_inst_modo(int on);
+extern int sgl2_inst_gpu;
 
 /* ------------------------------------------------------------ utilidades (sin libm) */
 static float seno(float x)
@@ -332,6 +337,139 @@ static void cena_plasma(float t)
     glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
 }
 
+/* ------------------------------------------------------------ D639b: instanciado (no es una de las cuatro escenas) */
+static const char *VS_INST =
+    "attribute vec3 a_pos;\n"
+    "attribute vec3 a_normal;\n"
+    "attribute vec3 a_off;\n"
+    "attribute vec4 a_cor;\n"
+    "uniform mat4 u_mvp;\n"
+    "uniform float u_esc;\n"
+    "varying vec4 v_cor;\n"
+    "void main() {\n"
+    "    gl_Position = u_mvp * vec4(a_pos * u_esc + a_off, 1.0);\n"
+    "    float d = max(dot(normalize(a_normal), normalize(vec3(0.5, 0.8, 0.6))), 0.0);\n"
+    "    v_cor = vec4(a_cor.rgb * (0.25 + 0.75 * d), a_cor.a);\n"
+    "}\n";
+static const char *FS_INST =
+    "precision mediump float;\n"
+    "varying vec4 v_cor;\n"
+    "void main() { gl_FragColor = v_cor; }\n";
+static GLuint p_inst, vbo_inst;
+static float inst_dados[10000 * 7];
+static int criar_inst(int n)
+{
+    if (n < 1 || n > 10000) return 0;
+    if (!p_inst) {
+        GLuint p = glCreateProgram();
+        glAttachShader(p, compilar(GL_VERTEX_SHADER, VS_INST));
+        glAttachShader(p, compilar(GL_FRAGMENT_SHADER, FS_INST));
+        glBindAttribLocation(p, 0, "a_pos");
+        glBindAttribLocation(p, 1, "a_normal");
+        glBindAttribLocation(p, 2, "a_off");
+        glBindAttribLocation(p, 3, "a_cor");
+        glLinkProgram(p);
+        GLint ok = 0;
+        glGetProgramiv(p, GL_LINK_STATUS, &ok);
+        if (!ok) return 0;
+        p_inst = p;
+        glGenBuffers(1, &vbo_inst);
+    }
+    int lado = 1;
+    while (lado * lado * lado < n) lado++;
+    for (int i = 0; i < n; i++) {
+        int x = i % lado, y = (i / lado) % lado, z = i / (lado * lado);
+        float *p = inst_dados + i * 7;
+        p[0] = (x + 0.5f) * 2.0f / lado - 1.0f; p[1] = (y + 0.5f) * 2.0f / lado - 1.0f; p[2] = (z + 0.5f) * 2.0f / lado - 1.0f;
+        p[3] = 0.2f + 0.8f * (float)x / lado; p[4] = 0.2f + 0.8f * (float)y / lado; p[5] = 0.2f + 0.8f * (float)z / lado; p[6] = 1.0f;
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, vbo_inst);
+    glBufferData(GL_ARRAY_BUFFER, n * 7 * 4, inst_dados, GL_STATIC_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    return lado;
+}
+static void cena_instancias(int n, float t)
+{
+    int lado = 1;
+    while (lado * lado * lado < n) lado++;
+    float p[16], r1[16], tr[16], mv[16], mvp[16];
+    m_persp(p, 1.8f, (float)L / (float)A, 0.5f, 20.0f);
+    m_rot(r1, t * 0.7f, 0, 1, 0);
+    m_trans(tr, 0, 0, -3.6f);
+    m_mul(mv, tr, r1);
+    m_mul(mvp, p, mv);
+    glViewport(0, 0, L, A);
+    glClearColor(0.05f, 0.05f, 0.08f, 1);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_CULL_FACE);
+    glUseProgram(p_inst);
+    glUniformMatrix4fv(glGetUniformLocation(p_inst, "u_mvp"), 1, GL_FALSE, mvp);
+    glUniform1f(glGetUniformLocation(p_inst, "u_esc"), 0.8f / (float)lado);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo_cubo);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 32, (const void *)0);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 32, (const void *)12);
+    glEnableVertexAttribArray(0); glEnableVertexAttribArray(1);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo_inst);
+    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 28, (const void *)0);
+    glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, 28, (const void *)12);
+    glEnableVertexAttribArray(2); glEnableVertexAttribArray(3);
+    glVertexAttribDivisorEXT(2, 1); glVertexAttribDivisorEXT(3, 1);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo_cubo);
+    glDrawElementsInstancedEXT(GL_TRIANGLES, 36, GL_UNSIGNED_SHORT, 0, n);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glVertexAttribDivisorEXT(2, 0); glVertexAttribDivisorEXT(3, 0);
+    glDisableVertexAttribArray(1); glDisableVertexAttribArray(2); glDisableVertexAttribArray(3);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_DEPTH_TEST);
+}
+/* la escena con n instancias por la CPU, por la GPU partida y por la GPU sin partir (como antes de D639b), y los ms por cuadro */
+typedef struct { int dist, maxd, gpu, lado, cob; double ms_cpu, ms_gpu, ms_sin; unsigned dibujos; } res_inst_t;
+static double ahora_ms(void);
+#define T_FIXO 1.25f
+static void medir_inst(int n, int q, res_inst_t *r)
+{
+    static unsigned char a[L * A * 4], b[L * A * 4];
+    unsigned d0 = 0, l0 = 0, c0 = 0, d1 = 0, l1 = 0, c1 = 0;
+    r->dist = r->maxd = r->gpu = r->cob = 0; r->ms_cpu = r->ms_gpu = r->ms_sin = 0; r->dibujos = 0;
+    int inst_ant = sgl2_inst_gpu;
+    r->lado = criar_inst(n);
+    if (!r->lado) return;
+    sgl2_gpu_modo(0);
+    cena_instancias(n, T_FIXO);
+    glReadPixels(0, 0, L, A, GL_RGBA, GL_UNSIGNED_BYTE, a);
+    sgl2_gpu_modo(1); sgl2_gpu_inst_modo(1);
+    sgl2_gpu_contadores(&d0, &l0, &c0);
+    cena_instancias(n, T_FIXO);
+    glReadPixels(0, 0, L, A, GL_RGBA, GL_UNSIGNED_BYTE, b);
+    sgl2_gpu_contadores(&d1, &l1, &c1);
+    r->gpu = d1 > d0; r->dibujos = d1 - d0;
+    for (int i = 0; i < L * A; i++) {
+        int m = 0;
+        for (int k = 0; k < 3; k++) { int x = a[i * 4 + k] - b[i * 4 + k]; if (x < 0) x = -x; if (x > m) m = x; }
+        if (m > 8) r->dist++;
+        if (m > r->maxd) r->maxd = m;
+        if (a[i * 4] != a[0] || a[i * 4 + 1] != a[1] || a[i * 4 + 2] != a[2]) r->cob++;   /* píxeles que no son el fondo (la escena no está vacía) */
+    }
+    sgl2_gpu_modo(0);
+    double t0 = ahora_ms();
+    for (int i = 0; i < q; i++) cena_instancias(n, T_FIXO + i * 0.03f);
+    glFinish();
+    r->ms_cpu = (ahora_ms() - t0) / q;
+    sgl2_gpu_modo(1); sgl2_gpu_inst_modo(1);
+    t0 = ahora_ms();
+    for (int i = 0; i < q; i++) cena_instancias(n, T_FIXO + i * 0.03f);
+    glFinish();
+    r->ms_gpu = (ahora_ms() - t0) / q;
+    sgl2_gpu_inst_modo(0);
+    t0 = ahora_ms();
+    for (int i = 0; i < q; i++) cena_instancias(n, T_FIXO + i * 0.03f);
+    glFinish();
+    r->ms_sin = (ahora_ms() - t0) / q;
+    sgl2_gpu_inst_modo(inst_ant);
+}
+
 typedef void (*cena_f)(float);
 #define N_CENAS 4
 static const cena_f cenas[N_CENAS] = { cena_triangulo, cena_cubo, cena_fbo, cena_plasma };
@@ -394,7 +532,6 @@ static unsigned soma_quadro(void)
     return h;
 }
 
-#define T_FIXO 1.25f
 
 /* D480: la escena n dibujada por la CPU y por la GPU (si la hay) en el mismo proceso: cuántos píxeles difieren más de 8 en
  * algún canal y la mayor diferencia. Devuelve 1 si la GPU dibujó algo. */
@@ -436,6 +573,7 @@ static int comparar(int n, int *dist, int *maxd)
 #include <time.h>
 
 static double agora_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000.0 + t.tv_nsec / 1e6; }
+static double ahora_ms(void) { return agora_ms(); }
 
 int main(int argc, char **argv)
 {
@@ -462,6 +600,11 @@ int main(int argc, char **argv)
         if (n < 1 || n > N_CENAS) return 1;
         int g = comparar(n - 1, &dist, &maxd);
         printf("es20demo: %s gpu-vs-cpu: %d pixeles distintos, maximo %d, silueta %d, media %d.%02d, gpu %d\n", nomes[n - 1], dist, maxd, g_forma, g_media100 / 100, g_media100 % 100, g);
+    } else if (argc > 2 && !strcmp(argv[1], "-i")) {
+        res_inst_t r;
+        medir_inst(atoi(argv[2]), argc > 3 ? atoi(argv[3]) : 3, &r);
+        printf("es20demo: inst %d: gpu-vs-cpu %d pixeles distintos, maximo %d, gpu %d (%u dibujos), cobertura %d; ms por cuadro: cpu %.1f, gpu-partido %.1f, gpu-sin-partir %.1f\n",
+               atoi(argv[2]), r.dist, r.maxd, r.gpu, r.dibujos, r.cob, r.ms_cpu, r.ms_gpu, r.ms_sin);
     } else if (argc > 2 && !strcmp(argv[1], "-m")) {
         int q = atoi(argv[2]);
         for (int n = 0; n < N_CENAS; n++) {
@@ -480,6 +623,7 @@ int main(int argc, char **argv)
 #include "sagui.h"
 #include "gui.h"
 
+static double ahora_ms(void) { return (double)tempo_ms(); }
 static int tem_sse2(void)
 {
     unsigned a, b, c, d;
@@ -554,6 +698,17 @@ int principal(int argc, char **argv)
         if (!egl_iniciar(0)) { imprimir("es20demo: sin EGL (%x)\n", eglGetError()); return 1; }
         int g = comparar(n - 1, &dist, &maxd);
         imprimir("es20demo: %s gpu-vs-cpu: %d pixeles distintos, maximo %d, silueta %d, media %d.%02d, gpu %d\n", nomes[n - 1], dist, maxd, g_forma, g_media100 / 100, g_media100 % 100, g);
+        gpu_resumo();
+        egl_fim();
+        return 0;
+    }
+    if (argc > 2 && argv[1][0] == '-' && argv[1][1] == 'i') {
+        res_inst_t r;
+        int n = numero(argv[2]), q = argc > 3 ? numero(argv[3]) : 3;
+        if (!egl_iniciar(0)) { imprimir("es20demo: sin EGL (%x)\n", eglGetError()); return 1; }
+        medir_inst(n, q ? q : 1, &r);
+        imprimir("es20demo: inst %d: gpu-vs-cpu %d pixeles distintos, maximo %d, gpu %d (%u dibujos), cobertura %d; ms por cuadro: cpu %u, gpu-partido %u, gpu-sin-partir %u\n",
+                 n, r.dist, r.maxd, r.gpu, r.dibujos, r.cob, (unsigned)(r.ms_cpu + 0.5), (unsigned)(r.ms_gpu + 0.5), (unsigned)(r.ms_sin + 0.5));
         gpu_resumo();
         egl_fim();
         return 0;

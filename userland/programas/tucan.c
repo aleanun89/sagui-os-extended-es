@@ -184,6 +184,7 @@ static area_t notas;
 static bool notas_vis = true, mini_vis = true, notas_sucia;
 static bool foco_mini;
 static int edit_obj = -1, edit_pos;          /* edición de texto en el lienzo */
+static int edit_anc = -1;                    /* ancla de la selección de texto (D654); -1 = sin selección */
 static int mini_top;                         /* desplazamiento de la lista de miniaturas, en píxeles */
 static bool laser_opc;
 static bool cinta_log;
@@ -218,7 +219,8 @@ static pr_obj_t clip[PR_OBJ_MAX];
 static int clip_n;
 
 /* arrastres */
-enum { DR_NADA = 0, DR_MOVER, DR_REDIM, DR_MARCO, DR_MINI };
+enum { DR_NADA = 0, DR_MOVER, DR_REDIM, DR_MARCO, DR_MINI, DR_TEXTO, DR_COL };   /* DR_TEXTO: selecciona texto dentro del objeto en edición; DR_COL: ancho de columna de una tabla */
+static int drag_w0, drag_w1;                 /* pesos de las dos columnas que separa el borde que se arrastra */
 static int drag, drag_h, drag_dx, drag_dy, drag_x0, drag_y0, drag_mx, drag_my, drag_ini;
 static int16_t drag_orig[PR_OBJ_MAX][4];
 static int mini_destino = -1;
@@ -231,6 +233,7 @@ static uint32_t pres_t0;
 static bool pres_entrando;
 
 static void redibujar_todo(void);
+static void edit_dibujar_texto(const pr_obj_t *o);
 static void accion(int id);
 
 static void log_diap(void) { registrar("tucan: diapositiva %d de %d\n", cur + 1, dk->n); }
@@ -464,6 +467,92 @@ static bool caja_sel(int *x, int *y, int *w, int *h)
     return alguno;
 }
 
+/* Relleno con transparencia (a: 0..255) sobre lo que ya hay dibujado. */
+static void rect_alfa(int x, int y, int w, int h, uint32_t col, int a)
+{
+    for (int yy = y < 0 ? 0 : y; yy < y + h && yy < j->alt; yy++)
+        for (int xx = x < 0 ? 0 : x; xx < x + w && xx < j->larg; xx++) {
+            uint32_t *q = &j->px[yy * j->larg + xx], d = *q;
+            uint32_t r = (((d >> 16 & 255) * (255 - a)) + ((col >> 16 & 255) * a)) / 255;
+            uint32_t g = (((d >> 8 & 255) * (255 - a)) + ((col >> 8 & 255) * a)) / 255;
+            uint32_t b = (((d & 255) * (255 - a)) + ((col & 255) * a)) / 255;
+            *q = (d & 0xFF000000u) | r << 16 | g << 8 | b;
+        }
+}
+
+/* Rectángulo en píxeles de un trozo de línea: centésimas de punto respecto al origen (ox, oy) en píxeles. */
+static void edit_rect_cpt(int ox, int oy, int x0, int x1, int y, int altura_pt, uint32_t col)
+{
+    int xa = ox + x0 / 100 * sw / dk->ancho + (x0 % 100) * sw / dk->ancho / 100;
+    int xb = ox + x1 / 100 * sw / dk->ancho + (x1 % 100) * sw / dk->ancho / 100;
+    int ya = oy + y / 100 * sh / dk->alto;
+    int ha = altura_pt * sh / dk->alto;
+    if (ha < 6) ha = 6;
+    if (xb <= xa) xb = xa + 1;
+    rect_alfa(xa, ya, xb - xa, ha, col, 90);
+}
+
+/* Celda de la tabla que contiene la posición pos del texto (fila y columna). */
+static void tab_celda_de(const pr_obj_t *o, int pos, int *f, int *c)
+{
+    int k = 0;
+    for (int i = 0; i < pos && o->texto[i]; i++) if (o->texto[i] == '\x1f') k++;
+    *f = o->cols ? k / o->cols : 0; *c = o->cols ? k % o->cols : 0;
+}
+
+/* Rango [s0, s1) de la selección de texto; false = ninguna. */
+static bool edit_sel(const pr_obj_t *o, int *s0, int *s1)
+{
+    int len = (int)tam_texto(o->texto);
+    if (edit_anc < 0) return false;
+    int a = edit_anc > len ? len : edit_anc, p = edit_pos > len ? len : edit_pos;
+    if (a == p) return false;
+    *s0 = a < p ? a : p; *s1 = a < p ? p : a;
+    return true;
+}
+
+/* Selección (fondo), celda activa de una tabla y cursor del objeto en edición. */
+static void edit_dibujar_texto(const pr_obj_t *o)
+{
+    int x, y, w, h;
+    obj_rect_px(o, 0, 0, &x, &y, &w, &h);
+    pr_obj_t tmp; char buf[200]; pr_comp_t c;
+    const pr_obj_t *ob = o;
+    int base = 0, ox = x, oy = y;
+    if (o->tipo == PR_TABLA && o->filas > 0 && o->cols > 0) {
+        int f, cc;
+        tab_celda_de(o, edit_pos, &f, &cc);
+        if (!pr_tabla_celda(dk, o, f, cc, &tmp, buf, &c, &base)) return;
+        ob = &tmp; ox = px_x(tmp.x); oy = px_y(tmp.y);
+        int cx0 = px_x(o->x + pr_tabla_x(o, cc)), cx1 = px_x(o->x + pr_tabla_x(o, cc + 1));
+        int cy0 = px_y(o->y + f * (o->h / o->filas)), cy1 = px_y(o->y + (f + 1) * (o->h / o->filas));
+        rect_alfa(cx0, cy0, cx1 - cx0, cy1 - cy0, 0xF29F05, 40);   /* la celda activa: tinte y marco */
+        marco(cx0, cy0, cx1 - cx0, cy1 - cy0, 0xF29F05);
+        marco(cx0 + 1, cy0 + 1, cx1 - cx0 - 2, cy1 - cy0 - 2, 0xF29F05);
+    } else if (!pr_componer(dk, o, o->texto ? o->texto : "", &c)) return;
+    int s0, s1;
+    if (edit_sel(o, &s0, &s1)) {
+        s0 -= base; s1 -= base;
+        for (int i = 0; i < c.n; i++) {
+            const pr_lin_t *l = &c.l[i];
+            int a = s0 > l->ini ? s0 : l->ini, b = s1 < l->ini + l->n ? s1 : l->ini + l->n;
+            if (b <= a && !(s0 <= l->ini + l->n && s1 > l->ini + l->n)) continue;
+            int xa, xb, ya, yb;
+            if (a <= l->ini) xa = PR_INSET_X * 100 + l->x; else pr_cursor_xy(dk, ob, &c, a, &xa, &ya);
+            if (b >= l->ini + l->n) xb = PR_INSET_X * 100 + l->x + l->ancho; else pr_cursor_xy(dk, ob, &c, b, &xb, &yb);
+            if (s1 > l->ini + l->n && s0 <= l->ini + l->n && b >= l->ini + l->n) xb += 300;   /* el salto de línea seleccionado vale un poco */
+            edit_rect_cpt(ox, oy, xa, xb, PR_INSET_Y * 100 + l->y, ob->tam * 120 / 100, 0x2A6FD8);
+        }
+    }
+    int cx, cy;
+    pr_cursor_xy(dk, ob, &c, edit_pos - base, &cx, &cy);
+    int hpx = ob->tam * 120 / 100 * sh / dk->alto;
+    int cxp = ox + cx / 100 * sw / dk->ancho + (cx % 100) * sw / dk->ancho / 100, cyp = oy + cy / 100 * sh / dk->alto;
+    if (hpx < 6) hpx = 6;
+    g_retangulo(j, cxp, cyp, 2, hpx, 0x2A6FD8);
+    pr_comp_liberar(&c);
+}
+
 static void dibujar_lienzo(void)
 {
     g_retangulo(j, r_cv_x, r_cv_y, r_cv_w, r_cv_h, 0x7F8794);
@@ -478,23 +567,14 @@ static void dibujar_lienzo(void)
     }
     marco(sx - 1, sy - 1, sw + 2, sh + 2, 0x303030);
     pr_diap_t *s = diap();
-    /* el objeto en edición: marco punteado y cursor */
+    /* el objeto en edición: marco punteado, selección y cursor */
     if (edit_obj >= 0 && edit_obj < s->n) {
         pr_obj_t *o = &s->obj[edit_obj];
         int x, y, w, h;
         obj_rect_px(o, 0, 0, &x, &y, &w, &h);
         for (int k = 0; k < w; k += 6) { g_retangulo(j, x + k, y, 3, 1, 0x2A6FD8); g_retangulo(j, x + k, y + h - 1, 3, 1, 0x2A6FD8); }
         for (int k = 0; k < h; k += 6) { g_retangulo(j, x, y + k, 1, 3, 0x2A6FD8); g_retangulo(j, x + w - 1, y + k, 1, 3, 0x2A6FD8); }
-        pr_comp_t c;
-        if (pr_componer(dk, o, o->texto ? o->texto : "", &c)) {
-            int cx, cy;
-            pr_cursor_xy(dk, o, &c, edit_pos, &cx, &cy);
-            int hpx = o->tam * 120 / 100 * sh / dk->alto;
-            int cxp = x + cx / 100 * sw / dk->ancho + (cx % 100) * sw / dk->ancho / 100, cyp = y + cy / 100 * sh / dk->alto;
-            if (hpx < 6) hpx = 6;
-            g_retangulo(j, cxp, cyp, 2, hpx, 0x2A6FD8);
-            pr_comp_liberar(&c);
-        }
+        edit_dibujar_texto(o);
         return;
     }
     /* selección: marco y manijas */
@@ -741,14 +821,11 @@ static void wordart_nuevo(void)
     registrar("tucan: wordart nuevo estilo %d\n", o->wa_estilo);
 }
 
+static bool tabla_rejilla(int *filas, int *cols);
 static void tabla_nueva(void)
 {
-    char t[16] = "3x3";
-    if (!pedir_texto(_("Tabla"), _("Filas x columnas (por ejemplo 3x4):"), t, sizeof t)) return;
-    int f = 0, c = 0, k = 0;
-    while (t[k] >= '0' && t[k] <= '9') f = f * 10 + (t[k++] - '0');
-    while (t[k] && (t[k] < '0' || t[k] > '9')) k++;
-    while (t[k] >= '0' && t[k] <= '9') c = c * 10 + (t[k++] - '0');
+    int f = 0, c = 0;
+    if (!tabla_rejilla(&f, &c)) return;
     if (f < 1 || c < 1 || f > 20 || c > 10) { mensagem("Tucán", _("La tabla puede tener de 1 a 20 filas y de 1 a 10 columnas.")); return; }
     cambio();
     pr_obj_t *o = objeto_nuevo(PR_TABLA, dk->ancho * 70 / 100, f * 38);
@@ -756,7 +833,8 @@ static void tabla_nueva(void)
     o->filas = (uint8_t)f; o->cols = (uint8_t)c; o->tam = 18;
     char *tx = aloca((size_t)f * (size_t)c + 1);
     if (tx) { for (int i = 0; i < f * c - 1; i++) tx[i] = '\x1f'; tx[f * c - 1] = 0; pr_obj_poner_texto(o, tx); libera(tx); }
-    edit_obj = diap()->n - 1; edit_pos = 0;
+    edit_obj = diap()->n - 1; edit_pos = 0; edit_anc = -1;
+    sel_limpiar(); sel[edit_obj] = true;
     registrar("tucan: tabla nueva %dx%d\n", f, c);
 }
 
@@ -948,6 +1026,7 @@ static void editar_obj(int i, int pos)
     edit_obj = i;
     int len = (int)tam_texto(s->obj[i].texto);
     edit_pos = pos < 0 || pos > len ? len : pos;
+    edit_anc = -1;
     sel_limpiar(); sel[i] = true;
     notas.foco = false; foco_mini = false;
 }
@@ -987,8 +1066,8 @@ static void edit_mover_linea(pr_obj_t *o, int dir)
     pr_comp_liberar(&c);
 }
 
-/* true = la tecla se usó */
-static bool edit_tecla(const evento_t *e)
+/* true = la tecla se usó (sin la selección: eso lo añade edit_tecla) */
+static bool edit_tecla_base(const evento_t *e)
 {
     pr_diap_t *s = diap();
     if (edit_obj < 0 || edit_obj >= s->n) { edit_obj = -1; return false; }
@@ -1050,6 +1129,250 @@ static bool edit_tecla(const evento_t *e)
         }
     }
     return false;
+}
+
+/* Límites del texto sobre el que actúa la selección: la celda (en una tabla) o todo el texto. */
+static void edit_limites(const pr_obj_t *o, int pos, int *a, int *b)
+{
+    int len = (int)tam_texto(o->texto);
+    *a = 0; *b = len;
+    if (o->tipo != PR_TABLA) return;
+    int i = pos > len ? len : pos, k = i;
+    while (i > 0 && o->texto[i - 1] != '\x1f') i--;
+    while (k < len && o->texto[k] != '\x1f') k++;
+    *a = i; *b = k;
+}
+
+/* Borra la selección y deja el cursor donde empezaba. */
+static void edit_apagar_sel(pr_obj_t *o)
+{
+    int s0, s1;
+    if (!edit_sel(o, &s0, &s1)) { edit_anc = -1; return; }
+    txt_borrar(o, s0, s1 - s0);
+    edit_pos = s0;
+    edit_anc = -1;
+    pr_tocar(diap()); modificado = true;
+}
+
+/* Selección con Mayús, Ctrl+A/C/X y escribir o borrar sobre ella (D654); lo demás, edit_tecla_base. */
+static bool edit_tecla(const evento_t *e)
+{
+    pr_diap_t *s = diap();
+    if (edit_obj < 0 || edit_obj >= s->n) { edit_obj = -1; return false; }
+    pr_obj_t *o = &s->obj[edit_obj];
+    unsigned t = e->tecla;
+    bool tabla = o->tipo == PR_TABLA, ctrl = (e->modificadores & 2) != 0, shift = (e->modificadores & 1) != 0;
+    int s0 = 0, s1 = 0;
+    bool tem = edit_sel(o, &s0, &s1);
+    if (t == TECLA_ESC) return edit_tecla_base(e);
+    if (ctrl) {
+        if (t == 1) { int a, b; edit_limites(o, edit_pos, &a, &b); edit_anc = a; edit_pos = b; return true; }   /* Ctrl+A: todo (la celda) */
+        if (t == 3 || t == 24) {   /* Ctrl+C / Ctrl+X */
+            if (tem) {
+                copiar_texto(o->texto + s0, (unsigned)(s1 - s0));
+                registrar("tucan: texto copiado %d bytes\n", s1 - s0);
+                if (t == 24) edit_apagar_sel(o);
+            }
+            return true;
+        }
+        if (t == 22 && tem) edit_apagar_sel(o);   /* pegar sustituye la selección */
+        return edit_tecla_base(e);
+    }
+    bool mover = t == TECLA_ESQUERDA || t == TECLA_DIREITA || t == TECLA_HOME || t == TECLA_END || t == TECLA_CIMA || t == TECLA_BAIXO;
+    if (mover) {
+        if (shift) { if (edit_anc < 0) edit_anc = edit_pos; }
+        else if (tem && (t == TECLA_ESQUERDA || t == TECLA_DIREITA)) { edit_pos = t == TECLA_ESQUERDA ? s0 : s1; edit_anc = -1; return true; }
+        else edit_anc = -1;
+        bool r = edit_tecla_base(e);
+        if (shift && edit_anc >= 0) {   /* la selección de una tabla no sale de su celda */
+            int a, b;
+            edit_limites(o, edit_anc, &a, &b);
+            if (edit_pos < a) edit_pos = a;
+            if (edit_pos > b) edit_pos = b;
+        }
+        return r;
+    }
+    if (tem && (t == '\b' || t == TECLA_DELETE)) { edit_apagar_sel(o); return true; }
+    if (tem && !(tabla && (t == '\n' || t == '\r')) && ((t >= 32 && t < 256 && t != 127) || t == '\n' || t == '\r')) edit_apagar_sel(o);
+    if (t == '\t') edit_anc = -1;
+    (void)shift;
+    return edit_tecla_base(e);
+}
+
+/* ------------------------------------------------------------ tablas (D655) */
+
+/* Texto de la celda (idx) dentro del texto de la tabla; devuelve el inicio y su longitud. */
+static const char *tab_celda_txt(const char *t, int idx, int *n)
+{
+    const char *p = t;
+    for (int i = 0; i < idx; i++) { while (*p && *p != '\x1f') p++; if (*p) p++; else { *n = 0; return p; } }
+    int k = 0;
+    while (p[k] && p[k] != '\x1f') k++;
+    *n = k;
+    return p;
+}
+
+/* Posición del texto donde empieza la celda (f, c). */
+static int tab_celda_ini(const pr_obj_t *o, int f, int c)
+{
+    int k = 0, idx = f * o->cols + c;
+    for (int q = 0; q < idx && o->texto[k]; k++) if (o->texto[k] == '\x1f') q++;
+    return k;
+}
+
+/* Operaciones: 0 fila nueva en idx, 1 quitar la fila idx, 2 columna nueva en idx, 3 quitar la columna idx.
+ * (tf, tc) = la celda donde queda el cursor. false = no se pudo (límites). */
+static bool tabla_op(pr_obj_t *o, int op, int idx, int tf, int tc)
+{
+    int F = o->filas, C = o->cols;
+    int nf = F + (op == 0) - (op == 1), nc = C + (op == 2) - (op == 3);
+    if (nf < 1 || nc < 1 || nf > 20 || nc > 10 || idx < 0 || ((op == 0 || op == 1) ? idx > F : idx > C)) return false;
+    const char *t = o->texto ? o->texto : "";
+    char *nt = aloca((size_t)tam_texto(t) + (size_t)nf * (size_t)nc + 2);
+    if (!nt) return false;
+    int w = 0;
+    for (int f = 0; f < nf; f++)
+        for (int c = 0; c < nc; c++) {
+            int of = f, oc = c;
+            bool vacia = false;
+            if (op == 0) { if (f == idx) vacia = true; else if (f > idx) of = f - 1; }
+            else if (op == 1) { if (f >= idx) of = f + 1; }
+            else if (op == 2) { if (c == idx) vacia = true; else if (c > idx) oc = c - 1; }
+            else { if (c >= idx) oc = c + 1; }
+            if (f || c) nt[w++] = '\x1f';
+            if (!vacia) { int n; const char *p = tab_celda_txt(t, of * C + oc, &n); memcpy(nt + w, p, (size_t)n); w += n; }
+        }
+    nt[w] = 0;
+    if (w > PR_TEXTO_MAX) { libera(nt); return false; }
+    int ch = o->h / (F ? F : 1);
+    if (op <= 1) {   /* el alto de cada fila se conserva (si no cabe en la diapositiva, se reparte) */
+        int nh = ch * nf;
+        if (o->y + nh > dk->alto) nh = dk->alto - o->y > 20 * nf ? dk->alto - o->y : 20 * nf;
+        o->h = (int16_t)nh;
+    }
+    if (o->tab_cw[0] && op >= 2) {   /* los anchos de las columnas se conservan; la nueva toma el promedio */
+        int sum = 0;
+        for (int c = 0; c < C && c < PR_TAB_COLS; c++) sum += o->tab_cw[c] ? o->tab_cw[c] : 100;
+        uint8_t nw[PR_TAB_COLS] = { 0 };
+        for (int c = 0; c < nc && c < PR_TAB_COLS; c++) {
+            int oc = op == 2 ? (c == idx ? -1 : c > idx ? c - 1 : c) : (c >= idx ? c + 1 : c);
+            nw[c] = oc < 0 ? (uint8_t)(sum / C) : (o->tab_cw[oc] ? o->tab_cw[oc] : 100);
+        }
+        memcpy(o->tab_cw, nw, sizeof nw);
+    }
+    o->filas = (uint8_t)nf; o->cols = (uint8_t)nc;
+    pr_obj_poner_texto(o, nt);
+    libera(nt);
+    if (tf >= nf) tf = nf - 1;
+    if (tc >= nc) tc = nc - 1;
+    if (tf < 0) tf = 0;
+    if (tc < 0) tc = 0;
+    edit_pos = tab_celda_ini(o, tf, tc);
+    edit_anc = -1;
+    return true;
+}
+
+/* La tabla sobre la que actúan las órdenes: la que se edita o la única elegida. */
+static pr_obj_t *tabla_activa(void)
+{
+    pr_diap_t *s = diap();
+    if (edit_obj >= 0 && edit_obj < s->n && s->obj[edit_obj].tipo == PR_TABLA) return &s->obj[edit_obj];
+    int i = primer_sel();
+    if (i >= 0 && n_sel() == 1 && s->obj[i].tipo == PR_TABLA) return &s->obj[i];
+    return NULL;
+}
+
+/* Órdenes de tabla (A_TAB0 + k): 0..5 filas y columnas; 6..9 interruptores de estilo; 10..13 esquema de color. */
+static void tabla_orden(int k)
+{
+    pr_obj_t *o = tabla_activa();
+    pr_diap_t *s = diap();
+    if (!o) { mensagem("Tucán", _("Elige o edita una tabla primero.")); return; }
+    int i = (int)(o - s->obj);
+    int f = 0, c = 0;
+    if (edit_obj == i) tab_celda_de(o, edit_pos, &f, &c);
+    if (k <= 5) {
+        cambio();
+        bool ok = false;
+        switch (k) {
+        case 0: ok = tabla_op(o, 0, f, f, c); break;
+        case 1: ok = tabla_op(o, 0, f + 1, f + 1, c); break;
+        case 2: ok = tabla_op(o, 2, c, f, c); break;
+        case 3: ok = tabla_op(o, 2, c + 1, f, c + 1); break;
+        case 4: ok = tabla_op(o, 1, f, f, c); break;
+        case 5: ok = tabla_op(o, 3, c, f, c); break;
+        }
+        if (!ok) { mensagem("Tucán", _("La tabla puede tener de 1 a 20 filas y de 1 a 10 columnas.")); return; }
+        edit_obj = i;
+        sel_limpiar(); sel[i] = true;
+        pr_tocar(s);
+        registrar("tucan: tabla %dx%d (orden %d en %d,%d)\n", o->filas, o->cols, k, f, c);
+        return;
+    }
+    cambio();
+    if (k >= 6 && k <= 9) o->tab_est ^= (uint8_t)(k == 6 ? PR_TAB_ENCAB : k == 7 ? PR_TAB_BANDAS : k == 8 ? PR_TAB_BORDES : PR_TAB_PRIMCOL);
+    else o->tab_est = (uint8_t)((o->tab_est & 0x0F) | ((k - 10) << 4));
+    pr_tocar(s);
+    registrar("tucan: tabla estilo %d\n", o->tab_est);
+}
+
+/* Selector de filas y columnas con rejilla, como en las suites ofimáticas. true = eligió. */
+#define REJ_F 8
+#define REJ_C 10
+#define REJ_CEL 26
+static bool tabla_rejilla(int *filas, int *cols)
+{
+    int lw = REJ_C * REJ_CEL + 32, lh = REJ_F * REJ_CEL + 100;
+    jan_t *jr = jan_abrir(_("Insertar tabla"), lw, lh);
+    if (!jr) return false;
+    jan_estilo(jr, JAN_DIALOGO, 0, 0);
+    int hf = 2, hc = 2;   /* la esquina inferior derecha de lo resaltado (índices desde 0) */
+    int gx = 16, gy = 36;
+    bool eligio = false, fin = false;
+    registrar("tucan: rejilla %d %d %d %d\n", gx, gy, REJ_CEL, REJ_C);
+    for (;;) {
+        g_retangulo(jr, 0, 0, lw, lh, W98_FACE);
+        char t[40];
+        formatar_texto(t, sizeof t, _("%d filas x %d columnas"), hf + 1, hc + 1);
+        g_texto(jr, 16, 12, t, 0x000000);
+        for (int f = 0; f < REJ_F; f++)
+            for (int c = 0; c < REJ_C; c++) {
+                bool en = f <= hf && c <= hc;
+                int x = gx + c * REJ_CEL, y = gy + f * REJ_CEL;
+                g_retangulo(jr, x, y, REJ_CEL - 2, REJ_CEL - 2, en ? 0xBFD9F8 : 0xFFFFFF);
+                g_moldura(jr, x, y, REJ_CEL - 2, REJ_CEL - 2, en ? 0x2A6FD8 : 0x9AA0A6);
+            }
+        g_texto(jr, 16, gy + REJ_F * REJ_CEL + 10, _("Clic para insertar; Esc para cancelar."), 0x404040);
+        botao_t bc = { lw - 16 - 90, lh - 38, 90, 26, _("Cancelar"), false };
+        botao_desenhar(jr, &bc);
+        jan_mostrar(jr);
+        evento_t e;
+        while (!fin) {
+            if (proximo_evento(jr->id, &e, true) != 1) continue;
+            if (e.tipo == EV_FECHAR || (e.tipo == EV_TECLA && e.tecla == TECLA_ESC)) { fin = true; break; }
+            if (e.tipo == EV_TECLA) {
+                if (e.tecla == TECLA_DIREITA && hc < REJ_C - 1) hc++;
+                else if (e.tecla == TECLA_ESQUERDA && hc > 0) hc--;
+                else if (e.tecla == TECLA_BAIXO && hf < REJ_F - 1) hf++;
+                else if (e.tecla == TECLA_CIMA && hf > 0) hf--;
+                else if (e.tecla == '\n') { eligio = fin = true; break; }
+                else continue;
+                break;
+            }
+            if (e.tipo == EV_MOVER || e.tipo == EV_CLIQUE) {
+                int c = (e.x - gx) / REJ_CEL, f = (e.y - gy) / REJ_CEL;
+                bool dentro = e.x >= gx && e.y >= gy && c < REJ_C && f < REJ_F;
+                if (e.tipo == EV_CLIQUE && (e.botoes & 1)) {
+                    if (dentro) { hf = f; hc = c; eligio = fin = true; break; }
+                    if (e.x >= bc.x && e.x < bc.x + bc.l && e.y >= bc.y && e.y < bc.y + bc.a) { fin = true; break; }
+                } else if (dentro && (f != hf || c != hc)) { hf = f; hc = c; break; }
+            }
+        }
+        if (fin) break;
+    }
+    jan_fechar(jr);
+    if (eligio) { *filas = hf + 1; *cols = hc + 1; }
+    return eligio;
 }
 
 /* ------------------------------------------------------------ guardar, abrir y exportar */
@@ -1167,6 +1490,7 @@ static void accion(int id)
     if (id >= A_FORMA0 && id < A_FORMA0 + PF_N) { forma_nueva(id - A_FORMA0); return; }
     if (id >= A_ALINEAR0 && id < A_ALINEAR0 + 6) { alinear(id - A_ALINEAR0); return; }
     if (id >= A_GRAF0 && id < A_GRAF0 + PR_GRAF_N) { grafico_nuevo(id - A_GRAF0); return; }
+    if (id >= A_TAB0 && id < A_TAB0 + 14) { tabla_orden(id - A_TAB0); return; }
     switch (id) {
     case A_NUEVO:
         if (!pode_descartar()) return;
@@ -1330,9 +1654,77 @@ static void menu_diap(int x, int y)
 {
     menu_contextual(j->id, x, y, MENU_("Diapositiva nueva\nDuplicar diapositiva\nEliminar diapositiva\nOcultar o mostrar\n-\nSubir\nBajar"), 7001);
 }
+static void menu_tabla_ctx(int x, int y)
+{
+    menu_contextual(j->id, x, y, MENU_("Insertar fila arriba\nInsertar fila abajo\nInsertar columna a la izquierda\nInsertar columna a la derecha\nEliminar fila\nEliminar columna\n-\nFila de encabezado\nFilas con bandas\nBordes\nPrimera columna en negrita"), 7003);
+}
 static void menu_objeto(int x, int y)
 {
     menu_contextual(j->id, x, y, MENU_("Cortar\nCopiar\nPegar\n-\nTraer al frente\nEnviar al fondo\n-\nEliminar"), 7002);
+}
+
+/* Posición del texto bajo el punto (mx, my) del objeto en edición; tolera puntos fuera del objeto. En una tabla,
+ * la de la celda bajo el punto. */
+static int pos_en_obj(const pr_obj_t *o, int mx, int my)
+{
+    int x, y, w, h;
+    obj_rect_px(o, 0, 0, &x, &y, &w, &h);
+    pr_comp_t c;
+    if (o->tipo == PR_TABLA && o->filas > 0 && o->cols > 0) {
+        int ptx = (mx - x) * dk->ancho / sw, pty = (my - y) * dk->alto / sh;
+        if (ptx < 0) ptx = 0;
+        if (ptx >= o->w) ptx = o->w - 1;
+        int ch = o->h / o->filas;
+        if (ch < 1) ch = 1;
+        if (pty < 0) pty = 0;
+        int cc = pr_tabla_col_en(o, ptx), f = pty / ch;
+        if (f >= o->filas) f = o->filas - 1;
+        pr_obj_t tmp; char buf[200]; int ini;
+        if (!pr_tabla_celda(dk, o, f, cc, &tmp, buf, &c, &ini)) return edit_pos;
+        int p = ini + pr_pos_en(dk, &tmp, &c, (ptx - pr_tabla_x(o, cc)) * 100, (pty - f * ch) * 100);
+        pr_comp_liberar(&c);
+        return p;
+    }
+    if (!pr_componer(dk, o, o->texto ? o->texto : "", &c)) return edit_pos;
+    int p = pr_pos_en(dk, o, &c, (mx - x) * dk->ancho * 100 / sw, (my - y) * dk->alto * 100 / sh);
+    pr_comp_liberar(&c);
+    return p;
+}
+
+/* Palabra que rodea a pos (letras, cifras y «_»); sobre un separador, ese carácter. */
+static void edit_palabra(const pr_obj_t *o, int pos, int *a, int *b)
+{
+    int lo, hi;
+    edit_limites(o, pos, &lo, &hi);
+    #define ES_PAL(ch) ((ch) >= '0' && (ch) <= '9') || ((ch) >= 'a' && (ch) <= 'z') || ((ch) >= 'A' && (ch) <= 'Z') || (ch) == '_' || (unsigned char)(ch) >= 0xC0
+    int i = pos, f = pos;
+    while (i > lo && (ES_PAL(o->texto[i - 1]))) i--;
+    while (f < hi && (ES_PAL(o->texto[f]))) f++;
+    #undef ES_PAL
+    if (i == f) { i = pos > lo ? pos - 1 : pos; f = pos < hi ? pos + 1 : pos; if (o->texto[i] == '\n') i = f = pos; }
+    *a = i; *b = f;
+}
+
+/* El borde entre dos columnas bajo el ratón (índice de la columna de la derecha); 0 = ninguno. */
+static int tab_borde_col(const pr_obj_t *o, int mx, int my)
+{
+    int x, y, w, h;
+    obj_rect_px(o, 0, 0, &x, &y, &w, &h);
+    if (o->tipo != PR_TABLA || o->cols < 2 || my < y || my >= y + h) return 0;
+    for (int b = 1; b < o->cols; b++) {
+        int bx = x + pr_tabla_x(o, b) * w / (o->w > 0 ? o->w : 1);
+        if (mx >= bx - 3 && mx <= bx + 3) return b;
+    }
+    return 0;
+}
+
+static void drag_col_iniciar(int i, int b, int mx)
+{
+    pr_obj_t *o = &diap()->obj[i];
+    cambio();
+    if (!o->tab_cw[0]) for (int c = 0; c < o->cols && c < PR_TAB_COLS; c++) o->tab_cw[c] = 100;
+    drag = DR_COL; drag_h = b; drag_ini = i; drag_x0 = mx; drag_dx = drag_dy = 0;
+    drag_w0 = o->tab_cw[b - 1]; drag_w1 = o->tab_cw[b];
 }
 
 static void aplicar_arrastre(void)
@@ -1363,6 +1755,12 @@ static void aplicar_arrastre(void)
             pr_tocar(s);
             registrar("tucan: objeto redimensionado %dx%d\n", w, h);
         }
+    } else if (drag == DR_TEXTO) {
+        int s0, s1;
+        if (edit_obj >= 0 && edit_obj < s->n && edit_sel(&s->obj[edit_obj], &s0, &s1)) registrar("tucan: seleccion de texto %d a %d\n", s0, s1);
+        else edit_anc = -1;
+    } else if (drag == DR_COL) {
+        registrar("tucan: columna %d ancho %d,%d\n", drag_h, drag_ini >= 0 && drag_ini < s->n ? s->obj[drag_ini].tab_cw[drag_h - 1] : 0, drag_ini >= 0 && drag_ini < s->n ? s->obj[drag_ini].tab_cw[drag_h] : 0);
     } else if (drag == DR_MARCO) {
         int x0 = drag_x0 < drag_mx ? drag_x0 : drag_mx, x1 = drag_x0 < drag_mx ? drag_mx : drag_x0;
         int y0 = drag_y0 < drag_my ? drag_y0 : drag_my, y1 = drag_y0 < drag_my ? drag_my : drag_y0;
@@ -1395,20 +1793,32 @@ static void raton_clic(const evento_t *e)
     if (mx < r_cv_x || mx >= r_cv_x + r_cv_w || my < r_cv_y || my >= r_cv_y + r_cv_h) return;
     notas.foco = false; foco_mini = false;
     pr_diap_t *s = diap();
-    if (edit_obj >= 0) {   /* clic dentro del objeto en edición: mueve el cursor; fuera: termina */
+    if (edit_obj >= 0) {   /* clic dentro del objeto en edición: mueve el cursor o empieza a seleccionar; fuera: termina */
         pr_obj_t *o = &s->obj[edit_obj];
         int x, y, w, h;
         obj_rect_px(o, 0, 0, &x, &y, &w, &h);
         if (mx >= x && mx < x + w && my >= y && my < y + h) {
-            pr_comp_t c;
-            if (pr_componer(dk, o, o->texto, &c)) {
-                int rx = (mx - x) * dk->ancho * 100 / sw, ry = (my - y) * dk->alto * 100 / sh;
-                edit_pos = pr_pos_en(dk, o, &c, rx, ry);
-                pr_comp_liberar(&c);
+            int cb = (e->botoes & 1) && !shift ? tab_borde_col(o, mx, my) : 0;
+            if (cb > 0) { drag_col_iniciar(edit_obj, cb, mx); return; }
+            int pos = pos_en_obj(o, mx, my), a, b;
+            if (e->botoes & 2) {   /* botón derecho: el menú de la tabla, con el cursor en esa celda */
+                edit_pos = pos; edit_anc = -1;
+                if (o->tipo == PR_TABLA) menu_tabla_ctx(mx, my);
+                return;
             }
+            if (e->cliques >= 2) { edit_palabra(o, pos, &a, &b); edit_anc = a; edit_pos = b; registrar("tucan: palabra elegida %d a %d\n", a, b); return; }
+            if (shift) {   /* Mayús + clic: extiende desde el cursor (dentro de la celda en una tabla) */
+                if (edit_anc < 0) edit_anc = edit_pos;
+                edit_limites(o, edit_anc, &a, &b);
+                edit_pos = pos < a ? a : pos > b ? b : pos;
+                return;
+            }
+            edit_pos = pos; edit_anc = pos;
+            drag = DR_TEXTO; drag_ini = edit_obj;
+            if (o->tipo == PR_TABLA) { int f, c; tab_celda_de(o, pos, &f, &c); registrar("tucan: celda %d,%d\n", f, c); }
             return;
         }
-        edit_obj = -1;
+        edit_obj = -1; edit_anc = -1;
     }
     int mh = manija_en(mx, my);
     if (mh >= 0 && (e->botoes & 1)) {
@@ -1417,6 +1827,28 @@ static void raton_clic(const evento_t *e)
         return;
     }
     int i = objeto_en(mx, my);
+    if (i >= 0 && s->obj[i].tipo == PR_TABLA && (e->botoes & 2)) {
+        sel_limpiar(); sel[i] = true;
+        editar_obj(i, pos_en_obj(&s->obj[i], mx, my));
+        menu_tabla_ctx(mx, my);
+        return;
+    }
+    if (i >= 0 && s->obj[i].tipo == PR_TABLA && (e->botoes & 1) && !shift && e->cliques < 2) {   /* D655: un clic edita la celda; el borde entre columnas las ensancha; el marco exterior mueve la tabla */
+        pr_obj_t *o = &s->obj[i];
+        int x, y, w, h;
+        obj_rect_px(o, 0, 0, &x, &y, &w, &h);
+        int cb = tab_borde_col(o, mx, my);
+        if (cb > 0) { sel_limpiar(); sel[i] = true; drag_col_iniciar(i, cb, mx); return; }
+        if (mx >= x + 5 && mx < x + w - 5 && my >= y + 5 && my < y + h - 5) {
+            editar_obj(i, pos_en_obj(o, mx, my));
+            edit_anc = edit_pos;
+            drag = DR_TEXTO; drag_ini = i;
+            int f, c;
+            tab_celda_de(o, edit_pos, &f, &c);
+            registrar("tucan: celda %d,%d\n", f, c);
+            return;
+        }
+    }
     if (e->botoes & 2) {
         if (i >= 0 && !sel[i]) { sel_limpiar(); sel[i] = true; sel_expandir_grupos(); }
         menu_objeto(mx, my);
@@ -1482,6 +1914,27 @@ static void raton_mover(const evento_t *e)
                 return;
             }
         }
+        redibujar_lienzo();
+    } else if (drag == DR_TEXTO) {
+        pr_diap_t *s = diap();
+        if (edit_obj < 0 || edit_obj >= s->n) return;
+        pr_obj_t *o = &s->obj[edit_obj];
+        int p = pos_en_obj(o, e->x, e->y), a, b;
+        edit_limites(o, edit_anc < 0 ? edit_pos : edit_anc, &a, &b);
+        if (p < a) p = a;
+        if (p > b) p = b;
+        if (p != edit_pos) { if (edit_anc < 0) edit_anc = edit_pos; edit_pos = p; redibujar_lienzo(); }
+    } else if (drag == DR_COL) {
+        pr_diap_t *s = diap();
+        if (drag_ini < 0 || drag_ini >= s->n) return;
+        pr_obj_t *o = &s->obj[drag_ini];
+        int tot = 0;
+        for (int c = 0; c < o->cols && c < PR_TAB_COLS; c++) tot += o->tab_cw[c] ? o->tab_cw[c] : 100;
+        int dw = (e->x - drag_x0) * dk->ancho / sw * tot / (o->w > 0 ? o->w : 1);
+        if (drag_w0 + dw < 12) dw = 12 - drag_w0;
+        if (drag_w1 - dw < 12) dw = drag_w1 - 12;
+        o->tab_cw[drag_h - 1] = (uint8_t)(drag_w0 + dw); o->tab_cw[drag_h] = (uint8_t)(drag_w1 - dw);
+        pr_tocar(s);
         redibujar_lienzo();
     } else if (drag == DR_MARCO) {
         drag_mx = e->x; drag_my = e->y;
@@ -1648,6 +2101,7 @@ int principal(int argc, char **argv)
     cc_ins_basicos[2].menu = MENU_(menu_formas);
     cc_organizar[4].menu = MENU_(menu_alinear);
     cc_ins_objetos[1].menu = MENU_(menu_graf);
+    cc_ins_tabla[0].menu = MENU_(menu_tabla);
     cinta.acceso = cc_acceso; cinta.n_acceso = 3;
     cinta_iniciar(&cinta, 0, 0, j->larg, cp_tucan, N_PEST);
     cinta.archivo = MENU_(archivo_menu);
@@ -1696,6 +2150,11 @@ int principal(int argc, char **argv)
             if (ag_evento(&e)) { if (ag_version != v0) { layout(); } redibujar_todo(); continue; }
         }
         if (e.tipo == EV_MENU) {
+            if (e.tecla == 7003) {   /* menú de tabla: los mismos índices que A_TAB0 + k (sin las líneas separadoras) */
+                static const int m_[11] = { 0, 1, 2, 3, 4, 5, -1, 6, 7, 8, 9 };
+                if (e.x >= 0 && e.x < 11 && m_[e.x] >= 0) { tabla_orden(m_[e.x]); layout(); redibujar_todo(); }
+                continue;
+            }
             if (e.tecla == 7001 || e.tecla == 7002) {
                 static const int d_[7] = { A_DIAP_NUEVA, A_DIAP_DUP, A_DIAP_BORRAR, A_DIAP_OCULTAR, 0, A_DIAP_SUBIR, A_DIAP_BAJAR };
                 static const int o_[8] = { A_CORTAR, A_COPIAR, A_PEGAR, 0, A_FRENTE, A_ATRAS, 0, A_BORRAR_OBJ };

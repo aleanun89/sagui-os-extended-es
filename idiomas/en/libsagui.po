@@ -44,143 +44,172 @@ msgstr "Only with the Modern menu style"
 msgid "Sin efecto con el reloj oculto"
 msgstr "No effect while the clock is hidden"
 
-#: userland/libsagui/gui.c:875 userland/libsagui/gui_arquivos.c:694
+#: userland/libsagui/galeria_dialogo.c:90
+msgid "Licencia"
+msgstr "License"
+
+#: userland/libsagui/galeria_dialogo.c:92
+msgid "Elige un elemento"
+msgstr "Pick an item"
+
+#: userland/libsagui/galeria_dialogo.c:92
+msgid "Sin resultados"
+msgstr "No results"
+
+#: userland/libsagui/galeria_dialogo.c:114
+msgid "La galería no está instalada."
+msgstr "The gallery is not installed."
+
+#: userland/libsagui/galeria_dialogo.c:116
+msgid "Todas"
+msgstr "All"
+
+#: userland/libsagui/galeria_dialogo.c:125
+msgid "Buscar por nombre o palabra clave"
+msgstr "Search by name or keyword"
+
+#: userland/libsagui/gui.c:1012 userland/libsagui/gui_arquivos.c:702
 msgid "Sí"
 msgstr "Yes"
 
-#: userland/libsagui/gui.c:875 userland/libsagui/gui_arquivos.c:695
+#: userland/libsagui/gui.c:1012 userland/libsagui/gui_arquivos.c:703
 msgid "No"
 msgstr "No"
 
-#: userland/libsagui/gui.c:890 userland/libsagui/gui.c:899 userland/libsagui/gui.c:910
+#: userland/libsagui/gui.c:1027 userland/libsagui/gui.c:1036 userland/libsagui/gui.c:1047
 msgid "OK"
 msgstr "OK"
 
-#: userland/libsagui/gui.c:899 userland/libsagui/gui.c:910 userland/libsagui/gui_arquivos.c:498 userland/libsagui/gui_arquivos.c:1025
+#: userland/libsagui/gui.c:1036 userland/libsagui/gui.c:1047 userland/libsagui/gui_arquivos.c:499 userland/libsagui/gui_arquivos.c:1095
 msgid "Cancelar"
 msgstr "Cancel"
 
-#: userland/libsagui/gui_arquivos.c:320
+#: userland/libsagui/gui_arquivos.c:321
 msgid "Todos los archivos (*.*)"
 msgstr "All files (*.*)"
 
-#: userland/libsagui/gui_arquivos.c:378 userland/libsagui/gui_arquivos.c:948
+#: userland/libsagui/gui_arquivos.c:379 userland/libsagui/gui_arquivos.c:1018
 msgid "Sin permiso para entrar en esa carpeta."
 msgstr "No permission to enter that folder."
 
-#: userland/libsagui/gui_arquivos.c:378 userland/libsagui/gui_arquivos.c:948
+#: userland/libsagui/gui_arquivos.c:379 userland/libsagui/gui_arquivos.c:1018
 msgid "No se puede abrir esa carpeta."
 msgstr "That folder cannot be opened."
 
-#: userland/libsagui/gui_arquivos.c:393
+#: userland/libsagui/gui_arquivos.c:394
 msgid "Carpeta"
 msgstr "Folder"
 
-#: userland/libsagui/gui_arquivos.c:394
+#: userland/libsagui/gui_arquivos.c:395
 msgid "Programa"
 msgstr "Program"
 
-#: userland/libsagui/gui_arquivos.c:397 userland/libsagui/gui_cinta.c:187 userland/libsagui/gui_cinta.c:379
+#: userland/libsagui/gui_arquivos.c:398 userland/libsagui/gui_cinta.c:187 userland/libsagui/gui_cinta.c:379
 msgid "Archivo"
 msgstr "File"
 
-#: userland/libsagui/gui_arquivos.c:402
+#: userland/libsagui/gui_arquivos.c:403
 #, c-format
 msgid "Archivo %s"
 msgstr "%s file"
 
-#: userland/libsagui/gui_arquivos.c:436
+#: userland/libsagui/gui_arquivos.c:437
 msgid "Nombre"
 msgstr "Name"
 
-#: userland/libsagui/gui_arquivos.c:436
+#: userland/libsagui/gui_arquivos.c:437
 msgid "Tamaño"
 msgstr "Size"
 
-#: userland/libsagui/gui_arquivos.c:436
+#: userland/libsagui/gui_arquivos.c:437
 msgid "Tipo"
 msgstr "Type"
 
-#: userland/libsagui/gui_arquivos.c:486
+#: userland/libsagui/gui_arquivos.c:487
 msgid "Buscar en:"
 msgstr "Look in:"
 
-#: userland/libsagui/gui_arquivos.c:488
+#: userland/libsagui/gui_arquivos.c:489
 msgid "Subir"
 msgstr "Up"
 
-#: userland/libsagui/gui_arquivos.c:489
+#: userland/libsagui/gui_arquivos.c:490
 msgid "Nueva"
 msgstr "New"
 
-#: userland/libsagui/gui_arquivos.c:490
+#: userland/libsagui/gui_arquivos.c:491
 msgid "Lista"
 msgstr "List"
 
-#: userland/libsagui/gui_arquivos.c:490
+#: userland/libsagui/gui_arquivos.c:491
 msgid "Detalles"
 msgstr "Details"
 
-#: userland/libsagui/gui_arquivos.c:492
+#: userland/libsagui/gui_arquivos.c:493
 msgid "Nombre de archivo:"
 msgstr "File name:"
 
-#: userland/libsagui/gui_arquivos.c:495
+#: userland/libsagui/gui_arquivos.c:496
 msgid "Guardar"
 msgstr "Save"
 
-#: userland/libsagui/gui_arquivos.c:495
+#: userland/libsagui/gui_arquivos.c:496
 msgid "Abrir"
 msgstr "Open"
 
-#: userland/libsagui/gui_arquivos.c:496
+#: userland/libsagui/gui_arquivos.c:497
 msgid "Guardar como tipo:"
 msgstr "Save as type:"
 
-#: userland/libsagui/gui_arquivos.c:496
+#: userland/libsagui/gui_arquivos.c:497
 msgid "Tipo:"
 msgstr "Type:"
 
-#: userland/libsagui/gui_arquivos.c:503
+#: userland/libsagui/gui_arquivos.c:504
 #, c-format
 msgid "%d elementos"
 msgstr "%d items"
 
-#: userland/libsagui/gui_arquivos.c:612
+#: userland/libsagui/gui_arquivos.c:615
+#, c-format
+msgid "Red: %s (%s)"
+msgstr "Network: %s (%s)"
+
+#: userland/libsagui/gui_arquivos.c:620
 #, c-format
 msgid "Unidad: %s"
 msgstr "Drive: %s"
 
-#: userland/libsagui/gui_arquivos.c:621
+#: userland/libsagui/gui_arquivos.c:629
 #, c-format
 msgid "Reciente: %s"
 msgstr "Recent: %s"
 
-#: userland/libsagui/gui_arquivos.c:646 userland/libsagui/gui_arquivos.c:1023 userland/libsagui/gui_arquivos.c:1033
+#: userland/libsagui/gui_arquivos.c:654 userland/libsagui/gui_arquivos.c:1093 userland/libsagui/gui_arquivos.c:1103
 msgid "Nueva carpeta"
 msgstr "New folder"
 
-#: userland/libsagui/gui_arquivos.c:646 userland/libsagui/gui_arquivos.c:1033
+#: userland/libsagui/gui_arquivos.c:654 userland/libsagui/gui_arquivos.c:1103
 msgid "Nombre de la carpeta:"
 msgstr "Folder name:"
 
-#: userland/libsagui/gui_arquivos.c:649 userland/libsagui/gui_arquivos.c:1036
+#: userland/libsagui/gui_arquivos.c:657 userland/libsagui/gui_arquivos.c:1106
 msgid "No se pudo crear la carpeta."
 msgstr "The folder could not be created."
 
-#: userland/libsagui/gui_arquivos.c:679
+#: userland/libsagui/gui_arquivos.c:687
 msgid "Guardar como"
 msgstr "Save As"
 
-#: userland/libsagui/gui_arquivos.c:728
+#: userland/libsagui/gui_arquivos.c:736
 msgid "No se encuentra el archivo."
 msgstr "The file was not found."
 
-#: userland/libsagui/gui_arquivos.c:730
+#: userland/libsagui/gui_arquivos.c:738
 msgid "La carpeta no existe."
 msgstr "The folder does not exist."
 
-#: userland/libsagui/gui_arquivos.c:733
+#: userland/libsagui/gui_arquivos.c:741
 #, c-format
 msgid ""
 "%s ya existe.\n"
@@ -189,15 +218,15 @@ msgstr ""
 "%s already exists.\n"
 "Do you want to replace it?"
 
-#: userland/libsagui/gui_arquivos.c:991
+#: userland/libsagui/gui_arquivos.c:1061
 msgid "Elige una carpeta:"
 msgstr "Choose a folder:"
 
-#: userland/libsagui/gui_arquivos.c:1018
+#: userland/libsagui/gui_arquivos.c:1088
 msgid "Carpeta:"
 msgstr "Folder:"
 
-#: userland/libsagui/gui_arquivos.c:1024 userland/libsagui/gui_selcor.c:278
+#: userland/libsagui/gui_arquivos.c:1094 userland/libsagui/gui_selcor.c:278
 msgid "Aceptar"
 msgstr "OK"
 
@@ -245,11 +274,11 @@ msgstr "Copy"
 msgid "Limpiar"
 msgstr "Clear"
 
-#: userland/libsagui/gui_inspetor.c:453
+#: userland/libsagui/gui_inspetor.c:462
 msgid "Elegir color"
 msgstr "Choose color"
 
-#: userland/libsagui/gui_inspetor.c:461
+#: userland/libsagui/gui_inspetor.c:470
 msgid "Elegir archivo"
 msgstr "Choose file"
 
@@ -511,61 +540,109 @@ msgstr "GPU 3D frame to RAM"
 msgid "La tarjeta trae cada cuadro del 3D a la ventana del programa sin que la CPU lea la memoria de vídeo (Radeon X1000). Solo se usa si su autoprueba pasa; con «no», lo lee la CPU."
 msgstr "The card brings each 3D frame to the program window without the CPU reading video memory (Radeon X1000). Only used if its self-test passes; with «no», the CPU reads it."
 
-#: userland/libsagui/opcoes_kernel.c:86
+#: userland/libsagui/opcoes_kernel.c:31
+msgid "2D por el SDMA de las Radeon GCN 1.1-1.2"
+msgstr "2D through the SDMA of Radeon GCN 1.1-1.2"
+
+#: userland/libsagui/opcoes_kernel.c:31
+msgid "Carrizo, Kaveri, Kabini, Bonaire, Hawaii, Tonga, Fiji...: la tarjeta copia y rellena con su SDMA y el microcódigo de linux-firmware. Solo se usa si su autoprueba pasa; con «no», la tarjeta no se toca y copia la CPU."
+msgstr "Carrizo, Kaveri, Kabini, Bonaire, Hawaii, Tonga, Fiji...: the card copies and fills with its SDMA and the linux-firmware microcode. Only used if its self-test passes; with «no», the card is not touched and the CPU copies."
+
+#: userland/libsagui/opcoes_kernel.c:32
+msgid "Reloj de la GPU de Carrizo/Stoney (SMU)"
+msgstr "Carrizo/Stoney GPU clock (SMU)"
+
+#: userland/libsagui/opcoes_kernel.c:32
+msgid "EXPERIMENTAL: «alto» sube la SCLK al nivel más alto mientras el 2D usa la GPU (y la deja como estaba al apagarlo); «dpm» además enciende el DPM de la SCLK; «libre» solo enciende el DPM y deja que el SMU suba y baje el reloj (menos calor); «ahorro» es «libre» y además apaga el decodificador y el codificador de vídeo (UVD y VCE) y deja que la GPU pare sus relojes en reposo. Automático o «no»: el reloj se queda como lo dejó la BIOS. Un fallo del SMU solo se arregla apagando el equipo."
+msgstr "EXPERIMENTAL: «alto» raises the SCLK to the highest level while the 2D uses the GPU (and leaves it as it was when turned off); «dpm» also turns on the SCLK DPM; «libre» only turns on the DPM and lets the SMU raise and lower the clock (less heat); «ahorro» is «libre» and also turns off the video decoder and encoder (UVD and VCE) and lets the GPU stop its clocks when idle. Automatic or «no»: the clock stays as the BIOS left it. An SMU failure can only be fixed by turning the computer off."
+
+#: userland/libsagui/opcoes_kernel.c:33
+msgid "Anillo GFX y 3D de Carrizo"
+msgstr "Carrizo GFX ring and 3D"
+
+#: userland/libsagui/opcoes_kernel.c:33
+msgid "De serie (automático) es «3d». «anillo» carga el microcódigo del procesador de órdenes (CP) al encender el 2D y prueba el anillo GFX; si algo falla, se para y todo sigue como antes; «triangulo» además dibuja un triángulo de prueba con la GPU y lo comprueba (el resultado, en dmesg); «3d» pone en marcha el anillo, dibuja una escena de prueba y deja que SaguiGL dibuje por la GPU (si falla, sigue por software). «no»: el CP no se toca y SaguiGL dibuja por software."
+msgstr "Default (automatic) is «3d». «anillo» loads the command processor (CP) microcode when the 2D starts and tests the GFX ring; if something fails, it stops and everything stays as before; «triangulo» also draws a test triangle with the GPU and checks it (the result, in dmesg); «3d» starts the ring, draws a test scene and lets SaguiGL draw on the GPU (if it fails, it falls back to software). «no»: the CP is not touched and SaguiGL draws in software."
+
+#: userland/libsagui/opcoes_kernel.c:34
+msgid "Interrupciones por mensaje (MSI)"
+msgstr "Message-signalled interrupts (MSI)"
+
+#: userland/libsagui/opcoes_kernel.c:34
+msgid "El USB 3.0 y el sonido avisan con un mensaje al procesador, sin línea de interrupción (los portátiles UEFI recientes no les dan una). Cada uno solo lo usa si su autoprueba pasa; con «no», todo como antes (línea o sondeo)."
+msgstr "USB 3.0 and sound signal the processor with a message, without an interrupt line (recent UEFI laptops do not give them one). Each one only uses it if its self-test passes; with «no», everything works as before (line or polling)."
+
+#: userland/libsagui/opcoes_kernel.c:92
 msgid "sí"
 msgstr "yes"
 
-#: userland/libsagui/opcoes_kernel.c:86
+#: userland/libsagui/opcoes_kernel.c:92
 msgid "no"
 msgstr "no"
 
-#: userland/libsagui/opcoes_kernel.c:87
+#: userland/libsagui/opcoes_kernel.c:93
 msgid "automático"
 msgstr "automatic"
 
-#: userland/libsagui/opcoes_kernel.c:89
+#: userland/libsagui/opcoes_kernel.c:95
 msgid "rendimiento"
 msgstr "performance"
 
-#: userland/libsagui/opcoes_kernel.c:89
+#: userland/libsagui/opcoes_kernel.c:95
 msgid "ahorro"
 msgstr "power saving"
 
-#: userland/libsagui/opcoes_kernel.c:89
+#: userland/libsagui/opcoes_kernel.c:95
 msgid "a demanda"
 msgstr "on demand"
 
-#: userland/libsagui/opcoes_kernel.c:91
+#: userland/libsagui/opcoes_kernel.c:97
 msgid "BIOS (sin tocar)"
 msgstr "BIOS (untouched)"
 
-#: userland/libsagui/opcoes_kernel.c:91
+#: userland/libsagui/opcoes_kernel.c:97
 msgid "bajo"
 msgstr "low"
 
-#: userland/libsagui/opcoes_kernel.c:91
+#: userland/libsagui/opcoes_kernel.c:97
 msgid "alto"
 msgstr "high"
 
-#: userland/libsagui/opcoes_kernel.c:91
+#: userland/libsagui/opcoes_kernel.c:97
 msgid "dinámico"
 msgstr "dynamic"
 
-#: userland/libsagui/opcoes_kernel.c:93
+#: userland/libsagui/opcoes_kernel.c:103
 msgid "rescate"
 msgstr "rescue"
 
-#: userland/libsagui/opcoes_kernel.c:93
+#: userland/libsagui/opcoes_kernel.c:103
 msgid "instalado"
 msgstr "installed"
 
-#: userland/libsagui/opcoes_kernel.c:93
+#: userland/libsagui/opcoes_kernel.c:103
 msgid "live"
 msgstr "live"
 
-#: userland/libsagui/opcoes_kernel.c:93
+#: userland/libsagui/opcoes_kernel.c:103
 msgid "toram"
 msgstr "toram"
+
+#: userland/libsagui/unidades_red.c:125
+msgid "conectada"
+msgstr "connected"
+
+#: userland/libsagui/unidades_red.c:126
+msgid "desconectada"
+msgstr "disconnected"
+
+#: userland/libsagui/unidades_red.c:127
+msgid "conectando"
+msgstr "connecting"
+
+#: userland/libsagui/unidades_red.c:128
+msgid "sin montar"
+msgstr "not mounted"
 
 #: userland/libsagui/widget.c:14
 msgid "Reloj"
@@ -607,79 +684,3 @@ msgstr "Conky"
 msgid "Texto con datos del sistema (~/.config/conky.conf)"
 msgstr "Text with system data (~/.config/conky.conf)"
 
-#: D485
-#, c-format
-msgid "Red: %s (%s)"
-msgstr "Network: %s (%s)"
-
-#: D485
-msgid "conectada"
-msgstr "connected"
-
-#: D485
-msgid "desconectada"
-msgstr "disconnected"
-
-#: D485
-msgid "conectando"
-msgstr "connecting"
-
-#: D485
-msgid "sin montar"
-msgstr "not mounted"
-
-#: D519
-msgid "Interrupciones por mensaje (MSI)"
-msgstr "Message-signalled interrupts (MSI)"
-
-#: D519
-msgid "El USB 3.0 y el sonido avisan con un mensaje al procesador, sin línea de interrupción (los portátiles UEFI recientes no les dan una). Cada uno solo lo usa si su autoprueba pasa; con «no», todo como antes (línea o sondeo)."
-msgstr "USB 3.0 and sound signal the processor with a message, without an interrupt line (recent UEFI laptops do not give them one). Each one only uses it if its self-test passes; with «no», everything works as before (line or polling)."
-
-#: userland/libsagui/galeria_dialogo.c:90
-msgid "Licencia"
-msgstr "License"
-
-#: userland/libsagui/galeria_dialogo.c:94
-msgid "Elige un elemento"
-msgstr "Pick an item"
-
-#: userland/libsagui/galeria_dialogo.c:94
-msgid "Sin resultados"
-msgstr "No results"
-
-#: userland/libsagui/galeria_dialogo.c:130
-msgid "La galería no está instalada."
-msgstr "The gallery is not installed."
-
-#: userland/libsagui/galeria_dialogo.c:133
-msgid "Todas"
-msgstr "All"
-
-#: userland/libsagui/galeria_dialogo.c:141
-msgid "Buscar por nombre o palabra clave"
-msgstr "Search by name or keyword"
-
-#: userland/libsagui/opcoes_kernel.c
-msgid "2D por el SDMA de las Radeon GCN 1.1-1.2"
-msgstr "2D through the SDMA of Radeon GCN 1.1-1.2"
-
-#: userland/libsagui/opcoes_kernel.c
-msgid "Carrizo, Kaveri, Kabini, Bonaire, Hawaii, Tonga, Fiji...: la tarjeta copia y rellena con su SDMA y el microcódigo de linux-firmware. Solo se usa si su autoprueba pasa; con «no», la tarjeta no se toca y copia la CPU."
-msgstr "Carrizo, Kaveri, Kabini, Bonaire, Hawaii, Tonga, Fiji...: the card copies and fills with its SDMA and the linux-firmware microcode. Only used if its self-test passes; with «no», the card is not touched and the CPU copies."
-
-#: userland/libsagui/opcoes_kernel.c
-msgid "Reloj de la GPU de Carrizo/Stoney (SMU)"
-msgstr "Carrizo/Stoney GPU clock (SMU)"
-
-#: userland/libsagui/opcoes_kernel.c
-msgid "EXPERIMENTAL: «alto» sube la SCLK al nivel más alto mientras el 2D usa la GPU (y la deja como estaba al apagarlo); «dpm» además enciende el DPM de la SCLK; «libre» solo enciende el DPM y deja que el SMU suba y baje el reloj (menos calor); «ahorro» es «libre» y además apaga el decodificador y el codificador de vídeo (UVD y VCE) y deja que la GPU pare sus relojes en reposo. Automático o «no»: el reloj se queda como lo dejó la BIOS. Un fallo del SMU solo se arregla apagando el equipo."
-msgstr "EXPERIMENTAL: «alto» raises the SCLK to the highest level while the 2D uses the GPU (and leaves it as it was when turned off); «dpm» also turns on the SCLK DPM; «libre» only turns on the DPM and lets the SMU raise and lower the clock (less heat); «ahorro» is «libre» and also turns off the video decoder and encoder (UVD and VCE) and lets the GPU stop its clocks when idle. Automatic or «no»: the clock stays as the BIOS left it. An SMU failure can only be fixed by turning the computer off."
-
-#: userland/libsagui/opcoes_kernel.c
-msgid "Anillo GFX de Carrizo (3D, en pruebas)"
-msgstr "Carrizo GFX ring (3D, experimental)"
-
-#: userland/libsagui/opcoes_kernel.c
-msgid "EXPERIMENTAL: «anillo» carga el microcódigo del procesador de órdenes (CP) al encender el 2D y prueba el anillo GFX; si algo falla, se para y todo sigue como antes; «triangulo» además dibuja un triángulo de prueba con la GPU y lo comprueba (el resultado, en dmesg); «3d» pone en marcha el anillo, dibuja una escena de prueba y deja que SaguiGL dibuje por la GPU (si falla, sigue por software). Automático o «no»: el CP no se toca."
-msgstr "EXPERIMENTAL: «anillo» loads the command processor (CP) microcode when the 2D starts and tests the GFX ring; if anything fails, it stops and everything stays as before; «triangulo» also draws a test triangle with the GPU and checks it (the result, in dmesg); «3d» starts the ring, draws a test scene and lets SaguiGL draw with the GPU (if it fails, it continues in software). Automatic or «no»: the CP is not touched."

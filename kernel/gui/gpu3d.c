@@ -697,18 +697,18 @@ void gpu3d_iniciar(void)
                 snformatar(motivo, sizeof motivo, "%s: 3D apagado; no se enciende solo («gpu3d probar» lo comprueba y lo activa; --gpu3d=radeon al grabar)", placa_nome);
             }
         } else if (d2 == &acel_gcn_sdma && disp.fabricante == 0x1002 && disp.modelo == 0x9874 && gpu3d_gcn_disponible()) {
-            /* D638: la APU Carrizo del HP EliteBook 745 G3 por el anillo GFX. EXPERIMENTAL: solo con «kconfig gfx_gcn=3d»
-             * (sin él, esta rama no se toma y todo sigue como antes). El anillo y la escena de la autoprueba corren al
+            /* D638: la APU Carrizo del HP EliteBook 745 G3 por el anillo GFX. De serie desde la D640 (gfx_gcn automático
+             * o 3d; con «kconfig gfx_gcn=no», esta rama no se toma y todo sigue como antes). El anillo y la escena de la autoprueba corren al
              * arrancar el 2D (acel_gcn_sdma.c); si salieron, el 3D se prueba con el primer uso; si no, queda apagado. */
             int g = gpu3d_gcn_disponible();
             drv = &gpu3d_gcn;
             snformatar(placa_nome, sizeof placa_nome, "Radeon GCN Carrizo %04x:%04x", disp.fabricante, disp.modelo);
             if (g == 3) {
                 estado = GPU3D_SIN_PROBAR;
-                snformatar(motivo, sizeof motivo, "%s: 3D EXPERIMENTAL (D638, kconfig gfx_gcn=3d): se prueba con el primer uso", placa_nome);
+                snformatar(motivo, sizeof motivo, "%s: 3D (D638/D640, kconfig gfx_gcn=3d de serie): se prueba con el primer uso", placa_nome);
             } else {
                 estado = GPU3D_APAGADO;
-                snformatar(motivo, sizeof motivo, "%s: 3D EXPERIMENTAL (D638) apagado: %s («gpu3d probar --detalle» lo intenta)", placa_nome,
+                snformatar(motivo, sizeof motivo, "%s: 3D (D638) apagado: %s («gpu3d probar --detalle» lo intenta)", placa_nome,
                            g == 1 ? "el anillo GFX no arranco" : "la escena de la autoprueba del arranque fallo");
             }
         } else if (d2)

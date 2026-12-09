@@ -580,7 +580,7 @@ La ruta es relativa a la carpeta de la tabla.
 | `sensores.c` | monitor de hardware: temperatura y frecuencia de la CPU (D092, mejora 050) |
 | `serial.c` | puerto serie COM1 (0x3F8), el "log" del kernel |
 | `som.c` | pitido por el altavoz del PC (bonus B3) |
-| `teclado.c` | driver del teclado PS/2 (controlador i8042, IRQ 1), layouts español (ES, el por defecto) y ABNT2 |
+| `teclado.c` | driver del teclado PS/2 (controlador i8042, IRQ 1), layouts: español (ES, el por defecto), ABNT2 y ocho más (D645), atajo Alt+Mayús y repetición de teclas |
 | `telas.c` | varias pantallas: registro de salidas, disposición del escritorio y configuración (D290) |
 | `terminal_es.c` | el terminal visto por los programas |
 | `terminal_grafico.c` | el terminal dibujado en modo gráfico con la fuente propia (H18) |
@@ -846,7 +846,7 @@ La ruta es relativa a la carpeta de la tabla.
 | `spinlock.h` | cerrojos de espera activa del kernel (D150) |
 | `sse2.h` | copias y rellenos con SSE2 (D042) |
 | `supervisor.h` | el gestor de servicios visto desde el kernel (D216) |
-| `teclado.h` | teclado PS/2 con diseños ES (por defecto) y ABNT2 |
+| `teclado.h` | teclado PS/2 con diez distribuciones (ES por defecto; D645) |
 | `telas.h` | varias pantallas (salidas de vídeo) y escritorio extendido o en espejo (mejora 060, D290) |
 | `terminal_es.h` | el terminal como archivo (entrada 0 y salida 1/2 de los procesos) |
 | `texto.h` | funciones de memoria y de texto escritas para el kernel |

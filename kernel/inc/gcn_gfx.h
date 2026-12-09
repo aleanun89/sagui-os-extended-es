@@ -74,6 +74,9 @@ void gcn_gfx_parar(const char *porque);
 /* Registros y cuentas al log [GPU3D] gcn: («acel2d probar --detalle»). */
 void gcn_gfx_detalle(const char *fase);
 bool gcn_gfx_ativo(void);
+/* D640 (de serie): el modo del anillo GFX según «kconfig gfx_gcn»: «automático» (0) es «3d» (4) en Carrizo 1002:9874 (el
+ * anillo solo arranca ahí; la escena del arranque decide si el 3D se usa); «no» (1) deja el CP sin tocar. */
+static inline uint32_t gcn_gfx_modo(uint32_t kc) { return kc == 0u ? 4u : kc; }
 /* D634 («kconfig gfx_gcn=triangulo»): con el anillo en marcha, un triángulo de color constante en un destino de 64x64
  * de la zona, dibujado por la GPU (estado completo, VS y PS propios, DRAW_INDEX_AUTO) y comprobado leyendo la memoria.
  * Cada paso con su valla, su plazo y su línea [GPU3D] gcn: triangulo. true si los píxeles salen donde deben. Si un

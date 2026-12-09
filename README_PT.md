@@ -1,4 +1,4 @@
-<!-- Traducción de README.md en el commit 0544f5a3 (sincronía: tools/readme_sincronia.py) -->
+<!-- Traducción de README.md en el commit 2350cc64 (sincronía: tools/readme_sincronia.py) -->
 <div align="center">
 
 # 🐒 SaguiOS-Extended
@@ -32,25 +32,28 @@ O código das melhorias é escrito com o Claude (Anthropic) sob a sua direção.
 | | SaguiOS original | SaguiOS-Extended |
 | --- | --- | --- |
 | Código próprio (inicialização, kernel, programas) | umas 17.000 linhas | mais de 450.000 linhas |
-| Decisões de projeto escritas ([`docs/decisoes.md`](docs/decisoes.md)) | as das seis fases | mais de 440 |
-| Testes automáticos no QEMU | 39 | quase 400 ([`tests/`](tests/)) |
+| Decisões de projeto escritas ([`docs/decisoes.md`](docs/decisoes.md)) | as das seis fases | mais de 550 |
+| Testes automáticos no QEMU | 39 | quase 500 ([`tests/`](tests/)) |
 | Hardware | um notebook (Lenovo G470) | notebooks e PCs de 2006 até hoje, por BIOS e UEFI |
 
 **O que trouxe a sua direção**, entre outras coisas:
 
-- **Hardware real**: inicialização por UEFI, discos NVMe e AHCI, USB 3, vários núcleos, ACPI com bateria, brilho
-  e teclas dos notebooks, rede Ethernet e Wi-Fi, som, e **drivers de GPU com aceleração 2D e 3D** para Radeon
-  (X1000, HD 2000-7000) e Intel, testados um a um nos seus notebooks (Fujitsu Amilo, HP dv7, Dell, Lenovo,
-  Toshiba…). Com um foco claro: **que os equipamentos antigos voltem a ser úteis**.
-- **Um sistema para usar**: suíte de escritório (Pluma, Macaco), Archivos renovado, e-mail, navegador, IA
-  local, estilos de área de trabalho, usuários e permissões, instalador, e aplicativos que também são publicados
-  separadamente para Linux.
-- **Um sistema para aprender e programar**: C (TCC e um compilador próprio), Python, Lua, Java, Pascal,
-  Go, a programação por blocos Jabuti, o aplicativo **Ajuda** com manuais e um **curso de
-  Fundamentos de Sistemas Operacionais** explicado com o próprio código do SaguiOS.
-- **Jogos e motores próprios**: **AoEN**, seu motor de estratégia em tempo real estilo Age of Empires (com
-  desenho pela GPU e multijogador em rede local); **Brumacanto**, um jogo de voxels; e **Capibara**, um
-  motor de jogos 2D com seu editor visual. Além dos jogos livres portados (Quake, DOOM, Freeciv…).
+- **Hardware real**: inicialização por BIOS e UEFI, discos NVMe e AHCI, USB 3, vários núcleos, PAE e NX, ACPI com
+  bateria, brilho e teclas dos notebooks, rede Ethernet, Wi-Fi e Bluetooth, som, e **drivers de GPU com aceleração 2D
+  e 3D** para Radeon (X1000, HD 2000-7000 e as APU AMD Carrizo, com a sua gestão de energia) e Intel (do GMA 950 ao
+  Iris Xe), com **OpenGL ES 1.1 e 2.0** pela GPU. Testados um a um em notebooks reais (Fujitsu Amilo, HP dv7, HP
+  EliteBook 745 G3, Fujitsu U7411, Dell, Lenovo, Toshiba…); o detalhe, em [Suporte de hardware](#suporte-de-hardware).
+  Com um foco claro: **que os equipamentos antigos voltem a ser úteis**.
+- **Um sistema para usar**: suíte de escritório (Pluma, Macaco, Tucán, a diagramação do Quati e os diagramas do Arara),
+  Archivos renovado, e-mail, navegador, IA local, estilos de área de trabalho e menu Iniciar à escolha, usuários e
+  permissões, instalador, e aplicativos que também são publicados separadamente para Linux.
+- **Um sistema para aprender e programar**: C (TCC e um compilador próprio), Python, Lua, Java, Pascal, Go, a
+  programação por blocos Jabuti, a calculadora avançada Coruja, a biblioteca de jogos **raylib** com os seus exemplos,
+  o aplicativo **Ajuda** com manuais e um **curso de Fundamentos de Sistemas Operacionais** explicado com o próprio
+  código do SaguiOS.
+- **Jogos e motores próprios**: **AoEN**, seu motor de estratégia em tempo real estilo Age of Empires (com desenho pela
+  GPU e multijogador em rede local); **Brumacanto**, um jogo de voxels que roda pela GPU; e **Capibara**, um motor de
+  jogos 2D com seu editor visual. Além dos jogos livres portados (Quake, DOOM, Cube, Freeciv…).
 - **Uma forma de trabalhar**: cada mudança com sua decisão escrita, seu teste automático e seu teste em
   hardware real; publicações com licença GPL v3 e código-fonte completo.
 
@@ -104,8 +107,8 @@ Para falar do projeto, propor ideias ou avisar de falhas: as
 
 > **Nota sobre esta versão:** esta é uma tradução para o espanhol do projeto original, escrito em
 > português do Brasil. A interface do sistema está em espanhol («Archivos», «Configuración», «Terminal»…)
-> e o teclado aceita as distribuições **ES** (padrão) e **ABNT2**, que se escolhem com o programa `teclado`
-> (`teclado es` / `teclado abnt2`). Os identificadores do código, os comentários, os nomes de arquivo e os comandos
+> e o teclado aceita as distribuições **ES** (padrão), **ABNT2**, espanhol latino-americano, português de Portugal, US, US internacional, UK, francês, alemão e italiano, que se escolhem com o programa `teclado`
+> (`teclado es` / `teclado fr`; `teclado --lista`) ou em Configuración > Teclado. Os identificadores do código, os comentários, os nomes de arquivo e os comandos
 > são mantidos em português.
 
 O SaguiOS é um sistema operacional completo, desde o carregador de boot até o jogo em 3D, escrito
@@ -132,6 +135,96 @@ Fotos do Eli em cada fase, no Lenovo G470:
 | <img src="testes_eli/fase_1_no_notebook.jpg" width="260"> | <img src="testes_eli/fase_2_no_notebook.jpg" width="260"> | <img src="testes_eli/fase_3_no_notebook.jpg" width="260"> |
 | **Fase 4: gráficos e mouse** | **Fase 5: janelas e programas** | **Extra: Sagui 3D (VM)** |
 | <img src="testes_eli/fase_4_no_notebook.jpg" width="260"> | <img src="testes_eli/fase_5_no_notebook.jpg" width="260"> | <img src="testes_eli/fase_bonus_vm.png" width="260"> |
+
+## Suporte de hardware
+
+SaguiOS é de 32 bits (i686) e inicia por BIOS e por UEFI de 64 bits. Legenda: ✅ testado em uma máquina real;
+🟡 escrito e testado em emulador ou em partes, **sem confirmar em hardware** (experimental); $\color{gold}{\textsf{X}}$ objetivo (previsto); — não há.
+As tabelas vivas, com cada versão e decisão, estão em [`docs/gpus.md`](docs/gpus.md) e [`docs/compatibilidad.md`](docs/compatibilidad.md).
+
+### Processador, memória e placa
+
+| | |
+| --- | --- |
+| Processadores | Do Pentium II (x87) até Ryzen e Core de 11.ª geração; usa SSE2 se houver; **vários núcleos** (SMP) com o bloqueio do kernel por turnos |
+| Memória | Toda a RAM até 4 GB e, com **PAE**, até 64 GB; páginas não executáveis (**NX**) |
+| Inicialização | BIOS (disco, USB, CD El Torito) e **UEFI x64**; partições MBR e GPT; kernel de teste de um só arranque |
+| ACPI | uACPI: bateria, brilho, tampa, teclas dos notebooks (HP, Fujitsu, Toshiba), sensores, desligamento; controle de frequência (Intel e AMD) |
+
+### Gráficos (GPU)
+
+Qualquer placa funciona com a tela da BIOS (VESA) ou de UEFI (GOP), com o 3D por software. Com driver:
+
+| Família | 2D pela GPU | 3D pela GPU (SaguiGL) | Testado em |
+| --- | --- | --- | --- |
+| **Radeon R100/R200** (Radeon 7000-9250) | 🟡 | — | |
+| **Radeon R300/R400** (9500-9800, X300-X850) | 🟡 | $\color{gold}{\textsf{X}}$ | |
+| **Radeon R5xx** (X1300-X1950) | ✅ | ✅ OpenGL ES 1.1; 🟡 ES 2.0 | Fujitsu Amilo (X1400) |
+| **Radeon R6xx/R7xx** (HD 2000-4000) | ✅ | ✅ ES 1.1 e **ES 2.0** (de série) | HP dv7 (HD 4500) |
+| **Radeon Evergreen/NI** (HD 5000-6000) | ✅ | 🟡 | HD 7600M |
+| **Radeon GCN 1.0** (HD 7700-7900) | 🟡 | $\color{gold}{\textsf{X}}$ | |
+| **Radeon GCN 1.1-1.2** (APU Kaveri, Kabini, **Carrizo**, Stoney; R9 285/380…) | ✅ | ✅ ES 1.1 no Carrizo (de série) e gestão de energia da GPU; ES 2.0 $\color{gold}{\textsf{X}}$ | HP EliteBook 745 G3 (Radeon R6) |
+| **Radeon Polaris y Vega** (RX 400/500, Vega) e as APU Ryzen com Vega | $\color{gold}{\textsf{X}}$ | $\color{gold}{\textsf{X}}$ | |
+| **Radeon RDNA** (RX 5000-7000) | $\color{gold}{\textsf{X}}$ | — | |
+| **APU AMD Terascale** (Llano, E-350, Trinity) | $\color{gold}{\textsf{X}}$ | $\color{gold}{\textsf{X}}$ | |
+| **Intel Gen2** (i830-i865) | $\color{gold}{\textsf{X}}$ | — | |
+| **Intel Gen3** (GMA 950, 3100) | ✅ | 🟡 | |
+| **Intel Gen4-Gen8** (GM45 a Broadwell) | ✅ Gen4-6; 🟡 Gen7-8 | $\color{gold}{\textsf{X}}$ | Lenovo G470 (Gen6) |
+| **Intel Gen9** (HD/UHD 6xx) | ✅ | ✅ ES 1.1; 🟡 ES 2.0 | Dell (UHD 620) |
+| **Intel Gen12** (Iris Xe) | ✅ (fica a CPU: é mais rápida) | ✅ ES 1.1; 🟡 ES 2.0 | Fujitsu U7411 |
+| **Intel Arc** e Xe2 | $\color{gold}{\textsf{X}}$ | — | |
+| **NVIDIA GeForce 6/7**, nForce | 🟡 | — | |
+| **NVIDIA GeForce 8000-GTX 200** (Tesla) | $\color{gold}{\textsf{X}}$ | $\color{gold}{\textsf{X}}$ | |
+| **NVIDIA GTX 400-700** (Fermi, Kepler) | $\color{gold}{\textsf{X}}$ | — | |
+| **NVIDIA GTX 1650/1660** | $\color{gold}{\textsf{X}}$ | $\color{gold}{\textsf{X}}$ | |
+| **3dfx Voodoo3/4/5**, **ATI Mach64/Rage**, **S3 Trio64/ViRGE** | 🟡 (86Box) | — | |
+| **Máquinas virtuais**: virtio-gpu e **VirGL** (QEMU, Proxmox), VMware SVGA II, Bochs/BGA | ✅ | ✅ ES 1.1 e ES 2.0 por VirGL | QEMU |
+
+Antes de usar a GPU, cada driver passa por um **autoteste contra a CPU**: se algo não bater, desenha-se pela CPU sem
+travar. Várias telas, troca de resolução a quente e cores de 16, 24 e 32 bits.
+
+### Rede
+
+| Tipo | Chips | Estado |
+| --- | --- | --- |
+| Ethernet | Intel e1000 (QEMU, VirtualBox) | ✅ |
+| | Realtek RTL8111/8168/8169 (r8169) | ✅ nas revisões confirmadas (HP dv7, Amilo); outras, experimental |
+| | Broadcom BCM5762 (bge) | ✅ HP EliteBook 745 G3 |
+| | Realtek RTL8139, NE2000 (PCI e ISA) | ✅ (QEMU, 86Box) |
+| | Intel I219 e 82574L (e1000e), Atheros AR813x/AR815x (alc) | 🟡 |
+| Ethernet USB | Realtek RTL8152/8153/8156 | ✅ (Dell) |
+| Wi-Fi USB | **Realtek RTL8188EU** (p. ex. CF-WU810N) | ✅ WPA2/WPA3, 802.11n |
+| | Aicsemi AIC8800 (Wi-Fi 6) | ✅ (Fujitsu U7411) |
+| | Realtek RTL8188CU/8192CU, Ralink RT2870/RT3070/RT5370 | 🟡 |
+| Wi-Fi integrada | **Intel 7265** | ✅ HP EliteBook 745 G3 (3 MB/s) |
+| | Intel AX201/AX210 (iwlwifi) | ✅ conecta (Fujitsu U7411); experimental |
+| | Atheros AR9485, AR9285 (ath9k) | 🟡 |
+| Bluetooth | Controladores USB padrão (CSR8510 e clones), com firmware (Broadcom, Realtek, Atheros), Intel | ✅ CSR; o resto 🟡 |
+
+Pilha de rede própria: IPv4, DHCP, DNS, TCP/UDP, **TLS 1.3 e 1.2** escritos no projeto, SSH (cliente e servidor),
+VPN WireGuard, várias redes ao mesmo tempo e bloqueio de publicidade por DNS.
+
+### Som, armazenamento, USB e entrada
+
+| | Suporte | Estado |
+| --- | --- | --- |
+| Som | Intel HDA (também o DSP cAVS dos Intel recentes), AC'97, Sound Blaster 16, áudio USB | ✅ HDA (U7411, HP 745 G3), AC'97 e SB16 (QEMU); conforme o codec, alguns notebooks precisam de ajuste |
+| Discos | IDE/ATA e ATAPI (CD), **AHCI (SATA)**, **NVMe**, pendrives USB | ✅ |
+| Sistemas de arquivos | FAT32, exFAT, ext2/ext3/ext4 (leitura e escrita, com diário), XFS (leitura), ISO 9660 | ✅ |
+| USB | UHCI, OHCI, EHCI e **xHCI (USB 3)**; teclado, mouse, controles, câmeras (UVC), áudio e Bluetooth | ✅; com xHCI, alguma placa ainda dá problemas |
+| Entrada | Teclado PS/2 e USB (10 distribuições: ES, ABNT2, LA, PT, US, US-Intl, UK, FR, DE, IT), **touchpad** Synaptics, ALPS e Elantech (gestos se o painel os tiver), I2C-HID, controles | ✅ PS/2; I2C-HID 🟡 |
+
+### Máquinas testadas
+
+| Máquina | Ano | O que funciona |
+| --- | --- | --- |
+| Fujitsu Amilo (Core Duo, Radeon X1400) | 2006 | SATA instalado, 2D e 3D pela GPU, rede Realtek |
+| HP dv7 (Athlon X2, Radeon HD 4500) | 2008 | 2D e 3D pela GPU com OpenGL ES 2.0, rede Realtek |
+| Lenovo G470 (Sandy Bridge) | 2011 | A máquina do projeto original: inicialização, área de trabalho, touchpad |
+| Toshiba Satellite L850 (Ivy Bridge, HD 4000) | 2012 | Inicialização, área de trabalho |
+| HP EliteBook 745 G3 (AMD Carrizo, Radeon R6) | 2016 | 2D e 3D pela GPU de série, energia da GPU, Wi-Fi Intel 7265, Ethernet Broadcom, touchpad |
+| Dell com Intel UHD 620 (Whiskey Lake) | 2018 | UEFI, 3D pela GPU, Ethernet USB |
+| Fujitsu LIFEBOOK U7411 (Tiger Lake, Iris Xe) | 2021 | UEFI, NVMe, tela acima de 4 GB, 3D pela GPU, som |
 
 ## As fases
 

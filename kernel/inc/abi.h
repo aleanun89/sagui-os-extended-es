@@ -59,7 +59,7 @@
 /* Jogos (bônus B4) */
 #define SIS_TECLAS_SEGURADAS 59 /* (&mapa[32]) -> 1 se a janela do processo está em foco */
 /* Teclado */
-#define SIS_TECLADO        60   /* (TECLADO_ES, TECLADO_ABNT2 ou -1 = só consultar) -> layout atual */
+#define SIS_TECLADO        60   /* (TECLADO_* ou -1 = só consultar; operaciones negativas, ver abaixo) -> layout atual */
 /* Terminal virtual (D036) */
 #define SIS_ABRIR_TV       61   /* (int fds[2]) -> fds[0] = mestre (tela), fds[1] = escravo (programas) */
 #define SIS_PRIMEIRO_PLANO 62   /* (grupo ou 0) -> anterior; o Ctrl+C no terminal da entrada 0 encerra esse grupo */
@@ -699,6 +699,24 @@ typedef struct {
 /* Layouts do teclado (SIS_TECLADO) */
 #define TECLADO_ES    0
 #define TECLADO_ABNT2 1
+#define TECLADO_LA     2   /* español de Latinoamérica */
+#define TECLADO_PT     3   /* portugués de Portugal */
+#define TECLADO_US     4   /* inglés de EE. UU. */
+#define TECLADO_USINTL 5   /* EE. UU. internacional (teclas muertas) */
+#define TECLADO_UK     6   /* inglés del Reino Unido */
+#define TECLADO_FR     7   /* francés (AZERTY) */
+#define TECLADO_DE     8   /* alemán (QWERTZ) */
+#define TECLADO_IT     9   /* italiano */
+#define TECLADO_N     10
+/* SIS_TECLADO con un primer argumento negativo (D645): -1 leer, -2 valor de una tecla
+ * (layout, código de rastreo, plano 0-3), -3/-4 fijar/leer la repetición, -5/-6 fijar/leer el
+ * atajo de cambio, -7 contador de cambios por atajo. */
+#define TECLADO_OP_VALOR    (-2)
+#define TECLADO_OP_REP_FIJAR (-3)
+#define TECLADO_OP_REP_LER  (-4)
+#define TECLADO_OP_ATALHO   (-5)
+#define TECLADO_OP_ATALHO_LER (-6)
+#define TECLADO_OP_TROCAS   (-7)
 
 /* Modos de abrir */
 #define ABRIR_LER       1
@@ -1835,6 +1853,7 @@ typedef struct {
 #define G3D4_FMT_TGSI    0u      /* TGSI en texto (VirGL; sgl_tgsi.c) */
 #define G3D4_FMT_R600    1u      /* código de las R6xx/R7xx (D491; kernel/inc/r600_v4.h, sgl_r600.c); formato_info = R6V4_CAPS_* */
 #define G3D4_FMT_R500    2u      /* código de las R5xx (D490; gpu3d_r5_prog_t aquí abajo, sgl_r500.c); formato_info = 0 */
+#define G3D4_FMT_GCN     4u      /* D642: ISA de GCN 3 (gfx8, Carrizo; kernel/inc/gcn_v4.h, sgl_gcn.c); formato_info = G4V4_SEM_* (lo que no se usa) */
 #define G3D4_FMT_INTEL   3u      /* D518: ISA de las EU de Intel Gen9/Gen12 (kernel/inc/intel_v4.h, sgl_intel.c); formato_info = la generación */
 typedef struct {
     unsigned int versao;        /* 4 */

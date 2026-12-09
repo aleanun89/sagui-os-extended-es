@@ -49,8 +49,6 @@
 #define MANDO 4        /* D307: joystick o mando HID */
 #define XBOX360 5      /* D307: mando de Xbox 360 con cable */
 
-#define REPETIR_ATRASO (TIQUES_POR_SEGUNDO / 2)     /* 500 ms */
-#define REPETIR_CADA   3                            /* 30 ms */
 
 typedef struct {
     bool     presente, absoluto, sinal;
@@ -159,7 +157,7 @@ static void teclado_relatorio(hid_t *h, const uint8_t *r, int n)
             /* Se repite la última que se pulsa, menos Bloq Mayús/Num/Despl. */
             if (u != 0x39 && u != 0x53 && u != 0x47) {
                 h->repetir = u;
-                h->repetir_em = relogio_tiques() + REPETIR_ATRASO;
+                h->repetir_em = relogio_tiques() + teclado_repeticao_atraso();
             }
         }
     }
@@ -338,7 +336,7 @@ static void tarefa_hid(void *arg)
                  * tecla puede estar ya suelta y el informe aún sin leer. */
                 if (h->repetir && agora - h->visto_em <= 2 && (int32_t)(agora - h->repetir_em) >= 0) {
                     ps2(uso_ps2[h->repetir], false);
-                    h->repetir_em = agora + REPETIR_CADA;
+                    h->repetir_em = agora + teclado_repeticao_cada();
                 }
                 atualizar_leds(h);
             }
@@ -578,7 +576,7 @@ void hid_bt_tic(void)
     uint32_t agora = relogio_tiques();
     if ((int32_t)(agora - bt_tec.repetir_em) >= 0) {
         ps2(uso_ps2[bt_tec.repetir], false);
-        bt_tec.repetir_em = agora + REPETIR_CADA;
+        bt_tec.repetir_em = agora + teclado_repeticao_cada();
     }
 }
 

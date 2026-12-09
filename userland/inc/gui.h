@@ -102,10 +102,23 @@ typedef struct caixa_gui {
      * escribir o hacer clic (así Archivos pone su campo moderno sin que el antiguo asome un instante).
      * Al final de la estructura: los inicializadores posicionales antiguos lo dejan en NULL. */
     void (*desenhar)(jan_t *j, struct caixa_gui *c);
+    /* Selección y desplazamiento (D654). Nuevos y al final: a cero valen «sin selección» y «sin desplazar». */
+    bool sel;          /* hay selección: de «ancora» hasta «cursor», en cualquier orden */
+    int  ancora;
+    bool arrastando;   /* botón apretado: mover el ratón extiende la selección */
+    int  rolar;        /* primer carácter visible (el texto se desplaza para que el cursor se vea) */
 } caixa_t;
 void caixa_desenhar(jan_t *j, caixa_t *c);
 bool caixa_tratar(jan_t *j, caixa_t *c, const evento_t *e);   /* true = Enter */
 void caixa_definir(caixa_t *c, const char *texto);
+/* Motor de edición común (caixa_tratar, campo_busca_tratar y los dibujos propios lo usan; D654). */
+bool caixa_selecao(const caixa_t *c, int *s0, int *s1);                    /* false = sin selección */
+int  caixa_ini(caixa_t *c, int cabem);                                     /* ajusta y devuelve «rolar» para que el cursor se vea */
+void caixa_sel_pintar(jan_t *j, const caixa_t *c, int tx, int ty, int ini, int cabem, uint32_t cor);   /* fondo de la selección */
+/* Ratón: tx = x del primer carácter, dentro = el punto cae sobre el campo. true = hay que redibujar. */
+bool caixa_rato(caixa_t *c, const evento_t *e, int tx, bool dentro);
+/* Teclado (el foco ya comprobado): 0 = nada, 1 = solo cursor/selección, 2 = cambió el texto. No trata Enter ni Esc. */
+int  caixa_teclar(caixa_t *c, unsigned tecla, unsigned modificadores);
 
 /* ---- área de texto con varias líneas y desplazamiento ---- */
 typedef struct {

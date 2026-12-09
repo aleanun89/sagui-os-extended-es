@@ -8,7 +8,7 @@
  *   configuracion --usuarios         la ventana, en la página Usuarios (D340: crear, borrar y renombrar
  *                                    cuentas, su contraseña y el grupo administrador)
  *   configuracion mostrar            el contenido del archivo y el estado actual
- *   configuracion teclado es|abnt2
+ *   configuracion teclado es|abnt2|la|pt|us|us-intl|uk|fr|de|it
  *   configuracion volumen 0-100|silencio|activar
  *   configuracion zona NOMBRE        (por ejemplo Europe/Madrid)
  *   configuracion acento RRGGBB      color de acento (barra de título y barra de tareas)
@@ -57,6 +57,7 @@ bool sou_root(void);
 #include "opcoes_kernel.h"   /* D353: Pantalla > Kernel */
 #include "conf_maquina.h"    /* D371: la configuración de la máquina en /etc */
 #include "conf_reglas.h"      /* D367: dependencias entre opciones */
+#include "teclados.h"     /* D645: las distribuciones de teclado */
 #include "cursores.h"     /* D482: temas y tamaños del cursor del ratón */
 #include "pcinomes.h"      /* nombres PCI de la tarjeta (solo lectura, como infopc) */
 #include "cripto.h"
@@ -115,9 +116,12 @@ typedef struct {
     int      pnl_def;
     int      pnl[9];
     int      cur_tema, cur_tam;      /* D482: cursor del ratón; -1 = la clave no está en el archivo */
+    /* D645: atajo Alt+Mayús entre dos distribuciones (-1 = sin atajo) y repetición de teclas (-1 = no elegida) */
+    int      tec_a, tec_b, tec_atr, tec_taxa;
 } conf_t;
 
-static conf_t conf = { -1, -1, 0, "", 0xFFFFFFFF, "", M_AJUSTADO, .cap_sonido = 1, .a_2d = -1, .a_3d = -1, .a_sdl = -1, .a_disco = -1, .cur_tema = -1, .cur_tam = -1 };
+static conf_t conf = { -1, -1, 0, "", 0xFFFFFFFF, "", M_AJUSTADO, .cap_sonido = 1, .a_2d = -1, .a_3d = -1, .a_sdl = -1, .a_disco = -1, .cur_tema = -1, .cur_tam = -1,
+                       .tec_a = -1, .tec_b = -1, .tec_atr = -1, .tec_taxa = -1 };
 
 /* Colores de acento (D367). Todos dan al menos 3:1 de contraste con el texto blanco de la barra de título y de
  * tareas (lo vigila h369): por eso no hay amarillos ni grises claros. */
@@ -269,8 +273,18 @@ static bool conf_ler_arq(const char *arq, int modo)
             if ((modo == CL_PERSONA && maq && compara_texto(k, "teclado") != 0) || (modo == CL_MAQUINA && !maq) ||
                 (modo == CL_MAQUINA && compara_texto(k, "teclado") == 0 && conf.teclado >= 0))
                 ;   /* D371: no es de este archivo */
-            else if (compara_texto(k, "teclado") == 0) conf.teclado = compara_texto(v, "abnt2") == 0 ? TECLADO_ABNT2
-                                                                : compara_texto(v, "es") == 0 ? TECLADO_ES : -1;
+            else if (compara_texto(k, "teclado") == 0) conf.teclado = teclado_por_nome(v);   /* D645: -1 si no se conoce */
+            else if (compara_texto(k, "teclado_atajo") == 0) {   /* D645: «us,es» */
+                char *co = acha_char(v, ',');
+                if (co) { *co = 0; conf.tec_a = teclado_por_nome(v); conf.tec_b = teclado_por_nome(co + 1); }
+                if (conf.tec_a == conf.tec_b) conf.tec_a = conf.tec_b = -1;
+            } else if (compara_texto(k, "teclado_repeticion") == 0) {   /* D645: «retardo,velocidad» */
+                char *co = acha_char(v, ',');
+                if (co) {
+                    *co = 0; conf.tec_atr = texto_para_int(v); conf.tec_taxa = texto_para_int(co + 1);
+                    if (conf.tec_atr < 0 || conf.tec_atr > 3 || conf.tec_taxa < 0 || conf.tec_taxa > 31) conf.tec_atr = conf.tec_taxa = -1;
+                }
+            }
             else if (compara_texto(k, "volumen") == 0) { int x = texto_para_int(v); conf.volume = x < 0 ? 0 : x > 100 ? 100 : x; }
             else if (compara_texto(k, "ecualizador") == 0) conf.eq_def = eq_texto_ler(v, conf.eq) == 0;
             else if (compara_texto(k, "salida") == 0) copia_texto(conf.salida, v, sizeof conf.salida);
@@ -348,8 +362,16 @@ static int conf_gravar(void)
     char t[3584];
     char cap[NOME_MAX_F + 60];
     formatar_texto(cap, sizeof cap, "capturas_carpeta=%s\ncapturas_sonido=%d\n", conf.capturas, conf.cap_sonido);
-    char tec[24] = "";
-    if (conf.teclado >= 0) formatar_texto(tec, sizeof tec, "teclado=%s\n", conf.teclado == TECLADO_ABNT2 ? "abnt2" : "es");
+    char tec[112] = "";
+    if (conf.teclado >= 0) formatar_texto(tec, sizeof tec, "teclado=%s\n", teclado_codigo(conf.teclado));
+    if (conf.tec_a >= 0 && conf.tec_b >= 0) {
+        int u = (int)tam_texto(tec);
+        formatar_texto(tec + u, sizeof tec - (unsigned)u, "teclado_atajo=%s,%s\n", teclado_codigo(conf.tec_a), teclado_codigo(conf.tec_b));
+    }
+    if (conf.tec_atr >= 0) {
+        int u = (int)tam_texto(tec);
+        formatar_texto(tec + u, sizeof tec - (unsigned)u, "teclado_repeticion=%d,%d\n", conf.tec_atr, conf.tec_taxa);
+    }
     char vol[48] = "";
     if (conf.volume >= 0) formatar_texto(vol, sizeof vol, "volumen=%d\nsilencio=%d\n", conf.volume, conf.silencio);
     char ecu[48] = "";
@@ -636,6 +658,13 @@ static void panel_del_kernel(info_painel_t *ip)
 static int aplicar_teclado(int l)
 {
     return teclado_layout(l) < 0 ? ERRO_INVALIDO : 0;
+}
+
+/* D645: el atajo de cambio y la repetición de teclas, tal como están en conf. */
+static void aplicar_teclado_extra(void)
+{
+    teclado_atajo(conf.tec_a, conf.tec_b);
+    if (conf.tec_atr >= 0) teclado_repeticion(conf.tec_atr, conf.tec_taxa);
 }
 
 /* D292: balance, latencia y micrófono (entrada, ganancia y silencio). */
@@ -1347,6 +1376,7 @@ static int aplicar_tudo(int argc, char **argv)
     if (!tem_conf) { registrar("configuracion: sin %s, nada que aplicar", ARQ_CONF); return 0; }
     if (conf.salida[0]) registrar("configuracion: salida '%s' -> %d", conf.salida, aplicar_salida(conf.salida));
     if (conf.teclado >= 0) registrar("configuracion: teclado %d -> %d", conf.teclado, aplicar_teclado(conf.teclado));
+    aplicar_teclado_extra();
     if (conf.volume >= 0) registrar("configuracion: volumen %d silencio %d -> %d", conf.volume, conf.silencio,
                                     aplicar_volume(conf.volume, conf.silencio));
     if (conf.son_def & 1) registrar("configuracion: balance %d -> %d", conf.balance, aplicar_balance(conf.balance));
@@ -1644,7 +1674,7 @@ static int mostrar(void)
 {
     bool tem = conf_ler();
     imprimir("Archivo: %s (%s)\n", ARQ_CONF, tem ? "existe" : "no existe");
-    imprimir("Teclado:   %s\n", teclado_layout(-1) == TECLADO_ABNT2 ? "abnt2" : "es");
+    imprimir("Teclado:   %s\n", teclado_codigo(teclado_layout(-1)));
     info_aparencia_t ap;
     memset(&ap, 0, sizeof ap);
     info_sistema(INFO_APARENCIA, &ap, sizeof ap);
@@ -1679,8 +1709,8 @@ static int linha_de_comandos(int argc, char **argv)
     if (compara_texto(c, "aceleracion") == 0 || compara_texto(c, "acel") == 0) return acel_cli(argc, argv);
     if (compara_texto(c, "mostrar") == 0) return mostrar();
     if (compara_texto(c, "teclado") == 0 && argc == 3) {
-        int l = compara_texto(argv[2], "abnt2") == 0 ? TECLADO_ABNT2 : compara_texto(argv[2], "es") == 0 ? TECLADO_ES : -1;
-        if (l < 0) { imprimir_em(ERROS, "configuracion: teclado es | abnt2\n"); return 2; }
+        int l = teclado_por_nome(argv[2]);
+        if (l < 0) { imprimir_em(ERROS, "configuracion: teclado es | abnt2 | la | pt | us | us-intl | uk | fr | de | it\n"); return 2; }
         r = aplicar_teclado(l);
         conf.teclado = l;
     } else if (compara_texto(c, "volumen") == 0 && argc == 3) {
@@ -1841,7 +1871,7 @@ static int linha_de_comandos(int argc, char **argv)
             copia_texto(d, argv[3], 96);
         }
     } else {
-        imprimir_em(ERROS, "uso: configuracion [--aplicar | mostrar | teclado es|abnt2 | idioma es|pt_BR|en [--sistema] | volumen N | zona NOMBRE |\n"
+        imprimir_em(ERROS, "uso: configuracion [--aplicar | mostrar | teclado es|abnt2|la|pt|us|us-intl|uk|fr|de|it | idioma es|pt_BR|en [--sistema] | volumen N | zona NOMBRE |\n"
                            "                      salida N | balance -100..100 | latencia MS | microfono entrada N|ganancia N|silencio|activar |\n"
                            "                      acento RRGGBB | estilo [lista | NOMBRE | color N RRGGBB | guardar NOMBRE | inicio] |\n"
                            "                      fondo ARCHIVO [modo] | fondo ninguno | fondo-siguiente |\n"
@@ -3668,21 +3698,162 @@ static int pg_panel(int g0)
     return y;
 }
 
-/* Dispositivos > Teclado */
+/* Dispositivos > Teclado (D645): lista de distribuciones, vista previa, caja de prueba, atajo de cambio y repetición. */
+static lista_t lista_tec;
+static char itens_tec[TECLADO_N][64];
+static caixa_t c_tprueba;                                    /* caja para probar lo que se teclea */
+/* Pasos de la velocidad de repetición: códigos 0-31 del i8042 (30, 20, 12, 8, 5 y 2 por segundo, aprox.). */
+static const unsigned char rep_pasos[6] = { 0x00, 0x04, 0x0A, 0x0F, 0x14, 0x1F };
+static const unsigned short rep_ms[4] = { 250, 500, 750, 1000 };
+
+/* Una tecla de la vista previa: Mayús arriba a la izquierda, normal abajo a la izquierda y AltGr abajo a la derecha;
+ * las letras, una sola vez y en mayúscula. Las muertas (´ ` ^ ~ ¨) llevan su acento. */
+static void tecla_dibujo(int x, int y, int lay, int sc)
+{
+    int v[3];
+    for (int p = 0; p < 3; p++) v[p] = teclado_valor(lay, sc, p);
+    g_retangulo(jn, x, y, 32, 32, COR_BOTAO);
+    g_moldura(jn, x, y, 32, 32, COR_BORDA);
+    char t[2] = { 0, 0 };
+    for (int p = 0; p < 3; p++) if (v[p] & 0x8000) v[p] &= 0xFF;
+    bool letra = v[0] >= 'a' && v[0] <= 'z';
+    if (!letra && v[0] >= 0xE0 && v[0] <= 0xFE && v[0] != 0xF7 && v[1] >= 0x80) letra = true;   /* ñ ç ü ö ä è... */
+    int c0 = v[0], c1 = v[1], c2 = v[2];
+    if (letra) {
+        t[0] = (char)c1;
+        g_texto(jn, x + 4, y + 8, t, COR_TEXTO);
+        if (c2 >= 0x20) { t[0] = (char)c2; g_texto(jn, x + 20, y + 15, t, COR_DESTAQUE); }
+        return;
+    }
+    if (c1 >= 0x20 && c1 != c0) { t[0] = (char)c1; g_texto(jn, x + 4, y + 1, t, COR_TEXTO); }
+    if (c0 >= 0x20) { t[0] = (char)c0; g_texto(jn, x + 4, y + 15, t, COR_TEXTO); }
+    if (c2 >= 0x20) { t[0] = (char)c2; g_texto(jn, x + 20, y + 15, t, COR_DESTAQUE); }
+}
+
+/* Las cuatro filas de caracteres, con su sangría: 0x29 y 02-0D; 10-1B; 1E-28 y 2B; 56 y 2C-35. */
+static void teclado_dibujo(int x0, int y0, int lay)
+{
+    static const unsigned char f0[] = { 0x29, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D };
+    static const unsigned char f1[] = { 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B };
+    static const unsigned char f2[] = { 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2B };
+    static const unsigned char f3[] = { 0x56, 0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35 };
+    static const struct { const unsigned char *k; int n, sangria; } filas[4] = {
+        { f0, 13, 0 }, { f1, 12, 16 }, { f2, 12, 24 }, { f3, 11, 8 } };
+    for (int f = 0; f < 4; f++)
+        for (int i = 0; i < filas[f].n; i++)
+            tecla_dibujo(x0 + filas[f].sangria + i * 34, y0 + f * 34, lay, filas[f].k[i]);
+}
+
+/* Selector de una distribución con « y »; true = cambió. */
+static bool sel_teclado(int x, int y, int *v)
+{
+    bool cambio = false;
+    if (ui_boton(x, y - 2, 24, "<", false)) { *v = (*v + TECLADO_N - 1) % TECLADO_N; cambio = true; }
+    ui_texto(x + 32, y + 2, TECLADOS[*v].nome, COR_TEXTO);
+    if (ui_boton(x + 32 + 250, y - 2, 24, ">", false)) { *v = (*v + 1) % TECLADO_N; cambio = true; }
+    return cambio;
+}
+
 static void pg_teclado(void)
 {
-    static const char *const nombres[2] = { N_("Español (ES)"), N_("Portugués de Brasil (ABNT2)") };
-    int cur = teclado_layout(-1), y = 26;
-    for (int i = 0; i < 2; i++)
-        if (ui_opcion(XL, y + i * 26, nombres[i], cur == i) && cur != i) {
-            aplicar_teclado(i);
-            conf.teclado = i;
+    int cur = teclado_layout(-1);
+    if (cur < 0 || cur >= TECLADO_N) cur = 0;
+    if (lista_tec.qtd == 0) {
+        for (int i = 0; i < TECLADO_N; i++) formatar_texto(itens_tec[i], sizeof itens_tec[i], "%s  [%s]", TECLADOS[i].nome, TECLADOS[i].codigo);
+        lista_tec.itens = itens_tec;
+        lista_tec.qtd = TECLADO_N;
+    }
+    lista_tec.x = XL; lista_tec.y = 26; lista_tec.l = XR - XL; lista_tec.a = 112;
+    lista_tec.sel = cur;
+    if (lista_tec.topo > cur || lista_tec.topo + 5 < cur) lista_tec.topo = cur > 2 ? cur - 2 : 0;
+    if (!ui_ev) lista_desenhar(jn, &lista_tec);
+    else {
+        int at = lista_tratar(jn, &lista_tec, ui_ev);
+        if (at && lista_tec.sel >= 0 && lista_tec.sel != cur) {
+            aplicar_teclado(lista_tec.sel);
+            conf.teclado = lista_tec.sel;
+            dizer_gravado(conf_gravar());
+            ui_mudou = true;
+            cur = lista_tec.sel;
+        }
+    }
+    int y = 26 + 112 + 10;
+    if (!ui_ev) ui_grupo(0, y - 0, N_("Distribución del teclado"));
+
+    /* Vista previa de la distribución elegida */
+    int g = y + 8;
+    if (!ui_ev) teclado_dibujo(XL, g + 26, cur);
+    y = ui_parrafo(XL, g + 26 + 4 * 34 + 4, XR - XL,
+                   _("Arriba: con Mayús · Abajo: normal · A la derecha: con AltGr (el euro sale como ¤: no existe en Latin-1)"), COR_TEXTO_FRACO) + 4;
+    if (!ui_ev) ui_grupo(g, y - g, N_("Vista previa"));
+
+    /* Caja de prueba */
+    g = y + 8;
+    c_tprueba.x = XL; c_tprueba.y = g + 26; c_tprueba.l = XR - XL; c_tprueba.foco = true;
+    if (!ui_ev) caixa_desenhar(jn, &c_tprueba);
+    else if (caixa_tratar(jn, &c_tprueba, ui_ev)) ui_mudou = true;
+    y = ui_parrafo(XL, g + 26 + 34, XR - XL, _("Prueba: la ñ, la ç, la ü, la ß y los acentos cambian según la distribución."), COR_TEXTO_FRACO);
+    if (!ui_ev) ui_grupo(g, y - g + 2, N_("Prueba"));
+    y += 6;
+
+    /* Atajo para alternar entre dos distribuciones */
+    g = y + 8;
+    bool atajo = conf.tec_a >= 0 && conf.tec_b >= 0;
+    if (ui_casilla(XL, g + 26, N_("Alt+Mayús alterna entre dos distribuciones"), atajo)) {
+        if (atajo) conf.tec_a = conf.tec_b = -1;
+        else { conf.tec_a = cur; conf.tec_b = cur == TECLADO_ES ? TECLADO_US : TECLADO_ES; }
+        teclado_atajo(conf.tec_a, conf.tec_b);
+        dizer_gravado(conf_gravar());
+        ui_mudou = true;
+    }
+    if (atajo) {
+        if (!ui_ev) { ui_texto(XL, g + 56 + 2, _("Primera:"), COR_TEXTO); ui_texto(XL, g + 86 + 2, _("Segunda:"), COR_TEXTO); }
+        int a = conf.tec_a, b = conf.tec_b;
+        bool c1 = sel_teclado(XL + 80, g + 56, &a), c2 = sel_teclado(XL + 80, g + 86, &b);
+        if ((c1 || c2) && a != b) {
+            conf.tec_a = a; conf.tec_b = b;
+            teclado_atajo(a, b);
             dizer_gravado(conf_gravar());
             ui_mudou = true;
         }
-    int fin = ui_parrafo(XL, y + 62, XR - XL, _("Prueba: la ñ, la ç y los acentos cambian según la distribución."), COR_TEXTO_FRACO);
-    if (!ui_ev) ui_grupo(0, fin + 4, N_("Distribución del teclado"));
-    cont_h = pg_panel(fin + 16) + 12;
+        y = g + 114;
+    } else y = g + 26 + 26;
+    if (!ui_ev) ui_grupo(g, y - g, N_("Cambio rápido de distribución"));
+
+    /* Repetición de teclas */
+    g = y + 12;
+    int rep = teclado_repeticion(-1, -1);
+    int atr = rep >> 8, taxa = rep & 31;
+    for (int i = 0; i < 4; i++) {
+        char t[24];
+        formatar_texto(t, sizeof t, "%d ms", rep_ms[i]);
+        if (ui_opcion(XL + 100 + i * 90, g + 26, t, atr == i) && atr != i) {
+            conf.tec_atr = i; conf.tec_taxa = taxa;
+            teclado_repeticion(i, taxa);
+            dizer_gravado(conf_gravar());
+            ui_mudou = true;
+        }
+    }
+    if (!ui_ev) ui_texto(XL, g + 26, _("Retardo:"), COR_TEXTO);
+    int paso = 0;
+    for (int i = 0; i < 6; i++) if (rep_pasos[i] <= taxa) paso = i;
+    if (!ui_ev) ui_texto(XL, g + 58 + 2, _("Velocidad:"), COR_TEXTO);
+    int ms = (8 + (rep_pasos[paso] & 7)) * (1 << ((rep_pasos[paso] >> 3) & 3)) * 417 / 100;
+    char tv[40];
+    formatar_texto(tv, sizeof tv, _("%d por segundo"), 1000 / (ms ? ms : 1));
+    int np = paso;
+    if (ui_boton(XL + 100, g + 56, 24, "-", false) && paso > 0) np = paso - 1;
+    if (ui_boton(XL + 100 + 34 + 150, g + 56, 24, "+", false) && paso < 5) np = paso + 1;
+    ui_texto(XL + 100 + 34, g + 58 + 2, tv, COR_TEXTO);
+    if (np != paso) {
+        conf.tec_atr = atr; conf.tec_taxa = rep_pasos[np];
+        teclado_repeticion(atr, rep_pasos[np]);
+        dizer_gravado(conf_gravar());
+        ui_mudou = true;
+    }
+    y = g + 96;
+    if (!ui_ev) ui_grupo(g, y - g, N_("Repetición de teclas"));
+    cont_h = pg_panel(y + 8) + 12;
 }
 
 /* Sistema > Idioma (D313: antes iba dentro de Teclado) */
@@ -6581,7 +6752,14 @@ static void d_ia(void) { ia_desenhar(); }
 static void d_vnc(void) { vnc_desenhar(); }
 static void d_mandos(void) { md_desenhar(); }
 static void d_usuarios(void) { us_desenhar(); }
-static void predet_teclado(void) { aplicar_teclado(TECLADO_ES); conf.teclado = TECLADO_ES; dizer_gravado(conf_gravar()); }
+static void predet_teclado(void)
+{
+    aplicar_teclado(TECLADO_ES); conf.teclado = TECLADO_ES;
+    conf.tec_a = conf.tec_b = conf.tec_atr = conf.tec_taxa = -1;
+    aplicar_teclado_extra();
+    teclado_repeticion(1, 0);   /* 500 ms y 30 por segundo, lo de siempre */
+    dizer_gravado(conf_gravar());
+}
 static void predet_idioma(void)
 {
     copia_texto(conf.idioma, "es", sizeof conf.idioma);
@@ -6797,6 +6975,8 @@ static void deshacer_apertura(void)
         conf.modo = conf0.modo;
         fondo_aplicar_tipo();
     }
+    conf.tec_a = conf0.tec_a; conf.tec_b = conf0.tec_b; conf.tec_atr = conf0.tec_atr; conf.tec_taxa = conf0.tec_taxa;
+    aplicar_teclado_extra();
     conf.teclado = conf0.teclado; conf.volume = conf0.volume; conf.silencio = conf0.silencio;
     conf.son_def = (conf.son_def & ~3) | (conf0.son_def & 3);
     conf.balance = conf0.balance; conf.latencia = conf0.latencia;
@@ -6925,6 +7105,7 @@ static bool roda_en_lista(const evento_t *el)
     else if (pagina == S_VNC) ls[0] = &lista_vnc;
     else if (pagina == S_IA) { ls[0] = &lista_prov; ls[1] = &lista_mod; }
     else if (pagina == S_COLORES) ls[0] = &lista_img;
+    else if (pagina == S_TECLADO) ls[0] = &lista_tec;
     else if (pagina == S_ESTILOS) { ls[0] = &lista_est; ls[1] = est_personal ? &lista_elem : NULL; }
     for (int i = 0; i < 3; i++) if (ls[i] && dentro(el, ls[i]->x, ls[i]->y, ls[i]->l, ls[i]->a)) return true;
     return false;
@@ -6955,6 +7136,8 @@ static int janela(int sec_inicial)
     int H = alto > 0 ? alto : (sh - 100 < 640 ? sh - 100 : 640);
     if (W > sw - 8) W = sw - 8;
     if (H > sh - 60) H = sh - 60;
+    if (W > JANELA_LARG_MAX) W = JANELA_LARG_MAX;   /* lo guardado con la ventana maximizada: el kernel no la crea mayor */
+    if (H > JANELA_ALT_MAX) H = JANELA_ALT_MAX;
     if (W < LARG_MIN && sw - 8 >= LARG_MIN) W = LARG_MIN;
     if (H < ALT_MIN && sh - 60 >= ALT_MIN) H = ALT_MIN;
     jn = jan_abrir(_("Configuración"), W, H);

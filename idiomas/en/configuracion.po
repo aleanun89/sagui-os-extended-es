@@ -3203,3 +3203,47 @@ msgstr "The server listens on its 127.0.0.1 and that port, and passes it to this
 #: userland/programas/configuracion.c:5293
 msgid "Servidor de pruebas"
 msgstr "Test server"
+
+#: userland/programas/configuracion.c
+msgid "Arriba: con Mayús · Abajo: normal · A la derecha: con AltGr (el euro sale como ¤: no existe en Latin-1)"
+msgstr "Top: with Shift · Bottom: plain · Right: with AltGr (the euro shows as ¤: it does not exist in Latin-1)"
+
+#: userland/programas/configuracion.c
+msgid "Prueba: la ñ, la ç, la ü, la ß y los acentos cambian según la distribución."
+msgstr "Test: ñ, ç, ü, ß and the accents change with the layout."
+
+#: userland/programas/configuracion.c
+msgid "Prueba"
+msgstr "Test"
+
+#: userland/programas/configuracion.c
+msgid "Alt+Mayús alterna entre dos distribuciones"
+msgstr "Alt+Shift switches between two layouts"
+
+#: userland/programas/configuracion.c
+msgid "Primera:"
+msgstr "First:"
+
+#: userland/programas/configuracion.c
+msgid "Segunda:"
+msgstr "Second:"
+
+#: userland/programas/configuracion.c
+msgid "Cambio rápido de distribución"
+msgstr "Quick layout switch"
+
+#: userland/programas/configuracion.c
+msgid "Retardo:"
+msgstr "Delay:"
+
+#: userland/programas/configuracion.c
+msgid "Velocidad:"
+msgstr "Speed:"
+
+#: userland/programas/configuracion.c
+msgid "%d por segundo"
+msgstr "%d per second"
+
+#: userland/programas/configuracion.c
+msgid "Repetición de teclas"
+msgstr "Key repeat"

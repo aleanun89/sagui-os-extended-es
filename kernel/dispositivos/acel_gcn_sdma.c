@@ -1241,14 +1241,14 @@ void gcn_smu_carga_3d(bool carga)
 /* «acel2d probar --detalle» (y al apagar): la GART y el SMU. */
 /* ------------------------------------------------------------------------------------------------------------------
  * r3c (D618): el anillo GFX (acel_gcn_gfx.c), solo en Carrizo y con «kconfig gfx_gcn=anillo» (o mkimagem.py --gfx-gcn
- * anillo; D634: «triangulo» además dibuja el primer triángulo); apagado de serie. Su zona (GCN_GFX_BYTES) va detrás de la tabla de la GART, en la memoria robada. Si falla,
+ * anillo; D634: «triangulo» además dibuja el primer triángulo; D638: «3d», de serie desde la D640; «no» lo apaga). Su zona (GCN_GFX_BYTES) va detrás de la tabla de la GART, en la memoria robada. Si falla,
  * el CP queda parado y el 2D sigue igual. */
 static bool gfx_cabe, gfx_tentado;
 static uint32_t gfx_rel;
 static volatile uint32_t *gfx_zona;
 static uint64_t gfx_mc;
 /* D638: la memoria del 3D, detrás de la zona del GFX: hasta M3D_MAX de lo que quede de la memoria robada dentro de lo que
- * se usa del BAR 0. Solo se mapea con «kconfig gfx_gcn=3d» (las ventanas del kernel no se devuelven). */
+ * se usa del BAR 0. Solo se mapea con «kconfig gfx_gcn=3d», el de serie (las ventanas del kernel no se devuelven). */
 #define M3D_MIN      (8u << 20)
 #define M3D_MAX      (48u << 20)   /* AoEN llenaba 32 MB en el 745 G3; si no hay ventana del kernel para tanto, M3D_MENOS */
 #define M3D_MENOS    (32u << 20)
@@ -1329,10 +1329,10 @@ static bool gfx_m3d(gcn_gfx_mem3d_t *r, char *m, int nm)
 
 static void gfx_iniciar(void)
 {
-    uint32_t v = kconf_valor(KC_GFX_GCN);
+    uint32_t v = gcn_gfx_modo(kconf_valor(KC_GFX_GCN));   /* D640: automático = 3d (de serie) */
     if (!fam || fam->fam != GCN_FAM_CARRIZO) return;
     if (v != 2 && v != 3 && v != 4) {
-        klog("[GPU3D] gcn: el anillo GFX no se toca (kconfig gfx_gcn=%s; para probarlo: gfx_gcn=anillo o triangulo)\n", v == 1 ? "no" : "automatico");
+        klog("[GPU3D] gcn: el anillo GFX no se toca (kconfig gfx_gcn=no; de serie: 3d)\n");
         return;
     }
     gfx_tentado = true;

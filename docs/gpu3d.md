@@ -475,8 +475,9 @@ que transformar con la CPU. `ESTADO2` y `TRANSF` solo se mandan cuando cambian. 
 | **Radeon R5xx** (`gpu3d_r500.c`, X1400 del Amilo) | `V3`, `NEBLINA`, `TEX_MAT`, `TIRAS`, `COR_FLOAT` (sin índices) | ✅ **probado en el Amilo** (2026-11-22, revisión de D457). Se anuncia solo y decide la autoprueba v3; `inicio 4ff0 4000` en `/sistema/conf/gpu3d-r500.conf` lo quita. Medidas abajo |
 | **Radeon R6xx/R7xx** (`gpu3d_r600.c`, HD 4500 del HP) | `V3`, `NEBLINA`, `TEX_MAT`, `INDICES`, `TIRAS`, `COR_FLOAT` | ✅ **probado en el HP** (RV710 `1002:9553`, 2026-11-22): autoprueba v3 con 0 píxeles distintos en las tres escenas. Solo se anuncia sola en esa tarjeta; en otra R6xx/R7xx, `inicio 28ffc 2` en `/sistema/conf/gpu3d-r600.conf` (y decide la autoprueba). Ver abajo |
 | **Intel Gen9** (`gpu3d_intel9.c`, UHD 620 del Dell) | `V3`, `NEBLINA`, `TEX_MAT`, `INDICES`, `TIRAS`, `COR_FLOAT` (`0x23b`) | ✅ **probado en el Dell** (2026-11-22): autoprueba v3 con 0 píxeles distintos en las tres escenas. Ver «Intel Gen9: cómo está hecho» abajo |
+| **Radeon GCN Carrizo** (`gpu3d_gcn.c`, R6 del HP 745 G3, solo con `kconfig gfx_gcn=3d`) | `V3`, `NEBLINA`, `TEX_MAT`, `INDICES`, `TIRAS`, `COR_FLOAT` (`0x23b`) | ✅ **probado en el 745 G3** (D640, 2026-12-08): autoprueba v3 con 0 píxeles distintos en las tres escenas; Brumacanto 14,9 → 42,7 fps, `es11demo` mundo 62 → 379 fps. En el PC: `tests/h636_gcn_v3.py`. `inicio 28ffc 1` en `/sistema/conf/gpu3d-gcn.conf` lo quita. Ver «v3 en GCN Carrizo» |
 | Evergreen, Intel Gen3 | — | sin hacer: siguen con v2 o v1 (la CPU transforma) |
-| **Radeon GCN 1.2** (Carrizo del HP 745 G3) | — | 🔨 en curso (D618, r3c): anillo GFX con su prueba (`kconfig gfx_gcn=anillo`, apagado de serie, sin probar en hardware); sin dibujo todavía (nada se anuncia). Ver «Radeon GCN 1.2» abajo |
+| **Radeon GCN 1.2** (Carrizo del HP 745 G3) | — | ✅ v1, v2 y v3 **de serie** (D638, D640; `kconfig gfx_gcn=no` lo apaga), probado en el 745 G3. Ver «Radeon GCN 1.2» abajo |
 
 ### Radeon R5xx: cómo está hecho y qué probar en el Amilo
 
@@ -1431,7 +1432,7 @@ del cuadro). Lo hecho y el plan de puesta en marcha, paso a paso, en la **D618**
 - `kernel/dispositivos/acel_gcn_gfx.c` (`gcn_gfx.h`): el anillo GFX en el driver del 2D (`kconfig gfx_gcn=anillo`): carga del
   CP, anillo 0 y tres pruebas (registro, WRITE_DATA, valla EOP). Líneas `[GPU3D] gcn: …`; qué probar en `docs/gpus.md`, paso 8.
 
-### El driver `gpu3d_gcn` (D638, `kconfig gfx_gcn=3d`, EXPERIMENTAL)
+### El driver `gpu3d_gcn` (D638, `kconfig gfx_gcn=3d`, de serie desde la D640)
 
 - `kernel/dispositivos/gcn_3d.c` (`gcn_3d.h`): la lógica pura: sombreadores fijos (VS que transforma de píxeles a
   recorte; PS de color o textura × color con especular, prueba de alfa y niebla), descriptores V#/T#/S#, el estado por
@@ -1440,13 +1441,106 @@ del cuadro). Lo hecho y el plan de puesta en marcha, paso a paso, en la **D618**
   esperas con plazo y sin dormir, v1 y de v2 una unidad de textura con cualquier combinación menos DOT3 (los modos
   clásicos con el PS corto; `GL_COMBINE` con sus fuentes, operandos y escala, generado por variante), alfa, niebla,
   tijera, máscaras, funciones de Z, mezcla extendida, `LIMPAR2`, texturas NPOT. Sin mipmaps, sin esténcil, sin destino =
-  textura, sin v3 ni v4 todavía. Presentar directo (D432) está hecho pero **apagado de serie** (`acel2d gcn presentar-si`).
+  textura, sin v4 todavía (v3: D640, abajo). Presentar directo (D432) está hecho pero **apagado de serie** (`acel2d gcn presentar-si`).
   Tras escribir un sombreador se invalida la caché de instrucciones (`SH_ICACHE`): sin eso las CU corren el viejo.
 - Probado en el 745 G3 (addenda de la D638): escena, 8 pruebas comunes, `sgldemo -g`, paisaje 5-10 veces más rápido que
   por software, Cube 8 fps por software y 150-195 por la GPU.
 - Líneas `[GPU3D] gcn: 3d: …` y `[GPU3D] gcn: escena …`; `acel2d gcn escena | escena-pasos | traza | cuentas`,
   `/testes/g3dprueba`; ajustes en
   `/sistema/conf/gpu3d-gcn.conf`. Qué ejecutar en el 745 G3: `docs/gpus.md`, «3D de Carrizo». Prueba: h634.
+
+### v3 en GCN Carrizo (D640)
+
+SaguiGL transformaba los vértices con la CPU: en el 745 G3, Brumacanto gastaba unos 51 ms por cuadro en eso (60 000
+vértices) y la GPU 5-7 ms. Con v3 los VBO viven en la memoria del 3D y los transforma la GPU.
+
+- **Búferes residentes** (`gcn_vbuf`): un bloque de la memoria del 3D (la mitad de lo libre de la parte sin vista por la
+  RAM, hasta 16 MB; se suelta cuando no queda ningún búfer) repartido por huecos con `g3d_vbmonte_t`, con 64 bytes de
+  guarda al final. La CPU escribe por el BAR 0 y avisa al HDP. Antes de crear, subir o soltar se espera (con plazo) a
+  lo mandado si hay dibujos v3 pendientes: la GPU puede estar leyendo ese sitio.
+- **El VS** (`gcn3d_vs3`, ISA de GCN 3 a mano): 24 variantes (color en array o constante × coordenadas en array o
+  constantes × matriz de textura × sin niebla / factor en el alfa del especular / mezclada en el vértice), cada una en
+  su trozo (2-25; los PS, del 26 al 63), montada la primera vez que se pide y con `SH_ICACHE` invalidada antes de
+  usarla. `recorte = mvp × posición` columna a columna en el orden de `g3d_v3_cpu` (mismo redondeo), color saturado,
+  niebla lineal con `v_sqrt_f32`, coordenadas por su matriz. Exporta lo mismo que el VS fijo (pos0, color, coordenadas,
+  especular con el factor de niebla): **los PS de v2 sirven tal cual**.
+- **Constantes**: 16 registros float4 (mvp, mv, matriz de textura, niebla, color y coordenadas constantes; 256 bytes)
+  que se escriben en el búfer de vértices de paso cada vez que cambia la `TRANSF` (o el búfer vuelve a empezar). El VS
+  las lee con `buffer_load_format_xyzw` con índice (la misma forma de instrucción que ya leía los vértices en el 745 G3:
+  el índice de la constante va en un VGPR), por un cuarto descriptor en `s[12:15]`: 16 SGPR de usuario.
+- **Formatos**: el del descriptor (float2 → z 0 y w 1, float3 → w 1, float4; bytes R G B A normalizados): un solo
+  programa para todos.
+- **Recorte, vista y descarte, por el hardware**: `PA_CL_CLIP_CNTL` con el recorte en Z y el volumen de GL,
+  `PA_CL_VPORT_*` de la `TRANSF` y `PA_SU_SC_MODE_CNTL` (`FACE` = 1 y `CULL_FRONT`/`CULL_BACK`; el convenio que confirmó
+  la HD 4500 en la D457). Al volver a v1/v2 (borrar, presentar, vértices en píxeles) se repone lo suyo
+  (`gcn3d_v3_sair`). Los cuatro recortes del destino no se tocan.
+- **Lo que la GPU puede leer**: cada array, desde su primer vértice hasta el final del último que la capa comprobó
+  (`NUM_RECORDS` en bytes: fuera de eso lee ceros); los índices, solo los del dibujo (`DRAW_INDEX_2` con el máximo igual
+  a la cuenta); las constantes, sus 256 bytes.
+- **No hace** (devuelve «no» y SaguiGL lo transforma): luces, niebla exponencial, más de una unidad de textura y lo que
+  el estado de píxeles de v2 de este driver no admite.
+- **En el PC** (`tests/gcn_3d_unidad.c`, h636): la GPU de software recorta, descarta, monta tiras y abanicos y lee
+  índices; doce escenas dibujadas por el VS de v3 y por `g3d_v3_cpu` + vértices v2 dan la misma imagen (0 píxeles
+  distintos). **No puede saber si Carrizo entiende esas palabras igual**: eso es la autoprueba v3 de la capa.
+
+**Banderas** (`/sistema/conf/gpu3d-gcn.conf`, `inicio 28ffc N`, se suman; `28ffc` no es un registro y no se escribe):
+`1` sin v3; `4` los 8 primeros dibujos v3 se esperan uno a uno y se dicen con los contadores de la tubería
+(`gcn: 3d v3 sinc`); `8` el descarte de caras con la otra convención; `10` v3 sin índices.
+
+| Si en el registro sale… | Qué significa | Qué probar |
+| --- | --- | --- |
+| `[GPU3D] v3 ...: autoprueba BIEN` y `gpu3d` dice «vertices por la GPU (v3, D457): si (bits 0x23b)» | funciona | medir: abajo |
+| `v3: escena 1 (...): FALLO` y las escenas 0 y 2 bien | el descarte de caras está al revés | `inicio 28ffc 8` |
+| `v3: escena 0: FALLO` con casi todos los píxeles distintos | no lee los arrays o las constantes, o el VS no hace la cuenta | `inicio 28ffc 4`, `gpu3d probar --detalle --guardar` y mandar `dmesg` (los contadores dicen si la GPU ve los vértices, si el recorte los tira o si no llegan píxeles) |
+| `apagado: la GPU no respondio a tiempo en la autoprueba de gpu3d v3` | el anillo se quedó parado | `inicio 28ffc 1` (sin v3) y mandar `dmesg` |
+
+Para medir (con y sin v3): `SAGUI_GL_V3=0 programa` frente a `programa`; `acel2d gcn cuentas` da los dibujos, vértices,
+transformaciones y subidas de v3 y el uso del montón.
+
+### v4 en GCN Carrizo: OpenGL ES 2.0 por la GPU (D642, EXPERIMENTAL)
+
+SaguiGL 2.0 (D475) dibuja por la GPU también en Carrizo: la libsgl traduce la RI de cada programa a la ISA de GCN 3
+(`sgl_gcn.c`), el kernel la comprueba palabra a palabra (`g4v4_validar`) y `gpu3d_gcn_v4.inc` la ejecuta. Detalle del
+traductor en `docs/saguigl2.md` («Fase 4a») y en la D642.
+
+- **De serie en Carrizo `1002:9874`** desde la revisión de la D642 (antes hacía falta `inicio 28ffc 40`);
+  `inicio 28ffc 80` en `/sistema/conf/gpu3d-gcn.conf` lo quita (y `gpu3d apagar; gpu3d encender`, o reiniciar). Hace falta
+  la escena del arranque superada. Aun anunciado, la libsgl hace su autoprueba contra la CPU en cada proceso
+  (la de la D480 y diez escenas de GCN); si una de las tres de base falla, ese proceso sigue por la CPU.
+- **Qué va por la GPU**: triángulos, tiras y abanicos (con índices de 16 o 32 bits o sin ellos), texturas 2D (con mipmaps
+  si son potencia de 2 y de 32 o más de lado; los niveles de menos de 4 píxeles no se usan), hasta 4 por etapa, FBO con color en textura o renderbuffer y Z de 16 o 24, mezcla completa de
+  ES 2.0, tijera, máscaras, descarte de caras, `glPolygonOffset`, `discard`, bucles, `gl_FragCoord`, `gl_FrontFacing`,
+  derivadas. **Por la CPU**: esténcil, cubos, puntos y líneas, texturas de profundidad (D486), mipmaps en texturas que no
+  son potencia de 2 y los programas que no caben en los registros.
+- **Memoria**: dos zonas tomadas de la memoria del 3D al primer uso (la legible, para los destinos de color, y la
+  general); un anillo de 4 MB para los datos de cada dibujo. `gpu3d` y `acel2d probar --detalle` las enseñan en la línea
+  `v4 (D642)`.
+
+**Banderas** (las mismas de v3, `inicio 28ffc N`, se suman): `40` anuncia v4; `80` lo quita aunque la máquina esté
+confirmada; `20` los 16 primeros dibujos v4 se esperan uno a uno y se dicen con los contadores de la tubería (`gcn v4
+sinc`); y para apagar piezas del traductor (los programas que las usen van por la CPU): `100` bucles, `200` derivadas,
+`400` la tabla de texturas (más de una textura en fragmentos, o texturas en vértices), `800` `gl_FragCoord`, `1000`
+`gl_FrontFacing`, `2000` sin/cos/exp2/log2/pow, `4000` uniformes con índice dinámico. Los bits `10000` a `100000` eligen otra regla
+para la disposición de los niveles de las texturas (`G4V4_VAR_*`); `SAGUI_GL_V4_MIPDIAG=1 es20demo -d 1` escribe en el
+registro, nivel a nivel, de qué nivel es el color que lee la GPU. **Probado en el 745 G3** (addenda de la D642).
+
+**Qué ejecutar en el 745 G3** (como administrador):
+
+1. `echo "inicio 28ffc 40" > /sistema/conf/gpu3d-gcn.conf; gpu3d apagar; gpu3d encender`
+2. `es20demo --informe > /home/v4-informe.txt` (la autoprueba, escena a escena, y por qué va cada cosa a la CPU).
+3. `es20conf > /home/v4-conf.txt` (tiene que dar 156 bien, 0 mal, y decir cuántos dibujos hizo la GPU y cuántos devolvió).
+4. `es20demo -d 1` … `-d 4` (cada escena por la CPU y por la GPU, y cuántos píxeles difieren), `es20ext`, `glmark2`.
+5. `dmesg | grep -e "v4" -e "GPU3D" > /home/v4-dmesg.txt`.
+
+| Si en el registro sale… | Qué significa | Qué probar |
+| --- | --- | --- |
+| `gcn v4 (D642): sin anunciar (...)` | `inicio 28ffc 80`, o la escena del arranque no salió | quitar el 80; `acel2d gcn escena` |
+| `autoprueba v4 (libsgl, contra la CPU): MAL` | el programa más sencillo (un triángulo con textura, Z y mezcla) no sale igual | `inicio 28ffc 60` y mandar `dmesg`: los contadores dicen si el VS ve los vértices y si llegan píxeles |
+| `autoprueba GCN, vertices/control de flujo/fbo: MAL` | una de las piezas de base: la GPU no se usa en ese proceso | lo mismo; con `control de flujo`, probar `inicio 28ffc 140` (sin bucles) |
+| `autoprueba GCN, <otra>: MAL (...)` | esa pieza va por la CPU; lo demás sigue por la GPU | nada: es el comportamiento previsto; mandar `dmesg` |
+| `gcn v4: programa N rechazado al comprobarlo: ...` | el traductor emitió algo que el comprobador no admite (un fallo nuestro) | mandar la línea y el sombreador |
+| `gcn v4: no se hace por la GPU: ...` | un dibujo que el driver devuelve a la CPU, con su motivo | normal si es esténcil, cubos o mipmaps que no son potencia de 2 |
+| `la valla no llega en el plazo: se apaga el 3D` | la GPU no terminó (un sombreador colgado o el anillo parado) | `inicio 28ffc 80` (sin v4) y mandar `dmesg` |
 
 ## Qué probar en una máquina con 945/G33 (para el mantenedor)
 

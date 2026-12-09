@@ -23,6 +23,7 @@
  * decodifica aquí. Nada se escribe en el hardware. */
 #include "pcinomes.h"
 #include "sagui.h"
+#include "teclados.h"
 #include "particoes.h"
 #include "gui.h"
 #include "saguimark.h"
@@ -904,7 +905,7 @@ static void secao_sistema(texto_t *t)
            cpus[i].tiques, oci, (int)cpus[i].pid, cpus[i].nucleo, cpus[i].hilo);   /* D174 */
     }
     int lay = teclado_layout(-1);
-    ad(t, "Teclado:           %s\n", lay == TECLADO_ES ? "ES (español)" : lay == TECLADO_ABNT2 ? "ABNT2 (Brasil)" : "?");
+    ad(t, "Teclado:           %s\n", lay >= 0 && lay < TECLADO_N ? TECLADOS[lay].nome : "?");
     linha_energia(t);
     secao_som(t);
     ad(t, "Memoria:           libre %s de %s\n", tamanho(a, sizeof a, (uint64_t)m.livre_kb << 10),

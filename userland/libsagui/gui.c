@@ -18,6 +18,10 @@ jan_t *jan_abrir(const char *titulo, int largura, int altura)
     jan_t *j = aloca(sizeof(jan_t));
     if (!j) return NULL;
     esq_asegurar();   /* D428: la ventana nace con el esquema vigente */
+    /* El kernel no crea ventanas de más de JANELA_LARG_MAX x JANELA_ALT_MAX (se pueden agrandar después). Un programa que
+     * guarda el tamaño de una ventana maximizada (Configuración: 1362x718 en el HP 745 G3) no debe dejar de abrir: se recorta. */
+    if (largura > JANELA_LARG_MAX) largura = JANELA_LARG_MAX;
+    if (altura > JANELA_ALT_MAX) altura = JANELA_ALT_MAX;
     j->id = criar_janela(titulo, largura, altura, &j->px);
     if (j->id < 0) { libera(j); return NULL; }
     j->larg = largura;
@@ -275,6 +279,174 @@ void caixa_definir(caixa_t *c, const char *texto)
 {
     copia_texto(c->texto, texto, sizeof c->texto);
     c->cursor = (int)tam_texto(c->texto);
+    c->sel = false;
+    c->arrastando = false;
+    c->rolar = 0;
+}
+
+/* ---- motor de edición común (D654) ---- */
+
+bool caixa_selecao(const caixa_t *c, int *s0, int *s1)
+{
+    if (!c->sel) return false;
+    int n = (int)tam_texto(c->texto);
+    int a = c->ancora < 0 ? 0 : c->ancora > n ? n : c->ancora;
+    int k = c->cursor < 0 ? 0 : c->cursor > n ? n : c->cursor;
+    if (a == k) return false;
+    *s0 = a < k ? a : k;
+    *s1 = a < k ? k : a;
+    return true;
+}
+
+int caixa_ini(caixa_t *c, int cabem)
+{
+    int n = (int)tam_texto(c->texto);
+    if (cabem < 1) cabem = 1;
+    if (c->cursor > n) c->cursor = n;
+    if (c->cursor < 0) c->cursor = 0;
+    if (c->cursor < c->rolar) c->rolar = c->cursor;
+    if (c->cursor > c->rolar + cabem) c->rolar = c->cursor - cabem;
+    if (c->rolar > n) c->rolar = n;
+    if (c->rolar < 0) c->rolar = 0;
+    return c->rolar;
+}
+
+void caixa_sel_pintar(jan_t *j, const caixa_t *c, int tx, int ty, int ini, int cabem, uint32_t cor)
+{
+    int s0, s1;
+    if (!caixa_selecao(c, &s0, &s1)) return;
+    if (s0 < ini) s0 = ini;
+    if (s1 > ini + cabem) s1 = ini + cabem;
+    if (s1 > s0) g_retangulo(j, tx + (s0 - ini) * LETRA_L, ty, (s1 - s0) * LETRA_L, LETRA_A, cor);
+}
+
+static bool eh_letra_caixa(unsigned char ch)
+{
+    return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '_' || ch >= 0xC0;
+}
+
+bool caixa_rato(caixa_t *c, const evento_t *e, int tx, bool dentro_)
+{
+    int n = (int)tam_texto(c->texto);
+    if (e->tipo == EV_CLIQUE) {
+        bool estava = c->foco;
+        c->foco = dentro_;
+        if (!dentro_) { bool tinha = c->sel; c->sel = false; c->arrastando = false; return estava || tinha; }
+        int col = c->rolar + (e->x - tx + LETRA_L / 2) / LETRA_L;
+        int p = col < 0 ? 0 : col > n ? n : col;
+        if (e->cliques >= 2) {   /* doble clic: la palabra (en una clave, todo) */
+            int i = p, f = p;
+            if (c->oculta) { i = 0; f = n; }
+            else {
+                while (i > 0 && eh_letra_caixa((unsigned char)c->texto[i - 1])) i--;
+                while (f < n && eh_letra_caixa((unsigned char)c->texto[f])) f++;
+                if (i == f) { i = p > 0 ? p - 1 : 0; f = p < n ? p + 1 : p; }   /* sobre un separador: ese carácter */
+            }
+            c->ancora = i; c->cursor = f; c->sel = f != i; c->arrastando = false;
+        } else if (e->modificadores & 1) {   /* Mayús + clic: extiende */
+            if (!c->sel) c->ancora = c->cursor;
+            c->sel = true; c->cursor = p; c->arrastando = true;
+        } else {
+            c->ancora = p; c->cursor = p; c->sel = false; c->arrastando = true;
+        }
+        return true;
+    }
+    if (e->tipo == EV_MOVER && c->arrastando && (e->botoes & 1)) {
+        int col = c->rolar + (e->x - tx + LETRA_L / 2) / LETRA_L;
+        int p = col < 0 ? 0 : col > n ? n : col;
+        if (p == c->cursor) return false;
+        if (!c->sel) c->ancora = c->cursor;
+        c->sel = true; c->cursor = p;
+        return true;
+    }
+    if (e->tipo == EV_SOLTOU && c->arrastando) {
+        c->arrastando = false;
+        if (c->sel && c->ancora == c->cursor) c->sel = false;
+        return false;
+    }
+    return false;
+}
+
+/* Borra la selección y deja el cursor al principio de ella. */
+static bool caixa_apagar_sel(caixa_t *c)
+{
+    int s0, s1;
+    if (!caixa_selecao(c, &s0, &s1)) { c->sel = false; return false; }
+    int n = (int)tam_texto(c->texto);
+    memmove(c->texto + s0, c->texto + s1, (size_t)(n - s1 + 1));
+    c->cursor = s0;
+    c->sel = false;
+    return true;
+}
+
+int caixa_teclar(caixa_t *c, unsigned t, unsigned mod)
+{
+    int n = (int)tam_texto(c->texto);
+    if (c->cursor > n) c->cursor = n;
+    if (c->cursor < 0) c->cursor = 0;
+    bool mover = t == TECLA_ESQUERDA || t == TECLA_DIREITA || t == TECLA_HOME || t == TECLA_END;
+    if (mover) {
+        int s0, s1;
+        bool tem = caixa_selecao(c, &s0, &s1);
+        if (mod & 1) {   /* Mayús: extiende desde el ancla */
+            if (!c->sel) c->ancora = c->cursor;
+            c->sel = true;
+        } else if (tem && (t == TECLA_ESQUERDA || t == TECLA_DIREITA)) {   /* sin Mayús, las flechas saltan al borde de la selección */
+            c->cursor = t == TECLA_ESQUERDA ? s0 : s1;
+            c->sel = false;
+            return 1;
+        } else c->sel = false;
+        if (t == TECLA_ESQUERDA) { if (c->cursor > 0) c->cursor--; }
+        else if (t == TECLA_DIREITA) { if (c->cursor < n) c->cursor++; }
+        else if (t == TECLA_HOME) c->cursor = 0;
+        else c->cursor = n;
+        return 1;
+    }
+    if (t == 1) { c->ancora = 0; c->cursor = n; c->sel = n > 0; return 1; }   /* Ctrl+A */
+    if (t == 3 || t == 24) {   /* Ctrl+C / Ctrl+X: una clave oculta no se copia */
+        int s0, s1;
+        if (c->oculta || !caixa_selecao(c, &s0, &s1)) return 0;
+        copiar_texto(c->texto + s0, (unsigned)(s1 - s0));
+        if (t == 3) return 0;
+        caixa_apagar_sel(c);
+        return 2;
+    }
+    if (t == 22) {   /* Ctrl+V (D074): solo la primera línea de lo que se copió */
+        char b[sizeof c->texto];
+        b[0] = 0;
+        colar_texto(b, sizeof b);
+        int k = 0;
+        while (b[k] && b[k] != '\n' && b[k] != '\r') k++;
+        if (k == 0 && !c->sel) return 0;
+        caixa_apagar_sel(c);
+        n = (int)tam_texto(c->texto);
+        if (n + k > (int)sizeof c->texto - 1) k = (int)sizeof c->texto - 1 - n;
+        memmove(c->texto + c->cursor + k, c->texto + c->cursor, (size_t)(n - c->cursor + 1));
+        memcpy(c->texto + c->cursor, b, (size_t)k);
+        c->cursor += k;
+        return 2;
+    }
+    if (t == '\b' || t == TECLA_DELETE) {
+        if (caixa_apagar_sel(c)) return 2;
+        if (t == '\b') {
+            if (c->cursor <= 0) return 0;
+            memmove(c->texto + c->cursor - 1, c->texto + c->cursor, (size_t)(n - c->cursor + 1));
+            c->cursor--;
+        } else {
+            if (c->cursor >= n) return 0;
+            memmove(c->texto + c->cursor, c->texto + c->cursor + 1, (size_t)(n - c->cursor));
+        }
+        return 2;
+    }
+    if (t >= 0x20 && t < 0x100 && t != 0x7F) {
+        caixa_apagar_sel(c);
+        n = (int)tam_texto(c->texto);
+        if (n >= (int)sizeof c->texto - 1) return 1;
+        memmove(c->texto + c->cursor + 1, c->texto + c->cursor, (size_t)(n - c->cursor + 1));
+        c->texto[c->cursor++] = (char)t;
+        return 2;
+    }
+    return 0;
 }
 
 void caixa_desenhar(jan_t *j, caixa_t *c)
@@ -285,10 +457,8 @@ void caixa_desenhar(jan_t *j, caixa_t *c)
     if (c->foco) g_moldura(j, c->x + 1, c->y + 1, c->l - 2, a - 2, COR_DESTAQUE);
     int cabem = (c->l - 10) / LETRA_L;
     if (cabem < 1) cabem = 1;
-    int nt = (int)tam_texto(c->texto);
-    if (c->cursor > nt) c->cursor = nt;   /* D217: un cursor fuera del texto no puede dibujar fuera de la caja */
-    if (c->cursor < 0) c->cursor = 0;
-    int ini = c->cursor > cabem ? c->cursor - cabem : 0;
+    int ini = caixa_ini(c, cabem);   /* D217: un cursor fuera del texto no puede dibujar fuera de la caja */
+    caixa_sel_pintar(j, c, c->x + 5, c->y + 4, ini, cabem, COR_SEL_SUAVE);
     if (c->oculta) {
         /* D145: el texto escondido se ve como una fila de asteriscos (la clave
          * de API no se enseña, pero se ve cuánto ocupa). */
@@ -311,47 +481,14 @@ void caixa_desenhar(jan_t *j, caixa_t *c)
 
 bool caixa_tratar(jan_t *j, caixa_t *c, const evento_t *e)
 {
-    if (e->tipo == EV_CLIQUE) {
-        bool estava = c->foco;
-        c->foco = dentro(e->x, e->y, c->x, c->y, c->l, LETRA_A + 8);
-        if (c->foco) {
-            /* D217: con el texto desplazado (cursor mas alla de lo que cabe) la columna pulsada
-             * cuenta desde el primer caracter visible, el mismo que usa caixa_desenhar. */
-            int cabem = (c->l - 10) / LETRA_L;
-            if (cabem < 1) cabem = 1;
-            int ini = c->cursor > cabem ? c->cursor - cabem : 0;
-            int col = ini + (e->x - c->x - 5 + LETRA_L / 2) / LETRA_L;
-            int n = (int)tam_texto(c->texto);
-            c->cursor = col < 0 ? 0 : col > n ? n : col;
-        }
-        if (c->foco || estava) (c->desenhar ? c->desenhar : caixa_desenhar)(j, c);
+    if (e->tipo == EV_CLIQUE || e->tipo == EV_MOVER || e->tipo == EV_SOLTOU) {
+        if (caixa_rato(c, e, c->x + 5, dentro(e->x, e->y, c->x, c->y, c->l, LETRA_A + 8)))
+            (c->desenhar ? c->desenhar : caixa_desenhar)(j, c);
         return false;
     }
     if (e->tipo != EV_TECLA || !c->foco) return false;
-    int n = (int)tam_texto(c->texto);
-    unsigned t = e->tecla;
-    if (t == '\n') return true;
-    if (t == '\b') {
-        if (c->cursor > 0) { memmove(c->texto + c->cursor - 1, c->texto + c->cursor, (size_t)(n - c->cursor + 1)); c->cursor--; }
-    } else if (t == TECLA_DELETE) {
-        if (c->cursor < n) memmove(c->texto + c->cursor, c->texto + c->cursor + 1, (size_t)(n - c->cursor));
-    } else if (t == TECLA_ESQUERDA) { if (c->cursor > 0) c->cursor--; }
-    else if (t == TECLA_DIREITA) { if (c->cursor < n) c->cursor++; }
-    else if (t == TECLA_HOME) c->cursor = 0;
-    else if (t == TECLA_END) c->cursor = n;
-    else if (t == 22) {   /* Ctrl+V (D074): solo la primera línea de lo que se copió */
-        char b[sizeof c->texto];
-        colar_texto(b, sizeof b);
-        int k = 0;
-        while (b[k] && b[k] != '\n' && b[k] != '\r' && n + k < (int)sizeof c->texto - 1) k++;
-        memmove(c->texto + c->cursor + k, c->texto + c->cursor, (size_t)(n - c->cursor + 1));
-        memcpy(c->texto + c->cursor, b, (size_t)k);
-        c->cursor += k;
-    }
-    else if (t >= 0x20 && t < 0x100 && t != 0x7F && n < (int)sizeof c->texto - 1) {
-        memmove(c->texto + c->cursor + 1, c->texto + c->cursor, (size_t)(n - c->cursor + 1));
-        c->texto[c->cursor++] = (char)t;
-    } else return false;
+    if (e->tecla == '\n') return true;
+    if (caixa_teclar(c, e->tecla, e->modificadores) == 0) return false;
     (c->desenhar ? c->desenhar : caixa_desenhar)(j, c);
     return false;
 }

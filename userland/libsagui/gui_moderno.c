@@ -776,10 +776,9 @@ void campo_desenhar(jan_t *j, caixa_t *c, int a, const char *dica, unsigned flag
     int cabem = (fin - tx) / LETRA_L;
     if (cabem < 1) cabem = 1;
     int nt = (int)tam_texto(c->texto);
-    if (c->cursor > nt) c->cursor = nt;
-    if (c->cursor < 0) c->cursor = 0;
-    int ini = c->cursor > cabem ? c->cursor - cabem : 0;
+    int ini = caixa_ini(c, cabem);
     int ty = c->y + (a - LETRA_A) / 2;
+    caixa_sel_pintar(j, c, tx, ty, ini, cabem, COR_SEL_SUAVE);
     if (nt == 0 && dica && dica[0]) g_texto_n(j, tx, ty, tr(dica), cabem, t->texto_fraco);
     else g_texto_n(j, tx, ty, c->texto + ini, cabem, t->texto);
     if (c->foco) g_retangulo(j, tx + (c->cursor - ini) * LETRA_L, ty, 1, LETRA_A, t->texto);
@@ -809,56 +808,34 @@ int campo_busca_tratar(jan_t *j, campo_busca_t *b, const evento_t *e)
     caixa_t *c = &b->c;
     if (b->a <= 0) b->a = mod_tema.altura;
     bool in = dentro(e->x, e->y, c->x, c->y, c->l, b->a);
-    if (e->tipo == EV_MOVER) {
+    if (e->tipo == EV_MOVER && !c->arrastando) {
         bool x = in && campo_x_em(c, b->a, e->x, e->y);
         if (in != b->hover || x != b->hover_x) { b->hover = in; b->hover_x = x; campo_busca_desenhar(j, b); }
         return BUSCA_NADA;
     }
-    if (e->tipo == EV_CLIQUE && (e->botoes & 1)) {
-        bool estaba = c->foco;
-        if (in && campo_x_em(c, b->a, e->x, e->y)) {
-            c->texto[0] = 0; c->cursor = 0; c->foco = true; b->hover_x = false;
-            campo_busca_desenhar(j, b);
-            return BUSCA_LIMPOU;
-        }
-        c->foco = in;
-        if (in) {
-            int tx = c->x + campo_x_inicio(CAMPO_LUPA), n = (int)tam_texto(c->texto);
-            int cabem = (c->x + c->l - CAMPO_PAD - 18 - tx) / LETRA_L;
-            if (cabem < 1) cabem = 1;
-            int ini = c->cursor > cabem ? c->cursor - cabem : 0;
-            int col = ini + (e->x - tx + LETRA_L / 2) / LETRA_L;
-            c->cursor = col < 0 ? 0 : col > n ? n : col;
-        }
-        if (in || estaba) campo_busca_desenhar(j, b);
+    if (e->tipo == EV_CLIQUE && (e->botoes & 1) && in && campo_x_em(c, b->a, e->x, e->y)) {
+        c->texto[0] = 0; c->cursor = 0; c->foco = true; c->sel = false; c->rolar = 0; b->hover_x = false;
+        campo_busca_desenhar(j, b);
+        return BUSCA_LIMPOU;
+    }
+    if ((e->tipo == EV_CLIQUE && (e->botoes & 1)) || (e->tipo == EV_MOVER && c->arrastando) || e->tipo == EV_SOLTOU) {   /* D654: seleccionar arrastrando */
+        int tx = c->x + campo_x_inicio(CAMPO_LUPA);
+        if (caixa_rato(c, e, tx, in)) campo_busca_desenhar(j, b);
         return BUSCA_NADA;
     }
     if (e->tipo != EV_TECLA || !c->foco) return BUSCA_NADA;
-    int n = (int)tam_texto(c->texto);
     unsigned t = e->tecla;
     if (t == '\n') return BUSCA_ENTER;
     if (t == TECLA_ESC) {
-        bool habia = n > 0;
-        c->texto[0] = 0; c->cursor = 0; c->foco = false;
+        bool habia = c->texto[0] != 0;
+        c->texto[0] = 0; c->cursor = 0; c->foco = false; c->sel = false; c->rolar = 0;
         campo_busca_desenhar(j, b);
         return habia ? BUSCA_LIMPOU : BUSCA_NADA;
     }
-    if (t == '\b') {
-        if (c->cursor > 0) { memmove(c->texto + c->cursor - 1, c->texto + c->cursor, (size_t)(n - c->cursor + 1)); c->cursor--; }
-        else return BUSCA_NADA;
-    } else if (t == TECLA_DELETE) {
-        if (c->cursor < n) memmove(c->texto + c->cursor, c->texto + c->cursor + 1, (size_t)(n - c->cursor));
-        else return BUSCA_NADA;
-    } else if (t == TECLA_ESQUERDA) { if (c->cursor > 0) c->cursor--; }
-    else if (t == TECLA_DIREITA) { if (c->cursor < n) c->cursor++; }
-    else if (t == TECLA_HOME) c->cursor = 0;
-    else if (t == TECLA_END) c->cursor = n;
-    else if (t >= 0x20 && t < 0x100 && t != 0x7F && n < (int)sizeof c->texto - 1) {
-        memmove(c->texto + c->cursor + 1, c->texto + c->cursor, (size_t)(n - c->cursor + 1));
-        c->texto[c->cursor++] = (char)t;
-    } else return BUSCA_NADA;
+    int r = caixa_teclar(c, t, e->modificadores);
+    if (r == 0) return BUSCA_NADA;
     campo_busca_desenhar(j, b);
-    return (t == TECLA_ESQUERDA || t == TECLA_DIREITA || t == TECLA_HOME || t == TECLA_END) ? BUSCA_NADA : BUSCA_MUDOU;
+    return r == 2 ? BUSCA_MUDOU : BUSCA_NADA;
 }
 
 /* ------------------------------------------------------------ tarjeta */

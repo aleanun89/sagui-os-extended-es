@@ -352,6 +352,14 @@ def virgl(smp=False):
                 print(f"    {nome}: {r.group(0) if r else out[-300:]}")
                 verificar(r and r.group(5) == "1", f"{nome}: dibujada por la GPU")
                 verificar(r and int(r.group(1)) <= 320 * 240 // 20, f"{nome}: como la CPU salvo bordes y redondeo (<= 5 %, {r and r.group(1)} píxeles)")
+            # 2b. D639b: el instanciado partido en dibujos normales por la GPU da lo mismo que la CPU (y, medido, es mucho más lento:
+            # por eso está apagado de serie; la prueba fija solo la corrección y que la CPU sigue siendo el camino rápido)
+            out = m.comando("/apps/bin/es20demo -i 100 2", 300)
+            r = re.search(r"inst 100: gpu-vs-cpu (\d+) pixeles distintos, maximo (\d+), gpu (\d) \((\d+) dibujos\), cobertura (\d+); ms por cuadro: cpu (\d+), gpu-partido (\d+), gpu-sin-partir (\d+)", out)
+            print("    instanciado:", r.group(0) if r else out[-300:])
+            verificar(r and r.group(3) == "1" and int(r.group(4)) >= 100, "instanciado: 100 instancias dibujadas por la GPU, una a una")
+            verificar(r and int(r.group(5)) > 2000 and int(r.group(1)) <= 320 * 240 // 20, f"instanciado por la GPU = CPU salvo bordes (<= 5 %, {r and r.group(1)} píxeles)")
+            verificar(r and int(r.group(7)) >= int(r.group(6)), "instanciado: la GPU partida no es más rápida que la CPU (por eso está apagada de serie)")
             # 3. los ms por cuadro
             res = {}
             for modo, extra in (("gpu", ""), ("cpu", " --cpu")):

@@ -1109,7 +1109,7 @@ $(B)/userland/bin/es11demo: $(SGL_OBJ)
 # son de ES 1.1 pasan por sgl2_despacho.c) más la API de ES 2.0, el compilador de GLSL ES 1.00 y la representación
 # intermedia. Los programas de ES 1.1 (SGL_OBJ, Brumacanto, TCC) siguen con los objetos de siempre.
 # es20conf = las pruebas de conformidad (tests/sgl/es20_conformidad.c, las mismas que en el anfitrión); es20demo = la demo.
-SGL2_SOLO := sgl2 sgl2_desenho sgl2_despacho sgl2_gpu sgl_glsl sgl_ri sgl_ri_cpu sgl_tgsi sgl_r600 sgl_ri_plano sgl_r500 sgl_intel
+SGL2_SOLO := sgl2 sgl2_desenho sgl2_despacho sgl2_gpu sgl_glsl sgl_ri sgl_ri_cpu sgl_tgsi sgl_r600 sgl_ri_plano sgl_r500 sgl_intel sgl_gcn
 SGL2_OBJ  := $(B)/userland/libsgl/es2/sgl.o $(B)/userland/libsgl/es2/sgl_fixo.o $(B)/userland/libsgl/es2/sgl_egl.o \
              $(addprefix $(B)/userland/libsgl/,$(addsuffix .o,$(SGL2_SOLO)))
 SGL2_HDR  := $(SGL_HDR) userland/libsgl/sgl2_procs.inc $(wildcard userland/inc/GLES2/*.h)
@@ -1988,6 +1988,10 @@ priv_descargas:
 	@[ -f userland/terceros/git/fuentes/.preparado ] || bash tools/git_fuentes.sh
 	@[ -f userland/terceros/ffmpeg/fuentes/.preparado ] || bash tools/ffmpeg_fuentes.sh
 	@[ -d userland/terceros/minijvm/fuentes ] || bash tools/minijvm_fuentes.sh
+	@# Vim (D627), Valkey (D477) y glmark2: tampoco van en git; sin ellas se saltan con un aviso (la v8.5.9.1 salió sin Vim).
+	@[ -f userland/terceros/vim/fuentes/.preparado ] || bash tools/vim_fuentes.sh
+	@[ -e userland/terceros/valkey/fuentes ] || bash tools/valkey_fuentes.sh
+	@[ -e userland/terceros/glmark2/fuentes ] || bash tools/glmark2_fuentes.sh
 	@$(PY) -c "import sys; sys.path.insert(0, 'tools'); import fuentes_typodermic as f; sys.exit(0 if f.buscar_zip() else 3)" || \
 	    echo "priv_descargas: sin las fuentes de Typodermic (opcionales; se sigue sin ellas): baja a mano $(TYPODERMIC_ZIP) de typodermicfonts.com/public-domain/ y ponlo en NEW_FONTS/"
 	@# D499: firmware del pincho Aicsemi AIC8800 (licencia sin aclarar): a input_share/firmware, solo privadas.

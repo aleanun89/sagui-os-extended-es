@@ -569,6 +569,7 @@ static void isa_casos(void)
     ISA("v_mov_b32 v5, 0xaf123456", gcn_vop1(&b, GCN_VOP1_MOV_B32, 5, GCN_LITERAL, 0xaf123456), 0xff, 0x02, 0x0a, 0x7e, 0x56, 0x34, 0x12, 0xaf);
     ISA("v_mov_b32 v255, v1", gcn_vop1(&b, GCN_VOP1_MOV_B32, 255, GCN_V(1), 0), 0x01, 0x03, 0xfe, 0x7f);
     ISA("v_rcp_f32 v5, v1", gcn_vop1(&b, GCN_VOP1_RCP_F32, 5, GCN_V(1), 0), 0x01, 0x45, 0x0a, 0x7e);
+    ISA("v_sqrt_f32 v5, v1", gcn_vop1(&b, GCN_VOP1_SQRT_F32, 5, GCN_V(1), 0), 0x01, 0x4f, 0x0a, 0x7e);   /* D640 */
     ISA("v_cvt_f32_u32 v5, v1", gcn_vop1(&b, GCN_VOP1_CVT_F32_U32, 5, GCN_V(1), 0), 0x01, 0x0d, 0x0a, 0x7e);
     ISA("v_mul_f32 v5, v1, v2", gcn_vop2(&b, GCN_VOP2_MUL_F32, 5, GCN_V(1), 2, 0), 0x01, 0x05, 0x0a, 0x0a);
     ISA("v_mul_f32 v5, s1, v2", gcn_vop2(&b, GCN_VOP2_MUL_F32, 5, GCN_S(1), 2, 0), 0x01, 0x04, 0x0a, 0x0a);

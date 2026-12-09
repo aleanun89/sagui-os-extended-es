@@ -391,7 +391,7 @@ defecto (`/apps/bin` para las de la lista `APPS_MOVER_FIJO` del `Makefile`, `/bi
 | `/bin/tail` | últimas líneas (o bytes) de archivos o de la entrada (D097) | `userland/programas/tail.c` |
 | `/bin/tar` | empaqueta y desempaqueta archivos (mejora 056, D103) | `userland/programas/tar.c` |
 | `/bin/tareas` | el Administrador de tareas (D043, D079, D216) | `userland/programas/tareas.c` |
-| `/bin/teclado` | muestra o cambia el diseño del teclado (ES o ABNT2) | `userland/programas/teclado.c` |
+| `/bin/teclado` | muestra o cambia la distribución del teclado (diez: es abnt2 la pt us us-intl uk fr de it), el atajo Alt+Mayús y la repetición | `userland/programas/teclado.c` |
 | `/bin/tee` | copia la entrada a la salida y a archivos (D097) | `userland/programas/tee.c` |
 | `/bin/temp` | la temperatura de la CPU en una línea (D092, mejora 050) | `userland/programas/temp.c` |
 | `/bin/terminal` | el Terminal en ventana (H24), con pestañas y preferencias (D231) | `userland/programas/terminal.c` |

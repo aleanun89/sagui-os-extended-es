@@ -11,6 +11,10 @@
  * la autoprueba entera píxel a píxel con la referencia de la CPU (y que la comparación nota lo que falta: sin Z, sin
  * mezcla, sin textura, sin alfa, sin niebla, reflejada), los vértices v2, sustituir/modular, tijera, máscara de color,
  * las ocho funciones de Z y de alfa, los factores de mezcla y los límites de los paquetes.
+ * D640 (gpu3d v3): la GPU de software también recorta al volumen de vista (PA_CL_CLIP_CNTL), descarta caras
+ * (PA_SU_SC_MODE_CNTL), monta tiras y abanicos y lee índices (DRAW_INDEX_2); las escenas v3 (perspectiva con recorte,
+ * índices, tiras, descarte, matriz de textura, las dos nieblas, color constante, en bytes y en float) se dibujan por el
+ * VS de gcn3d_vs3 desde búferes y por g3d_v3_cpu + los vértices v2, y se comparan las dos imágenes.
  *   gcc -DR600_ANFITRION -Ikernel/inc tests/gcn_3d_unidad.c kernel/dispositivos/gcn_3d.c kernel/dispositivos/gcn_isa.c
  *       kernel/dispositivos/gcn_pm4.c kernel/dispositivos/gcn_tri.c kernel/dispositivos/gcn_sdma.c ... -lm */
 #include <math.h>
@@ -19,6 +23,11 @@
 #include <string.h>
 #include "gcn_3d.h"
 #include "gcn_tri.h"
+/* D640 (gpu3d v3): la referencia es la transformación por la CPU del kernel (kernel/gui/gpu3d_v3.c, enlazada aparte). */
+#include "abi.h"
+#define G3D_OK   0
+#define G3D_NAO  1
+#include "gpu3d_v3.h"
 
 static int falhas;
 #define OK(c, ...) do { if (!(c)) { falhas++; printf("FALLO %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -104,7 +113,7 @@ static void carregar_fmt(onda_t *o, uint32_t vdata, uint32_t srsrc, uint32_t off
 {
     uint32_t d0 = *sg(o, srsrc), d1 = *sg(o, srsrc + 1), nrec = *sg(o, srsrc + 2), d3 = *sg(o, srsrc + 3);
     uint64_t base = d0 | (uint64_t)(d1 & 0xFFFFu) << 32;
-    uint32_t passo = (d1 >> 16) & 0x3FFFu, fmt = (d3 >> 15) & 0xFu, num = (d3 >> 12) & 7u, tam = fmt == 10u ? 4u : fmt == 11u ? 8u : fmt == 14u ? 16u : 0u;
+    uint32_t passo = (d1 >> 16) & 0x3FFFu, fmt = (d3 >> 15) & 0xFu, num = (d3 >> 12) & 7u, tam = fmt == 10u ? 4u : fmt == 11u ? 8u : fmt == 13u ? 12u : fmt == 14u ? 16u : 0u;
     float c[4] = { 0, 0, 0, 1 }, sai[4];
     uint32_t onde = off + idx * passo;
     if (d3 >> 30) ERRO("el descriptor en s%u no es de bufer", srsrc);
@@ -186,7 +195,7 @@ static void executar(onda_t *o, uint64_t mc, bool ps)
 {
     const uint32_t *pc = (const uint32_t *)mem(mc, GCN3D_SOMBRA_BYTES);
     if (!pc) return;
-    for (uint32_t passos = 0; passos < 200u; passos++) {
+    for (uint32_t passos = 0; passos < 400u; passos++) {
         uint32_t w = *pc++;
         if ((w >> 23) == 0x17Fu) {                                   /* SOPP */
             uint32_t op = (w >> 16) & 0x7Fu;
@@ -245,6 +254,7 @@ static void executar(onda_t *o, uint64_t mc, bool ps)
             uint32_t vd = (w >> 17) & 0xFFu, op = (w >> 9) & 0xFFu, x = origem(o, w & 0x1FFu, &pc);
             if (op == 1u) *vg(o, vd) = x;
             else if (op == 0x22u) *vg(o, vd) = b_de(1.0f / f_de(x));
+            else if (op == 0x27u) *vg(o, vd) = b_de(sqrtf(f_de(x)));
             else ERRO("VOP1 %x", op);
         } else if ((w >> 25) == 0x3Eu) {                             /* VOPC */
             uint32_t op = (w >> 17) & 0xFFu, v1 = (w >> 9) & 0xFFu, x = origem(o, w & 0x1FFu, &pc);
@@ -279,20 +289,29 @@ static float fator(uint32_t f, const float *o, const float *d, int k)
     return 0;
 }
 
-static void desenhar_tri(const onda_t vsai[3])
+/* Un vértice a la salida del VS: la posición en coordenadas de recorte y los parámetros. */
+typedef struct { double c[4]; float par[8][4]; } cv_t;
+
+static void raster_tri(const cv_t vsai[3], uint32_t npar)
 {
     double X[3], Y[3], Z[3], W[3];
     float att[8][3][4];
     for (int k = 0; k < 3; k++) {
-        W[k] = vsai[k].pos[3];
-        double xn = vsai[k].pos[0] / W[k], yn = vsai[k].pos[1] / W[k];
-        Z[k] = vsai[k].pos[2] / W[k] * f_de(CTX(0xA113u)) + f_de(CTX(0xA114u));
+        W[k] = vsai[k].c[3];
+        double xn = vsai[k].c[0] / W[k], yn = vsai[k].c[1] / W[k];
+        Z[k] = vsai[k].c[2] / W[k] * f_de(CTX(0xA113u)) + f_de(CTX(0xA114u));
         X[k] = floor((xn * f_de(CTX(0xA10Fu)) + f_de(CTX(0xA110u))) * 256.0 + 0.5) / 256.0;
         Y[k] = floor((yn * f_de(CTX(0xA111u)) + f_de(CTX(0xA112u))) * 256.0 + 0.5) / 256.0;
         for (int p = 0; p < 8; p++) memcpy(att[p][k], vsai[k].par[p], sizeof att[p][k]);
     }
     double area = (X[1] - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (Y[1] - Y[0]);
     if (area == 0) return;
+    /* D640: el descarte de caras (PA_SU_SC_MODE_CNTL): con FACE = 1 la cara de delante es la de área > 0 con la y hacia
+     * abajo (el convenio que confirmó la HD 4500 en la D457; en Carrizo lo decide la autoprueba v3 de la capa). */
+    uint32_t scm = CTX(0xA205u);
+    if (scm & ~7u) ERRO("PA_SU_SC_MODE_CNTL %x", scm);
+    bool frente = scm & 4u ? area > 0 : area < 0;
+    if ((scm & 1u && frente) || (scm & 2u && !frente)) return;
     /* El destino y los cuatro recortes. */
     uint32_t info = CTX(0xA31Cu), passo = (CTX(0xA319u) & 0x7FFu) * 8u + 8u;
     uint64_t cb = (uint64_t)CTX(0xA318u) << 8;
@@ -349,7 +368,7 @@ static void desenhar_tri(const onda_t vsai[3])
             uint32_t nus = (SH(0x2C0Bu) >> 1) & 0x1Fu;
             for (uint32_t i = 0; i < 102u; i++) po.s[i] = i < nus ? SH(0x2C0Cu + i) : 0xBAD00000u + i;
             po.s[nus] = 0x9A5C0000u;       /* la máscara de primitivas */
-            po.exec = 1; po.attr = (const float (*)[3][4])att; po.npar = vsai[0].npar;
+            po.exec = 1; po.attr = (const float (*)[3][4])att; po.npar = npar;
             po.v[0] = b_de((float)(q[1] / qs)); po.v[1] = b_de((float)(q[2] / qs));
             for (uint32_t i = 2; i < 64u; i++) po.v[i] = 0x7FC00000u;
             executar(&po, (uint64_t)SH(0x2C08u) << 8 | (uint64_t)SH(0x2C09u) << 40, true);
@@ -375,18 +394,71 @@ static void desenhar_tri(const onda_t vsai[3])
         }
 }
 
-static void gpu_desenhar(uint32_t nvert)
+/* D640: el recorte del hardware (PA_CL_CLIP_CNTL): el triángulo, plano a plano, en coordenadas de recorte y con los
+ * parámetros interpolados linealmente; lo que queda, en abanico. Solo recorta por los planos que algún vértice cruza. */
+static double dist_plano(const cv_t *v, int p, bool dx)
+{
+    if (p == 4 && dx) return v->c[2];
+    return p & 1 ? v->c[3] - v->c[p >> 1] : v->c[3] + v->c[p >> 1];
+}
+
+static void desenhar_tri(const onda_t vsai[3])
+{
+    static cv_t pol[2][12];
+    uint32_t cc = CTX(0xA204u);
+    int n = 3, cur = 0;
+    if (cc & ~(1u << 24 | 1u << 26 | 1u << 27)) ERRO("PA_CL_CLIP_CNTL %x", cc);
+    for (int k = 0; k < 3; k++) {
+        for (int i = 0; i < 4; i++) pol[0][k].c[i] = vsai[k].pos[i];
+        memcpy(pol[0][k].par, vsai[k].par, sizeof pol[0][k].par);
+    }
+    for (int p = 0; p < 6 && n >= 3; p++) {
+        if ((p == 4 && (cc & 1u << 26)) || (p == 5 && (cc & 1u << 27))) continue;
+        bool fora = false;
+        for (int i = 0; i < n; i++) if (dist_plano(&pol[cur][i], p, false) < 0) fora = true;
+        if (!fora) continue;
+        cv_t *e = pol[cur], *o = pol[cur ^ 1];
+        int m = 0;
+        for (int i = 0; i < n && m < 11; i++) {
+            const cv_t *x = &e[i], *y = &e[(i + 1) % n];
+            double dx = dist_plano(x, p, false), dy = dist_plano(y, p, false);
+            if (dx >= 0) o[m++] = *x;
+            if ((dx < 0) != (dy < 0)) {
+                double t = dx / (dx - dy);
+                for (int k = 0; k < 4; k++) o[m].c[k] = x->c[k] + (y->c[k] - x->c[k]) * t;
+                for (int q = 0; q < 8; q++) for (int k = 0; k < 4; k++) o[m].par[q][k] = (float)(x->par[q][k] + (y->par[q][k] - x->par[q][k]) * t);
+                m++;
+            }
+        }
+        n = m; cur ^= 1;
+    }
+    for (int i = 1; i + 1 < n; i++) {
+        cv_t t[3] = { pol[cur][0], pol[cur][i], pol[cur][i + 1] };
+        if (t[0].c[3] <= 0 || t[1].c[3] <= 0 || t[2].c[3] <= 0) continue;
+        raster_tri(t, vsai[0].npar);
+    }
+}
+
+static uint32_t tipo_indices = 0xFFu;
+
+/* idx: NULL sin índices (el vértice k es el k). */
+static void gpu_desenhar(uint32_t nvert, const uint16_t *idx)
 {
     static onda_t vs[3];
     n_draws++;
-    if (prim_type != 4u) { ERRO("VGT_PRIMITIVE_TYPE %u (o sin el indice 1)", prim_type); return; }
+    if (prim_type != 4u && prim_type != 5u && prim_type != 6u) { ERRO("VGT_PRIMITIVE_TYPE %u (o sin el indice 1)", prim_type); return; }
+    if (tipo_indices != 0u) ERRO("dibujo sin INDEX_TYPE de 16 bits");
     if (!(SH(0x2C07u) & 0xFFFFu) || !(SH(0x2C46u) & 0xFFFFu)) { ERRO("RSRC3 sin CU"); return; }
     if ((CTX(0xA202u) & 0x70u) != 0x10u || (CTX(0xA202u) >> 16) != 0xCCu) { ERRO("CB_COLOR_CONTROL %x", CTX(0xA202u)); return; }
     if (CTX(0xA30Eu) != 0xFFFFFFFFu || CTX(0xA1C5u) != 4u || CTX(0xA1C3u) != 4u || CTX(0xA08Du) != 0u || CTX(0xA206u) != 0x43Fu || CTX(0xA1B3u) != 2u) {
         ERRO("estado fijo incompleto"); return;
     }
     if (((CTX(0xA1B1u) >> 1) & 0x1Fu) + 1u < (CTX(0xA1B6u) & 0x3Fu)) ERRO("el PS interpola mas de lo que exporta el VS");
-    for (uint32_t t = 0; t + 2u < nvert; t += 3u) {
+    for (uint32_t t = 0; t + 2u < nvert; t += prim_type == 4u ? 3u : 1u) {
+        /* lista: t, t+1, t+2; tira: lo mismo, con los impares al revés para no cambiar el sentido; abanico: 0, t+1, t+2 */
+        uint32_t qual[3] = { t, t + 1u, t + 2u };
+        if (prim_type == 6u && (t & 1u)) { qual[0] = t + 1u; qual[1] = t; }
+        if (prim_type == 5u) qual[0] = 0;
         for (uint32_t k = 0; k < 3u; k++) {
             onda_t *o = &vs[k];
             memset(o, 0, sizeof *o);
@@ -395,7 +467,7 @@ static void gpu_desenhar(uint32_t nvert)
             if ((SH(0x2C4Au) >> 24) & 3u) ERRO("VGPR_COMP_CNT distinto de 0");
             for (uint32_t i = 0; i < 102u; i++) o->s[i] = i < nus ? SH(0x2C4Cu + i) : 0xBAD00000u + i;
             for (uint32_t i = 1; i < 64u; i++) o->v[i] = 0x7FC00000u;
-            o->v[0] = t + k; o->exec = 1;
+            o->v[0] = idx ? idx[qual[k]] : qual[k]; o->exec = 1;
             executar(o, (uint64_t)SH(0x2C48u) << 8 | (uint64_t)SH(0x2C49u) << 40, false);
             if (!o->tem_pos) { ERRO("el VS no exporta la posicion"); return; }
             if (o->npar != ((CTX(0xA1B1u) >> 1) & 0x1Fu) + 1u) ERRO("el VS exporta %u parametros y SPI_VS_OUT_CONFIG dice otra cosa", o->npar);
@@ -423,8 +495,18 @@ static void cp(const uint32_t *p, uint32_t n)
                 if (op == GCN_PM4_SET_UCONFIG_REG && off + k == 0x242u) prim_type = idx == 1u ? b[1 + k] : 0xFFu;
                 if (op == GCN_PM4_SET_CONTEXT_REG && off + k == 0x2AAu && idx != 1u && b[1 + k]) ERRO("IA_MULTI_VGT_PARAM sin el indice 1");
             }
-        } else if (op == GCN_PM4_DRAW_INDEX_AUTO) gpu_desenhar(b[0]);
-        else if (op != GCN_PM4_CONTEXT_CONTROL && op != GCN_PM4_INDEX_TYPE && op != GCN_PM4_NUM_INSTANCES && op != GCN_PM4_EVENT_WRITE &&
+        } else if (op == GCN_PM4_DRAW_INDEX_AUTO) gpu_desenhar(b[0], NULL);
+        else if (op == GCN_PM4_INDEX_TYPE) tipo_indices = b[0];
+        else if (op == GCN_PM4_DRAW_INDEX_2) {
+            /* D640: max, dirección (64 bits), cuántos, iniciador (0: de la memoria). Nunca más índices de los que hay. */
+            static uint16_t ix[65536];
+            uint64_t mc = b[1] | (uint64_t)b[2] << 32;
+            if (c != 5u || b[4] != 0u || b[3] > b[0] || b[3] > 65535u || (mc & 1u)) { ERRO("DRAW_INDEX_2 mal formado (%u de %u)", b[3], b[0]); return; }
+            const uint8_t *q = mem(mc, b[3] * 2u);
+            if (!q) return;
+            memcpy(ix, q, b[3] * 2u);
+            gpu_desenhar(b[3], ix);
+        } else if (op != GCN_PM4_CONTEXT_CONTROL && op != GCN_PM4_NUM_INSTANCES && op != GCN_PM4_EVENT_WRITE &&
                  op != GCN_PM4_EVENT_WRITE_EOP && op != GCN_PM4_NOP && op != GCN_PM4_SURFACE_SYNC) ERRO("paquete %x no esperado", op);
         i += 1u + c;
     }
@@ -440,6 +522,7 @@ static uint32_t lote[8192];
 static gcn_pm4_t lt;
 static gcn3d_alvo_t alvo;
 static uint32_t n_sh, vb_n;
+static bool modo3;              /* D640: el último dibujo fue de v3 (el rasterizador quedó en ese modo) */
 
 static uint64_t por_sombra(const uint32_t *w, uint32_t n)
 {
@@ -453,7 +536,7 @@ static void iniciar(uint32_t larg, uint32_t alt, uint32_t zbits)
 {
     memset(ctx, 0xA5, sizeof ctx); memset(sh, 0xA5, sizeof sh); memset(uc, 0, sizeof uc);
     memset(memoria, 0, sizeof memoria);
-    gpu_erros = 0; gpu_erro[0] = 0; n_sh = vb_n = n_draws = ps_px = 0; prim_type = 0; z_buf_mc = 0;
+    gpu_erros = 0; gpu_erro[0] = 0; n_sh = vb_n = n_draws = ps_px = 0; prim_type = 0; z_buf_mc = 0; tipo_indices = 0xFFu; modo3 = false;
     gcn_pm4_iniciar(&lt, lote, 8192);
     OK(gcn_tri_zerar(&lt) && gcn3d_base(&lt), "el contexto a cero y el estado fijo caben");
     OK(lt.n <= GCN_TRI_ZEROS_DW + GCN3D_BASE_DW, "el estado fijo ocupa %u palabras (tope %u)", lt.n - GCN_TRI_ZEROS_DW, GCN3D_BASE_DW);
@@ -463,7 +546,7 @@ static void iniciar(uint32_t larg, uint32_t alt, uint32_t zbits)
     OK(lt.n - n0 <= GCN3D_ALVO_DW, "el destino ocupa %u palabras (tope %u)", lt.n - n0, GCN3D_ALVO_DW);
 }
 
-static uint64_t vs_mc[2], ps_mc_cache[128 * 8];
+static uint64_t vs_mc[2], ps_mc_cache[128 * 8], vs3_mc[GCN3D_V3_VARIANTES];
 static uint64_t ps_de(uint32_t bits, uint32_t func)
 {
     uint32_t w[GCN3D_SOMBRA_DW], n = gcn3d_ps(w, GCN3D_SOMBRA_DW, bits, func);
@@ -480,7 +563,8 @@ static uint64_t ps_comb_de(const gcn3d_estado_t *e)
 static void desenhar(const gcn3d_estado_t *e, int tex_l, int tex_a, uint32_t samp, const void *v, uint32_t nvert, uint32_t tipo)
 {
     uint32_t w[GCN3D_SOMBRA_DW];
-    if (!n_sh) { for (uint32_t i = 0; i < 2; i++) { uint32_t n = gcn3d_vs(w, GCN3D_SOMBRA_DW, i); OK(n, "el VS %u se monta", i); vs_mc[i] = por_sombra(w, n); } memset(ps_mc_cache, 0, sizeof ps_mc_cache); }
+    if (!n_sh) { for (uint32_t i = 0; i < 2; i++) { uint32_t n = gcn3d_vs(w, GCN3D_SOMBRA_DW, i); OK(n, "el VS %u se monta", i); vs_mc[i] = por_sombra(w, n); } memset(ps_mc_cache, 0, sizeof ps_mc_cache); memset(vs3_mc, 0, sizeof vs3_mc); }
+    if (modo3) { uint32_t m0 = lt.n; OK(gcn3d_v3_sair(&lt, &alvo) && lt.n - m0 <= GCN3D_V3_SAIR_DW, "la vuelta de v3 (%u palabras)", lt.n - m0); modo3 = false; }
     uint32_t ch = e->ps | (e->ps & GCN3D_PS_ALFA ? e->func_alfa : 0u) << 7;
     if (e->ps & GCN3D_PS_COMB) ps_mc_cache[ch] = ps_comb_de(e);
     else if (!ps_mc_cache[ch]) ps_mc_cache[ch] = ps_de(e->ps, e->ps & GCN3D_PS_ALFA ? e->func_alfa : 0u);
@@ -573,6 +657,284 @@ static bool perto(uint32_t a, uint32_t b, int tol)
 {
     for (int s = 0; s < 24; s += 8) { int d = (int)((a >> s) & 0xFF) - (int)((b >> s) & 0xFF); if (d < -tol || d > tol) return false; }
     return true;
+}
+
+/* ---------------------------------------------------------------- D640: gpu3d v3 */
+#define OFF_VBM   (3072u * 1024u)      /* los búferes residentes de la prueba */
+#define V3_L      128u
+#define V3_A      96u
+
+/* Un dibujo v3 como lo manda gpu3d_gcn.c: variante del VS, estado, constantes al búfer de paso, rasterizador y dibujo. */
+static void desenhar3(const gcn3d_estado_t *e, int tex_l, int tex_a, uint32_t samp, uint32_t var, const gcn3d_v3_atrib_t at[3], const gpu3d_transf_t *t,
+                      uint32_t modo, uint32_t n, uint64_t idx_mc)
+{
+    uint32_t w[GCN3D_SOMBRA_DW], c[GCN3D_V3_CONST_DW];
+    if (!n_sh) { for (uint32_t i = 0; i < 2; i++) { uint32_t k = gcn3d_vs(w, GCN3D_SOMBRA_DW, i); vs_mc[i] = por_sombra(w, k); } memset(ps_mc_cache, 0, sizeof ps_mc_cache); memset(vs3_mc, 0, sizeof vs3_mc); }
+    if (!vs3_mc[var]) { uint32_t k = gcn3d_vs3(w, GCN3D_SOMBRA_DW, var); OK(k, "el VS de v3, variante %x, se monta", var); vs3_mc[var] = por_sombra(w, k); }
+    uint32_t ch = e->ps | (e->ps & GCN3D_PS_ALFA ? e->func_alfa : 0u) << 7;
+    if (!ps_mc_cache[ch]) ps_mc_cache[ch] = ps_de(e->ps, e->ps & GCN3D_PS_ALFA ? e->func_alfa : 0u);
+    gcn3d_progs_t pr = { vs3_mc[var], ps_mc_cache[ch] };
+    OK(gcn3d_estado(&lt, &alvo, e, &pr, GCN3D_VS_V3 + var), "el estado de un dibujo v3");
+    if (tex_l) {
+        uint32_t td[8], sd[4];
+        gcn3d_tdesc(td, MC0 + OFF_TEX, (uint32_t)tex_l, (uint32_t)tex_a, ((uint32_t)tex_l + 63u) & ~63u);
+        gcn3d_sdesc(sd, samp & 3u, (samp >> 2) & 3u, (samp & 16u) != 0, (samp & 32u) != 0);
+        gcn3d_textura(&lt, td, sd);
+    }
+    gcn3d_v3_transf_t k = { t->mvp, t->mv, t->flags & G3D3_TEX_MAT(0) ? t->tex[0] : NULL, t->tc_const[0], t->neb_a, t->neb_b, t->neb_cor, t->cor };
+    gcn3d_v3_consts(c, &k);
+    uint64_t cmc = MC0 + OFF_VB + vb_n;
+    memcpy(mem(cmc, sizeof c), c, sizeof c);
+    vb_n += sizeof c;
+    uint32_t n0 = lt.n;
+    OK(gcn3d_v3_raster(&lt, t->vp_escala, t->vp_desloc, t->descarte, false) && lt.n - n0 <= GCN3D_V3_RASTER_DW, "el rasterizador de v3 (%u palabras)", lt.n - n0);
+    n0 = lt.n;
+    OK(gcn3d_desenho3(&lt, at, cmc, modo, n, idx_mc, n) && lt.n - n0 <= GCN3D_DESENHO3_DW, "el dibujo v3 (%u palabras, tope %u)", lt.n - n0, GCN3D_DESENHO3_DW);
+    modo3 = true;
+}
+
+/* Matrices 4x4 por columnas, en float de verdad (solo aquí, en la prueba). */
+static void m_mul(float r[16], const float a[16], const float b[16])
+{
+    float t[16];
+    for (int c = 0; c < 4; c++) for (int l = 0; l < 4; l++) { t[c * 4 + l] = 0; for (int k = 0; k < 4; k++) t[c * 4 + l] += a[k * 4 + l] * b[c * 4 + k]; }
+    memcpy(r, t, sizeof t);
+}
+static void m_perspectiva(float m[16], float fovy, float asp, float zn, float zf)
+{
+    float f = 1.0f / tanf(fovy * 0.5f);
+    memset(m, 0, 16 * sizeof(float));
+    m[0] = f / asp; m[5] = f; m[10] = (zf + zn) / (zn - zf); m[11] = -1.0f; m[14] = 2.0f * zf * zn / (zn - zf);
+}
+static void m_vista(float m[16], float ang, float tz)
+{
+    memset(m, 0, 16 * sizeof(float));
+    m[0] = cosf(ang); m[2] = -sinf(ang); m[5] = 1; m[8] = sinf(ang); m[10] = cosf(ang); m[14] = tz; m[15] = 1;
+}
+
+static struct { const uint8_t *v; uint32_t nv; const uint8_t *i; uint32_t ni; } p3;
+static g3d_v3_mem_t p3_mem(void *ctx, int vaga) { (void)ctx; return vaga == 0 ? (g3d_v3_mem_t){ p3.v, p3.nv } : vaga == 1 ? (g3d_v3_mem_t){ p3.i, p3.ni } : (g3d_v3_mem_t){ NULL, 0 }; }
+static struct { const gcn3d_estado_t *e; int tex_l; uint32_t samp, tris; } p3s;
+static int p3_sair(void *ctx, const gpu3d_estado2_t *e, const gpu3d_vert2_t *v, int n)
+{
+    (void)ctx; (void)e;
+    desenhar(p3s.e, p3s.tex_l, p3s.tex_l, p3s.samp, v, (uint32_t)n, GCN3D_VS_V2);
+    p3s.tris += (uint32_t)n / 3u;
+    return G3D_OK;
+}
+
+static uint32_t sem3 = 2026;
+static float azar3(float a, float b) { sem3 = sem3 * 1664525u + 1013904223u; return a + (b - a) * (float)((sem3 >> 8) & 0xFFFF) / 65535.0f; }
+
+/* Una escena v3 dibujada de las dos maneras. Los vértices: «pv» palabras cada uno, con la posición (fp: 2, 3 o 4 float)
+ * al principio, el color detrás (fc: 0 no hay, 5 cuatro bytes R G B A, 4 cuatro float) y las coordenadas de textura
+ * (ft: 0 o 2 float) al final. Devuelve los píxeles que no cuadran (más de 28 en un canal) y, en *pintados, los que la
+ * referencia pintó. */
+static uint32_t cena3(const char *nome, const gcn3d_estado_t *e, bool tex, gpu3d_transf_t *t, const uint32_t *vert, uint32_t nv, uint32_t pv,
+                      uint32_t fp, uint32_t fc, uint32_t ft, uint32_t modo, uint32_t primeiro, uint32_t n, const uint16_t *idx, uint32_t ni, uint32_t *pintados)
+{
+    static uint32_t ref[V3_L * V3_A], gpu[V3_L * V3_A], tx[64];
+    static gpu3d_vert2_t lote3[96];
+    gpu3d_estado2_t e2;
+    g3d_desenho3_t d;
+    memset(&e2, 0, sizeof e2);
+    memset(&d, 0, sizeof d);
+    e2.unidades = tex ? 1 : 0;
+    d.e = &e2; d.t = t;
+    d.d.modo = modo; d.d.primeiro = primeiro; d.d.n = n; d.d.indices = idx ? 1u : GPU3D_SEM_INDICES;
+    d.d.pos = (gpu3d_atrib_t){ 0, (unsigned char)fp, (unsigned char)(pv * 4u), 0 };
+    d.d.cor_a = (gpu3d_atrib_t){ 0, (unsigned char)fc, (unsigned char)(pv * 4u), fp * 4u };
+    d.d.tc[0] = (gpu3d_atrib_t){ 0, (unsigned char)ft, (unsigned char)(pv * 4u), (fp + (fc == 5u ? 1u : fc)) * 4u };
+    d.max_vert = nv - 1u; d.bytes_indices = ni * 2u;
+    t->versao = 3;
+    t->vp_escala[0] = b_de(V3_L / 2.0f); t->vp_desloc[0] = b_de(V3_L / 2.0f);
+    t->vp_escala[1] = b_de(-(V3_A / 2.0f)); t->vp_desloc[1] = b_de(V3_A / 2.0f);
+    t->vp_escala[2] = b_de(0.5f); t->vp_desloc[2] = b_de(0.5f);
+    gcn3d_cena_textura(tx);
+    /* por la CPU (g3d_v3_cpu) y los vértices v2 */
+    iniciar(V3_L, V3_A, 24);
+    if (tex) por_textura(tx, 8, 8);
+    limpar(0xFF203040u, true);
+    p3.v = (const uint8_t *)vert; p3.nv = nv * pv * 4u; p3.i = (const uint8_t *)idx; p3.ni = ni * 2u;
+    p3s.e = e; p3s.tex_l = tex ? 8 : 0; p3s.samp = 0; p3s.tris = 0;
+    g3d_v3_cpu_t cpu = { p3_mem, p3_sair, NULL, lote3, 96 };
+    OK(g3d_v3_cpu(&d, &cpu) == G3D_OK, "%s: la CPU transforma", nome);
+    correr(ref);
+    OK(!gpu_erros, "%s: la referencia se dibuja sin errores de la GPU (%s)", nome, gpu_erro);
+    /* por la GPU: búferes residentes y el VS de v3 */
+    iniciar(V3_L, V3_A, 24);
+    if (tex) por_textura(tx, 8, 8);
+    limpar(0xFF203040u, true);
+    memcpy(mem(MC0 + OFF_VBM, p3.nv), vert, p3.nv);
+    if (idx) memcpy(mem(MC0 + OFF_VBM + 512u * 1024u, p3.ni), idx, p3.ni);
+    static const uint8_t fmt[6] = { 0, 0, GCN3D_FMT_FLOAT2, GCN3D_FMT_FLOAT3, GCN3D_FMT_FLOAT4, GCN3D_FMT_RGBA8 };
+    uint32_t prim = idx ? 0u : primeiro, ult = idx ? nv - 1u : n - 1u, var = 0;
+    gcn3d_v3_atrib_t at[3] = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 } };
+    at[0] = (gcn3d_v3_atrib_t){ MC0 + OFF_VBM + prim * pv * 4u, ult * pv * 4u + fp * 4u, pv * 4u, fmt[fp] };
+    if (fc) at[1] = (gcn3d_v3_atrib_t){ MC0 + OFF_VBM + d.d.cor_a.desloc + prim * pv * 4u, ult * pv * 4u + gcn3d_fmt_bytes(fmt[fc]), pv * 4u, fmt[fc] };
+    else var |= GCN3D_V3_COR_CONST;
+    if (tex && ft) at[2] = (gcn3d_v3_atrib_t){ MC0 + OFF_VBM + d.d.tc[0].desloc + prim * pv * 4u, ult * pv * 4u + ft * 4u, pv * 4u, fmt[ft] };
+    else var |= GCN3D_V3_TC_CONST;
+    if (tex && (t->flags & G3D3_TEX_MAT(0))) var |= GCN3D_V3_TEX_MAT;
+    if (t->flags & G3D3_NEBLINA) var |= GCN3D_V3_NEB(t->flags & G3D3_NEB_MEZCLADA ? 2u : 1u);
+    desenhar3(e, tex ? 8 : 0, 8, 0, var, at, t, modo, n, idx ? MC0 + OFF_VBM + 512u * 1024u + primeiro * 2u : 0);
+    correr(gpu);
+    OK(!gpu_erros, "%s: el dibujo v3 sin errores de la GPU (%s)", nome, gpu_erro);
+    uint32_t dif = 0, pint = 0, px0 = 0, c0 = 0, g0 = 0;
+    for (uint32_t i = 0; i < V3_L * V3_A; i++) {
+        if (ref[i] != 0x203040u) pint++;
+        if (!perto(ref[i], gpu[i], 28)) { if (!dif++) { px0 = i; c0 = ref[i]; g0 = gpu[i]; } }
+    }
+    printf("v3 %-34s variante %02x: %5u pixeles pintados (%u triangulos tras el recorte), %u distintos", nome, var, pint, p3s.tris, dif);
+    if (dif) printf(" (el primero en %u,%u: CPU %06x, GPU %06x)", px0 % V3_L, px0 / V3_L, c0, g0);
+    printf("\n");
+    *pintados = pint;
+    return dif;
+}
+
+static void prova_v3(void)
+{
+    static uint32_t vert[4096];
+    static uint16_t idx[512];
+    uint32_t w[GCN3D_SOMBRA_DW], pint, dif, maxw = 0;
+    float P[16], V[16], M[16];
+    gpu3d_transf_t t;
+    gcn3d_estado_t e;
+
+    /* Las 24 variantes se montan, caben en su trozo y acaban como el VS fijo. */
+    for (uint32_t v = 0; v < GCN3D_V3_VARIANTES; v++) {
+        uint32_t n = gcn3d_vs3(w, GCN3D_SOMBRA_DW, v);
+        OK(n && n <= GCN3D_SOMBRA_DW && w[n - 1u] == 0xBF810000u, "el VS de v3 %x se monta (%u palabras)", v, n);
+        if (n > maxw) maxw = n;
+    }
+    OK(!gcn3d_vs3(w, GCN3D_SOMBRA_DW, GCN3D_V3_VARIANTES) && !gcn3d_vs3(w, 20, 0), "variante de mas o sin sitio: no");
+    OK(!gcn3d_vs(w, GCN3D_SOMBRA_DW, GCN3D_VS_V3), "gcn3d_vs no monta las de v3");
+    printf("v3: el VS mas largo ocupa %u palabras de %u\n", maxw, GCN3D_SOMBRA_DW);
+
+    m_perspectiva(P, 1.0472f, (float)V3_L / V3_A, 1.0f, 20.0f);
+    #define TRANSF(ang, tz) do { memset(&t, 0, sizeof t); m_vista(V, ang, tz); m_mul(M, P, V); \
+        for (int i = 0; i < 16; i++) { t.mvp[i] = b_de(M[i]); t.mv[i] = b_de(V[i]); } t.cor = 0xFFFFFFFFu; t.tc_const[0][3] = 0x3F800000u; } while (0)
+    #define ESTADO(z) do { memset(&e, 0, sizeof e); e.z_teste = e.z_escrita = (z); e.z_func = 1; e.mascara_cor = 0xF; } while (0)
+
+    /* 1. Perspectiva con recorte (lados y plano cercano), color por vértice en bytes y Z: 16 triángulos al azar y un
+     * suelo enorme. Vértice: x y z + RGBA (16 bytes). */
+    uint32_t nv = 0;
+    for (int k = 0; k < 16 * 3; k++, nv++) {
+        vert[nv * 4] = b_de(azar3(-5, 5)); vert[nv * 4 + 1] = b_de(azar3(-3, 3)); vert[nv * 4 + 2] = b_de(azar3(-6, 6));
+        vert[nv * 4 + 3] = 0xFF000000u | (uint32_t)azar3(0, 16777215);
+    }
+    static const float suelo[6][3] = { { -40, -2, 40 }, { 40, -2, 40 }, { -40, -2, -40 }, { -40, -2, -40 }, { 40, -2, 40 }, { 40, -2, -40 } };
+    for (int k = 0; k < 6; k++, nv++) { for (int c = 0; c < 3; c++) vert[nv * 4 + c] = b_de(suelo[k][c]); vert[nv * 4 + 3] = 0xFF00C040u + (uint32_t)k * 0x300000u; }
+    TRANSF(0.3f, -5.0f); ESTADO(true);
+    dif = cena3("perspectiva, recorte, color y Z", &e, false, &t, vert, nv, 4, 3, 5, 0, G3D_PRIM_TRIANGULOS, 0, nv, NULL, 0, &pint);
+    OK(pint > 4000u && dif * 100u <= V3_L * V3_A * 3u, "v3 escena 1: %u pintados, %u distintos (tope 3 %%)", pint, dif);
+    /* lo mismo empezando en el vértice 12 (primeiro) */
+    dif = cena3("lo mismo desde el vertice 12", &e, false, &t, vert, nv, 4, 3, 5, 0, G3D_PRIM_TRIANGULOS, 12, nv - 12u, NULL, 0, &pint);
+    OK(pint > 4000u && dif * 100u <= V3_L * V3_A * 3u, "v3 escena 1b: %u pintados, %u distintos", pint, dif);
+
+    /* 2. Índices, tira, abanico y descarte de caras, color constante. Vértice: x y (FLOAT2, z = 0) en una rejilla de 5x5. */
+    nv = 0;
+    for (int j = 0; j < 5; j++) for (int i = 0; i < 5; i++, nv++) { vert[nv * 2] = b_de((float)i * 1.5f - 3.0f); vert[nv * 2 + 1] = b_de((float)j * 1.2f - 2.4f); }
+    uint32_t ni = 0;
+    for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {   /* celdas alternas con el sentido cambiado */
+        uint16_t a = (uint16_t)(j * 5 + i), b = (uint16_t)(a + 1), c = (uint16_t)(a + 5), dd = (uint16_t)(a + 6);
+        if ((i + j) & 1) { idx[ni++] = a; idx[ni++] = b; idx[ni++] = c; idx[ni++] = c; idx[ni++] = b; idx[ni++] = dd; }
+        else { idx[ni++] = a; idx[ni++] = c; idx[ni++] = b; idx[ni++] = c; idx[ni++] = dd; idx[ni++] = b; }
+    }
+    uint32_t pintados[3];
+    for (uint32_t desc = 0; desc < 3u; desc++) {
+        TRANSF(0.5f, -6.0f); ESTADO(false);
+        t.descarte = (unsigned char)desc; t.cor = 0xFFE0A020u;
+        dif = cena3(desc == 0 ? "indices, sin descarte" : desc == 1 ? "indices, descarte de area > 0" : "indices, descarte de area < 0", &e, false, &t, vert, nv, 2, 2, 0, 0,
+                    G3D_PRIM_TRIANGULOS, 0, ni, idx, ni, &pintados[desc]);
+        OK(dif * 100u <= V3_L * V3_A * 3u, "v3 escena 2 (descarte %u): %u distintos", desc, dif);
+    }
+    OK(pintados[0] > 2000u && pintados[1] > 500u && pintados[2] > 500u && pintados[1] + pintados[2] <= pintados[0] + 200u && pintados[1] + 300u < pintados[0],
+       "v3 escena 2: el descarte quita caras (%u, %u y %u pintados)", pintados[0], pintados[1], pintados[2]);
+    /* una tira (dos filas de la rejilla) con índices desde el 6 del búfer, y un abanico sin índices */
+    ni = 0;
+    for (int k = 0; k < 6; k++) idx[ni++] = 0;
+    for (int i = 0; i < 5; i++) { idx[ni++] = (uint16_t)(5 + i); idx[ni++] = (uint16_t)i; }
+    TRANSF(-0.4f, -6.0f); ESTADO(false); t.cor = 0xFF40FF80u; t.descarte = G3D_DESC_POS;
+    dif = cena3("tira con indices desde el 6", &e, false, &t, vert, nv, 2, 2, 0, 0, G3D_PRIM_TIRA, 6, 10, idx, ni, &pint);
+    OK(pint > 300u && dif * 100u <= V3_L * V3_A * 3u, "v3 tira: %u pintados, %u distintos", pint, dif);
+    t.descarte = G3D_DESC_NADA;
+    dif = cena3("abanico sin indices", &e, false, &t, vert, nv, 2, 2, 0, 0, G3D_PRIM_ABANICO, 10, 8, NULL, 0, &pint);
+    OK(pint > 200u && dif * 100u <= V3_L * V3_A * 3u, "v3 abanico: %u pintados, %u distintos", pint, dif);
+
+    /* 3. Textura con su matriz y niebla (las dos salidas), color en float. Vértice: x y z w + r g b a (float) + s t. */
+    nv = 0;
+    static const float q[6][2] = { { -1, -1 }, { 1, -1 }, { -1, 1 }, { -1, 1 }, { 1, -1 }, { 1, 1 } };
+    for (int k = 0; k < 6; k++, nv++) {
+        uint32_t *p = vert + nv * 10;
+        p[0] = b_de(q[k][0] * 6.0f); p[1] = b_de(-1.5f); p[2] = b_de(q[k][1] * 9.0f - 4.0f); p[3] = 0x3F800000u;
+        p[4] = b_de(k & 1 ? 1.4f : 0.9f); p[5] = b_de(0.8f); p[6] = b_de(k < 3 ? 1.0f : -0.2f); p[7] = 0x3F800000u;
+        p[8] = b_de(q[k][0] * 0.5f + 0.5f); p[9] = b_de(q[k][1] * 0.5f + 0.5f);
+    }
+    for (uint32_t modo_neb = 0; modo_neb < 3u; modo_neb++) {
+        TRANSF(0.2f, -3.0f); ESTADO(true);
+        e.ps = GCN3D_PS_TEX | (modo_neb == 1u ? GCN3D_PS_NEBLINA : 0u);
+        e.neblina_f[0] = b_de(0.2f); e.neblina_f[1] = b_de(0.4f); e.neblina_f[2] = b_de(1.0f);
+        t.flags = G3D3_TEX_MAT(0) | (modo_neb ? G3D3_NEBLINA : 0u) | (modo_neb == 2u ? G3D3_NEB_MEZCLADA : 0u);
+        t.neb_a = b_de(14.0f / 12.0f); t.neb_b = b_de(1.0f / 12.0f); t.neb_cor = 0x003366FFu;
+        memset(t.tex[0], 0, sizeof t.tex[0]);
+        t.tex[0][0] = b_de(2.0f); t.tex[0][5] = b_de(3.0f); t.tex[0][10] = 0x3F800000u; t.tex[0][15] = 0x3F800000u; t.tex[0][12] = b_de(0.25f);
+        dif = cena3(modo_neb == 0 ? "textura con matriz, color float" : modo_neb == 1 ? "y niebla en el especular" : "y niebla mezclada en el vertice", &e, true, &t,
+                    vert, nv, 10, 4, 4, 2, G3D_PRIM_TRIANGULOS, 0, nv, NULL, 0, &pint);
+        OK(pint > 2000u && dif * 100u <= V3_L * V3_A * 3u, "v3 escena 3 (niebla %u): %u pintados, %u distintos", modo_neb, pint, dif);
+    }
+    /* la textura sin matriz y con las coordenadas constantes (un solo texel) */
+    TRANSF(0.2f, -3.0f); ESTADO(true);
+    e.ps = GCN3D_PS_TEX;
+    t.tc_const[0][0] = b_de(0.3f); t.tc_const[0][1] = b_de(0.7f);
+    dif = cena3("textura con coordenadas constantes", &e, true, &t, vert, nv, 10, 4, 4, 0, G3D_PRIM_TRIANGULOS, 0, nv, NULL, 0, &pint);
+    OK(pint > 2000u && dif * 100u <= V3_L * V3_A * 3u, "v3 coordenadas constantes: %u pintados, %u distintos", pint, dif);
+    dif = cena3("textura sin matriz", &e, true, &t, vert, nv, 10, 4, 4, 2, G3D_PRIM_TRIANGULOS, 0, nv, NULL, 0, &pint);
+    OK(pint > 2000u && dif * 100u <= V3_L * V3_A * 3u, "v3 textura sin matriz: %u pintados, %u distintos", pint, dif);
+
+    /* 4. Tras un dibujo v3, uno de v1 vuelve a ver sus vértices en píxeles (la escena de la autoprueba entera). */
+    {
+        static uint32_t px3[GCN3D_CENA_PX];
+        gcn3d_cena_res_t r;
+        cena(0, &r, px3);
+        OK(r.bem && !gpu_erros, "la escena de v1 sigue saliendo despues de las de v3");
+    }
+
+    /* 5. Los límites: la GPU solo lee lo que dice el descriptor y solo los índices del dibujo. */
+    gcn3d_v3_atrib_t at[3] = { { MC0 + OFF_VBM, 12u * 16u, 16, GCN3D_FMT_FLOAT3 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 } };
+    gcn_pm4_iniciar(&lt, lote, 8192);
+    OK(gcn3d_desenho3(&lt, at, MC0 + OFF_VB, 0, 12, 0, 0), "un dibujo v3 sin indices");
+    bool nr = false, di = false;
+    for (uint32_t i = 0; i + 17u < lt.n; i++)
+        if (lt.p[i] == GCN_PM4(GCN_PM4_SET_SH_REG, 16) && lt.p[i + 1] == 0x4Cu)
+            nr = lt.p[i + 4] == 12u * 16u && ((lt.p[i + 3] >> 16) & 0x3FFFu) == 16u && lt.p[i + 8] == 0u && lt.p[i + 12] == 0u && lt.p[i + 16] == GCN3D_V3_CONST_BYTES;
+    OK(nr, "NUM_RECORDS de cada array = lo que la capa comprobo; los arrays que no hay, vacios; las constantes, 256 bytes");
+    gcn_pm4_iniciar(&lt, lote, 8192);
+    OK(gcn3d_desenho3(&lt, at, MC0 + OFF_VB, 1, 10, MC0 + OFF_VBM + 4096u, 10), "un dibujo v3 con indices");
+    for (uint32_t i = 0; i + 5u < lt.n; i++)
+        if (lt.p[i] == GCN_PM4(GCN_PM4_DRAW_INDEX_2, 4)) di = lt.p[i + 1] == 10u && lt.p[i + 4] == 10u && lt.p[i + 5] == 0u;
+    OK(di, "DRAW_INDEX_2: el maximo de indices es el del dibujo");
+    gcn_pm4_iniciar(&lt, lote, 8192);
+    OK(!gcn3d_desenho3(&lt, at, MC0 + OFF_VB, 0, 10, 0, 0) && !lt.n, "triangulos que no son multiplo de 3: no");
+    gcn_pm4_iniciar(&lt, lote, 8192);
+    OK(!gcn3d_desenho3(&lt, at, MC0 + OFF_VB, 3, 12, 0, 0) && !gcn3d_desenho3(&lt, at, 0, 0, 12, 0, 0) && !lt.n, "modo desconocido o sin constantes: no");
+    gcn_pm4_iniciar(&lt, lote, 8192);
+    OK(!gcn3d_desenho3(&lt, at, MC0 + OFF_VB, 0, 12, MC0 + OFF_VBM, 11), "mas indices de los que hay: no");
+    gcn_pm4_iniciar(&lt, lote, 8192);
+    at[0].passo = 18;
+    OK(!gcn3d_desenho3(&lt, at, MC0 + OFF_VB, 0, 12, 0, 0) && !lt.n, "paso sin alinear: no");
+    at[0].passo = 16; at[0].bytes = 8;
+    gcn_pm4_iniciar(&lt, lote, 8192);
+    OK(!gcn3d_desenho3(&lt, at, MC0 + OFF_VB, 0, 12, 0, 0) && !lt.n, "array mas corto que un vertice: no");
+    gcn_pm4_iniciar(&lt, lote, 8192);
+    const uint32_t esc[3] = { 0x42800000u, 0xC2400000u, 0x3F000000u }, des[3] = { 0x42800000u, 0x42400000u, 0x3F000000u };
+    OK(!gcn3d_v3_raster(&lt, esc, des, 3, false) && !lt.n, "descarte desconocido: no");
+    gcn_pm4_iniciar(&lt, lote, 8192);
+    OK(gcn3d_v3_raster(&lt, esc, des, 1, false) && lt.p[lt.n - 1u] == 5u, "descarte de area > 0: FACE y CULL_FRONT");
+    gcn_pm4_iniciar(&lt, lote, 8192);
+    OK(gcn3d_v3_raster(&lt, esc, des, 1, true) && lt.p[lt.n - 1u] == 6u, "y con la otra convencion: CULL_BACK");
+    #undef TRANSF
+    #undef ESTADO
 }
 
 int main(void)
@@ -761,6 +1123,9 @@ int main(void)
     for (uint32_t i = 0; i + 3 < lt.n; i++)
         if (lt.p[i] == GCN_PM4(GCN_PM4_SET_CONTEXT_REG, 2) && lt.p[i + 1] == 0x94u) dentro = lt.p[i + 3] == (alvo.alt << 16 | alvo.larg);
     OK(dentro, "la tijera se recorta al destino");
+
+    /* 8. D640: gpu3d v3. */
+    prova_v3();
 
     printf("gcn_3d_unidad (3D de base de Carrizo con una GPU de software): %s (%d fallos)\n", falhas ? "FALLOS" : "todo bien", falhas);
     return falhas ? 1 : 0;

@@ -23,6 +23,14 @@
 #define PR_COL_TEMA   0x01000000u   /* «el color del tema»: no es un color fijo */
 
 /* tipos de objeto */
+#define PR_TAB_COLS   12
+#define PR_TAB_ENCAB  1        /* primera fila como encabezado (negrita y color del esquema) */
+#define PR_TAB_BANDAS 2        /* filas alternas con otro tono */
+#define PR_TAB_BORDES 4        /* líneas entre celdas */
+#define PR_TAB_PRIMCOL 8       /* primera columna en negrita */
+#define PR_TAB_ESQ(e) (((e) >> 4) & 3)     /* esquema: 0 tema, 1 gris, 2 oscuro, 3 suave */
+#define PR_TAB_ESQ_N  4
+#define PR_TAB_DEFECTO (PR_TAB_ENCAB | PR_TAB_BANDAS | PR_TAB_BORDES)   /* lo de siempre */
 enum { PR_TEXTO = 1, PR_FORMA, PR_IMAGEN, PR_WORDART, PR_TABLA, PR_GRAFICO };
 /* formas */
 enum { PF_RECT = 0, PF_REDONDEADO, PF_ELIPSE, PF_TRIANGULO, PF_ROMBO, PF_FLECHA, PF_LINEA, PF_ESTRELLA, PF_N };
@@ -64,6 +72,9 @@ typedef struct {
     char     fuente[PR_FUENTE_MAX];   /* vacía = la del tema (títulos o cuerpo según el rol) */
     char    *texto;              /* texto Latin-1 (reservado con aloca); tabla: celdas por filas separadas por '\x1f';
                                   * gráfico: «etiqueta=valor» separados por comas */
+    /* Tabla (D655, formato TUCAN 2). Al final: lo anterior no cambia. */
+    uint8_t  tab_est;            /* PR_TAB_*: encabezado, bandas, bordes, columna inicial y esquema de color (bits 4-5) */
+    uint8_t  tab_cw[PR_TAB_COLS];   /* peso del ancho de cada columna; todos a 0 = columnas iguales */
 } pr_obj_t;
 
 typedef struct {
@@ -163,6 +174,13 @@ void pr_comp_liberar(pr_comp_t *c);
 void pr_cursor_xy(const pr_deck_t *d, const pr_obj_t *o, const pr_comp_t *c, int pos, int *x, int *y);
 /* Índice del texto más cercano al punto (x, y) (centésimas de punto respecto al origen del objeto). */
 int  pr_pos_en(const pr_deck_t *d, const pr_obj_t *o, const pr_comp_t *c, int x, int y);
+/* Tablas (D655): borde izquierdo de la columna c en puntos respecto al objeto (c = cols da el ancho total), según
+ * los pesos tab_cw. */
+int  pr_tabla_x(const pr_obj_t *o, int c);
+int  pr_tabla_col_en(const pr_obj_t *o, int x);             /* columna que contiene el punto x (en puntos respecto al objeto) */
+/* La celda (f, c) como un objeto de texto suelto «tmp» (su origen x, y en la diapositiva; texto en buf, 200 bytes) y su
+ * texto compuesto en «comp»; *ini = índice del texto de la tabla donde empieza la celda. false = sin memoria. */
+bool pr_tabla_celda(const pr_deck_t *d, const pr_obj_t *o, int f, int c, pr_obj_t *tmp, char *buf, pr_comp_t *comp, int *ini);
 int  pr_ancho_texto(int fam, int est, int tam, const char *t, int n);   /* centésimas de punto */
 
 /* ---- dibujo ---- */

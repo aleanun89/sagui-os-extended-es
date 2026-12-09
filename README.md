@@ -31,25 +31,29 @@ El código de las mejoras se escribe con Claude (Anthropic) bajo su dirección.
 | | SaguiOS original | SaguiOS-Extended |
 | --- | --- | --- |
 | Código propio (arranque, kernel, programas) | unas 17.000 líneas | más de 450.000 líneas |
-| Decisiones de diseño escritas ([`docs/decisoes.md`](docs/decisoes.md)) | las de las seis fases | más de 440 |
-| Pruebas automáticas en QEMU | 39 | casi 400 ([`tests/`](tests/)) |
+| Decisiones de diseño escritas ([`docs/decisoes.md`](docs/decisoes.md)) | las de las seis fases | más de 550 |
+| Pruebas automáticas en QEMU | 39 | casi 500 ([`tests/`](tests/)) |
 | Hardware | un portátil (Lenovo G470) | portátiles y PC de 2006 a hoy, por BIOS y UEFI |
 
 **Lo que ha traído su dirección**, entre otras cosas:
 
-- **Hardware real**: arranque por UEFI, discos NVMe y AHCI, USB 3, varios núcleos, ACPI con batería, brillo
-  y teclas de los portátiles, red Ethernet y Wi-Fi, sonido, y **drivers de GPU con aceleración 2D y 3D**
-  para Radeon (X1000, HD 2000-7000) e Intel, probados uno a uno en sus portátiles (Fujitsu Amilo, HP dv7,
-  Dell, Lenovo, Toshiba…). Con un foco claro: **que los equipos antiguos vuelvan a ser útiles**.
-- **Un sistema para usar**: suite de oficina (Pluma, Macaco), Archivos renovado, correo, navegador, IA
-  local, estilos de escritorio, usuarios y permisos, instalador, y aplicaciones que se publican también por
-  separado para Linux.
+- **Hardware real**: arranque por BIOS y UEFI, discos NVMe y AHCI, USB 3, varios núcleos, PAE y NX, ACPI con
+  batería, brillo y teclas de los portátiles, red Ethernet, Wi-Fi y Bluetooth, sonido, y **drivers de GPU con
+  aceleración 2D y 3D** para Radeon (X1000, HD 2000-7000 y las APU AMD Carrizo, con su gestión de energía) e Intel
+  (de GMA 950 a Iris Xe), con **OpenGL ES 1.1 y 2.0** por la GPU. Probados uno a uno en portátiles reales (Fujitsu
+  Amilo, HP dv7, HP EliteBook 745 G3, Fujitsu U7411, Dell, Lenovo, Toshiba…); el detalle, en
+  [Soporte de hardware](#soporte-de-hardware). Con un foco claro: **que los equipos antiguos vuelvan a ser útiles**.
+- **Un sistema para usar**: suite de oficina (Pluma, Macaco, Tucán, la maquetación de Quati y los diagramas de
+  Arara), Archivos renovado, correo, navegador, IA local, estilos de escritorio y menú Inicio a elegir, usuarios y
+  permisos, instalador, y aplicaciones que se publican también por separado para Linux.
 - **Un sistema para aprender y programar**: C (TCC y un compilador propio), Python, Lua, Java, Pascal,
-  Go, la programación por bloques de Jabuti, la aplicación **Ayuda** con manuales y un **curso de
-  Fundamentos de Sistemas Operativos** explicado con el propio código de SaguiOS.
+  Go, la programación por bloques de Jabuti, la calculadora avanzada Coruja, la biblioteca de juegos **raylib**
+  con sus ejemplos, la aplicación **Ayuda** con manuales y un **curso de Fundamentos de Sistemas Operativos**
+  explicado con el propio código de SaguiOS.
 - **Juegos y motores propios**: **AoEN**, su motor de estrategia en tiempo real estilo Age of Empires (con
-  dibujo por la GPU y multijugador en red local); **Brumacanto**, un juego de vóxeles; y **Capibara**, un
-  motor de juegos 2D con su editor visual. Además de los juegos libres portados (Quake, DOOM, Freeciv…).
+  dibujo por la GPU y multijugador en red local); **Brumacanto**, un juego de vóxeles que va por la GPU; y
+  **Capibara**, un motor de juegos 2D con su editor visual. Además de los juegos libres portados (Quake, DOOM,
+  Cube, Freeciv…).
 - **Una forma de trabajar**: cada cambio con su decisión escrita, su prueba automática y su prueba en
   hardware real; publicaciones con licencia GPL v3 y código fuente completo.
 
@@ -103,8 +107,8 @@ Para hablar del proyecto, proponer ideas o avisar de fallos: las
 
 > **Nota sobre esta versión:** esta es una traducción al español del proyecto original, escrito en
 > portugués de Brasil. La interfaz del sistema está en español y el teclado admite las
-> distribuciones **ES** (por defecto) y **ABNT2**, que se eligen con el programa `teclado`
-> (`teclado es` / `teclado abnt2`). Los identificadores del código, los comentarios, los nombres
+> distribuciones **ES** (por defecto), **ABNT2**, español latinoamericano, portugués de Portugal, US, US internacional, UK, francés, alemán e italiano, que se eligen con el programa `teclado`
+> (`teclado es` / `teclado fr`; `teclado --lista`) o en Configuración > Teclado. Los identificadores del código, los comentarios, los nombres
 > de archivo y los comandos se mantienen en portugués.
 
 SaguiOS es un sistema operativo completo, desde el cargador de arranque hasta el juego en 3D, escrito
@@ -131,6 +135,96 @@ Fotos de Eli en cada fase, en el Lenovo G470:
 | <img src="testes_eli/fase_1_no_notebook.jpg" width="260"> | <img src="testes_eli/fase_2_no_notebook.jpg" width="260"> | <img src="testes_eli/fase_3_no_notebook.jpg" width="260"> |
 | **Fase 4: gráficos y ratón** | **Fase 5: ventanas y programas** | **Extra: Sagui 3D (VM)** |
 | <img src="testes_eli/fase_4_no_notebook.jpg" width="260"> | <img src="testes_eli/fase_5_no_notebook.jpg" width="260"> | <img src="testes_eli/fase_bonus_vm.png" width="260"> |
+
+## Soporte de hardware
+
+SaguiOS es de 32 bits (i686) y arranca por BIOS y por UEFI de 64 bits. Leyenda: ✅ probado en una máquina real;
+🟡 escrito y probado en emulador o en partes, **sin confirmar en hardware** (experimental); $\color{gold}{\textsf{X}}$ objetivo (previsto); — no hay. Las tablas vivas,
+con cada versión y decisión, están en [`docs/gpus.md`](docs/gpus.md) y [`docs/compatibilidad.md`](docs/compatibilidad.md).
+
+### Procesador, memoria y placa
+
+| | |
+| --- | --- |
+| Procesadores | Desde Pentium II (x87) hasta Ryzen y Core de 11.ª gen.; usa SSE2 si lo hay; **varios núcleos** (SMP) con el cerrojo del kernel por turnos |
+| Memoria | Toda la RAM hasta 4 GB y, con **PAE**, hasta 64 GB; páginas no ejecutables (**NX**) |
+| Arranque | BIOS (disco, USB, CD El Torito) y **UEFI x64**; particiones MBR y GPT; kernel de prueba de un solo arranque |
+| ACPI | uACPI: batería, brillo, tapa, teclas de los portátiles (HP, Fujitsu, Toshiba), sensores, apagado; control de frecuencia (Intel y AMD) |
+
+### Gráficos (GPU)
+
+Cualquier tarjeta funciona con la pantalla de la BIOS (VESA) o de UEFI (GOP), con el 3D por software. Con driver:
+
+| Familia | 2D por la GPU | 3D por la GPU (SaguiGL) | Probado en |
+| --- | --- | --- | --- |
+| **Radeon R100/R200** (Radeon 7000-9250) | 🟡 | — | |
+| **Radeon R300/R400** (9500-9800, X300-X850) | 🟡 | $\color{gold}{\textsf{X}}$ | |
+| **Radeon R5xx** (X1300-X1950) | ✅ | ✅ OpenGL ES 1.1; 🟡 ES 2.0 | Fujitsu Amilo (X1400) |
+| **Radeon R6xx/R7xx** (HD 2000-4000) | ✅ | ✅ ES 1.1 y **ES 2.0** (de serie) | HP dv7 (HD 4500) |
+| **Radeon Evergreen/NI** (HD 5000-6000) | ✅ | 🟡 | HD 7600M |
+| **Radeon GCN 1.0** (HD 7700-7900) | 🟡 | $\color{gold}{\textsf{X}}$ | |
+| **Radeon GCN 1.1-1.2** (APU Kaveri, Kabini, **Carrizo**, Stoney; R9 285/380…) | ✅ | ✅ ES 1.1 en Carrizo (de serie) y gestión de energía de la GPU; ES 2.0 $\color{gold}{\textsf{X}}$ | HP EliteBook 745 G3 (Radeon R6) |
+| **Radeon Polaris y Vega** (RX 400/500, Vega) y las APU Ryzen con Vega | $\color{gold}{\textsf{X}}$ | $\color{gold}{\textsf{X}}$ | |
+| **Radeon RDNA** (RX 5000-7000) | $\color{gold}{\textsf{X}}$ | — | |
+| **AMD APU Terascale** (Llano, E-350, Trinity) | $\color{gold}{\textsf{X}}$ | $\color{gold}{\textsf{X}}$ | |
+| **Intel Gen2** (i830-i865) | $\color{gold}{\textsf{X}}$ | — | |
+| **Intel Gen3** (GMA 950, 3100) | ✅ | 🟡 | |
+| **Intel Gen4-Gen8** (GM45 a Broadwell) | ✅ Gen4-6; 🟡 Gen7-8 | $\color{gold}{\textsf{X}}$ | Lenovo G470 (Gen6) |
+| **Intel Gen9** (HD/UHD 6xx) | ✅ | ✅ ES 1.1; 🟡 ES 2.0 | Dell (UHD 620) |
+| **Intel Gen12** (Iris Xe) | ✅ (se queda la CPU: es más rápida) | ✅ ES 1.1; 🟡 ES 2.0 | Fujitsu U7411 |
+| **Intel Arc** y Xe2 | $\color{gold}{\textsf{X}}$ | — | |
+| **NVIDIA GeForce 6/7**, nForce | 🟡 | — | |
+| **NVIDIA GeForce 8000-GTX 200** (Tesla) | $\color{gold}{\textsf{X}}$ | $\color{gold}{\textsf{X}}$ | |
+| **NVIDIA GTX 400-700** (Fermi, Kepler) | $\color{gold}{\textsf{X}}$ | — | |
+| **NVIDIA GTX 1650/1660** | $\color{gold}{\textsf{X}}$ | $\color{gold}{\textsf{X}}$ | |
+| **3dfx Voodoo3/4/5**, **ATI Mach64/Rage**, **S3 Trio64/ViRGE** | 🟡 (86Box) | — | |
+| **Máquinas virtuales**: virtio-gpu y **VirGL** (QEMU, Proxmox), VMware SVGA II, Bochs/BGA | ✅ | ✅ ES 1.1 y ES 2.0 por VirGL | QEMU |
+
+Antes de usar la GPU, cada driver pasa una **autoprueba contra la CPU**: si algo no cuadra, se dibuja por la CPU
+sin colgarse. Varias pantallas, cambio de resolución en caliente y 16, 24 y 32 bits de color.
+
+### Red
+
+| Tipo | Chips | Estado |
+| --- | --- | --- |
+| Ethernet | Intel e1000 (QEMU, VirtualBox) | ✅ |
+| | Realtek RTL8111/8168/8169 (r8169) | ✅ en las revisiones confirmadas (HP dv7, Amilo); otras, experimental |
+| | Broadcom BCM5762 (bge) | ✅ HP EliteBook 745 G3 |
+| | Realtek RTL8139, NE2000 (PCI e ISA) | ✅ (QEMU, 86Box) |
+| | Intel I219 y 82574L (e1000e), Atheros AR813x/AR815x (alc) | 🟡 |
+| Ethernet USB | Realtek RTL8152/8153/8156 | ✅ (Dell) |
+| Wi-Fi USB | **Realtek RTL8188EU** (p. ej. CF-WU810N) | ✅ WPA2/WPA3, 802.11n |
+| | Aicsemi AIC8800 (Wi-Fi 6) | ✅ (Fujitsu U7411) |
+| | Realtek RTL8188CU/8192CU, Ralink RT2870/RT3070/RT5370 | 🟡 |
+| Wi-Fi integrada | **Intel 7265** | ✅ HP EliteBook 745 G3 (3 MB/s) |
+| | Intel AX201/AX210 (iwlwifi) | ✅ conecta (Fujitsu U7411); experimental |
+| | Atheros AR9485, AR9285 (ath9k) | 🟡 |
+| Bluetooth | Controladores USB estándar (CSR8510 y clones), con firmware (Broadcom, Realtek, Atheros), Intel | ✅ CSR; el resto 🟡 |
+
+Pila de red propia: IPv4, DHCP, DNS, TCP/UDP, **TLS 1.3 y 1.2** escritos en el proyecto, SSH (cliente y servidor),
+VPN WireGuard, varias redes a la vez y bloqueo de publicidad por DNS.
+
+### Sonido, almacenamiento, USB y entrada
+
+| | Soporte | Estado |
+| --- | --- | --- |
+| Sonido | Intel HDA (también el DSP cAVS de los Intel recientes), AC'97, Sound Blaster 16, audio USB | ✅ HDA (U7411, HP 745 G3), AC'97 y SB16 (QEMU); según el códec, algunos portátiles necesitan ajuste |
+| Discos | IDE/ATA y ATAPI (CD), **AHCI (SATA)**, **NVMe**, pendrives USB | ✅ |
+| Sistemas de archivos | FAT32, exFAT, ext2/ext3/ext4 (lectura y escritura, con diario), XFS (lectura), ISO 9660 | ✅ |
+| USB | UHCI, OHCI, EHCI y **xHCI (USB 3)**; teclado, ratón, mandos, cámaras (UVC), audio y Bluetooth | ✅; con xHCI, alguna placa aún da problemas |
+| Entrada | Teclado PS/2 y USB (10 distribuciones: ES, ABNT2, LA, PT, US, US-Intl, UK, FR, DE, IT), **touchpad** Synaptics, ALPS y Elantech (gestos si el panel los da), I2C-HID, mandos | ✅ PS/2; I2C-HID 🟡 |
+
+### Máquinas probadas
+
+| Máquina | Año | Qué va |
+| --- | --- | --- |
+| Fujitsu Amilo (Core Duo, Radeon X1400) | 2006 | SATA instalado, 2D y 3D por GPU, red Realtek |
+| HP dv7 (Athlon X2, Radeon HD 4500) | 2008 | 2D y 3D por GPU con OpenGL ES 2.0, red Realtek |
+| Lenovo G470 (Sandy Bridge) | 2011 | La máquina del proyecto original: arranque, escritorio, touchpad |
+| Toshiba Satellite L850 (Ivy Bridge, HD 4000) | 2012 | Arranque, escritorio |
+| HP EliteBook 745 G3 (AMD Carrizo, Radeon R6) | 2016 | 2D y 3D por GPU de serie, energía de la GPU, Wi-Fi Intel 7265, Ethernet Broadcom, touchpad |
+| Dell con Intel UHD 620 (Whiskey Lake) | 2018 | UEFI, 3D por GPU, Ethernet USB |
+| Fujitsu LIFEBOOK U7411 (Tiger Lake, Iris Xe) | 2021 | UEFI, NVMe, pantalla por encima de 4 GB, 3D por GPU, sonido |
 
 ## Las fases
 

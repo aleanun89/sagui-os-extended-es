@@ -648,7 +648,9 @@ void sgl2_desenhar(sgl2_ctx_t *c, GLenum modo, GLint primeiro, GLsizei n, GLenum
      * programa ya enlazado traduce su RI a TGSI (una vez), sube lo que haya cambiado y manda atributos, uniformes,
      * texturas y estado. Si no lo acepta (puntos y líneas, un programa que no se traduce, un destino que la GPU no
      * lleva, un error), sigue la CPU como siempre y antes lee lo que la GPU tuviera pendiente. */
-    if (n > 0 && !c->inst_usa && sgl2_gpu_desenhar(c, modo, primeiro, n, tipo_idx, idx)) return;   /* D639: la GPU no lleva divisores */
+    /* D639b: un dibujo instanciado también va a la GPU, instancia a instancia: los atributos con divisor pasan a valor constante
+     * (sgl2_gpu_desenhar los lee del elemento inst / div). Con sgl2_gpu_inst_modo(0) vuelve a la CPU (la GPU no lleva divisores). */
+    if (n > 0 && (!c->inst_usa || sgl2_inst_gpu) && sgl2_gpu_desenhar(c, modo, primeiro, n, tipo_idx, idx)) return;
     if (n <= 0 || !preparar(&d, c)) return;
     /* índices */
     const void *ip = idx;
@@ -698,9 +700,18 @@ void sgl2_desenhar(sgl2_ctx_t *c, GLenum modo, GLint primeiro, GLsizei n, GLenum
 void sgl2_limpar(sgl2_ctx_t *c, GLbitfield m)
 {
     s2_alvo_t a;
-    if (sgl2_gpu_limpar(c, m)) return;       /* D480 */
-    if (!sgl2_alvo(c, &a)) return;
-    if (a.ver) (*a.ver)++;
+    /* D480: si la GPU limpia, el color queda en ella (vuelve a la CPU al sincronizar). D642: el Z y el esténcil de la
+     * CPU se limpian igualmente: no se sincronizan nunca con los de la GPU, y un dibujo que vuelva a la CPU después (una
+     * textura con mipmaps que el driver no lleva, esténcil sin soporte...) los usaría con lo del cuadro anterior (visto
+     * en el 745 G3: el cubo de es20demo y la prueba de esténcil de es20ext salían distintos de la CPU). */
+    int gpu = sgl2_gpu_limpar(c, m);
+    if (gpu) {
+        m &= ~(GLbitfield)GL_COLOR_BUFFER_BIT;
+        if (!(m & (GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT)) || !sgl2_alvo_x(c, &a, 1)) return;
+    } else {
+        if (!sgl2_alvo(c, &a)) return;
+        if (a.ver) (*a.ver)++;
+    }
     int x0 = 0, y0 = 0, x1 = a.larg, y1 = a.alt;
     if (c->tij_on) {
         if (c->tij[0] > x0) x0 = c->tij[0];

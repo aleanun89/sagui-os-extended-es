@@ -56,10 +56,13 @@ def fuentes():
     verificar("d2 == &acel_gcn_sdma && disp.fabricante == 0x1002 && disp.modelo == 0x9874 && gpu3d_gcn_disponible()" in capa,
               "gpu3d.c: gpu3d_gcn solo en Carrizo 1002:9874 y con la opción")
     drv = sem_comentarios(ler("kernel/dispositivos/gpu3d_gcn.c"))
-    verificar("return kconf_valor(KC_GFX_GCN) != 4 ? 0 :" in drv, "gpu3d_gcn_disponible: 0 sin gfx_gcn=3d")
+    verificar("return gcn_gfx_modo(kconf_valor(KC_GFX_GCN)) != 4 ? 0 :" in drv, "gpu3d_gcn_disponible: 0 sin gfx_gcn=3d")
+    # D640 (de serie): automático (0) es 3d; «no» (1), anillo (2) y triangulo (3) siguen como eran.
+    gh = ler("kernel/inc/gcn_gfx.h")
+    verificar("static inline uint32_t gcn_gfx_modo(uint32_t kc) { return kc == 0u ? 4u : kc; }" in gh, "gcn_gfx_modo: automático = 3d, lo demás igual")
     gi0 = trecho(drv, "static int gcn_iniciar(", "\nstatic void gcn_desligar")
     verificar(gi0.index("d->fabricante != 0x1002 || d->modelo != 0x9874") < gi0.index("return ligar(m, nm)") and
-              gi0.index("kconf_valor(KC_GFX_GCN) != 4") < gi0.index("return ligar(m, nm)"), "iniciar: el modelo exacto y la opción antes de tocar nada")
+              gi0.index("gcn_gfx_modo(kconf_valor(KC_GFX_GCN)) != 4") < gi0.index("return ligar(m, nm)"), "iniciar: el modelo exacto y la opción antes de tocar nada")
     ini = trecho(drv, "static int ligar(", "\nstatic int gcn_iniciar")
     verificar(ini.index("gcn_tri_zerar(&lt)") < ini.index("gcn3d_base(&lt)") < ini.index("terminar(GPU3D_PRAZO_MS)"),
               "iniciar: el contexto a cero (D634), el estado fijo y su valla con plazo")
@@ -109,18 +112,32 @@ def fuentes():
               "D638" in ler("docs/terceros.md"), "docs: D638 en decisoes.md, gpus.md, kconfig.md, gpu3d.md y terceros.md")
 
 
-def unidad():
-    os.makedirs(DIR, exist_ok=True)
-    exe = os.path.join(DIR, "gcn_3d_unidad")
+def correr_unidad(pasta=DIR):
+    """Compila y ejecuta tests/gcn_3d_unidad.c (D640: con la transformación por la CPU del kernel, gpu3d_v3.c, como
+    referencia de las escenas v3; va aparte porque usa las cabeceras del kernel). Devuelve (código, salida)."""
+    os.makedirs(pasta, exist_ok=True)
+    exe = os.path.join(pasta, "gcn_3d_unidad")
+    objs = []
+    for f in ("gpu3d_v3", "gpu3d_mem"):
+        o = os.path.join(pasta, f + ".o")
+        r = subprocess.run(["gcc", "-O2", "-fno-builtin", "-Wno-builtin-declaration-mismatch", "-I", os.path.join(RAIZ, "kernel", "inc"), "-c", "-o", o,
+                            os.path.join(RAIZ, "kernel", "gui", f + ".c")], capture_output=True, text=True)
+        verificar(r.returncode == 0, f"{f}.c compila en el PC\n" + r.stderr[-2000:])
+        objs.append(o)
     fontes = [os.path.join(RAIZ, "tests", "gcn_3d_unidad.c")] + [os.path.join(DISP, x) for x in (
         "gcn_3d.c", "gcn_isa.c", "gcn_pm4.c", "gcn_tri.c", "gcn_sdma.c", "gcn_dma.c", "r600_dma_pacotes.c")]
-    r = subprocess.run(["gcc", "-O2", "-Wall", "-Wextra", "-DR600_ANFITRION", "-I", os.path.join(RAIZ, "kernel", "inc"), "-o", exe] + fontes + ["-lm"],
+    r = subprocess.run(["gcc", "-O2", "-Wall", "-Wextra", "-DR600_ANFITRION", "-I", os.path.join(RAIZ, "kernel", "inc"), "-o", exe] + fontes + objs + ["-lm"],
                        capture_output=True, text=True)
     verificar(r.returncode == 0 and "warning" not in r.stderr, "gcn_3d_unidad compila sin avisos\n" + r.stderr)
     r = subprocess.run([exe], capture_output=True, text=True)
-    s = r.stdout
+    return r.returncode, r.stdout
+
+
+def unidad():
+    os.makedirs(DIR, exist_ok=True)
+    codigo, s = correr_unidad()
     print("   ", "\n    ".join(x for x in s.splitlines() if x.startswith("FALLO ") or "todo bien" in x or x.startswith("escena")))
-    verificar(r.returncode == 0 and "): todo bien (0 fallos)" in s, "la lógica del 3D con la GPU de software")
+    verificar(codigo == 0 and "): todo bien (0 fallos)" in s, "la lógica del 3D con la GPU de software")
     verificar("escena: 4096 pixeles iguales" in s, "la escena de la autoprueba, píxel a píxel")
     # El driver del anillo sigue compilando y pasando su prueba con lo añadido (la API del 3D).
     exe2 = os.path.join(DIR, "gcn_gfx_unidad")

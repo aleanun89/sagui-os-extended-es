@@ -14,7 +14,10 @@
  *   7. gpu3d probar --detalle (el detalle del driver: dibujos v4, programas rechazados, vueltas del anillo...).
  * Al final, un resumen con las líneas que importan.
  *
- *   sgl2diag [--ligar] [--intel [--sinc]] [--glmark2]
+ *   sgl2diag [--ligar] [--intel [--sinc]] [--gcn [--sinc]] [--glmark2]
+ * D642: --gcn pide v4 en /sistema/conf/gpu3d-gcn.conf («inicio 28ffc 40», sumado a lo que hubiera; con --sinc además 20:
+ * los 16 primeros dibujos v4 se esperan y se anotan con los contadores de la tubería) y reenciende el 3D, para la APU
+ * Carrizo (Radeon GCN, 1002:9874).
  * D518: --intel pide v4 en /sistema/conf/gpu3d-intel9.conf («inicio fff0 1000000», sumado a lo que hubiera; con --sinc
  * además 2000000: cada dibujo v4 se espera y se anota) y reenciende el 3D, para Intel Gen9 y Gen12. */
 #include "sagui.h"
@@ -118,18 +121,20 @@ static int pedir_v4(void) { return pedir_v4_em("/sistema/conf/gpu3d-r600.conf", 
 
 int principal(int argc, char **argv)
 {
-    int ligar = 0, glmark = 0, intel = 0, sinc = 0;
+    int ligar = 0, glmark = 0, intel = 0, sinc = 0, gcn = 0;
     for (int i = 1; i < argc; i++) {
         if (!compara_texto(argv[i], "--ligar")) ligar = 1;
         else if (!compara_texto(argv[i], "--intel")) intel = 1;
+        else if (!compara_texto(argv[i], "--gcn")) gcn = 1;
         else if (!compara_texto(argv[i], "--sinc")) sinc = 1;
         else if (!compara_texto(argv[i], "--glmark2")) glmark = 1;
-        else { imprimir("uso: sgl2diag [--ligar] [--intel [--sinc]] [--glmark2]\n"); return 2; }
+        else { imprimir("uso: sgl2diag [--ligar] [--intel [--sinc]] [--gcn [--sinc]] [--glmark2]\n"); return 2; }
     }
     linha("SaguiGL 2.0 por la GPU (D491): diagnostico; al terminar, dmesg > /home/sgl2diag.txt");
     char *g0[] = { "gpu3d", NULL };
     correr("/bin/gpu3d", g0);
-    if ((ligar && !intel && pedir_v4()) ||
+    if ((ligar && !intel && !gcn && pedir_v4()) ||
+        (gcn && pedir_v4_em("/sistema/conf/gpu3d-gcn.conf", "inicio 28ffc ", 0x40u | (sinc ? 0x20u : 0u))) ||
         (intel && pedir_v4_em("/sistema/conf/gpu3d-intel9.conf", "inicio fff0 ", 0x1000000u | (sinc ? 0x2000000u : 0u)))) {
         char *ap[] = { "gpu3d", "apagar", NULL }, *en[] = { "gpu3d", "encender", NULL };
         correr("/bin/gpu3d", ap);

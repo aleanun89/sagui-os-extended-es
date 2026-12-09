@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 /* teclado.c - driver del teclado PS/2 (controlador i8042, IRQ 1), layouts
- * español (ES, el por defecto) y ABNT2.
+ * español (ES, el por defecto), ABNT2 y los de la D645 (LA, PT, US, US-Intl, UK, FR, DE, IT).
  *
  * El controlador entrega un byte por interrupción en el puerto 0x60. Con la traducción
  * activada por la BIOS (por defecto), los bytes siguen el "scan code set 1": cada tecla
@@ -9,7 +9,7 @@
  *
  * El trabajo del driver es transformar esa secuencia en teclas con
  * significado: seguir Shift, Ctrl, Alt, AltGr y Caps Lock, aplicar el
- * mapa del layout elegido (ES o ABNT2, PRD 4.4) y combinar las teclas muertas (´ ` ~ ^ ¨) con la letra
+ * mapa del layout elegido (ES, ABNT2, LA, PT, US, US-Intl, UK, FR, DE, IT; PRD 4.4, D645) y combinar las teclas muertas (´ ` ~ ^ ¨) con la letra
  * siguiente. El resultado va a un búfer circular que lee el terminal. */
 #include "teclado.h"
 #include "acoes.h"
@@ -25,73 +25,186 @@
 #define PORTA_ESTADO 0x64
 #define TAM_BUFFER   128
 
-/* Mapas: [layout][scan code] = { normal, con Shift }. Las teclas muertas son
- * marcadas con el propio acento sumado a MORTA; 0 = tecla sin carácter.
- * El layout empieza en el español (ES) y cambia con la llamada SIS_TECLADO. */
+/* Mapas de teclado. Cada distribución es una lista de TECLAS QUE DIFIEREN de la base
+ * (la disposición US); la tabla activa se arma al elegirla (ver armar_activo).
+ * Cada tecla: código de rastreo (set 1) y 4 planos: normal, Shift, AltGr, Shift+AltGr.
+ * Las teclas muertas son el propio acento sumado a MORTA; 0 = sin carácter.
+ *
+ * Fuente: las disposiciones físicas estándar de cada país, tal como las recogen los
+ * mapas de xkeyboard-config y de la consola de Linux (kbd), datos sin copyright de
+ * diseño; las tablas están escritas a mano, no copiadas de ningún fichero (D645).
+ * Todo en Latin-1: el euro no existe en ese juego, así que AltGr+E (o la tecla que
+ * lo da en cada país) produce 0xA4, el hueco que ISO-8859-15 dedica al euro, y la
+ * fuente del sistema dibuja ahí el signo de moneda genérico. Letras de otros alfabetos
+ * no se ofrecen. */
 #define MORTA 0x8000
-static const uint16_t mapas[2][0x80][2] = {
-    [TECLADO_ES] = {
-        [0x29] = {0xBA /* º */, 0xAA /* ª */},
-        [0x02] = {'1', '!'}, [0x03] = {'2', '"'}, [0x04] = {'3', 0xB7 /* · */}, [0x05] = {'4', '$'},
-        [0x06] = {'5', '%'}, [0x07] = {'6', '&'}, [0x08] = {'7', '/'},
-        [0x09] = {'8', '('}, [0x0A] = {'9', ')'}, [0x0B] = {'0', '='}, [0x0C] = {'\'', '?'},
-        [0x0D] = {0xA1 /* ¡ */, 0xBF /* ¿ */}, [0x0E] = {'\b', '\b'}, [0x0F] = {'\t', '\t'},
-        [0x10] = {'q', 'Q'}, [0x11] = {'w', 'W'}, [0x12] = {'e', 'E'}, [0x13] = {'r', 'R'},
-        [0x14] = {'t', 'T'}, [0x15] = {'y', 'Y'}, [0x16] = {'u', 'U'}, [0x17] = {'i', 'I'},
-        [0x18] = {'o', 'O'}, [0x19] = {'p', 'P'},
-        [0x1A] = {MORTA | '`', MORTA | '^'}, [0x1B] = {'+', '*'}, [0x1C] = {'\n', '\n'},
-        [0x1E] = {'a', 'A'}, [0x1F] = {'s', 'S'}, [0x20] = {'d', 'D'}, [0x21] = {'f', 'F'},
-        [0x22] = {'g', 'G'}, [0x23] = {'h', 'H'}, [0x24] = {'j', 'J'}, [0x25] = {'k', 'K'},
-        [0x26] = {'l', 'L'}, [0x27] = {0xF1 /* ñ */, 0xD1 /* Ñ */},
-        [0x28] = {MORTA | 0xB4 /* ´ */, MORTA | 0xA8 /* ¨ */}, [0x2B] = {0xE7 /* ç */, 0xC7 /* Ç */},
-        [0x2C] = {'z', 'Z'}, [0x2D] = {'x', 'X'}, [0x2E] = {'c', 'C'}, [0x2F] = {'v', 'V'},
-        [0x30] = {'b', 'B'}, [0x31] = {'n', 'N'}, [0x32] = {'m', 'M'}, [0x33] = {',', ';'},
-        [0x34] = {'.', ':'}, [0x35] = {'-', '_'}, [0x37] = {'*', '*'}, [0x39] = {' ', ' '},
-        [0x4A] = {'-', '-'}, [0x4E] = {'+', '+'},
-        [0x56] = {'<', '>'},
-    },
-    [TECLADO_ABNT2] = {
-        [0x02] = {'1', '!'}, [0x03] = {'2', '@'}, [0x04] = {'3', '#'}, [0x05] = {'4', '$'},
-        [0x06] = {'5', '%'}, [0x07] = {'6', MORTA | 0xA8 /* ¨ */}, [0x08] = {'7', '&'},
-        [0x09] = {'8', '*'}, [0x0A] = {'9', '('}, [0x0B] = {'0', ')'}, [0x0C] = {'-', '_'},
-        [0x0D] = {'=', '+'}, [0x0E] = {'\b', '\b'}, [0x0F] = {'\t', '\t'},
-        [0x10] = {'q', 'Q'}, [0x11] = {'w', 'W'}, [0x12] = {'e', 'E'}, [0x13] = {'r', 'R'},
-        [0x14] = {'t', 'T'}, [0x15] = {'y', 'Y'}, [0x16] = {'u', 'U'}, [0x17] = {'i', 'I'},
-        [0x18] = {'o', 'O'}, [0x19] = {'p', 'P'},
-        [0x1A] = {MORTA | 0xB4 /* ´ */, MORTA | '`'}, [0x1B] = {'[', '{'}, [0x1C] = {'\n', '\n'},
-        [0x1E] = {'a', 'A'}, [0x1F] = {'s', 'S'}, [0x20] = {'d', 'D'}, [0x21] = {'f', 'F'},
-        [0x22] = {'g', 'G'}, [0x23] = {'h', 'H'}, [0x24] = {'j', 'J'}, [0x25] = {'k', 'K'},
-        [0x26] = {'l', 'L'}, [0x27] = {0xE7 /* ç */, 0xC7 /* Ç */},
-        [0x28] = {MORTA | '~', MORTA | '^'}, [0x29] = {'\'', '"'}, [0x2B] = {']', '}'},
-        [0x2C] = {'z', 'Z'}, [0x2D] = {'x', 'X'}, [0x2E] = {'c', 'C'}, [0x2F] = {'v', 'V'},
-        [0x30] = {'b', 'B'}, [0x31] = {'n', 'N'}, [0x32] = {'m', 'M'}, [0x33] = {',', '<'},
-        [0x34] = {'.', '>'}, [0x35] = {';', ':'}, [0x37] = {'*', '*'}, [0x39] = {' ', ' '},
-        [0x4A] = {'-', '-'}, [0x4E] = {'+', '+'},
-        [0x56] = {'\\', '|'}, [0x73] = {'/', '?'}, [0x7E] = {'.', '.'},
-    },
-};
-static int layout = TECLADO_ES;
+#define MA(c) (MORTA | (c))
+typedef struct { uint8_t sc; uint16_t v[4]; } tec_t;
+#define T(sc, ...) { sc, { __VA_ARGS__ } }
+#define EURO 0xA4
 
-/* AltGr (Alt de la derecha): los símbolos grabados en la esquina de las teclas. */
-static uint16_t com_altgr(uint8_t sc)
+/* Base US: lo que no cambia en ningún mapa (letras en esqueleto_letra). */
+static const tec_t base_us[] = {
+    T(0x29, '`', '~'), T(0x02, '1', '!'), T(0x03, '2', '@'), T(0x04, '3', '#'), T(0x05, '4', '$'),
+    T(0x06, '5', '%'), T(0x07, '6', '^'), T(0x08, '7', '&'), T(0x09, '8', '*'), T(0x0A, '9', '('),
+    T(0x0B, '0', ')'), T(0x0C, '-', '_'), T(0x0D, '=', '+'), T(0x0E, '\b', '\b'), T(0x0F, '\t', '\t'),
+    T(0x1A, '[', '{'), T(0x1B, ']', '}'), T(0x1C, '\n', '\n'), T(0x27, ';', ':'), T(0x28, '\'', '"'),
+    T(0x2B, '\\', '|'), T(0x33, ',', '<'), T(0x34, '.', '>'), T(0x35, '/', '?'), T(0x37, '*', '*'),
+    T(0x39, ' ', ' '), T(0x4A, '-', '-'), T(0x4E, '+', '+'),
+};
+
+static const tec_t m_es[] = {
+    T(0x29, 0xBA, 0xAA, '\\'), T(0x02, '1', '!', '|'), T(0x03, '2', '"', '@'), T(0x04, '3', 0xB7, '#'),
+    T(0x05, '4', '$', MA('~')), T(0x06, '5', '%'), T(0x07, '6', '&', 0xAC), T(0x08, '7', '/'),
+    T(0x09, '8', '('), T(0x0A, '9', ')'), T(0x0B, '0', '='), T(0x0C, '\'', '?'), T(0x0D, 0xA1, 0xBF),
+    T(0x1A, MA('`'), MA('^'), '['), T(0x1B, '+', '*', ']'), T(0x27, 0xF1, 0xD1),
+    T(0x28, MA(0xB4), MA(0xA8), '{'), T(0x2B, 0xE7, 0xC7, '}'),
+    T(0x33, ',', ';'), T(0x34, '.', ':'), T(0x35, '-', '_'), T(0x56, '<', '>'),
+};
+
+static const tec_t m_abnt2[] = {
+    T(0x29, '\'', '"'), T(0x02, '1', '!', 0xB9), T(0x03, '2', '@', 0xB2), T(0x04, '3', '#', 0xB3),
+    T(0x05, '4', '$', 0xA3), T(0x06, '5', '%', 0xA2), T(0x07, '6', MA(0xA8), 0xAC), T(0x08, '7', '&'),
+    T(0x09, '8', '*'), T(0x0A, '9', '('), T(0x0B, '0', ')'), T(0x0C, '-', '_'), T(0x0D, '=', '+', 0xA7),
+    T(0x10, 'q', 'Q', '/'), T(0x11, 'w', 'W', '?'), T(0x12, 'e', 'E', 0xB0),
+    T(0x1A, MA(0xB4), MA('`')), T(0x1B, '[', '{', 0xAA), T(0x27, 0xE7, 0xC7),
+    T(0x28, MA('~'), MA('^')), T(0x2B, ']', '}', 0xBA),
+    T(0x33, ',', '<'), T(0x34, '.', '>'), T(0x35, ';', ':'),
+    T(0x56, '\\', '|'), T(0x73, '/', '?', 0xB0), T(0x7E, '.', '.'),
+};
+
+/* Español de Latinoamérica */
+static const tec_t m_la[] = {
+    T(0x29, '|', 0xB0, 0xAC), T(0x02, '1', '!', '|'), T(0x03, '2', '"', '@'), T(0x04, '3', '#', 0xB7),
+    T(0x05, '4', '$', '~'), T(0x06, '5', '%', 0xBD), T(0x07, '6', '&', 0xAC), T(0x08, '7', '/', '{'),
+    T(0x09, '8', '(', '['), T(0x0A, '9', ')', ']'), T(0x0B, '0', '=', '}'), T(0x0C, '\'', '?', '\\'),
+    T(0x0D, 0xBF, 0xA1), T(0x10, 'q', 'Q', '@'), T(0x12, 'e', 'E', EURO),
+    T(0x1A, MA(0xB4), MA(0xA8)), T(0x1B, '+', '*', MA('~')), T(0x27, 0xF1, 0xD1),
+    T(0x28, '{', '[', MA('^')), T(0x2B, '}', ']', MA('`')),
+    T(0x33, ',', ';'), T(0x34, '.', ':'), T(0x35, '-', '_'), T(0x56, '<', '>', '|'),
+};
+
+/* Portugués de Portugal */
+static const tec_t m_pt[] = {
+    T(0x29, '\\', '|'), T(0x03, '2', '"', '@'), T(0x04, '3', '#', 0xA3), T(0x05, '4', '$', 0xA7),
+    T(0x06, '5', '%', EURO), T(0x07, '6', '&'), T(0x08, '7', '/', '{'), T(0x09, '8', '(', '['),
+    T(0x0A, '9', ')', ']'), T(0x0B, '0', '=', '}'), T(0x0C, '\'', '?'), T(0x0D, 0xAB, 0xBB),
+    T(0x12, 'e', 'E', EURO), T(0x1A, '+', '*', MA(0xA8)), T(0x1B, MA(0xB4), MA('`')),
+    T(0x27, 0xE7, 0xC7), T(0x28, 0xBA, 0xAA), T(0x2B, MA('~'), MA('^')),
+    T(0x33, ',', ';'), T(0x34, '.', ':'), T(0x35, '-', '_'), T(0x56, '<', '>'),
+};
+
+/* Inglés de EE. UU. internacional (teclas muertas ' ` " ~ ^ y AltGr) */
+static const tec_t m_usintl[] = {
+    T(0x29, MA('`'), MA('~')), T(0x02, '1', '!', 0xA1, 0xB9), T(0x03, '2', '@', 0xB2), T(0x04, '3', '#', 0xB3),
+    T(0x05, '4', '$', 0xA3), T(0x06, '5', '%', EURO), T(0x07, '6', MA('^'), 0xBC), T(0x08, '7', '&', 0xBD),
+    T(0x09, '8', '*', 0xBE), T(0x0C, '-', '_', 0xA5), T(0x0D, '=', '+', 0xD7, 0xF7),
+    T(0x10, 'q', 'Q', 0xE4, 0xC4), T(0x11, 'w', 'W', 0xE5, 0xC5), T(0x12, 'e', 'E', 0xE9, 0xC9),
+    T(0x13, 'r', 'R', 0xAE), T(0x14, 't', 'T', 0xFE, 0xDE), T(0x15, 'y', 'Y', 0xFC, 0xDC),
+    T(0x16, 'u', 'U', 0xFA, 0xDA), T(0x17, 'i', 'I', 0xED, 0xCD), T(0x18, 'o', 'O', 0xF3, 0xD3),
+    T(0x19, 'p', 'P', 0xF6, 0xD6), T(0x1A, '[', '{', 0xAB), T(0x1B, ']', '}', 0xBB),
+    T(0x1E, 'a', 'A', 0xE1, 0xC1), T(0x1F, 's', 'S', 0xDF, 0xA7), T(0x20, 'd', 'D', 0xF0, 0xD0),
+    T(0x26, 'l', 'L', 0xF8, 0xD8), T(0x27, ';', ':', 0xB6, 0xB0), T(0x28, MA(0xB4), MA(0xA8), 0xB4),
+    T(0x2B, '\\', '|', 0xAC, 0xA6), T(0x2C, 'z', 'Z', 0xE6, 0xC6), T(0x2E, 'c', 'C', 0xA9, 0xA2),
+    T(0x31, 'n', 'N', 0xF1, 0xD1), T(0x32, 'm', 'M', 0xB5), T(0x33, ',', '<', 0xE7, 0xC7),
+    T(0x35, '/', '?', 0xBF),
+};
+
+/* Inglés del Reino Unido */
+static const tec_t m_uk[] = {
+    T(0x29, '`', 0xAC, 0xA6), T(0x03, '2', '"'), T(0x04, '3', 0xA3), T(0x05, '4', '$', EURO),
+    T(0x12, 'e', 'E', 0xE9, 0xC9), T(0x16, 'u', 'U', 0xFA, 0xDA), T(0x17, 'i', 'I', 0xED, 0xCD),
+    T(0x18, 'o', 'O', 0xF3, 0xD3), T(0x1E, 'a', 'A', 0xE1, 0xC1),
+    T(0x28, '\'', '@'), T(0x2B, '#', '~'), T(0x56, '\\', '|'),
+};
+
+/* Francés (AZERTY) */
+static const tec_t m_fr[] = {
+    T(0x29, 0xB2), T(0x02, '&', '1'), T(0x03, 0xE9, '2', MA('~')), T(0x04, '"', '3', '#'),
+    T(0x05, '\'', '4', '{'), T(0x06, '(', '5', '['), T(0x07, '-', '6', '|'), T(0x08, 0xE8, '7', MA('`')),
+    T(0x09, '_', '8', '\\'), T(0x0A, 0xE7, '9', MA('^')), T(0x0B, 0xE0, '0', '@'),
+    T(0x0C, ')', 0xB0, ']'), T(0x0D, '=', '+', '}'),
+    T(0x10, 'a', 'A'), T(0x11, 'z', 'Z'), T(0x12, 'e', 'E', EURO),
+    T(0x1A, MA('^'), MA(0xA8)), T(0x1B, '$', 0xA3, 0xA4), T(0x1E, 'q', 'Q'),
+    T(0x27, 'm', 'M'), T(0x28, 0xF9, '%'), T(0x2B, '*', 0xB5), T(0x2C, 'w', 'W'),
+    T(0x32, ',', '?'), T(0x33, ';', '.'), T(0x34, ':', '/'), T(0x35, '!', 0xA7), T(0x56, '<', '>'),
+};
+
+/* Alemán (QWERTZ) */
+static const tec_t m_de[] = {
+    T(0x29, MA('^'), 0xB0), T(0x03, '2', '"', 0xB2), T(0x04, '3', 0xA7, 0xB3), T(0x07, '6', '&'), T(0x08, '7', '/', '{'),
+    T(0x09, '8', '(', '['), T(0x0A, '9', ')', ']'), T(0x0B, '0', '=', '}'), T(0x0C, 0xDF, '?', '\\'),
+    T(0x0D, MA(0xB4), MA('`')), T(0x10, 'q', 'Q', '@'), T(0x12, 'e', 'E', EURO), T(0x15, 'z', 'Z'),
+    T(0x1A, 0xFC, 0xDC), T(0x1B, '+', '*', MA('~')), T(0x27, 0xF6, 0xD6), T(0x28, 0xE4, 0xC4),
+    T(0x2B, '#', '\''), T(0x2C, 'y', 'Y'), T(0x32, 'm', 'M', 0xB5),
+    T(0x33, ',', ';'), T(0x34, '.', ':'), T(0x35, '-', '_'), T(0x56, '<', '>', '|'),
+};
+
+/* Italiano */
+static const tec_t m_it[] = {
+    T(0x29, '\\', '|'), T(0x03, '2', '"'), T(0x04, '3', 0xA3), T(0x05, '4', '$', EURO), T(0x07, '6', '&'),
+    T(0x08, '7', '/'), T(0x09, '8', '('), T(0x0A, '9', ')'), T(0x0B, '0', '='), T(0x0C, '\'', '?', '`'),
+    T(0x0D, 0xEC, '^', '~'), T(0x12, 'e', 'E', EURO),
+    T(0x1A, 0xE8, 0xE9, '[', '{'), T(0x1B, '+', '*', ']', '}'), T(0x27, 0xF2, 0xE7, '@'),
+    T(0x28, 0xE0, 0xB0, '#'), T(0x2B, 0xF9, 0xA7),
+    T(0x33, ',', ';'), T(0x34, '.', ':'), T(0x35, '-', '_'), T(0x56, '<', '>'),
+};
+
+#define LAY_VIRGULA 1   /* el punto del teclado numérico es una coma */
+#define LAY_INTL    2   /* acento + espacio da el signo simple (' " ^ ~ `) y ' + c = ç */
+static const struct { const tec_t *t; uint8_t n; uint8_t flags; } lays[TECLADO_N] = {
+    [TECLADO_ES]     = { m_es,     sizeof m_es / sizeof m_es[0], 0 },
+    [TECLADO_ABNT2]  = { m_abnt2,  sizeof m_abnt2 / sizeof m_abnt2[0], LAY_VIRGULA },
+    [TECLADO_LA]     = { m_la,     sizeof m_la / sizeof m_la[0], 0 },
+    [TECLADO_PT]     = { m_pt,     sizeof m_pt / sizeof m_pt[0], LAY_VIRGULA },
+    [TECLADO_US]     = { 0, 0, 0 },
+    [TECLADO_USINTL] = { m_usintl, sizeof m_usintl / sizeof m_usintl[0], LAY_INTL },
+    [TECLADO_UK]     = { m_uk,     sizeof m_uk / sizeof m_uk[0], 0 },
+    [TECLADO_FR]     = { m_fr,     sizeof m_fr / sizeof m_fr[0], 0 },
+    [TECLADO_DE]     = { m_de,     sizeof m_de / sizeof m_de[0], LAY_VIRGULA },
+    [TECLADO_IT]     = { m_it,     sizeof m_it / sizeof m_it[0], LAY_VIRGULA },
+};
+
+/* Letras de la base US por código de rastreo. */
+static uint16_t esqueleto_letra(uint8_t sc, int plano)
 {
-    if (layout == TECLADO_ES) {
-        switch (sc) {
-        case 0x29: return '\\';  case 0x02: return '|';   case 0x03: return '@';
-        case 0x04: return '#';   case 0x05: return MORTA | '~'; case 0x07: return 0xAC; /* ¬ */
-        case 0x1A: return '[';   case 0x1B: return ']';
-        case 0x28: return '{';   case 0x2B: return '}';
-        default: return 0;
-        }
-    }
-    switch (sc) {
-    case 0x10: return '/';   case 0x11: return '?';   case 0x12: return 0xB0; /* ° */
-    case 0x02: return 0xB9;  case 0x03: return 0xB2;  case 0x04: return 0xB3; /* ¹ ² ³ */
-    case 0x05: return 0xA3;  case 0x06: return 0xA2;  case 0x07: return 0xAC; /* £ ¢ ¬ */
-    case 0x0D: return 0xA7;  case 0x1B: return 0xAA;  case 0x2B: return 0xBA; /* § ª º */
-    case 0x73: return 0xB0;
-    default: return 0;
-    }
+    static const char f1[] = "qwertyuiop", f2[] = "asdfghjkl", f3[] = "zxcvbnm";
+    char c = 0;
+    if (sc >= 0x10 && sc <= 0x19) c = f1[sc - 0x10];
+    else if (sc >= 0x1E && sc <= 0x26) c = f2[sc - 0x1E];
+    else if (sc >= 0x2C && sc <= 0x32) c = f3[sc - 0x2C];
+    if (!c) return 0;
+    return plano == 0 ? (uint16_t)c : plano == 1 ? (uint16_t)(c - 32) : 0;
+}
+
+/* Valor de una tecla en un plano (0 normal, 1 Shift, 2 AltGr, 3 Shift+AltGr). */
+static uint16_t valor_de(int lay, uint8_t sc, int plano)
+{
+    if (lay < 0 || lay >= TECLADO_N || sc >= 0x80 || plano < 0 || plano > 3) return 0;
+    for (int i = 0; i < lays[lay].n; i++)
+        if (lays[lay].t[i].sc == sc) return lays[lay].t[i].v[plano];
+    for (unsigned i = 0; i < sizeof base_us / sizeof base_us[0]; i++)
+        if (base_us[i].sc == sc) return base_us[i].v[plano];
+    return esqueleto_letra(sc, plano);
+}
+
+static int layout = TECLADO_ES;
+/* Tabla activa, armada al elegir la distribución: [código de rastreo][plano]. */
+static uint16_t ativo[0x80][4];
+
+static void armar_activo(int lay)
+{
+    for (int sc = 0; sc < 0x80; sc++)
+        for (int p = 0; p < 4; p++) ativo[sc][p] = valor_de(lay, (uint8_t)sc, p);
+}
+
+/* ¿Es una letra para Bloq Mayús? a-z, o una acentuada de Latin-1 cuya tecla da también un
+ * carácter no ASCII con Shift (ñ/Ñ, ü/Ü, è/é...); la fila de dígitos del francés no cuenta. */
+static bool tecla_letra(uint8_t sc)
+{
+    uint16_t b = ativo[sc][0], s = ativo[sc][1];
+    if (b >= 'a' && b <= 'z') return true;
+    return b >= 0xE0 && b <= 0xFE && b != 0xF7 && s >= 0x80 && !(s & MORTA);
 }
 
 /* Teclado numérico con Num Lock desactivado y teclas extendidas (0xE0). */
@@ -117,6 +230,14 @@ static const struct { uint8_t acento; const char *base; const char *resultado; }
     { 0xA8, "aeiouyAEIOU",  "\xE4\xEB\xEF\xF6\xFC\xFF\xC4\xCB\xCF\xD6\xDC" },
 };
 
+/* Signo simple que se escribe con «acento + espacio» o con un acento sin pareja. En el
+ * español y los demás es el propio acento; en US-Intl, el signo ASCII de la tecla. */
+static uint8_t acento_visivel(uint8_t a)
+{
+    if (!(lays[layout].flags & LAY_INTL)) return a;
+    return a == 0xB4 ? '\'' : a == 0xA8 ? '"' : a;
+}
+
 static uint16_t buffer[TAM_BUFFER];
 static uint8_t mods_buffer[TAM_BUFFER];   /* modificadores al pulsar cada tecla (D119) */
 static volatile uint32_t ini, fim;
@@ -126,6 +247,22 @@ static uint8_t morta;   /* acento esperando la próxima letra (0 = ninguno) */
 /* D251: modificadores del escritorio remoto (inyectados), aparte de los del
  * teclado real para que uno no pise al otro; lo que se ve es la unión. */
 static uint32_t mods_iny;
+
+/* Atajo para alternar entre dos distribuciones (Alt+Mayús, como en Windows): se decide al
+ * soltar, y solo si no se pulsó otra tecla entre medias. */
+static int atalho_a = -1, atalho_b = -1;
+static bool atalho_pend;
+static uint32_t trocas;   /* cuántas veces se ha cambiado con el atajo (la bandeja mira si cambió) */
+
+static void atalho_soltou(void)
+{
+    if (!atalho_pend) return;
+    atalho_pend = false;
+    klog("[TECLADO] atajo Alt+Mayús: %d <-> %d (ahora %d)\n", atalho_a, atalho_b, layout);
+    if (atalho_a < 0 || atalho_b < 0) return;
+    teclado_layout(layout == atalho_a ? atalho_b : atalho_a);
+    trocas++;
+}
 
 static void guardar(int tecla)
 {
@@ -157,7 +294,11 @@ static void caractere(int c)
     if (morta) {
         uint8_t acento = morta;
         morta = 0;
-        if (c == ' ') { guardar(acento); return; }   /* acento + espacio = el propio acento */
+        if (c == ' ') { guardar(acento_visivel(acento)); return; }   /* acento + espacio = el propio acento */
+        if (acento == 0xB4 && (c == 'c' || c == 'C') && (lays[layout].flags & LAY_INTL)) {
+            guardar(c == 'c' ? 0xE7 : 0xC7);   /* US-Intl: ' + c = ç */
+            return;
+        }
         for (unsigned i = 0; i < sizeof combinacoes / sizeof combinacoes[0]; i++) {
             if (combinacoes[i].acento != acento) continue;
             for (int k = 0; combinacoes[i].base[k]; k++)
@@ -166,7 +307,7 @@ static void caractere(int c)
                     return;
                 }
         }
-        guardar(acento);   /* combinación inválida: el acento y después la letra */
+        guardar(acento_visivel(acento));   /* combinación inválida: el acento y después la letra */
     }
     guardar(c);
 }
@@ -215,6 +356,10 @@ void teclado_byte(uint8_t b)
     if (m) {
         if (ext && sc == 0x2A) return;   /* "shift falso" que algunos teclados envían junto a las flechas */
         if (solta) mods &= ~m; else mods |= m;
+        if (m == MOD_SHIFT || m == MOD_ALT) {   /* atajo Alt+Mayús: armado al tener las dos, decidido al soltar */
+            if (solta) atalho_soltou();
+            else if ((mods & MOD_SHIFT) && (mods & MOD_ALT)) atalho_pend = true;
+        }
         /* La tecla Windows también entra en el buffer al pulsarla: el gestor de
          * ventanas decide al soltarla si era sola (menú) o Windows+otra (D119). */
         if (m == MOD_SUPER && !solta) guardar(TECLA_SUPER);
@@ -222,6 +367,7 @@ void teclado_byte(uint8_t b)
     }
     if (solta)
         return;
+    atalho_pend = false;   /* otra tecla de por medio: no era el atajo */
     tique_tecla = relogio_tiques();   /* D407: el panel táctil no hace caso un momento tras escribir */
 
     /* D403: teclas multimedia (silencio E0 20, bajar E0 2E y subir E0 30 el volumen), las del
@@ -251,25 +397,24 @@ void teclado_byte(uint8_t b)
     if (sc >= 0x47 && sc <= 0x53 && sc != 0x4A && sc != 0x4E) {
         if (!num_lock) { int n = navegacao(sc); if (n) guardar(n); return; }
         static const char numerico[] = "789-456+1230,";   /* coma: el "Del" del ABNT2 */
-        caractere(sc == 0x53 && layout == TECLADO_ES ? '.' : numerico[sc - 0x47]);
+        caractere(sc == 0x53 && !(lays[layout].flags & LAY_VIRGULA) ? '.' : numerico[sc - 0x47]);
         return;
     }
 
     uint16_t v;
-    const uint16_t (*mapa)[2] = mapas[layout];
-    uint8_t base = (uint8_t)mapa[sc][0];
+    uint8_t base = (uint8_t)ativo[sc][0];
+    bool shift = mods & MOD_SHIFT;
     if (mods & MOD_ALTGR) {
-        v = com_altgr(sc);
+        v = ativo[sc][shift ? 3 : 2];
+        if (!v && shift) v = ativo[sc][2];
         if (!v) return;
     } else {
-        bool shift = mods & MOD_SHIFT;
-        v = mapa[sc][shift ? 1 : 0];
+        v = ativo[sc][shift ? 1 : 0];
         if (!v)
             return;
-        /* Caps Lock invierte solo las letras (y la ç y la ñ). */
-        bool letra = (base >= 'a' && base <= 'z') || base == 0xE7 || base == 0xF1;
-        if (letra && (mods & MOD_CAPS))
-            v = mapa[sc][shift ? 0 : 1];
+        /* Bloq Mayús invierte solo las letras (y la ç, la ñ, la ü...). */
+        if ((mods & MOD_CAPS) && tecla_letra(sc))
+            v = shift ? (uint16_t)base : (uint16_t)(base >= 'a' && base <= 'z' ? base - 32 : base - 0x20);
     }
     if (v & MORTA) {
         if (morta) { uint8_t a = morta; morta = 0; guardar(a); }   /* dos muertas seguidas */
@@ -289,6 +434,7 @@ void teclado_iniciar(void)
     /* La lectura del controlador (puertos 0x60/0x64) la hace i8042.c, que
      * entrega cada byte del teclado a teclado_byte(). Ver D020. */
     ini = fim = 0;
+    armar_activo(layout);
     mods = 0;
     num_lock = false;
     atualizar_leds();
@@ -342,21 +488,73 @@ uint8_t teclado_leds_usb(void) { return (uint8_t)((num_lock ? 1 : 0) | ((mods & 
 
 int teclado_layout(int novo)
 {
-    if (novo == TECLADO_ES || novo == TECLADO_ABNT2) {
+    if (novo >= 0 && novo < TECLADO_N) {
         bool i = int_salva_desliga();
         layout = novo;
+        armar_activo(novo);
         morta = 0;   /* un acento pendiente del layout antiguo no vale en el nuevo */
         int_restaura(i);
     }
     return layout;
 }
 
-/* SIS_TECLADO (layout o -1): cambia el layout y devuelve el actual. */
+/* Valor de una tecla de una distribución en un plano (para la vista previa de Configuración). */
+int teclado_valor(int lay, int sc, int plano) { return valor_de(lay, (uint8_t)sc, plano); }
+
+/* Repetición de teclas (D645): retardo 0-3 = 250/500/750/1000 ms; velocidad 0-31 = 30 a 2 por s
+ * (formato del comando 0xF3 del i8042). El teclado USB no repite solo: hid.c lo hace con estos valores. */
+static uint8_t rep_atraso = 1, rep_taxa = 0;   /* 500 ms y 30 por segundo (lo que hacía hid.c antes de ser configurable) */
+
+static void aplicar_repeticao_ps2(void)
+{
+    for (int i = 0; i < 10000 && (porta_le8(PORTA_ESTADO) & 2); i++) ;
+    porta_escreve8(PORTA_DADOS, 0xF3);
+    for (int i = 0; i < 10000 && (porta_le8(PORTA_ESTADO) & 2); i++) ;
+    porta_escreve8(PORTA_DADOS, (uint8_t)((rep_atraso << 5) | rep_taxa));
+}
+
+static int fijar_repeticao(int atraso, int taxa)
+{
+    if (atraso < 0 || atraso > 3 || taxa < 0 || taxa > 31) return ERRO_INVALIDO;
+    rep_atraso = (uint8_t)atraso; rep_taxa = (uint8_t)taxa;
+    aplicar_repeticao_ps2();
+    return 0;
+}
+
+/* Para hid.c: retardo y período en tics (10 ms). */
+uint32_t teclado_repeticao_atraso(void) { return (uint32_t)(rep_atraso + 1) * 25; }
+uint32_t teclado_repeticao_cada(void)
+{
+    /* periodo = (8 + A) * 2^B * 4,17 ms, con A = bits 0-2 y B = bits 3-4 */
+    uint32_t ms = (uint32_t)((8 + (rep_taxa & 7)) * (1 << ((rep_taxa >> 3) & 3))) * 417 / 100;
+    uint32_t t = (ms + 5) / 10;
+    return t ? t : 1;
+}
+
+/* SIS_TECLADO (layout o -1): cambia el layout y devuelve el actual.
+ * novo = -2: valor de una tecla (b = layout, c = código de rastreo, d = plano 0-3);
+ * -3: repetición (b = retardo, c = velocidad); -4: leer la repetición ((retardo << 8) | velocidad);
+ * -5: atajo (b, c = las dos distribuciones, -1 = sin atajo); -6: leer el atajo ((a + 1) << 8 | (b + 1));
+ * -7: cuántas veces se ha cambiado de distribución con el atajo. */
 int32_t sis_teclado(uint32_t novo, uint32_t b, uint32_t c, uint32_t d, uint32_t e)
 {
-    (void)b; (void)c; (void)d; (void)e;
-    if ((int32_t)novo != -1 && novo != TECLADO_ES && novo != TECLADO_ABNT2) return ERRO_INVALIDO;
-    return teclado_layout((int)novo);
+    (void)e;
+    int32_t n = (int32_t)novo;
+    if (n == -1) return layout;
+    if (n >= 0) return n < TECLADO_N ? teclado_layout(n) : ERRO_INVALIDO;
+    if (n == -2) return (int32_t)valor_de((int)b, (uint8_t)c, (int)d);
+    if (n == -3) return fijar_repeticao((int)b, (int)c);
+    if (n == -4) return (rep_atraso << 8) | rep_taxa;
+    if (n == -5) {
+        int32_t x = (int32_t)b, y = (int32_t)c;
+        if (x == -1 || y == -1 || x == y) { atalho_a = atalho_b = -1; return 0; }
+        if (x < 0 || x >= TECLADO_N || y < 0 || y >= TECLADO_N) return ERRO_INVALIDO;
+        atalho_a = x; atalho_b = y;
+        return 0;
+    }
+    if (n == -6) return ((atalho_a + 1) << 8) | (atalho_b + 1);
+    if (n == -7) return (int32_t)trocas;
+    return ERRO_INVALIDO;
 }
 
 /* ------------------------------------------------ entrada inyectada (D251)
@@ -389,7 +587,7 @@ static int rastreo_de(int t)
     if (t >= 1 && t <= 26) t = 'a' + t - 1;   /* Ctrl+letra: la letra */
     if (t <= 0 || t > 0xFF) return -1;
     for (int sc = 1; sc < 0x80; sc++)
-        if (mapas[layout][sc][0] == t || mapas[layout][sc][1] == t) return sc;
+        if (ativo[sc][0] == t || ativo[sc][1] == t) return sc;
     return -1;
 }
 

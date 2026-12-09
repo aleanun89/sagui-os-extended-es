@@ -178,6 +178,8 @@ void        sgl2_at_ler(const at_fonte_t *f, int i, float *o);
 
 /* sgl2_gpu.c (D480): el backend de gpu3d v4. */
 int         sgl2_gpu_desenhar(sgl2_ctx_t *c, GLenum modo, GLint primeiro, GLsizei n, GLenum tipo_idx, const void *idx);   /* 1: lo hizo la GPU */
+extern int  sgl2_inst_gpu;                 /* D639b: 1 = el instanciado (GL_EXT_instanced_arrays) va por la GPU, instancia a instancia (apagado de serie: es más lento) */
+void        sgl2_gpu_inst_modo(int on);
 int         sgl2_gpu_limpar(sgl2_ctx_t *c, GLbitfield m);                                                                  /* 1: lo hizo la GPU */
 void        sgl2_gpu_sincronizar(sgl2_ctx_t *c);       /* trae lo que la GPU dibujó a los píxeles de la CPU */
 void        sgl2_gpu_ctx_novo(sgl2_ctx_t *c);

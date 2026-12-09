@@ -112,7 +112,7 @@ arrancando igual.
 - **Arranque**: *BIOS (MBR)*, *UEFI (GPT)* —solo con el disco entero: EFI, SaguiOS y la raíz (con
   `/home`, juegos y `/apps` dentro), más una carpeta con su propio sitio si se pide— o *BIOS y UEFI* (MBR con partición EFI, como la imagen: arranca de
   las dos maneras; es la opción por defecto). Ver [uefi.md](uefi.md).
-- **Idioma** (por ahora, español) y **teclado** (español o ABNT2).
+- **Idioma** (por ahora, español) y **teclado** (diez distribuciones, D645: español, ABNT2, latinoamericano, portugués, US, US internacional, UK, francés, alemán, italiano).
 - **Zona horaria**.
 - **Contraseñas** de `root` y del usuario `sagui` (dos veces cada una). Se guardan como hash PBKDF2 en
   `SAGUI-CONF`; vacías, se fijan al entrar por primera vez.
@@ -234,7 +234,7 @@ instalar hdb --fs-raiz ext4               la raíz (y con ella /home) en ext4 (b
 instalar hdb --clasico --fs-home ext3     SAGUI-DATOS (/home) en ext3 (beta) con el reparto de antes
 instalar hdb --esp                        MBR con partición EFI (BIOS y UEFI)
   --home-mb N --apps-mb N --jogos-mb N --tmp-mb N --logs-mb N --fat32 home,tmp   (implican --clasico)
-  --nombre EQUIPO --zona Europe/Madrid --teclado es|abnt2 --clave-root X --clave-usuario X
+  --nombre EQUIPO --zona Europe/Madrid --teclado es|abnt2|la|pt|us|us-intl|uk|fr|de|it --clave-root X --clave-usuario X
   --sshd --vncd --copiar-config prefs,wifi,ssh,correo,ia,ia-clave,docs|todo
   --sin-jogos --sin-apps --copiar-jogos --formatear-conf --sin-home -s
 ```

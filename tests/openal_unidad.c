@@ -52,6 +52,23 @@ static int audio_escrever(int fd, const void *buf, unsigned n)
 }
 static void registrar(const char *fmt, ...) { (void)fmt; }
 
+/* D641: el hilo del mezclador y su cerrojo (en el PC, sin hilo: thread_create falla y el principal mueve la mezcla). */
+typedef struct { volatile uint32_t estado, dono; } mutex_t;
+#define MUTEX_INICIAL { 0, 0 }
+typedef struct thread thread_t;
+static int cerrojo_tomado, cerrojo_veces, cerrojo_max;
+static void mutex_tomar(mutex_t *m) { m->estado = 1; cerrojo_tomado++; cerrojo_veces++; if (cerrojo_tomado > cerrojo_max) cerrojo_max = cerrojo_tomado; }
+static void mutex_largar(mutex_t *m) { m->estado = 0; cerrojo_tomado--; }
+static int thread_id(void) { return 1; }
+static thread_t *thread_create(void *(*f)(void *), void *a, unsigned p) { (void)f; (void)a; (void)p; return NULL; }
+static int thread_join(thread_t *t) { (void)t; return 0; }
+static int planificador_hilo_audio(int l) { (void)l; return -1; }
+static void dormir(unsigned ms) { (void)ms; }
+#define INFO_AUDIO 53
+#define AUDIO_FUNCIONANDO 1
+typedef struct { int estado; unsigned latencia_ms; } info_audio_t;
+static int info_sistema(int q, void *b, unsigned n) { (void)q; (void)b; (void)n; return -1; }
+
 #include "../userland/libopenal/openal_sagui.c"
 
 static int fallos, total;
@@ -225,6 +242,12 @@ int main(void)
     alcMakeContextCurrent(NULL);
     alcDestroyContext(c);
     alcCloseDevice(d);
+    /* D641: el cerrojo de la API queda libre y equilibrado, y las llamadas internas (alSourcePlayv -> alSourcePlay) lo
+     * retoman sin bloquearse (es recursivo: solo se toma una vez por la pila). */
+    COMPROBAR(cerrojo_veces > 100, "la API toma el cerrojo (%d veces)", cerrojo_veces);
+    COMPROBAR(cerrojo_tomado == 0 && al_prof == 0 && al_dono == 0, "el cerrojo queda libre (%d, %d)", cerrojo_tomado, al_prof);
+    COMPROBAR(cerrojo_max == 1, "el cerrojo es recursivo: nunca se toma dos veces seguidas (%d)", cerrojo_max);
+    COMPROBAR(!al_hilo_vivo && al_hilo == NULL, "sin hilo (no se pudo crear), el principal mueve la mezcla");
     printf("%d comprobaciones, %d fallos\n", total, fallos);
     if (!fallos) printf("todo bien\n");
     return fallos ? 1 : 0;

@@ -279,7 +279,8 @@ bool Set_Video_Mode(int w, int h, int bits_per_pixel)
         }
     }
 
-    renderer = SDL_CreateRenderer(window, renderer_index, SDL_RENDERER_TARGETTEXTURE);
+    /* SaguiOS (D641): con SDL_RENDERER_ACCELERATED la SDL del sistema dibuja por la GPU si la hay (sin él, software). */
+    renderer = SDL_CreateRenderer(window, renderer_index, SDL_RENDERER_TARGETTEXTURE | SDL_RENDERER_ACCELERATED);
     if (renderer == nullptr) {
         DBG_ERROR("SDL_CreateRenderer failed: %s", SDL_GetError());
         Reset_Video_Mode();

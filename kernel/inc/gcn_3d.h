@@ -22,7 +22,14 @@
 /* ---- sombreadores ---- */
 #define GCN3D_VS_V1        0u    /* vértices de 32 bytes (gpu3d_vert_t) */
 #define GCN3D_VS_V2        1u    /* vértices de 88 bytes (gpu3d_vert2_t): tc[0] (s t r q) como float4 */
-#define GCN3D_N_VS         2u
+/* D640 (gpu3d v3): del 2 en adelante, las variantes del VS que transforma (gcn3d_vs3): GCN3D_VS_V3 + bits. */
+#define GCN3D_VS_V3        2u
+#define GCN3D_V3_COR_CONST 0x01u /* el color no viene en un array: el de las constantes */
+#define GCN3D_V3_TC_CONST  0x02u /* las coordenadas de textura no vienen en un array (o no hay textura) */
+#define GCN3D_V3_TEX_MAT   0x04u /* las coordenadas se multiplican por la matriz de textura */
+#define GCN3D_V3_NEB(m)    ((uint32_t)(m) << 3)   /* 0 sin niebla, 1 el factor en el alfa del especular, 2 mezclada en el vértice */
+#define GCN3D_V3_VARIANTES 24u
+#define GCN3D_N_VS         (GCN3D_VS_V3 + GCN3D_V3_VARIANTES)
 /* Variantes del PS: bits. */
 #define GCN3D_PS_TEX       0x01u /* textura (T# en s[0:7], S# en s[8:11]) x color; sin él, solo el color */
 #define GCN3D_PS_ALFA      0x02u /* prueba de alfa: descarta lo que no cumple alfa <cmp> referencia (s12; la función va en la variante) */
@@ -72,11 +79,33 @@ uint32_t gcn3d_ps(uint32_t *p, uint32_t cap, uint32_t bits, uint32_t func_alfa);
 uint32_t gcn3d_ps_comb(uint32_t *p, uint32_t cap, uint32_t bits, uint32_t func_alfa, const gcn3d_comb_t *c);
 #define GCN3D_PS_USER_SGPR   16u
 #define GCN3D_VS_USER_SGPR   14u
+/* D640: el VS de gpu3d v3 (variante «var» = GCN3D_V3_*). Los descriptores de posición, color y coordenadas en s[0:3],
+ * s[4:7] y s[8:11], como el fijo, y en s[12:15] el del bloque de constantes (gcn3d_v3_consts: 16 registros float4):
+ * 16 SGPR de usuario. recorte = mvp x posición (las columnas una a una, en el orden de g3d_v3_cpu); color saturado a
+ * 0..1; niebla lineal por la distancia al ojo (mv x posición); coordenadas por su matriz. Exporta lo mismo que el VS
+ * fijo: pos0 (en coordenadas de recorte: el hardware recorta, divide y aplica la vista), param0 color, param1
+ * coordenadas y param2 especular con el factor de niebla en el alfa. Todas las cargas son buffer_load_format_xyzw con
+ * índice (la forma probada en el 745 G3): las constantes, con el índice en un VGPR. Usa hasta v55. */
+uint32_t gcn3d_vs3(uint32_t *p, uint32_t cap, uint32_t var);
+#define GCN3D_VS3_USER_SGPR  16u
+#define GCN3D_V3_CONST_DW    64u
+#define GCN3D_V3_CONST_BYTES (GCN3D_V3_CONST_DW * 4u)
+typedef struct {
+    const uint32_t *mvp, *mv, *tex;      /* 16 float (bits) cada una, por columnas; tex puede ser NULL (identidad) */
+    const uint32_t *tc;                  /* 4 float: las coordenadas constantes */
+    uint32_t neb_a, neb_b;               /* float (bits) */
+    uint32_t neb_cor;                    /* 0x00RRGGBB */
+    uint32_t cor;                        /* 0xAARRGGBB: el color constante */
+} gcn3d_v3_transf_t;
+void gcn3d_v3_consts(uint32_t c[GCN3D_V3_CONST_DW], const gcn3d_v3_transf_t *t);
 
 /* ---- descriptores ---- */
 #define GCN3D_FMT_FLOAT4   0u
 #define GCN3D_FMT_FLOAT2   1u    /* z = 0, w = 1 */
 #define GCN3D_FMT_BGRA8    2u    /* 0xAARRGGBB en memoria: sale r g b a de 0 a 1 */
+#define GCN3D_FMT_FLOAT3   3u    /* D640: w = 1 */
+#define GCN3D_FMT_RGBA8    4u    /* D640: cuatro bytes R G B A (el orden de GL): sale r g b a de 0 a 1 */
+uint32_t gcn3d_fmt_bytes(uint32_t fmt);
 /* V#: búfer en «mc» de «bytes», registros de «passo» bytes. */
 void gcn3d_vdesc(uint32_t d[4], uint64_t mc, uint32_t bytes, uint32_t passo, uint32_t fmt);
 /* T#: textura 2D ARGB8888 (0xAARRGGBB) lineal alineada (índice 8 de la tabla de mosaicos), sin niveles. */
@@ -138,6 +167,25 @@ bool gcn3d_textura(gcn_pm4_t *b, const uint32_t t[8], const uint32_t s[4]);
 bool gcn3d_desenho(gcn_pm4_t *b, uint64_t mc, uint32_t nvert, uint32_t vs_tipo);
 #define GCN3D_DESENHO_DW   32u
 uint32_t gcn3d_vert_bytes(uint32_t vs_tipo);
+
+/* ---- gpu3d v3 (D640): la GPU transforma ----
+ * El rasterizador para un dibujo v3: el recorte del hardware al volumen de vista de GL (-w <= x, y, z <= w), la vista
+ * (x = ndc.x * escala[0] + desloc[0]...; la capa ya comprobó que cae dentro del destino, y los cuatro recortes siguen
+ * al tamaño del destino) y el descarte de caras por el signo del área en la pantalla (1: > 0 no se dibuja; 2: < 0;
+ * «inv»: la otra convención, para diagnosticar). */
+bool gcn3d_v3_raster(gcn_pm4_t *b, const uint32_t escala[3], const uint32_t desloc[3], uint32_t descarte, bool inv);
+#define GCN3D_V3_RASTER_DW 16u
+/* De vuelta a los vértices ya en la pantalla (v1 y v2): sin recorte en Z, sin descarte, la vista del destino y 2/W y
+ * 2/H en s12 y s13 del VS (el dibujo v3 los pisó con el descriptor de las constantes). */
+bool gcn3d_v3_sair(gcn_pm4_t *b, const gcn3d_alvo_t *a);
+#define GCN3D_V3_SAIR_DW   20u
+/* Un array de un dibujo v3: «bytes» es lo que la GPU puede leer desde «mc» (va a NUM_RECORDS: fuera de eso lee ceros). */
+typedef struct { uint64_t mc; uint32_t bytes, passo, fmt; } gcn3d_v3_atrib_t;
+/* El dibujo: los descriptores (posición, color y coordenadas; con «bytes» 0, un descriptor vacío) y el de las
+ * constantes, el tipo de primitiva (modo: 0 triángulos, 1 tira, 2 abanico) y DRAW_INDEX_AUTO de «n» vértices o, con
+ * idx_mc, DRAW_INDEX_2 de «n» índices de 16 bits (idx_max: los que hay desde idx_mc). */
+bool gcn3d_desenho3(gcn_pm4_t *b, const gcn3d_v3_atrib_t at[3], uint64_t const_mc, uint32_t modo, uint32_t n, uint64_t idx_mc, uint32_t idx_max);
+#define GCN3D_DESENHO3_DW  36u
 
 /* Los bits de un float de num/den (enteros positivos, den > 0; redondeo al más cercano). */
 uint32_t gcn3d_f_razao(uint32_t num, uint32_t den);

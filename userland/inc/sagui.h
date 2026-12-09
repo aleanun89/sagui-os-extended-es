@@ -298,7 +298,12 @@ int  teclas_seguradas(unsigned char mapa[32]);   /* 1 = en foco; CV_* en abi.h *
 #define SEGURADA(mapa, cv) (((mapa)[(cv) >> 3] >> ((cv) & 7)) & 1)
 
 /* ---- teclado ---- */
-int  teclado_layout(int layout);   /* TECLADO_ES, TECLADO_ABNT2 o -1 = sólo consultar; devuelve el actual */
+int  teclado_layout(int layout);   /* TECLADO_* (0..TECLADO_N-1) o -1 = sólo consultar; devuelve el actual */
+int  teclado_valor(int layout, int rastreo, int plano);   /* D645: carácter Latin-1 de una tecla (|0x8000 = muerta) */
+int  teclado_repeticion(int atraso, int veloc);   /* D645: fija (0-3, 0-31) o, con negativos, lee (atraso << 8 | veloc) */
+int  teclado_atajo(int a, int b);   /* D645: Alt+Mayús alterna a y b; -1 = sin atajo */
+int  teclado_atajo_leer(void);      /* ((a + 1) << 8) | (b + 1) */
+int  teclado_cambios(void);         /* cuántas veces ha cambiado la distribución el atajo */
 
 /* ---- apariencia del escritorio (D112) ---- */
 int  fundo_enviar(int op, const uint32_t *px, int y, int n);   /* FUNDO_LINHAS/FIM/PADRAO; n líneas del ancho de la pantalla */

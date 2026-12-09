@@ -763,8 +763,11 @@ static void pagina_opcoes(void)
     y += 46;
     negrito(CX0, y, "Idioma y teclado", W98_NEGRO);
     g_texto(j, CX0 + 8, y + 20, "Idioma: Español (otros idiomas llegarán con la D313)", W98_NEGRO);
-    radio98("tec-es", CX0 + 8, y + 40, tecl == TECLADO_ES, "Teclado español", true);
-    radio98("tec-abnt2", CX0 + 170, y + 40, tecl == TECLADO_ABNT2, "Portugués de Brasil (ABNT2)", true);
+    /* D645: las diez distribuciones, con « y » (la lista entera no cabe en esta página) */
+    g_texto(j, CX0 + 8, y + 44, "Teclado:", W98_NEGRO);
+    botao98("tec-ant", CX0 + 70, y + 38, 24, "<", true);
+    g_texto(j, CX0 + 102, y + 44, TECLADOS[tecl >= 0 && tecl < TECLADO_N ? tecl : 0].nome, W98_NEGRO);
+    botao98("tec-sig", CX0 + 102 + 250, y + 38, 24, ">", true);
     y += 66;
     negrito(CX0, y, "Zona horaria", W98_NEGRO);
     lz.x = CX0 + 8; lz.y = y + 18; lz.l = 250; lz.a = 4 * LISTA_ALTURA_ITEM;
@@ -878,7 +881,7 @@ static void resumo(char *s, int max)
     junta_texto(s, ".\n", (size_t)max);
     txt(x, sizeof x, "\nOPCIONES: arranque %s; equipo \"%s\"; zona %s; teclado %s; root %s; cuenta %s %s%s; sshd %s, VNC %s.",
         pl.tabela == T_GPT ? "UEFI (GPT)" : pl.esp ? "BIOS y UEFI" : "BIOS", pl.nome_equipo[0] ? pl.nome_equipo : "sagui", pl.zona[0] ? pl.zona : "la de ahora",
-        pl.teclado == TECLADO_ABNT2 ? "ABNT2" : "español", pl.conta_admin ? "con la misma contraseña" : pl.senha_root[0] ? "con contraseña" : "sin contraseña todavía",
+        pl.teclado >= 0 && pl.teclado < TECLADO_N ? teclado_codigo(pl.teclado) : "es", pl.conta_admin ? "con la misma contraseña" : pl.senha_root[0] ? "con contraseña" : "sin contraseña todavía",
         conta_de(&pl), pl.senha_usuario[0] ? "con contraseña" : "sin contraseña", pl.conta_admin ? " (administradora)" : "",
         pl.sshd ? "encendido" : "apagado", pl.vncd ? "encendido" : "apagado");
     junta_texto(s, x, (size_t)max);
@@ -1183,7 +1186,8 @@ static int janela(void)
     info_disco_t o;
     pl.desde_cd = origem_txt[0] && info_de(origem_txt, &o) && (o.flags & DISCO_CD);
     arranque = arrancou_por_uefi() ? AR_UEFI : efi_disponivel() ? AR_AMBOS : AR_BIOS;
-    tecl = teclado_layout(-1) == TECLADO_ABNT2 ? TECLADO_ABNT2 : TECLADO_ES;
+    tecl = teclado_layout(-1);
+    if (tecl < 0 || tecl >= TECLADO_N) tecl = TECLADO_ES;
     caixa_definir(&cx_nome, "sagui");
     caixa_definir(&cx_conta, "sagui");   /* D371 */
     cx_r1.oculta = cx_r2.oculta = cx_u1.oculta = cx_u2.oculta = true;
@@ -1304,8 +1308,8 @@ static int janela(void)
             else if (e_zona(z, "fs-ext2")) fs_sel = PA_FS_EXT2;   /* D628 */
             else if (e_zona(z, "fs-ext3")) fs_sel = PA_FS_EXT3;
             else if (e_zona(z, "fs-ext4")) fs_sel = PA_FS_EXT4;
-            else if (e_zona(z, "tec-es")) tecl = TECLADO_ES;
-            else if (e_zona(z, "tec-abnt2")) tecl = TECLADO_ABNT2;
+            else if (e_zona(z, "tec-ant")) tecl = (tecl + TECLADO_N - 1) % TECLADO_N;
+            else if (e_zona(z, "tec-sig")) tecl = (tecl + 1) % TECLADO_N;
             else if (e_zona(z, "zona")) lista_tratar(j, &lz, &e);
             else if (e_zona(z, "sshd")) cs_sshd.marcada = !cs_sshd.marcada;
             else if (e_zona(z, "misma")) cs_misma.marcada = !cs_misma.marcada;   /* D371 */

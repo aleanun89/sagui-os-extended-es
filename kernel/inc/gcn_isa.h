@@ -34,6 +34,7 @@
 #define GCN_VOP1_MOV_B32   0x01u
 #define GCN_VOP1_CVT_F32_U32 0x06u
 #define GCN_VOP1_RCP_F32   0x22u
+#define GCN_VOP1_SQRT_F32  0x27u                  /* D640 */
 #define GCN_VOP2_ADD_F32   0x01u
 #define GCN_VOP2_SUB_F32   0x02u
 #define GCN_VOP2_MUL_F32   0x05u

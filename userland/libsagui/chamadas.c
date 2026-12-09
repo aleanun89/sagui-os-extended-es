@@ -119,6 +119,17 @@ static inline int chamar4(unsigned n, unsigned a, unsigned b, unsigned c, unsign
     __asm__ volatile("int $0x80" : "=a"(r) : "a"(n), "b"(a), "c"(b), "d"(c), "S"(d) : "memory");
     return r;
 }
+
+/* D645: valor de una tecla (plano 0 normal, 1 Shift, 2 AltGr, 3 Shift+AltGr); repetición y atajo. */
+int  teclado_valor(int layout, int rastreo, int plano) { return chamar4(SIS_TECLADO, (unsigned)TECLADO_OP_VALOR, (unsigned)layout, (unsigned)rastreo, (unsigned)plano); }
+int  teclado_repeticion(int atraso, int veloc)
+{
+    if (atraso < 0 || veloc < 0) return chamar(SIS_TECLADO, (unsigned)TECLADO_OP_REP_LER, 0, 0);
+    return chamar(SIS_TECLADO, (unsigned)TECLADO_OP_REP_FIJAR, (unsigned)atraso, (unsigned)veloc);
+}
+int  teclado_atajo(int a, int b)       { return chamar(SIS_TECLADO, (unsigned)TECLADO_OP_ATALHO, (unsigned)a, (unsigned)b); }
+int  teclado_atajo_leer(void)          { return chamar(SIS_TECLADO, (unsigned)TECLADO_OP_ATALHO_LER, 0, 0); }
+int  teclado_cambios(void)             { return chamar(SIS_TECLADO, (unsigned)TECLADO_OP_TROCAS, 0, 0); }
 int  memoria_proteger(void *e, unsigned n, int prot)   /* D349 */
                                       { return chamar4(SIS_MEMORIA, MEM_PROTEGER, (unsigned)e, n, (unsigned)prot); }
 int  fundo_enviar(int op, const uint32_t *px, int y, int n)
