@@ -1032,3 +1032,54 @@ msgstr "Priority"
 msgid "Administrador de tareas"
 msgstr "Task Manager"
 
+msgid "Usuario"
+msgstr "User"
+
+msgid "kernel"
+msgstr "kernel"
+
+msgid "Ruta"
+msgstr "Path"
+
+msgid "no se encuentra (programa del kernel o fuera de las carpetas de programas)"
+msgstr "not found (kernel program or outside the program folders)"
+
+msgid "Argumentos y archivos abiertos: el kernel no los expone todavía."
+msgstr "Arguments and open files: the kernel does not expose them yet."
+
+msgid "Afinidad: todas las CPU"
+msgstr "Affinity: all CPUs"
+
+msgid "Afinidad: solo la CPU 0"
+msgstr "Affinity: CPU 0 only"
+
+msgid "Desplegar grupo"
+msgstr "Expand group"
+
+msgid "Plegar grupo"
+msgstr "Collapse group"
+
+msgid "Abrir ubicación del archivo"
+msgstr "Open file location"
+
+msgid ""
+"No se pudo cambiar la afinidad del proceso %d:\n"
+"%s"
+msgstr ""
+"Could not change the affinity of process %d:\n"
+"%s"
+
+msgid "Aplicaciones"
+msgstr "Applications"
+
+msgid "Procesos en segundo plano"
+msgstr "Background processes"
+
+msgid "Procesos del sistema"
+msgstr "System processes"
+
+msgid "Agrupar por tipo"
+msgstr "Group by type"
+
+msgid "Buscar procesos"
+msgstr "Search processes"

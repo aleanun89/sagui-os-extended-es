@@ -207,6 +207,10 @@ typedef struct wifi_ad {
     char       ruta_fw[96];
     bool       fw_faltou;              /* nota en D409: faltaba el firmware y se espera a que se monte la raíz */
     uint32_t   fw_geracao;             /* generación de montajes cuando faltó */
+    /* D516 (U7411, 2026-12-20): la Intel quedó apagada porque el fichero de ajustes aún no se veía (raíz en un
+     * pincho USB: /sistema/conf y /home se montan después); se vuelve a mirar hasta iwl_ajuste_ate. */
+    bool       iwl_ajuste_espera;
+    uint32_t   iwl_ajuste_ate, iwl_ajuste_prox;
 } wifi_ad_t;
 
 static wifi_ad_t *ads[WIFI_MAX_AD];    /* se crean al aparecer el adaptador y no se liberan nunca */
@@ -1862,6 +1866,10 @@ static void registrar_placa(const char *nome, const char *descricao, uint16_t vi
     W->placa_wifi.receber = wl_receber_h[W->idx];
     W->placa_wifi.cabo = wl_cabo_h[W->idx];
     W->placa_wifi.atender = wl_atender;
+    if (via_iwl() && !iwl_de_serie(pid)) {   /* D516 (U7411): la AX201, experimental, con su diagnóstico en «ifconfig» */
+        W->placa_wifi.experimental = true;
+        W->placa_wifi.diagnostico = iwl_diagnostico;
+    }
     rede_wifi_registrar_n(W->idx, &W->placa_wifi);
 }
 
@@ -1907,6 +1915,7 @@ static bool ler_detalhe_iwl(const char *arq)
     uint8_t *txt;
     uint32_t tam;
     bool sim = false, sem_lq = false, apagada = false;
+    uint8_t ant = 0;
     iwl_sondeo = iwl_msi_pedido = iwl_ht_pedido = false;
     if (vfs_existe_arquivo(arq) && vfs_ler_inteiro(arq, &txt, &tam) >= 0) {
         for (uint32_t i = 0; i < tam;) {
@@ -1920,11 +1929,15 @@ static bool ler_detalhe_iwl(const char *arq)
             if (nl == 12 && !memcmp(txt + i, "iwlwifi_ht 1", 12)) iwl_ht_pedido = true;
             if (nl == 12 && !memcmp(txt + i, "iwlwifi_lq 0", 12)) sem_lq = true;   /* D612: la 7265 con la tasa fija */
             if (nl == 9 && !memcmp(txt + i, "iwlwifi 0", 9)) apagada = true;       /* D612: apaga también las confirmadas */
+            if (nl == 13 && !memcmp(txt + i, "iwlwifi_ant ", 12) && txt[i + 12] >= '1' && txt[i + 12] <= '3')
+                ant = (uint8_t)(txt[i + 12] - '0');                                /* D516 (U7411): solo esas antenas */
             i = f + 1;
         }
         kfree(txt);
     }
     iwl_registro_detalhado(sim);
+    iwl_antenas(ant);
+    if (ant) klog("[WIFI] Intel iwlwifi: solo la antena %s («iwlwifi_ant %u»)\n", ant == 1 ? "A" : ant == 2 ? "B" : "A y la B", ant);
     iwl_lq_permitir(!sem_lq);
     if (sem_lq) klog("[WIFI] Intel iwlwifi: sin LQ_CMD en la 7265 («iwlwifi_lq 0»): datos a 12 Mb/s fijos\n");
     if (sim) klog("[WIFI] Intel iwlwifi: registro detallado de cada orden («iwlwifi detalle»)\n");
@@ -1942,20 +1955,33 @@ static void arrancar_iwl(void)
     const iwl_info_t *i = iwl_info();
     bool confirmada = iwl_confirmada(i->pci.modelo);   /* D612: la 7265, probada en el 745 G3 */
     snformatar(W->nome_chip, sizeof W->nome_chip, "Intel %04x:%04x (iwlwifi%s)", i->pci.fabricante, i->pci.modelo,
-               confirmada ? "" : ", experimental");
+               iwl_de_serie(i->pci.modelo) ? "" : ", experimental");
     ler_ajustes();
     const char *arq = conf_sistema_separada() ? "/etc/wifi-desempenho.conf" : AJUSTES;
     bool apagada = ler_detalhe_iwl(arq);
     W->iwl_ht = confirmada || iwl_ht_pedido;
     if (apagada) W->ajuste_iwlwifi = 0;
-    else if (confirmada && !W->ajuste_iwlwifi) W->ajuste_iwlwifi = 3;   /* confirmada: buscar y conectar sin pedirlo */
+    else if (iwl_de_serie(i->pci.modelo) && !W->ajuste_iwlwifi) W->ajuste_iwlwifi = 3;   /* de serie: buscar y conectar sin pedirlo */
+    W->iwl_ajuste_espera = false;
     if (!W->ajuste_iwlwifi) {
-        char m[160];
+        char m[200];
+        bool existe = vfs_existe_arquivo(arq);
         if (apagada) snformatar(m, sizeof m, "Intel iwlwifi: apagada con «iwlwifi 0» en %s", arq);
-        else snformatar(m, sizeof m, "Intel iwlwifi: driver experimental apagado; para probarlo, «iwlwifi 1» en %s y reiniciar (D516)", arq);
+        else snformatar(m, sizeof m, "Intel iwlwifi: driver experimental apagado; para probarlo, «iwlwifi 3» (o 1/2 para depurar) "
+                        "en %s%s (D516)", arq, existe ? "" : ", que aún no existe");
         klog("[WIFI] %s\n", m);
         W->estado = WIFI_FALHOU;
-        anotar_erro(m);
+        /* W->erro mide 80 bytes (y la ruta no cabía: en el U7411 se veía «... en /home»): uno corto. */
+        txt_copia_n(W->erro, apagada ? "Intel apagada («iwlwifi 0» en wifi-desempenho.conf)"
+                                     : "Intel apagada (experimental): «iwlwifi 3» en wifi-desempenho.conf", sizeof W->erro);
+        /* D516 (U7411, 2026-12-20): sin el fichero puede que aún no se haya montado su partición (raíz en un pincho
+         * USB: la tarea arranca la Intel antes de montar /sistema/conf y /home, y se leía la ruta de /home/.config).
+         * Se vuelve a mirar cada segundo durante 2 minutos; si aparece, se arranca otra vez con lo que diga. */
+        if (!apagada && !existe) {
+            W->iwl_ajuste_espera = true;
+            W->iwl_ajuste_ate = agora() + 120 * TIQUES_POR_SEGUNDO;
+            W->iwl_ajuste_prox = agora() + TIQUES_POR_SEGUNDO;
+        }
         return;
     }
 #ifdef SAGUI_SEM_FIRMWARE
@@ -2118,6 +2144,21 @@ static void tarefa_wifi(void *arg)
             W->nredes = 0;
             arrancar_chip_com_reintento(W);
             proxima_auto = agora() + TIQUES_POR_SEGUNDO;
+        }
+        if (W->chip.presente && W->iwl_ajuste_espera && W->estado == WIFI_FALHOU && passou(W->iwl_ajuste_prox)) {
+            /* D516: la Intel quedó apagada sin fichero de ajustes; ¿ya se ve (se montó /sistema/conf o /home)? */
+            W->iwl_ajuste_prox = agora() + TIQUES_POR_SEGUNDO;
+            const char *arq = conf_sistema_separada() ? "/etc/wifi-desempenho.conf" : AJUSTES;
+            if (vfs_existe_arquivo(arq)) {
+                klog("[WIFI] Intel iwlwifi: aparece %s (montado después del arranque de la tarea): se lee otra vez\n", arq);
+                W->iwl_ajuste_espera = false;
+                W->nredes = 0;
+                arrancar_chip_com_reintento(W);
+                proxima_auto = agora() + TIQUES_POR_SEGUNDO;
+            } else if (passou(W->iwl_ajuste_ate)) {
+                W->iwl_ajuste_espera = false;
+                klog("[WIFI] Intel iwlwifi: sin fichero de ajustes tras 2 minutos (%s): se queda apagada\n", arq);
+            }
         }
         if (!W->chip.presente || W->estado == WIFI_FALHOU || W->estado == WIFI_SEM_FIRMWARE || W->estado == WIFI_SEM_PINCHO) {
             dormir_tiques(TIQUES_POR_SEGUNDO / 2);

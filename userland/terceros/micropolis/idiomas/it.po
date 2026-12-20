@@ -1,0 +1,2703 @@
+# Micropolis para SaguiOS (D670): traducción al Italiano.
+# Generado y puesto al día por tools/micropolis_idiomas.py; se edita el msgstr de cada texto.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: it\n"
+
+#: src/ext/mp_ext.c:809
+msgid "Núcleo"
+msgstr "Nucleo"
+
+#: src/ext/mp_ext.c:809
+msgid "Capas de superficie y subsuelo, vecinos por borde y mantenimiento"
+msgstr "Livelli di superficie e sottosuolo, vicini ai bordi e manutenzione"
+
+#: src/ext/mp_ext_agua.c:323
+msgid "Agua"
+msgstr "Acqua"
+
+#: src/ext/mp_ext_agua.c:323
+msgid "sin agua"
+msgstr "senz'acqua"
+
+#: src/ext/mp_ext_agua.c:323
+msgid "con agua"
+msgstr "con acqua"
+
+#: src/ext/mp_ext_agua.c:328
+msgid "Red de agua"
+msgstr "Rete idrica"
+
+#: src/ext/mp_ext_agua.c:329
+msgid "Tuberías, bombas, depósitos y depuradoras; sin agua las zonas crecen menos"
+msgstr "Tubature, pompe, serbatoi e depuratori; senz'acqua le zone crescono meno"
+
+#: src/ext/mp_ext_educacion.c:66 src/ui/strings_es.c:145
+msgid "Colegio"
+msgstr "Scuola"
+
+#: src/ext/mp_ext_educacion.c:67 src/ui/strings_es.c:146
+msgid "Instituto"
+msgstr "Liceo"
+
+#: src/ext/mp_ext_educacion.c:68 src/ui/strings_es.c:147
+msgid "Universidad"
+msgstr "Università"
+
+#: src/ext/mp_ext_educacion.c:69 src/ui/strings_es.c:148
+msgid "Biblioteca"
+msgstr "Biblioteca"
+
+#: src/ext/mp_ext_educacion.c:70 src/ui/strings_es.c:149
+msgid "Pistas deportivas"
+msgstr "Campi sportivi"
+
+#: src/ext/mp_ext_educacion.c:71 src/ui/strings_es.c:150
+msgid "Aparcamiento"
+msgstr "Parcheggio"
+
+#: src/ext/mp_ext_educacion.c:519 src/ext/mp_ext_superficie.c:234
+msgid "%s de (%d, %d) no tiene calle al lado y no funciona"
+msgstr "%s in (%d, %d) non ha una strada accanto e non funziona"
+
+#: src/ext/mp_ext_educacion.c:522
+msgid "%s de (%d, %d) no tiene corriente: llévale un cable"
+msgstr "%s in (%d, %d) non ha corrente: portaci una linea"
+
+#: src/ext/mp_ext_educacion.c:533
+msgid "Barrio sin colegio cerca de (%d, %d): ponle uno al lado"
+msgstr "Quartiere senza scuola vicino a (%d, %d): costruiscine una accanto"
+
+#: src/ext/mp_ext_educacion.c:539
+msgid "Solo %d %% de los vecinos tiene instituto cerca: construye uno"
+msgstr "Solo il %d %% degli abitanti ha un liceo vicino: costruiscine uno"
+
+#: src/ext/mp_ext_educacion.c:545
+msgid "Una universidad subiría la educación y atraería industria limpia"
+msgstr "Un'università alzerebbe l'istruzione e attirerebbe industria pulita"
+
+#: src/ext/mp_ext_educacion.c:550
+msgid "Faltan bibliotecas: suben la educación media y son baratas"
+msgstr "Mancano biblioteche: alzano l'istruzione media e costano poco"
+
+#: src/ext/mp_ext_educacion.c:557
+msgid "Atascos junto a comercios o industrias en (%d, %d): un aparcamiento ahí"
+msgstr "Ingorghi vicino a negozi o industrie in (%d, %d): un parcheggio lì"
+
+#: src/ext/mp_ext_educacion.c:736 src/ext/mp_ext_educacion.c:746
+msgid "Educación"
+msgstr "Istruzione"
+
+#: src/ext/mp_ext_educacion.c:736
+msgid "sin escuelas"
+msgstr "senza scuole"
+
+#: src/ext/mp_ext_educacion.c:736
+msgid "todos los niveles"
+msgstr "tutti i livelli"
+
+#: src/ext/mp_ext_educacion.c:741 src/ext/mp_ext_educacion.c:752
+msgid "Aparcamientos"
+msgstr "Parcheggi"
+
+#: src/ext/mp_ext_educacion.c:741
+msgid "sin aparcamiento"
+msgstr "senza parcheggio"
+
+#: src/ext/mp_ext_educacion.c:741
+msgid "con aparcamiento"
+msgstr "con parcheggio"
+
+#: src/ext/mp_ext_educacion.c:747
+msgid "Colegios, institutos, universidad, bibliotecas y pistas: más población e industria limpia"
+msgstr "Scuole, licei, università, biblioteche e campi: più popolazione e industria pulita"
+
+#: src/ext/mp_ext_educacion.c:753
+msgid "Aparcamientos junto a comercios e industrias: menos tráfico a su alrededor"
+msgstr "Parcheggi vicino a negozi e industrie: meno traffico intorno"
+
+#: src/ext/mp_ext_solar.c:201
+msgid "Solar"
+msgstr "Solare"
+
+#: src/ext/mp_ext_solar.c:201
+msgid "red eléctrica"
+msgstr "rete elettrica"
+
+#: src/ext/mp_ext_solar.c:201
+msgid "centrales solares"
+msgstr "centrali solari"
+
+#: src/ext/mp_ext_solar.c:206
+msgid "Energía solar"
+msgstr "Energia solare"
+
+#: src/ext/mp_ext_solar.c:207
+msgid "Centrales solares de 3x3: corriente sin humo, menos que el carbón y más en verano"
+msgstr "Centrali solari 3x3: corrente senza fumo, meno del carbone e di più d'estate"
+
+#: src/ext/mp_ext_superficie.c:229
+msgid "La bomba"
+msgstr "La pompa"
+
+#: src/ext/mp_ext_superficie.c:229
+msgid "El depósito"
+msgstr "Il serbatoio"
+
+#: src/ext/mp_ext_superficie.c:229
+msgid "La depuradora"
+msgstr "Il depuratore"
+
+#: src/ext/mp_ext_superficie.c:229
+msgid "La estación"
+msgstr "La stazione"
+
+#: src/ext/mp_ext_superficie.c:247
+msgid "La bomba de (%d, %d) no da agua: le falta corriente cerca"
+msgstr "La pompa in (%d, %d) non dà acqua: le manca corrente vicino"
+
+#: src/ext/mp_ext_superficie.c:259
+msgid "Las bombas no dan para todos (%d de %d): otra bomba, mejor junto al agua"
+msgstr "Le pompe non bastano per tutti (%d su %d): un'altra pompa, meglio vicino all'acqua"
+
+#: src/ext/mp_ext_superficie.c:262
+msgid "Tramo cortado: la tubería de (%d, %d) no llega a ninguna bomba"
+msgstr "Tratto interrotto: la tubatura in (%d, %d) non arriva a nessuna pompa"
+
+#: src/ext/mp_ext_superficie.c:264
+msgid "Una zona sin agua en (%d, %d): lleva allí una tubería"
+msgstr "Una zona senz'acqua in (%d, %d): portaci una tubatura"
+
+#: src/ext/mp_ext_superficie.c:265
+msgid "%d zonas sin agua cerca de (%d, %d): lleva allí una tubería"
+msgstr "%d zone senz'acqua vicino a (%d, %d): portaci una tubatura"
+
+#: src/ext/mp_ext_superficie.c:281
+msgid "La estación de (%d, %d) está sola: únela con un túnel a otra"
+msgstr "La stazione in (%d, %d) è isolata: collegala a un'altra con un tunnel"
+
+#: src/ext/mp_ext_superficie.c:297
+msgid "%d paradas sin línea que funcione: créala en la ventana de Transporte"
+msgstr "%d fermate senza una linea attiva: creala nella finestra Trasporti"
+
+#: src/ext/mp_ext_superficie.c:304
+msgid "Atascos sin transporte público en (%d, %d): una parada o una estación ahí"
+msgstr "Ingorghi senza trasporto pubblico in (%d, %d): una fermata o una stazione lì"
+
+#: src/ext/mp_ext_superficie.c:310
+msgid "Las líneas no llegan a donde va la gente: alárgalas hasta comercios e industrias"
+msgstr "Le linee non arrivano dove va la gente: allungale fino a negozi e industrie"
+
+#: src/ext/mp_ext_transporte.c:51
+msgid "Autobús urbano"
+msgstr "Autobus urbano"
+
+#: src/ext/mp_ext_transporte.c:51
+msgid "Barato y sencillo"
+msgstr "Economico e semplice"
+
+#: src/ext/mp_ext_transporte.c:52
+msgid "Autobús articulado"
+msgstr "Autobus snodato"
+
+#: src/ext/mp_ext_transporte.c:52
+msgid "Casi el doble de plazas"
+msgstr "Quasi il doppio dei posti"
+
+#: src/ext/mp_ext_transporte.c:53
+msgid "Autobús exprés"
+msgstr "Autobus espresso"
+
+#: src/ext/mp_ext_transporte.c:53
+msgid "Pocas paradas, más rápido"
+msgstr "Poche fermate, più veloce"
+
+#: src/ext/mp_ext_transporte.c:54
+msgid "Tranvía clásico"
+msgstr "Tram classico"
+
+#: src/ext/mp_ext_transporte.c:54
+msgid "El de siempre"
+msgstr "Quello di sempre"
+
+#: src/ext/mp_ext_transporte.c:55
+msgid "Tranvía moderno"
+msgstr "Tram moderno"
+
+#: src/ext/mp_ext_transporte.c:55
+msgid "Piso bajo, más rápido"
+msgstr "Pianale ribassato, più veloce"
+
+#: src/ext/mp_ext_transporte.c:56
+msgid "Tranvía doble"
+msgstr "Tram doppio"
+
+#: src/ext/mp_ext_transporte.c:56
+msgid "Dos coches enganchados"
+msgstr "Due vetture agganciate"
+
+#: src/ext/mp_ext_transporte.c:57
+msgid "Metro ligero"
+msgstr "Metropolitana leggera"
+
+#: src/ext/mp_ext_transporte.c:57
+msgid "Trenes cortos"
+msgstr "Treni corti"
+
+#: src/ext/mp_ext_transporte.c:58
+msgid "Metro clásico"
+msgstr "Metropolitana classica"
+
+#: src/ext/mp_ext_transporte.c:58
+msgid "Mucha capacidad"
+msgstr "Grande capacità"
+
+#: src/ext/mp_ext_transporte.c:59
+msgid "Metro automático"
+msgstr "Metropolitana automatica"
+
+#: src/ext/mp_ext_transporte.c:59
+msgid "Sin conductor: rápido y barato de mantener"
+msgstr "Senza conducente: veloce ed economica da mantenere"
+
+#: src/ext/mp_ext_transporte.c:60
+msgid "Cercanías"
+msgstr "Treno suburbano"
+
+#: src/ext/mp_ext_transporte.c:60
+msgid "Para el día a día"
+msgstr "Per tutti i giorni"
+
+#: src/ext/mp_ext_transporte.c:61
+msgid "Regional"
+msgstr "Regionale"
+
+#: src/ext/mp_ext_transporte.c:61
+msgid "Más rápido, menos plazas"
+msgstr "Più veloce, meno posti"
+
+#: src/ext/mp_ext_transporte.c:62
+msgid "Tren de dos pisos"
+msgstr "Treno a due piani"
+
+#: src/ext/mp_ext_transporte.c:62
+msgid "El que más gente lleva"
+msgstr "Quello che porta più gente"
+
+#: src/ext/mp_ext_transporte.c:65
+msgid "Autobús"
+msgstr "Autobus"
+
+#: src/ext/mp_ext_transporte.c:65
+msgid "Tranvía"
+msgstr "Tram"
+
+#: src/ext/mp_ext_transporte.c:65
+msgid "Metro"
+msgstr "Metropolitana"
+
+#: src/ext/mp_ext_transporte.c:65
+msgid "Tren"
+msgstr "Treno"
+
+#: src/ext/mp_ext_transporte.c:717
+msgid "Transporte"
+msgstr "Trasporti"
+
+#: src/ext/mp_ext_transporte.c:717 src/ui/paneles.c:527 src/ui/ventanas.c:1253
+msgid "autobús"
+msgstr "autobus"
+
+#: src/ext/mp_ext_transporte.c:717
+msgid "metro y tren"
+msgstr "metro e treno"
+
+#: src/ext/mp_ext_transporte.c:722 src/ui/ventanas.c:1199
+msgid "Transporte público"
+msgstr "Trasporto pubblico"
+
+#: src/ext/mp_ext_transporte.c:723
+msgid "Autobús, tranvía, metro y tren: líneas, flota y tarifas; menos coches"
+msgstr "Autobus, tram, metropolitana e treno: linee, flotta e tariffe; meno auto"
+
+#: src/ext/mp_ext_turismo.c:49 src/ui/paneles.c:471 src/ui/strings_es.c:100
+msgid "Residencial"
+msgstr "Residenziale"
+
+#: src/ext/mp_ext_turismo.c:49 src/ui/paneles.c:471 src/ui/strings_es.c:100
+msgid "Comercial"
+msgstr "Commerciale"
+
+#: src/ext/mp_ext_turismo.c:49 src/ui/paneles.c:471 src/ui/strings_es.c:100
+msgid "Industrial"
+msgstr "Industriale"
+
+#: src/ext/mp_ext_turismo.c:178
+msgid "Impuestos por sector"
+msgstr "Tasse per settore"
+
+#: src/ext/mp_ext_turismo.c:179
+msgid "Un impuesto distinto para viviendas, comercio e industria"
+msgstr "Una tassa diversa per abitazioni, commercio e industria"
+
+#: src/ext/mp_ext_turismo.c:471
+msgid "Hoteles"
+msgstr "Hotel"
+
+#: src/ext/mp_ext_turismo.c:471
+msgid "vacíos"
+msgstr "vuoti"
+
+#: src/ext/mp_ext_turismo.c:471
+msgid "llenos"
+msgstr "pieni"
+
+#: src/ext/mp_ext_turismo.c:476 src/ui/ventanas.c:1415
+msgid "Turismo"
+msgstr "Turismo"
+
+#: src/ext/mp_ext_turismo.c:477
+msgid "Visitantes, hoteles, tasa hotelera y valor del suelo"
+msgstr "Visitatori, hotel, tassa di soggiorno e valore del suolo"
+
+#: src/ext/mp_ext_vias.c:146
+msgid "Vías"
+msgstr "Strade"
+
+#: src/ext/mp_ext_vias.c:146 src/ui/paneles.c:526
+msgid "calle"
+msgstr "strada"
+
+#: src/ext/mp_ext_vias.c:146 src/ui/paneles.c:526
+msgid "autovía"
+msgstr "autostrada"
+
+#: src/ext/mp_ext_vias.c:151
+msgid "Tipos de vía"
+msgstr "Tipi di strada"
+
+#: src/ext/mp_ext_vias.c:152
+msgid "Avenidas y autovías: más capacidad y velocidad, otro coste y contaminación"
+msgstr "Viali e autostrade: più capacità e velocità, altro costo e inquinamento"
+
+#: src/ext/mp_ext_vias.c:157
+msgid "Control de tráfico"
+msgstr "Controllo del traffico"
+
+#: src/ext/mp_ext_vias.c:158
+msgid "Semáforos y rotondas en los cruces: menos atascos y contaminación"
+msgstr "Semafori e rotatorie agli incroci: meno ingorghi e inquinamento"
+
+#: src/ui/herramientas.c:12
+msgid "HERRAMIENTAS"
+msgstr "STRUMENTI"
+
+#: src/ui/herramientas.c:12
+msgid "ZONAS"
+msgstr "ZONE"
+
+#: src/ui/herramientas.c:12
+msgid "TRANSPORTE"
+msgstr "TRASPORTI"
+
+#: src/ui/herramientas.c:12
+msgid "ELECTRICIDAD"
+msgstr "ELETTRICITÀ"
+
+#: src/ui/herramientas.c:12
+msgid "SERVICIOS"
+msgstr "SERVIZI"
+
+#: src/ui/herramientas.c:12
+msgid "PARQUES"
+msgstr "PARCHI"
+
+#: src/ui/herramientas.c:13
+msgid "CARRETERAS Y CRUCES"
+msgstr "STRADE E INCROCI"
+
+#: src/ui/herramientas.c:13
+msgid "TRANSPORTE COLECTIVO"
+msgstr "TRASPORTO PUBBLICO"
+
+#: src/ui/herramientas.c:13 src/ui/paneles.c:578
+msgid "SUBSUELO"
+msgstr "SOTTOSUOLO"
+
+#: src/ui/herramientas.c:13
+msgid "AGUA"
+msgstr "ACQUA"
+
+#: src/ui/herramientas.c:13
+msgid "METRO"
+msgstr "METRO"
+
+#: src/ui/herramientas.c:13
+msgid "TURISMO"
+msgstr "TURISMO"
+
+#: src/ui/herramientas.c:14
+msgid "EDUCACIÓN"
+msgstr "ISTRUZIONE"
+
+#: src/ui/main.c:78
+msgid "Pequeño"
+msgstr "Piccolo"
+
+#: src/ui/main.c:78
+msgid "Clásico"
+msgstr "Classico"
+
+#: src/ui/main.c:78
+msgid "Grande"
+msgstr "Grande"
+
+#: src/ui/main.c:78
+msgid "Muy grande"
+msgstr "Molto grande"
+
+#: src/ui/main.c:78
+msgid "Enorme"
+msgstr "Enorme"
+
+#: src/ui/main.c:79
+msgid "Aleatorio"
+msgstr "Casuale"
+
+#: src/ui/main.c:79
+msgid "Vacío"
+msgstr "Vuoto"
+
+#: src/ui/main.c:79
+msgid "Con río"
+msgstr "Con fiume"
+
+#: src/ui/main.c:79
+msgid "Con lagos"
+msgstr "Con laghi"
+
+#: src/ui/main.c:79
+msgid "Con bosques"
+msgstr "Con boschi"
+
+#: src/ui/main.c:79
+msgid "Isla"
+msgstr "Isola"
+
+#: src/ui/main.c:81
+msgid "Como el Micropolis original: a veces río, lagos, bosques o una isla."
+msgstr "Come il Micropolis originale: a volte fiume, laghi, boschi o un'isola."
+
+#: src/ui/main.c:82
+msgid "Solo tierra llana, sin agua ni árboles: un solar para construir desde cero."
+msgstr "Solo terra piana, senz'acqua né alberi: un terreno per costruire da zero."
+
+#: src/ui/main.c:83
+msgid "Tierra llana cruzada por un río, sin árboles."
+msgstr "Terra piana attraversata da un fiume, senza alberi."
+
+#: src/ui/main.c:84
+msgid "Tierra llana con varios lagos, sin árboles."
+msgstr "Terra piana con diversi laghi, senza alberi."
+
+#: src/ui/main.c:85
+msgid "Tierra llana con muchos bosques."
+msgstr "Terra piana con molti boschi."
+
+#: src/ui/main.c:86
+msgid "Una isla rodeada de agua, con un río y bosques."
+msgstr "Un'isola circondata dall'acqua, con un fiume e boschi."
+
+#: src/ui/main.c:158 src/ui/ventanas.c:680
+msgid "Guardar la ciudad"
+msgstr "Salva la città"
+
+#: src/ui/main.c:158 src/ui/main.c:204
+msgid "Ciudades de Micropolis (*.cty)|*.cty|Todos|*"
+msgstr "Città di Micropolis (*.cty)|*.cty|Tutti|*"
+
+#: src/ui/main.c:187
+msgid "Ciudad guardada en %s"
+msgstr "Città salvata in %s"
+
+#: src/ui/main.c:191
+msgid "No se pudo guardar %s"
+msgstr "Impossibile salvare %s"
+
+#: src/ui/main.c:204 src/ui/ventanas.c:680
+msgid "Abrir una ciudad"
+msgstr "Apri una città"
+
+#: src/ui/main.c:225
+msgid "No se pudo abrir %s"
+msgstr "Impossibile aprire %s"
+
+#: src/ui/main.c:284
+msgid "Ver la superficie (F5)"
+msgstr "Mostra la superficie (F5)"
+
+#: src/ui/main.c:284
+msgid "Ver el subsuelo: agua y metro (F5)"
+msgstr "Mostra il sottosuolo: acqua e metro (F5)"
+
+#: src/ui/main.c:290
+msgid "Acercar (rueda o +)"
+msgstr "Ingrandisci (rotella o +)"
+
+#: src/ui/main.c:294
+msgid "Alejar (rueda o -)"
+msgstr "Riduci (rotella o -)"
+
+#: src/ui/main.c:354
+msgid "Esta ciudad no tiene subsuelo: créala con el módulo de agua o de transporte"
+msgstr "Questa città non ha sottosuolo: creala con il modulo acqua o trasporti"
+
+#: src/ui/main.c:376 src/ui/ventanas.c:1184
+msgid "No hay fondos suficientes"
+msgstr "Fondi insufficienti"
+
+#: src/ui/main.c:377
+msgid "%s: aquí no se puede"
+msgstr "%s: qui non si può"
+
+#: src/ui/main.c:510
+msgid "Salir de la pantalla completa (F11)"
+msgstr "Esci dallo schermo intero (F11)"
+
+#: src/ui/main.c:510 src/ui/ventanas.c:1123
+msgid "Pantalla completa (F11)"
+msgstr "Schermo intero (F11)"
+
+#: src/ui/main.c:948
+msgid "Parada añadida a la línea"
+msgstr "Fermata aggiunta alla linea"
+
+#: src/ui/main.c:949
+msgid "Parada quitada de la línea"
+msgstr "Fermata tolta dalla linea"
+
+#: src/ui/main.c:949
+msgid "La línea ya tiene 16 paradas"
+msgstr "La linea ha già 16 fermate"
+
+#: src/ui/main.c:952
+msgid "Ahí no hay una parada de %s: ponla con su herramienta"
+msgstr "Lì non c'è una fermata di %s: mettila con il suo strumento"
+
+#: src/ui/mapa.c:147
+msgid "fluido"
+msgstr "scorrevole"
+
+#: src/ui/mapa.c:147
+msgid "atasco"
+msgstr "ingorgo"
+
+#: src/ui/mapa.c:148
+msgid "limpio"
+msgstr "pulito"
+
+#: src/ui/mapa.c:148
+msgid "contaminado"
+msgstr "inquinato"
+
+#: src/ui/mapa.c:149
+msgid "seguro"
+msgstr "sicuro"
+
+#: src/ui/mapa.c:149
+msgid "peligroso"
+msgstr "pericoloso"
+
+#: src/ui/mapa.c:150
+msgid "barato"
+msgstr "economico"
+
+#: src/ui/mapa.c:150
+msgid "caro"
+msgstr "caro"
+
+#: src/ui/mapa.c:151
+msgid "vacío"
+msgstr "vuoto"
+
+#: src/ui/mapa.c:151
+msgid "denso"
+msgstr "denso"
+
+#: src/ui/modulos.c:999
+msgid "%s %d: toca las paradas para añadirlas o quitarlas (%d)"
+msgstr "%s %d: tocca le fermate per aggiungerle o toglierle (%d)"
+
+#: src/ui/modulos.c:1002
+msgid "Hacen falta dos paradas de la misma red"
+msgstr "Servono due fermate della stessa rete"
+
+#: src/ui/modulos.c:1003
+msgid "Alguna parada no está en la misma red que la primera"
+msgstr "Qualche fermata non è nella stessa rete della prima"
+
+#: src/ui/modulos.c:1003
+msgid "En orden: la línea va de una a la siguiente"
+msgstr "In ordine: la linea va da una alla successiva"
+
+#: src/ui/modulos.c:1006 src/ui/ventanas.c:322 src/ui/ventanas.c:1162
+msgid "Hecho"
+msgstr "Fatto"
+
+#: src/ui/paneles.c:17
+msgid "ene"
+msgstr "gen"
+
+#: src/ui/paneles.c:17
+msgid "feb"
+msgstr "feb"
+
+#: src/ui/paneles.c:17
+msgid "mar"
+msgstr "mar"
+
+#: src/ui/paneles.c:17
+msgid "abr"
+msgstr "apr"
+
+#: src/ui/paneles.c:17
+msgid "may"
+msgstr "mag"
+
+#: src/ui/paneles.c:17
+msgid "jun"
+msgstr "giu"
+
+#: src/ui/paneles.c:17
+msgid "jul"
+msgstr "lug"
+
+#: src/ui/paneles.c:17
+msgid "ago"
+msgstr "ago"
+
+#: src/ui/paneles.c:17
+msgid "sep"
+msgstr "set"
+
+#: src/ui/paneles.c:17
+msgid "oct"
+msgstr "ott"
+
+#: src/ui/paneles.c:17
+msgid "nov"
+msgstr "nov"
+
+#: src/ui/paneles.c:17
+msgid "dic"
+msgstr "dic"
+
+#: src/ui/paneles.c:53
+msgid "Nueva ciudad, con o sin módulos (Ctrl+N)"
+msgstr "Nuova città, con o senza moduli (Ctrl+N)"
+
+#: src/ui/paneles.c:54
+msgid "Abrir una ciudad (Ctrl+O)"
+msgstr "Apri una città (Ctrl+O)"
+
+#: src/ui/paneles.c:55
+msgid "Guardar la ciudad (Ctrl+S)"
+msgstr "Salva la città (Ctrl+S)"
+
+#: src/ui/paneles.c:56 src/ui/ventanas.c:571
+msgid "Escenarios"
+msgstr "Scenari"
+
+#: src/ui/paneles.c:58
+msgid "Presupuesto (F2)"
+msgstr "Bilancio (F2)"
+
+#: src/ui/paneles.c:59
+msgid "Evaluación (F3)"
+msgstr "Valutazione (F3)"
+
+#: src/ui/paneles.c:61
+msgid "Ayuda (F1)"
+msgstr "Aiuto (F1)"
+
+#: src/ui/paneles.c:62
+msgid "Transporte público: líneas, flota y tarifas"
+msgstr "Trasporto pubblico: linee, flotta e tariffe"
+
+#: src/ui/paneles.c:63
+msgid "Turismo: atractivo, visitantes, hoteles y tasa hotelera"
+msgstr "Turismo: attrattiva, visitatori, hotel e tassa di soggiorno"
+
+#: src/ui/paneles.c:64
+msgid "Ajustes: tamaño de los botones y paneles"
+msgstr "Impostazioni: dimensione dei pulsanti e pannelli"
+
+#: src/ui/paneles.c:67
+msgid "Pausa (Espacio)"
+msgstr "Pausa (Spazio)"
+
+#: src/ui/paneles.c:67
+msgid "Lenta (2)"
+msgstr "Lenta (2)"
+
+#: src/ui/paneles.c:67
+msgid "Normal (3)"
+msgstr "Normale (3)"
+
+#: src/ui/paneles.c:67
+msgid "Rápida (4)"
+msgstr "Veloce (4)"
+
+#: src/ui/paneles.c:137
+msgid "Fecha de la ciudad"
+msgstr "Data della città"
+
+#: src/ui/paneles.c:139 src/ui/strings_es.c:102 src/ui/ventanas.c:504
+msgid "Población"
+msgstr "Popolazione"
+
+#: src/ui/paneles.c:141
+msgid "Fondos de la ciudad"
+msgstr "Fondi della città"
+
+#: src/ui/paneles.c:238
+msgid "$%s  ·  tecla %c"
+msgstr "$%s  ·  tasto %c"
+
+#: src/ui/paneles.c:240
+msgid "Gratis  ·  tecla %c"
+msgstr "Gratis  ·  tasto %c"
+
+#: src/ui/paneles.c:260
+msgid "Gratis"
+msgstr "Gratis"
+
+#: src/ui/paneles.c:268
+msgid "subsuelo"
+msgstr "sottosuolo"
+
+#: src/ui/paneles.c:309
+msgid "Mostrar el panel de información (F7)"
+msgstr "Mostra il pannello informazioni (F7)"
+
+#: src/ui/paneles.c:323
+msgid "Demanda de zonas R C I: hacia arriba, hacen falta más"
+msgstr "Domanda di zone R C I: verso l'alto, ne servono di più"
+
+#: src/ui/paneles.c:327
+msgid "Capa siguiente del minimapa (F4)"
+msgstr "Livello successivo della minimappa (F4)"
+
+#: src/ui/paneles.c:362 src/ui/ventanas.c:785
+msgid "Ciudad nueva"
+msgstr "Nuova città"
+
+#: src/ui/paneles.c:364
+msgid "Plegar el panel de información (F7)"
+msgstr "Comprimi il pannello informazioni (F7)"
+
+#: src/ui/paneles.c:378
+msgid "Puntuación %d"
+msgstr "Punteggio %d"
+
+#: src/ui/paneles.c:406
+msgid "Capa anterior (Mayús+F4)"
+msgstr "Livello precedente (Maiusc+F4)"
+
+#: src/ui/paneles.c:407
+msgid "Capa siguiente (F4)"
+msgstr "Livello successivo (F4)"
+
+#: src/ui/paneles.c:427
+msgid "con luz"
+msgstr "con corrente"
+
+#: src/ui/paneles.c:429
+msgid "sin luz"
+msgstr "senza corrente"
+
+#: src/ui/paneles.c:431
+msgid "red"
+msgstr "rete"
+
+#: src/ui/paneles.c:433
+msgid "Clic o arrastra para moverte"
+msgstr "Fai clic o trascina per spostarti"
+
+#: src/ui/paneles.c:433
+msgid "Resaltada la zona elegida"
+msgstr "La zona scelta è evidenziata"
+
+#: src/ui/paneles.c:443
+msgid "DEMANDA"
+msgstr "DOMANDA"
+
+#: src/ui/paneles.c:452
+msgid "RESIDENCIAL"
+msgstr "RESIDENZIALE"
+
+#: src/ui/paneles.c:452
+msgid "COMERCIAL"
+msgstr "COMMERCIALE"
+
+#: src/ui/paneles.c:452
+msgid "INDUSTRIAL"
+msgstr "INDUSTRIALE"
+
+#: src/ui/paneles.c:462
+msgid "Demanda de zonas: hacia arriba, hacen falta más de ese tipo"
+msgstr "Domanda di zone: verso l'alto, ne servono di più di quel tipo"
+
+#: src/ui/paneles.c:476
+msgid "POBLACIÓN POR ZONA"
+msgstr "POPOLAZIONE PER ZONA"
+
+#: src/ui/paneles.c:482
+msgid "Habitantes equivalentes de cada zona, con el peso que usa la población total (comercio e industria pesan 8 veces)"
+msgstr "Abitanti equivalenti di ogni zona: con il peso usato dalla popolazione totale (commercio e industria pesano 8 volte)"
+
+#: src/ui/paneles.c:493
+msgid "CONSULTA  (%d, %d)"
+msgstr "INFO  (%d, %d)"
+
+#: src/ui/paneles.c:497 src/ui/strings_es.c:102
+msgid "Valor del suelo"
+msgstr "Valore del suolo"
+
+#: src/ui/paneles.c:497 src/ui/strings_es.c:85 src/ui/strings_es.c:101
+msgid "Crimen"
+msgstr "Criminalità"
+
+#: src/ui/paneles.c:497 src/ui/strings_es.c:85 src/ui/strings_es.c:101
+msgid "Contaminación"
+msgstr "Inquinamento"
+
+#: src/ui/paneles.c:497 src/ui/strings_es.c:86 src/ui/strings_es.c:101
+msgid "Tráfico"
+msgstr "Traffico"
+
+#: src/ui/paneles.c:497
+msgid "Densidad"
+msgstr "Densità"
+
+#: src/ui/paneles.c:526
+msgid "avenida"
+msgstr "viale"
+
+#: src/ui/paneles.c:527 src/ui/ventanas.c:1253
+msgid "tranvía"
+msgstr "tram"
+
+#: src/ui/paneles.c:527 src/ui/ventanas.c:1253
+msgid "metro"
+msgstr "metro"
+
+#: src/ui/paneles.c:535
+msgid "bomba de agua"
+msgstr "pompa dell'acqua"
+
+#: src/ui/paneles.c:535
+msgid "depósito"
+msgstr "serbatoio"
+
+#: src/ui/paneles.c:535
+msgid "depuradora"
+msgstr "depuratore"
+
+#: src/ui/paneles.c:535
+msgid "estación de metro"
+msgstr "stazione della metro"
+
+#: src/ui/paneles.c:537
+msgid " sin calle: no funciona"
+msgstr " senza strada: non funziona"
+
+#: src/ui/paneles.c:538
+msgid " sin corriente"
+msgstr " senza corrente"
+
+#: src/ui/paneles.c:542
+msgid "central solar: %d casillas este mes "
+msgstr "centrale solare: %d caselle questo mese"
+
+#: src/ui/paneles.c:547
+msgid ": sin calle, no funciona"
+msgstr ": senza strada, non funziona"
+
+#: src/ui/paneles.c:548
+msgid ": sin corriente, no funciona"
+msgstr ": senza corrente, non funziona"
+
+#: src/ui/paneles.c:555
+msgid " con rotonda"
+msgstr " con rotatoria"
+
+#: src/ui/paneles.c:555
+msgid " con semáforos"
+msgstr " con semafori"
+
+#: src/ui/paneles.c:559
+msgid "· red de agua "
+msgstr "· rete idrica"
+
+#: src/ui/paneles.c:559
+msgid "· con agua "
+msgstr "· con acqua"
+
+#: src/ui/paneles.c:559
+msgid "· tubería seca "
+msgstr "· tubatura secca"
+
+#: src/ui/paneles.c:559
+msgid "· sin agua "
+msgstr "· senz'acqua"
+
+#: src/ui/paneles.c:566
+msgid "· hotel: %d de %d plazas ocupadas"
+msgstr "· hotel: %d di %d posti occupati"
+
+#: src/ui/paneles.c:567
+msgid "· hotel cerrado (sin crecer o sin corriente)"
+msgstr "· hotel chiuso (non cresciuto o senza corrente)"
+
+#: src/ui/paneles.c:578
+msgid "MODULOS"
+msgstr "MODULI"
+
+#: src/ui/paneles.c:580
+msgid "Agua: %d zonas con agua, %d sin"
+msgstr "Acqua: %d zone con acqua, %d senza"
+
+#: src/ui/paneles.c:585
+msgid "Viajes: bus %d, tranvía %d, metro %d, tren %d"
+msgstr "Viaggi: autobus %d, tram %d, metro %d, treno %d"
+
+#: src/ui/paneles.c:591
+msgid "Atractivo %d · %s visitantes/mes"
+msgstr "Attrattiva %d · %s visitatori/mese"
+
+#: src/ui/paneles.c:594
+msgid "%d hoteles · %d plazas · %d %% llenos"
+msgstr "%d hotel · %d posti · %d %% pieni"
+
+#: src/ui/paneles.c:599
+msgid "Solar: %d centrales · %d casillas este mes"
+msgstr "Solare: %d centrali · %d caselle questo mese"
+
+#: src/ui/paneles.c:604
+msgid "Educación media %d · %d edificios"
+msgstr "Istruzione media %d · %d edifici"
+
+#: src/ui/paneles.c:607
+msgid "Colegio %d %% · instituto %d %% · universidad %d %%"
+msgstr "Scuola %d %% · liceo %d %% · università %d %%"
+
+#: src/ui/paneles.c:613
+msgid "Aparcamientos: %d · %d viajes aparcan al mes"
+msgstr "Parcheggi: %d · %d viaggi parcheggiano al mese"
+
+#: src/ui/paneles.c:617
+msgid "Mantenimiento: $%s al año"
+msgstr "Manutenzione: $%s all'anno"
+
+#: src/ui/paneles.c:626
+msgid "CONSEJO"
+msgstr "CONSIGLIO"
+
+#: src/ui/paneles.c:651
+msgid "F5: ver el subsuelo (agua y metro)"
+msgstr "F5: mostra il sottosuolo (acqua e metro)"
+
+#: src/ui/paneles.c:666
+msgid "Toca una herramienta y luego el mapa (arrastra para trazar). Dos dedos: mover y zoom; con la lupa, un dedo mueve."
+msgstr "Tocca uno strumento e poi la mappa (trascina per tracciare). Due dita: sposta e zoom; con la lente, un dito sposta."
+
+#: src/ui/paneles.c:668
+msgid "Elige una herramienta a la izquierda y haz clic en el mapa. Rueda: zoom; botón derecho: mover."
+msgstr "Scegli uno strumento a sinistra e fai clic sulla mappa. Rotella: zoom; tasto destro: sposta."
+
+#: src/ui/paneles.c:673
+msgid "(%d, %d)   zoom %d px"
+msgstr "(%d, %d)   zoom %d px"
+
+#: src/ui/paneles.c:675
+msgid "zoom %d px"
+msgstr "zoom %d px"
+
+#: src/ui/strings_es.c:13
+msgid "Hacen falta más zonas residenciales"
+msgstr "Servono più zone residenziali"
+
+#: src/ui/strings_es.c:14
+msgid "Hacen falta más zonas comerciales"
+msgstr "Servono più zone commerciali"
+
+#: src/ui/strings_es.c:15
+msgid "Hacen falta más zonas industriales"
+msgstr "Servono più zone industriali"
+
+#: src/ui/strings_es.c:16
+msgid "Hacen falta más carreteras"
+msgstr "Servono più strade"
+
+#: src/ui/strings_es.c:17
+msgid "Hacen falta más vías de tren"
+msgstr "Servono più ferrovie"
+
+#: src/ui/strings_es.c:18
+msgid "Sin electricidad: construye una central"
+msgstr "Niente elettricità: costruisci una centrale"
+
+#: src/ui/strings_es.c:19
+msgid "Los vecinos piden un estadio"
+msgstr "I cittadini chiedono uno stadio"
+
+#: src/ui/strings_es.c:20
+msgid "La industria necesita un puerto"
+msgstr "L'industria ha bisogno di un porto"
+
+#: src/ui/strings_es.c:21
+msgid "El comercio necesita un aeropuerto"
+msgstr "Il commercio ha bisogno di un aeroporto"
+
+#: src/ui/strings_es.c:22
+msgid "La contaminación es muy alta"
+msgstr "L'inquinamento è molto alto"
+
+#: src/ui/strings_es.c:23
+msgid "El crimen es muy alto"
+msgstr "La criminalità è molto alta"
+
+#: src/ui/strings_es.c:24
+msgid "Atascos de tráfico"
+msgstr "Ingorghi"
+
+#: src/ui/strings_es.c:25
+msgid "Los vecinos piden un parque de bomberos"
+msgstr "I cittadini chiedono una caserma dei pompieri"
+
+#: src/ui/strings_es.c:26
+msgid "Los vecinos piden una comisaría"
+msgstr "I cittadini chiedono un commissariato"
+
+#: src/ui/strings_es.c:27
+msgid "Apagones: revisa la red eléctrica"
+msgstr "Blackout: controlla la rete elettrica"
+
+#: src/ui/strings_es.c:28
+msgid "Los impuestos son demasiado altos"
+msgstr "Le tasse sono troppo alte"
+
+#: src/ui/strings_es.c:29
+msgid "Las carreteras se deterioran: faltan fondos"
+msgstr "Le strade si deteriorano: mancano fondi"
+
+#: src/ui/strings_es.c:30
+msgid "Los bomberos necesitan más fondos"
+msgstr "I pompieri hanno bisogno di più fondi"
+
+#: src/ui/strings_es.c:31
+msgid "La policía necesita más fondos"
+msgstr "La polizia ha bisogno di più fondi"
+
+#: src/ui/strings_es.c:32
+msgid "¡Incendio!"
+msgstr "Incendio!"
+
+#: src/ui/strings_es.c:33
+msgid "¡Un monstruo ataca la ciudad!"
+msgstr "Un mostro attacca la città!"
+
+#: src/ui/strings_es.c:34
+msgid "¡Un tornado azota la ciudad!"
+msgstr "Un tornado si abbatte sulla città!"
+
+#: src/ui/strings_es.c:35
+msgid "¡Terremoto!"
+msgstr "Terremoto!"
+
+#: src/ui/strings_es.c:36
+msgid "Se ha estrellado un avión"
+msgstr "Un aereo è precipitato"
+
+#: src/ui/strings_es.c:37
+msgid "Se ha hundido un barco"
+msgstr "Una nave è affondata"
+
+#: src/ui/strings_es.c:38
+msgid "Ha chocado un tren"
+msgstr "Un treno si è schiantato"
+
+#: src/ui/strings_es.c:39
+msgid "Se ha estrellado un helicóptero"
+msgstr "Un elicottero è precipitato"
+
+#: src/ui/strings_es.c:40
+msgid "Desempleo alto: faltan industrias y comercios"
+msgstr "Disoccupazione alta: mancano industrie e negozi"
+
+#: src/ui/strings_es.c:41
+msgid "La ciudad se ha quedado sin dinero"
+msgstr "La città è rimasta senza soldi"
+
+#: src/ui/strings_es.c:42
+msgid "¡Bombardeo!"
+msgstr "Bombardamento!"
+
+#: src/ui/strings_es.c:43
+msgid "Hacen falta más parques"
+msgstr "Servono più parchi"
+
+#: src/ui/strings_es.c:44
+msgid "Explosión"
+msgstr "Esplosione"
+
+#: src/ui/strings_es.c:45
+msgid "Fondos insuficientes"
+msgstr "Fondi insufficienti"
+
+#: src/ui/strings_es.c:46
+msgid "Nivela el terreno primero"
+msgstr "Prima livella il terreno"
+
+#: src/ui/strings_es.c:47
+msgid "La ciudad es ya un pueblo (2.000 habitantes)"
+msgstr "La città è ora un paese (2.000 abitanti)"
+
+#: src/ui/strings_es.c:48
+msgid "Enhorabuena: ya es una ciudad (10.000)"
+msgstr "Complimenti: ora è una città (10.000)"
+
+#: src/ui/strings_es.c:49
+msgid "Enhorabuena: ya es una capital (50.000)"
+msgstr "Complimenti: ora è una capitale (50.000)"
+
+#: src/ui/strings_es.c:50
+msgid "Enhorabuena: ya es una metrópolis (100.000)"
+msgstr "Complimenti: ora è una metropoli (100.000)"
+
+#: src/ui/strings_es.c:51
+msgid "Enhorabuena: ya es una megalópolis (500.000)"
+msgstr "Complimenti: ora è una megalopoli (500.000)"
+
+#: src/ui/strings_es.c:52
+msgid "No hay energía suficiente: otra central"
+msgstr "Energia insufficiente: un'altra centrale"
+
+#: src/ui/strings_es.c:53
+msgid "Tráfico intenso"
+msgstr "Traffico intenso"
+
+#: src/ui/strings_es.c:54
+msgid "Inundación"
+msgstr "Alluvione"
+
+#: src/ui/strings_es.c:55
+msgid "¡Fusión del reactor nuclear!"
+msgstr "Fusione del reattore nucleare!"
+
+#: src/ui/strings_es.c:56
+msgid "Disturbios en la ciudad"
+msgstr "Disordini in città"
+
+#: src/ui/strings_es.c:57
+msgid "Nueva ciudad"
+msgstr "Nuova città"
+
+#: src/ui/strings_es.c:58
+msgid "Ciudad cargada"
+msgstr "Città caricata"
+
+#: src/ui/strings_es.c:59
+msgid "¡Escenario superado!"
+msgstr "Scenario superato!"
+
+#: src/ui/strings_es.c:60
+msgid "Escenario perdido"
+msgstr "Scenario perso"
+
+#: src/ui/strings_es.c:61
+msgid "Micropolis, de Will Wright"
+msgstr "Micropolis, di Will Wright"
+
+#: src/ui/strings_es.c:62
+msgid "Escenario: Dullsville, 1900"
+msgstr "Scenario: Dullsville, 1900"
+
+#: src/ui/strings_es.c:63
+msgid "Escenario: San Francisco, 1906 (terremoto)"
+msgstr "Scenario: San Francisco, 1906 (terremoto)"
+
+#: src/ui/strings_es.c:64
+msgid "Escenario: Hamburgo, 1944 (bombardeo)"
+msgstr "Scenario: Amburgo, 1944 (bombardamento)"
+
+#: src/ui/strings_es.c:65
+msgid "Escenario: Berna, 1965 (tráfico)"
+msgstr "Scenario: Berna, 1965 (traffico)"
+
+#: src/ui/strings_es.c:66
+msgid "Escenario: Tokio, 1957 (monstruo)"
+msgstr "Scenario: Tokyo, 1957 (mostro)"
+
+#: src/ui/strings_es.c:67
+msgid "Escenario: Detroit, 1972 (crimen)"
+msgstr "Scenario: Detroit, 1972 (criminalità)"
+
+#: src/ui/strings_es.c:68
+msgid "Escenario: Boston, 2010 (fusión nuclear)"
+msgstr "Scenario: Boston, 2010 (fusione nucleare)"
+
+#: src/ui/strings_es.c:78
+msgid "Aldea"
+msgstr "Villaggio"
+
+#: src/ui/strings_es.c:78
+msgid "Pueblo"
+msgstr "Paese"
+
+#: src/ui/strings_es.c:78 src/ui/strings_es.c:100
+msgid "Ciudad"
+msgstr "Città"
+
+#: src/ui/strings_es.c:78
+msgid "Capital"
+msgstr "Capitale"
+
+#: src/ui/strings_es.c:79
+msgid "Metrópolis"
+msgstr "Metropoli"
+
+#: src/ui/strings_es.c:79
+msgid "Megalópolis"
+msgstr "Megalopoli"
+
+#: src/ui/strings_es.c:85
+msgid "Coste de la vivienda"
+msgstr "Costo delle case"
+
+#: src/ui/strings_es.c:86
+msgid "Impuestos"
+msgstr "Tasse"
+
+#: src/ui/strings_es.c:86
+msgid "Desempleo"
+msgstr "Disoccupazione"
+
+#: src/ui/strings_es.c:86
+msgid "Incendios"
+msgstr "Incendi"
+
+#: src/ui/strings_es.c:92
+msgid "Dullsville (1900)"
+msgstr "Dullsville (1900)"
+
+#: src/ui/strings_es.c:92
+msgid "San Francisco (1906)"
+msgstr "San Francisco (1906)"
+
+#: src/ui/strings_es.c:93
+msgid "Hamburgo (1944)"
+msgstr "Amburgo (1944)"
+
+#: src/ui/strings_es.c:93
+msgid "Berna (1965)"
+msgstr "Berna (1965)"
+
+#: src/ui/strings_es.c:93
+msgid "Tokio (1957)"
+msgstr "Tokyo (1957)"
+
+#: src/ui/strings_es.c:94
+msgid "Detroit (1972)"
+msgstr "Detroit (1972)"
+
+#: src/ui/strings_es.c:94
+msgid "Boston (2010)"
+msgstr "Boston (2010)"
+
+#: src/ui/strings_es.c:94
+msgid "Río de Janeiro (2047)"
+msgstr "Rio de Janeiro (2047)"
+
+#: src/ui/strings_es.c:101
+msgid "Energía"
+msgstr "Energia"
+
+#: src/ui/strings_es.c:109
+msgid "Consultar"
+msgstr "Informazioni"
+
+#: src/ui/strings_es.c:110
+msgid "Bulldozer"
+msgstr "Bulldozer"
+
+#: src/ui/strings_es.c:111
+msgid "Zona residencial"
+msgstr "Zona residenziale"
+
+#: src/ui/strings_es.c:112
+msgid "Zona comercial"
+msgstr "Zona commerciale"
+
+#: src/ui/strings_es.c:113
+msgid "Zona industrial"
+msgstr "Zona industriale"
+
+#: src/ui/strings_es.c:114
+msgid "Carretera"
+msgstr "Strada"
+
+#: src/ui/strings_es.c:115
+msgid "Vía de tren"
+msgstr "Ferrovia"
+
+#: src/ui/strings_es.c:116
+msgid "Puerto"
+msgstr "Porto"
+
+#: src/ui/strings_es.c:117
+msgid "Aeropuerto"
+msgstr "Aeroporto"
+
+#: src/ui/strings_es.c:118
+msgid "Línea eléctrica"
+msgstr "Linea elettrica"
+
+#: src/ui/strings_es.c:119
+msgid "Central de carbón"
+msgstr "Centrale a carbone"
+
+#: src/ui/strings_es.c:120
+msgid "Central nuclear"
+msgstr "Centrale nucleare"
+
+#: src/ui/strings_es.c:121
+msgid "Comisaría"
+msgstr "Commissariato"
+
+#: src/ui/strings_es.c:122
+msgid "Parque de bomberos"
+msgstr "Caserma dei pompieri"
+
+#: src/ui/strings_es.c:123
+msgid "Hospital"
+msgstr "Ospedale"
+
+#: src/ui/strings_es.c:124
+msgid "Iglesia"
+msgstr "Chiesa"
+
+#: src/ui/strings_es.c:125
+msgid "Estadio"
+msgstr "Stadio"
+
+#: src/ui/strings_es.c:126
+msgid "Parque"
+msgstr "Parco"
+
+#: src/ui/strings_es.c:127
+msgid "Plantar árboles"
+msgstr "Pianta alberi"
+
+#: src/ui/strings_es.c:128
+msgid "Avenida"
+msgstr "Viale"
+
+#: src/ui/strings_es.c:129
+msgid "Autovía"
+msgstr "Autostrada"
+
+#: src/ui/strings_es.c:130
+msgid "Semáforos"
+msgstr "Semafori"
+
+#: src/ui/strings_es.c:131
+msgid "Rotonda"
+msgstr "Rotatoria"
+
+#: src/ui/strings_es.c:132
+msgid "Quitar mejoras"
+msgstr "Rimuovi migliorie"
+
+#: src/ui/strings_es.c:133
+msgid "Parada de autobús"
+msgstr "Fermata dell'autobus"
+
+#: src/ui/strings_es.c:134
+msgid "Vía de tranvía"
+msgstr "Binario del tram"
+
+#: src/ui/strings_es.c:135
+msgid "Parada de tranvía"
+msgstr "Fermata del tram"
+
+#: src/ui/strings_es.c:136
+msgid "Tubería"
+msgstr "Tubatura"
+
+#: src/ui/strings_es.c:137
+msgid "Bomba de agua"
+msgstr "Pompa dell'acqua"
+
+#: src/ui/strings_es.c:138
+msgid "Depósito"
+msgstr "Serbatoio"
+
+#: src/ui/strings_es.c:139
+msgid "Depuradora"
+msgstr "Depuratore"
+
+#: src/ui/strings_es.c:140
+msgid "Túnel de metro"
+msgstr "Galleria della metro"
+
+#: src/ui/strings_es.c:141
+msgid "Estación de metro"
+msgstr "Stazione della metro"
+
+#: src/ui/strings_es.c:142
+msgid "Estación de tren"
+msgstr "Stazione ferroviaria"
+
+#: src/ui/strings_es.c:143
+msgid "Hotel"
+msgstr "Hotel"
+
+#: src/ui/strings_es.c:144
+msgid "Central solar"
+msgstr "Centrale solare"
+
+#: src/ui/strings_es.c:151
+msgid "Excavar"
+msgstr "Scava"
+
+#: src/ui/strings_es.c:160
+msgid "Mira qué hay en una casilla"
+msgstr "Guarda cosa c'è in una casella"
+
+#: src/ui/strings_es.c:161
+msgid "Derriba y despeja el terreno"
+msgstr "Demolisce e sgombra il terreno"
+
+#: src/ui/strings_es.c:162
+msgid "Viviendas: aquí vive la gente"
+msgstr "Abitazioni: qui vive la gente"
+
+#: src/ui/strings_es.c:163
+msgid "Tiendas y oficinas"
+msgstr "Negozi e uffici"
+
+#: src/ui/strings_es.c:164
+msgid "Fábricas: dan trabajo y contaminan"
+msgstr "Fabbriche: danno lavoro e inquinano"
+
+#: src/ui/strings_es.c:165
+msgid "Une las zonas; arrastra para trazar"
+msgstr "Collega le zone; trascina per tracciare"
+
+#: src/ui/strings_es.c:166
+msgid "Transporte sin atascos"
+msgstr "Trasporto senza ingorghi"
+
+#: src/ui/strings_es.c:167
+msgid "Hace crecer la industria (en la costa)"
+msgstr "Fa crescere l'industria (sulla costa)"
+
+#: src/ui/strings_es.c:168
+msgid "Hace crecer el comercio"
+msgstr "Fa crescere il commercio"
+
+#: src/ui/strings_es.c:169
+msgid "Lleva la electricidad a las zonas"
+msgstr "Porta l'elettricità alle zone"
+
+#: src/ui/strings_es.c:170
+msgid "Barata, pero contamina"
+msgstr "Economica, ma inquina"
+
+#: src/ui/strings_es.c:171
+msgid "Mucha energía; riesgo de fusión"
+msgstr "Molta energia; rischio di fusione"
+
+#: src/ui/strings_es.c:172
+msgid "Baja el crimen a su alrededor"
+msgstr "Riduce la criminalità intorno"
+
+#: src/ui/strings_es.c:173
+msgid "Apaga los incendios cercanos"
+msgstr "Spegne gli incendi vicini"
+
+#: src/ui/strings_es.c:174
+msgid "Servicio de salud"
+msgstr "Servizio sanitario"
+
+#: src/ui/strings_es.c:175
+msgid "Lugar de culto"
+msgstr "Luogo di culto"
+
+#: src/ui/strings_es.c:176
+msgid "Los vecinos lo piden al crecer"
+msgstr "I cittadini lo chiedono quando la città cresce"
+
+#: src/ui/strings_es.c:177
+msgid "Sube el valor del suelo"
+msgstr "Aumenta il valore del suolo"
+
+#: src/ui/strings_es.c:178
+msgid "Planta árboles"
+msgstr "Pianta alberi"
+
+#: src/ui/strings_es.c:179
+msgid "Más capacidad y velocidad; arrastra sobre la calle"
+msgstr "Più capacità e velocità; trascina sulla strada"
+
+#: src/ui/strings_es.c:180
+msgid "Mucha capacidad; las zonas no salen a ella"
+msgstr "Grande capacità; le zone non vi accedono"
+
+#: src/ui/strings_es.c:181
+msgid "En un cruce: menos atascos"
+msgstr "A un incrocio: meno ingorghi"
+
+#: src/ui/strings_es.c:182
+msgid "En un cruce: aún menos atascos y humo"
+msgstr "A un incrocio: ancora meno ingorghi e fumo"
+
+#: src/ui/strings_es.c:183
+msgid "Deja la carretera como calle"
+msgstr "Riporta la strada a strada normale"
+
+#: src/ui/strings_es.c:184
+msgid "Luego, en Transporte, crea una línea con sus paradas"
+msgstr "Poi, in Trasporti, crea una linea con le sue fermate"
+
+#: src/ui/strings_es.c:185
+msgid "Vía sobre la calle; arrastra para tenderla"
+msgstr "Binario sulla strada; trascina per posarlo"
+
+#: src/ui/strings_es.c:186
+msgid "Sobre la vía: dos o más forman una línea"
+msgstr "Sul binario: due o più formano una linea"
+
+#: src/ui/strings_es.c:187
+msgid "Lleva el agua a las zonas de encima y al lado"
+msgstr "Porta l'acqua alle zone sopra e accanto"
+
+#: src/ui/strings_es.c:188
+msgid "Ocupa la casilla de arriba; calle al lado y corriente cerca; junto al agua da más"
+msgstr "Occupa la casella sopra; strada accanto e corrente vicino; vicino all'acqua rende di più"
+
+#: src/ui/strings_es.c:189
+msgid "Guarda el agua que sobra; ocupa la casilla de arriba y necesita calle"
+msgstr "Conserva l'acqua in eccesso; occupa la casella sopra e ha bisogno di una strada"
+
+#: src/ui/strings_es.c:190
+msgid "Sin ella el agua contamina; ocupa la casilla de arriba y necesita calle"
+msgstr "Senza di esso l'acqua inquina; occupa la casella sopra e ha bisogno di una strada"
+
+#: src/ui/strings_es.c:191
+msgid "Une las estaciones; arrastra para excavarlo"
+msgstr "Collega le stazioni; trascina per scavarla"
+
+#: src/ui/strings_es.c:192
+msgid "En una calle o un solar junto a ella; únelas con túneles"
+msgstr "Su una strada o un terreno accanto; collegale con gallerie"
+
+#: src/ui/strings_es.c:193
+msgid "Sobre la vía del tren; la línea se crea en Transporte"
+msgstr "Sulla ferrovia; la linea si crea in Trasporti"
+
+#: src/ui/strings_es.c:194
+msgid "Aloja visitantes: crece si vienen más de los que caben; necesita corriente y calle"
+msgstr "Ospita i visitatori: cresce se ne arrivano più di quanti ne entrano; serve corrente e strada"
+
+#: src/ui/strings_es.c:195
+msgid "Quita lo que hay en el subsuelo (y su edificio de arriba)"
+msgstr "Rimuove ciò che c'è nel sottosuolo (e il suo edificio sopra)"
+
+#: src/ui/strings_es.c:196
+msgid "3x3, sin humo; menos que el carbón y más en verano"
+msgstr "3x3, senza fumo; meno del carbone e di più d'estate"
+
+#: src/ui/strings_es.c:197
+msgid "Viviendas cercanas más atractivas; calle al lado y corriente"
+msgstr "Case vicine più attraenti; strada accanto e corrente"
+
+#: src/ui/strings_es.c:198
+msgid "Sube la educación media; calle al lado y corriente"
+msgstr "Alza l'istruzione media; strada accanto e corrente"
+
+#: src/ui/strings_es.c:199
+msgid "Mucha educación media: atrae industria limpia"
+msgstr "Molta istruzione media: attira industria pulita"
+
+#: src/ui/strings_es.c:200
+msgid "Barata; suma a la educación media"
+msgstr "Economica; contribuisce all'istruzione media"
+
+#: src/ui/strings_es.c:201
+msgid "Viviendas cercanas más atractivas y más turismo"
+msgstr "Case vicine più attraenti e più turismo"
+
+#: src/ui/strings_es.c:202
+msgid "Junto a comercios e industrias: la mitad de su tráfico"
+msgstr "Vicino a negozi e industrie: metà del loro traffico"
+
+#: src/ui/ventanas.c:44
+msgid "Cerrar (Esc)"
+msgstr "Chiudi (Esc)"
+
+#: src/ui/ventanas.c:178
+msgid "Bajar"
+msgstr "Abbassa"
+
+#: src/ui/ventanas.c:180
+msgid "Subir"
+msgstr "Alza"
+
+#: src/ui/ventanas.c:198
+msgid "Presupuesto"
+msgstr "Bilancio"
+
+#: src/ui/ventanas.c:205
+msgid "Policía"
+msgstr "Polizia"
+
+#: src/ui/ventanas.c:206
+msgid "Bomberos"
+msgstr "Pompieri"
+
+#: src/ui/ventanas.c:207
+msgid "Carreteras"
+msgstr "Strade"
+
+#: src/ui/ventanas.c:218
+msgid "IMPUESTOS POR SECTOR"
+msgstr "TASSE PER SETTORE"
+
+#: src/ui/ventanas.c:218 src/ui/ventanas.c:246
+msgid "IMPUESTOS"
+msgstr "TASSE"
+
+#: src/ui/ventanas.c:219
+msgid "RECAUDA AL AÑO"
+msgstr "ENTRATE ANNUE"
+
+#: src/ui/ventanas.c:227
+msgid "Impuesto"
+msgstr "Tassa"
+
+#: src/ui/ventanas.c:232
+msgid "Tasa hotelera"
+msgstr "Tassa di soggiorno"
+
+#: src/ui/ventanas.c:239
+msgid "Impuesto medio: %d %%. %s"
+msgstr "Tassa media: %d %%. %s"
+
+#: src/ui/ventanas.c:240
+msgid "Alto: frena el crecimiento."
+msgstr "Alta: frena la crescita."
+
+#: src/ui/ventanas.c:240
+msgid "Entre 5 y 9 % la ciudad crece bien."
+msgstr "Tra il 5 e il 9 % la città cresce bene."
+
+#: src/ui/ventanas.c:249
+msgid "Bajar los impuestos"
+msgstr "Abbassa le tasse"
+
+#: src/ui/ventanas.c:254
+msgid "Subir los impuestos"
+msgstr "Alza le tasse"
+
+#: src/ui/ventanas.c:258
+msgid "INGRESO ANUAL"
+msgstr "ENTRATA ANNUA"
+
+#: src/ui/ventanas.c:261
+msgid "Impuestos altos: frenan el crecimiento"
+msgstr "Tasse alte: frenano la crescita"
+
+#: src/ui/ventanas.c:261
+msgid "Entre 5 % y 9 % la ciudad crece bien"
+msgstr "Tra il 5 % e il 9 % la città cresce bene"
+
+#: src/ui/ventanas.c:269
+msgid "GASTO EN SERVICIOS"
+msgstr "SPESA PER I SERVIZI"
+
+#: src/ui/ventanas.c:270
+msgid "Reparto automático"
+msgstr "Ripartizione automatica"
+
+#: src/ui/ventanas.c:282
+msgid "pide $%s"
+msgstr "chiede $%s"
+
+#: src/ui/ventanas.c:305
+msgid "INGRESOS"
+msgstr "ENTRATE"
+
+#: src/ui/ventanas.c:307
+msgid "GASTOS"
+msgstr "USCITE"
+
+#: src/ui/ventanas.c:309
+msgid "BALANCE"
+msgstr "SALDO"
+
+#: src/ui/ventanas.c:311
+msgid "FONDOS"
+msgstr "FONDI"
+
+#: src/ui/ventanas.c:316
+msgid "Mantenimiento de los módulos: $%s al año (el año pasado, $%s)."
+msgstr "Manutenzione dei moduli: $%s all'anno (l'anno scorso, $%s)."
+
+#: src/ui/ventanas.c:321
+msgid "El presupuesto se cobra y se paga una vez al año, en enero. Los cambios valen desde ya."
+msgstr "Il bilancio si incassa e si paga una volta all'anno, a gennaio. Le modifiche valgono da subito."
+
+#: src/ui/ventanas.c:412
+msgid "hace 120 años"
+msgstr "120 anni fa"
+
+#: src/ui/ventanas.c:412
+msgid "hace 10 años"
+msgstr "10 anni fa"
+
+#: src/ui/ventanas.c:413
+msgid "ahora"
+msgstr "adesso"
+
+#: src/ui/ventanas.c:431
+msgid "Evaluación de la ciudad"
+msgstr "Valutazione della città"
+
+#: src/ui/ventanas.c:440
+msgid "Dinero"
+msgstr "Denaro"
+
+#: src/ui/ventanas.c:447
+msgid "¿HACE BIEN SU TRABAJO EL ALCALDE?"
+msgstr "IL SINDACO FA BENE IL SUO LAVORO?"
+
+#: src/ui/ventanas.c:450
+msgid "de los vecinos dice que sí"
+msgstr "dei cittadini dice di sì"
+
+#: src/ui/ventanas.c:450
+msgid "de los vecinos dice que sí (pocos)"
+msgstr "dei cittadini dice di sì (pochi)"
+
+#: src/ui/ventanas.c:462
+msgid "PUNTOS"
+msgstr "PUNTI"
+
+#: src/ui/ventanas.c:470
+msgid "CLASE"
+msgstr "CLASSE"
+
+#: src/ui/ventanas.c:474
+msgid "HABITANTES"
+msgstr "ABITANTI"
+
+#: src/ui/ventanas.c:476
+msgid "Valor catastral: $%s"
+msgstr "Valore catastale: $%s"
+
+#: src/ui/ventanas.c:483
+msgid "PROBLEMAS PRINCIPALES"
+msgstr "PROBLEMI PRINCIPALI"
+
+#: src/ui/ventanas.c:486
+msgid "Ninguno: los vecinos están contentos."
+msgstr "Nessuno: i cittadini sono contenti."
+
+#: src/ui/ventanas.c:502
+msgid "10 años"
+msgstr "10 anni"
+
+#: src/ui/ventanas.c:503
+msgid "120 años"
+msgstr "120 anni"
+
+#: src/ui/ventanas.c:505
+msgid "Economía"
+msgstr "Economia"
+
+#: src/ui/ventanas.c:506
+msgid "La evaluación se rehace cada año."
+msgstr "La valutazione si rifà ogni anno."
+
+#: src/ui/ventanas.c:528
+msgid "Tocar"
+msgstr "Tocca"
+
+#: src/ui/ventanas.c:528 src/ui/ventanas.c:536
+msgid "usar la herramienta (arrastra: carreteras...)"
+msgstr "usa lo strumento (trascina: strade...)"
+
+#: src/ui/ventanas.c:529
+msgid "Dos dedos"
+msgstr "Due dita"
+
+#: src/ui/ventanas.c:529
+msgid "arrastrar: mover el mapa; pellizcar: zoom"
+msgstr "trascina: sposta la mappa; pizzica: zoom"
+
+#: src/ui/ventanas.c:530
+msgid "Lupa"
+msgstr "Lente"
+
+#: src/ui/ventanas.c:530
+msgid "un dedo mueve el mapa; tocar, consultar"
+msgstr "un dito sposta la mappa; tocca per informazioni"
+
+#: src/ui/ventanas.c:531
+msgid "Atrás"
+msgstr "Indietro"
+
+#: src/ui/ventanas.c:531
+msgid "cerrar la ventana abierta"
+msgstr "chiudi la finestra aperta"
+
+#: src/ui/ventanas.c:532
+msgid "Botones"
+msgstr "Pulsanti"
+
+#: src/ui/ventanas.c:532
+msgid "+ y - de la esquina del mapa: zoom"
+msgstr "+ e - nell'angolo della mappa: zoom"
+
+#: src/ui/ventanas.c:533
+msgid "Minimapa"
+msgstr "Minimappa"
+
+#: src/ui/ventanas.c:533
+msgid "tocar o arrastrar para ir a otro sitio"
+msgstr "tocca o trascina per andare altrove"
+
+#: src/ui/ventanas.c:534
+msgid "Al salir"
+msgstr "All'uscita"
+
+#: src/ui/ventanas.c:534
+msgid "la ciudad se guarda sola"
+msgstr "la città si salva da sola"
+
+#: src/ui/ventanas.c:536
+msgid "Clic"
+msgstr "Clic"
+
+#: src/ui/ventanas.c:537
+msgid "Clic dcho."
+msgstr "Clic destro"
+
+#: src/ui/ventanas.c:537
+msgid "bulldozer; arrastrando, mover el mapa"
+msgstr "bulldozer; trascinando, sposta la mappa"
+
+#: src/ui/ventanas.c:538
+msgid "Rueda"
+msgstr "Rotella"
+
+#: src/ui/ventanas.c:538
+msgid "zoom en el punto del ratón"
+msgstr "zoom sul punto del mouse"
+
+#: src/ui/ventanas.c:539
+msgid "Flechas"
+msgstr "Frecce"
+
+#: src/ui/ventanas.c:539
+msgid "mover el mapa (también los bordes)"
+msgstr "sposta la mappa (anche i bordi)"
+
+#: src/ui/ventanas.c:540
+msgid "Espacio"
+msgstr "Spazio"
+
+#: src/ui/ventanas.c:540
+msgid "pausa / seguir"
+msgstr "pausa / riprendi"
+
+#: src/ui/ventanas.c:541
+msgid "pausa, lenta, normal, rápida"
+msgstr "pausa, lenta, normale, veloce"
+
+#: src/ui/ventanas.c:542
+msgid "presupuesto"
+msgstr "bilancio"
+
+#: src/ui/ventanas.c:543
+msgid "evaluación"
+msgstr "valutazione"
+
+#: src/ui/ventanas.c:544
+msgid "capa del minimapa"
+msgstr "livello della minimappa"
+
+#: src/ui/ventanas.c:545
+msgid "plegar o ampliar el panel de información"
+msgstr "comprimi o espandi il pannello informazioni"
+
+#: src/ui/ventanas.c:546
+msgid "Ctrl+S"
+msgstr "Ctrl+S"
+
+#: src/ui/ventanas.c:546
+msgid "guardar  (Ctrl+O abrir, Ctrl+N nueva)"
+msgstr "salva  (Ctrl+O apri, Ctrl+N nuova)"
+
+#: src/ui/ventanas.c:550
+msgid "consultar"
+msgstr "informazioni"
+
+#: src/ui/ventanas.c:550
+msgid "bulldozer"
+msgstr "bulldozer"
+
+#: src/ui/ventanas.c:550
+msgid "R C I"
+msgstr "R C I"
+
+#: src/ui/ventanas.c:550
+msgid "zonas residencial, comercial, industrial"
+msgstr "zone residenziale, commerciale, industriale"
+
+#: src/ui/ventanas.c:551
+msgid "carretera"
+msgstr "strada"
+
+#: src/ui/ventanas.c:551
+msgid "vía de tren"
+msgstr "ferrovia"
+
+#: src/ui/ventanas.c:551
+msgid "línea eléctrica"
+msgstr "linea elettrica"
+
+#: src/ui/ventanas.c:552
+msgid "U X"
+msgstr "U X"
+
+#: src/ui/ventanas.c:552
+msgid "central de carbón, nuclear"
+msgstr "centrale a carbone, nucleare"
+
+#: src/ui/ventanas.c:552
+msgid "P F H"
+msgstr "P F H"
+
+#: src/ui/ventanas.c:552
+msgid "comisaría, bomberos, hospital"
+msgstr "commissariato, pompieri, ospedale"
+
+#: src/ui/ventanas.c:553
+msgid "G S"
+msgstr "G S"
+
+#: src/ui/ventanas.c:553
+msgid "iglesia, estadio"
+msgstr "chiesa, stadio"
+
+#: src/ui/ventanas.c:553
+msgid "O A"
+msgstr "O A"
+
+#: src/ui/ventanas.c:553
+msgid "puerto, aeropuerto"
+msgstr "porto, aeroporto"
+
+#: src/ui/ventanas.c:553
+msgid "K Y"
+msgstr "K Y"
+
+#: src/ui/ventanas.c:553
+msgid "parque, árboles"
+msgstr "parco, alberi"
+
+#: src/ui/ventanas.c:555
+msgid "Ayuda"
+msgstr "Aiuto"
+
+#: src/ui/ventanas.c:558
+msgid "Traza carreteras, pon zonas junto a ellas y llévales electricidad desde una central."
+msgstr "Traccia strade, metti zone accanto e porta loro l'elettricità da una centrale."
+
+#: src/ui/ventanas.c:559
+msgid "Vigila los impuestos, los servicios y lo que piden los vecinos en los avisos."
+msgstr "Tieni d'occhio le tasse, i servizi e ciò che chiedono i cittadini negli avvisi."
+
+#: src/ui/ventanas.c:568
+msgid "Un pueblo dormido: hazlo crecer"
+msgstr "Un paese addormentato: fallo crescere"
+
+#: src/ui/ventanas.c:568
+msgid "Terremoto: reconstruye la ciudad"
+msgstr "Terremoto: ricostruisci la città"
+
+#: src/ui/ventanas.c:568
+msgid "Bombardeo: levántala de nuevo"
+msgstr "Bombardamento: rialzala"
+
+#: src/ui/ventanas.c:569
+msgid "Tráfico: arregla los atascos"
+msgstr "Traffico: risolvi gli ingorghi"
+
+#: src/ui/ventanas.c:569
+msgid "Un monstruo ataca la bahía"
+msgstr "Un mostro attacca la baia"
+
+#: src/ui/ventanas.c:569
+msgid "Crimen: devuelve la seguridad"
+msgstr "Criminalità: riporta la sicurezza"
+
+#: src/ui/ventanas.c:570
+msgid "Fusión nuclear: recupera Boston"
+msgstr "Fusione nucleare: recupera Boston"
+
+#: src/ui/ventanas.c:570
+msgid "Inundaciones: protege la costa"
+msgstr "Alluvioni: proteggi la costa"
+
+#: src/ui/ventanas.c:574
+msgid "Cada escenario es una ciudad con un problema y un plazo para resolverlo."
+msgstr "Ogni scenario è una città con un problema e una scadenza per risolverlo."
+
+#: src/ui/ventanas.c:663
+msgid "Ciudad %d - %02d-%02d %02d.%02d"
+msgstr "Città %d - %02d-%02d %02d.%02d"
+
+#: src/ui/ventanas.c:690
+msgid "+ Guardar como partida nueva"
+msgstr "+ Salva come nuova partita"
+
+#: src/ui/ventanas.c:696
+msgid "o toca una partida para sobrescribirla"
+msgstr "o tocca una partita per sovrascriverla"
+
+#: src/ui/ventanas.c:698
+msgid "Mis ciudades"
+msgstr "Le mie città"
+
+#: src/ui/ventanas.c:699
+msgid "Ejemplos"
+msgstr "Esempi"
+
+#: src/ui/ventanas.c:702
+msgid "Ciudades de ejemplo del juego original"
+msgstr "Città di esempio del gioco originale"
+
+#: src/ui/ventanas.c:703
+msgid "Carpeta: Android/data/org.saguios.micropolis/files/ciudades (se ve desde el PC por USB)"
+msgstr "Cartella: Android/data/org.saguios.micropolis/files/ciudades (visibile dal PC via USB)"
+
+#: src/ui/ventanas.c:707
+msgid "Aún no hay partidas guardadas."
+msgstr "Ancora nessuna partita salvata."
+
+#: src/ui/ventanas.c:707
+msgid "No hay ciudades guardadas: usa Guardar o copia ficheros .cty a la carpeta."
+msgstr "Nessuna città salvata: usa Salva o copia file .cty nella cartella."
+
+#: src/ui/ventanas.c:729
+msgid "Toca otra vez para sobrescribirla"
+msgstr "Tocca di nuovo per sovrascriverla"
+
+#: src/ui/ventanas.c:755
+msgid "Borrada %s"
+msgstr "Eliminata %s"
+
+#: src/ui/ventanas.c:758
+msgid "Toca otra vez la X roja para borrar %s"
+msgstr "Tocca di nuovo la X rossa per eliminare %s"
+
+#: src/ui/ventanas.c:769
+msgid "Página %d de %d"
+msgstr "Pagina %d di %d"
+
+#: src/ui/ventanas.c:771
+msgid "< Anterior"
+msgstr "< Precedente"
+
+#: src/ui/ventanas.c:772
+msgid "Siguiente >"
+msgstr "Successivo >"
+
+#: src/ui/ventanas.c:790
+msgid "Tamaño del mapa"
+msgstr "Dimensione della mappa"
+
+#: src/ui/ventanas.c:798
+msgid "Terreno"
+msgstr "Terreno"
+
+#: src/ui/ventanas.c:812
+msgid "Módulos de ampliación"
+msgstr "Moduli di espansione"
+
+#: src/ui/ventanas.c:813
+msgid "(sin ninguno, es el Micropolis de siempre)"
+msgstr "(senza nessuno, è il Micropolis di sempre)"
+
+#: src/ui/ventanas.c:842
+msgid "Con agua o metro, F5 (o el botón sobre el zoom) cambia a la vista del subsuelo."
+msgstr "Con acqua o metro, F5 (o il pulsante sopra lo zoom) passa alla vista del sottosuolo."
+
+#: src/ui/ventanas.c:843
+msgid "Los módulos se guardan con la ciudad; una ciudad clásica se abre igual que siempre."
+msgstr "I moduli si salvano con la città; una città classica si apre come sempre."
+
+#: src/ui/ventanas.c:844
+msgid "Crear la ciudad"
+msgstr "Crea la città"
+
+#: src/ui/ventanas.c:849
+msgid "Cancelar"
+msgstr "Annulla"
+
+#: src/ui/ventanas.c:883
+msgid "un edificio"
+msgstr "un edificio"
+
+#: src/ui/ventanas.c:883
+msgid "la bomba de agua"
+msgstr "la pompa dell'acqua"
+
+#: src/ui/ventanas.c:883
+msgid "el depósito"
+msgstr "il serbatoio"
+
+#: src/ui/ventanas.c:883
+msgid "la depuradora"
+msgstr "il depuratore"
+
+#: src/ui/ventanas.c:884
+msgid "la estación de metro"
+msgstr "la stazione della metro"
+
+#: src/ui/ventanas.c:889
+msgid "Se ha derribado %s: lo de debajo se pierde"
+msgstr "È stato demolito %s: ciò che c'era sotto va perso"
+
+#: src/ui/ventanas.c:890
+msgid "Se ha perdido %s (fuego o agua)"
+msgstr "Si è perso %s (fuoco o acqua)"
+
+#: src/ui/ventanas.c:891
+msgid "Sin calle al lado, %s no funciona"
+msgstr "Senza strada accanto, %s non funziona"
+
+#: src/ui/ventanas.c:892
+msgid "Una bomba de agua no tiene corriente cerca"
+msgstr "Una pompa dell'acqua non ha corrente vicino"
+
+#: src/ui/ventanas.c:893
+msgid "Tramo de tubería sin bomba: %d zonas sin agua"
+msgstr "Tratto di tubatura senza pompa: %d zone senz'acqua"
+
+#: src/ui/ventanas.c:894
+msgid "Faltan bombas: %d zonas se quedan sin agua"
+msgstr "Mancano pompe: %d zone restano senz'acqua"
+
+#: src/ui/ventanas.c:895
+msgid "Una estación de metro no tiene túnel a otra"
+msgstr "Una stazione della metro non ha una galleria verso un'altra"
+
+#: src/ui/ventanas.c:897
+msgid "Central solar derribada"
+msgstr "Centrale solare demolita"
+
+#: src/ui/ventanas.c:898
+msgid "Se ha perdido una central solar (fuego o agua)"
+msgstr "Si è persa una centrale solare (fuoco o acqua)"
+
+#: src/ui/ventanas.c:901
+msgid "Se ha derribado: %s"
+msgstr "Demolito: %s"
+
+#: src/ui/ventanas.c:902
+msgid "Se ha perdido: %s (fuego o agua)"
+msgstr "Perso: %s (fuoco o acqua)"
+
+#: src/ui/ventanas.c:905
+msgid "%s sin calle al lado: no funciona"
+msgstr "%s senza strada accanto: non funziona"
+
+#: src/ui/ventanas.c:908
+msgid "%s sin corriente: no funciona"
+msgstr "%s senza corrente: non funziona"
+
+#: src/ui/ventanas.c:912
+msgid "Educación media baja (%d): construye un colegio en los barrios sin escuela"
+msgstr "Istruzione media bassa (%d): costruisci una scuola nei quartieri che non ne hanno"
+
+#: src/ui/ventanas.c:913
+msgid "Educación media baja (%d): faltan institutos, construye uno"
+msgstr "Istruzione media bassa (%d): mancano gli istituti superiori, costruiscine uno"
+
+#: src/ui/ventanas.c:914
+msgid "Educación media baja (%d): una biblioteca es barata y sube la educación"
+msgstr "Istruzione media bassa (%d): una biblioteca costa poco e alza l'istruzione"
+
+#: src/ui/ventanas.c:915
+msgid "Educación media baja (%d): una universidad subiría la educación"
+msgstr "Istruzione media bassa (%d): un'università alzerebbe l'istruzione"
+
+#: src/ui/ventanas.c:916
+msgid "Educación media baja (%d): faltan colegios e institutos"
+msgstr "Istruzione media bassa (%d): mancano scuole e licei"
+
+#: src/ui/ventanas.c:981
+msgid "Ver  ›"
+msgstr "Vedi  ›"
+
+#: src/ui/ventanas.c:1072
+msgid "Pequeños"
+msgstr "Piccoli"
+
+#: src/ui/ventanas.c:1072
+msgid "Normales"
+msgstr "Normali"
+
+#: src/ui/ventanas.c:1072
+msgid "Grandes"
+msgstr "Grandi"
+
+#: src/ui/ventanas.c:1075
+msgid "Ajustes"
+msgstr "Impostazioni"
+
+#: src/ui/ventanas.c:1079
+msgid "TAMAÑO DE LOS BOTONES DE HERRAMIENTAS"
+msgstr "DIMENSIONE DEI PULSANTI DEGLI STRUMENTI"
+
+#: src/ui/ventanas.c:1088
+msgid "Si con los módulos no caben, el panel se ensancha solo."
+msgstr "Se con i moduli non entrano, il pannello si allarga da solo."
+
+#: src/ui/ventanas.c:1090
+msgid "PANEL DE INFORMACIÓN"
+msgstr "PANNELLO INFORMAZIONI"
+
+#: src/ui/ventanas.c:1092
+msgid "Plegado: solo la demanda y la capa (F7)"
+msgstr "Compresso: solo la domanda e il livello (F7)"
+
+#: src/ui/ventanas.c:1098
+msgid "MÚSICA"
+msgstr "MUSICA"
+
+#: src/ui/ventanas.c:1100
+msgid "Música (apagada con --sin-musica)"
+msgstr "Musica (spenta con --sin-musica)"
+
+#: src/ui/ventanas.c:1101
+msgid "Música de fondo (piano y ragtime)"
+msgstr "Musica di sottofondo (pianoforte e ragtime)"
+
+#: src/ui/ventanas.c:1101
+msgid "Música de fondo (sin tarjeta de sonido)"
+msgstr "Musica di sottofondo (nessuna scheda audio)"
+
+#: src/ui/ventanas.c:1110
+msgid "Volumen"
+msgstr "Volume"
+
+#: src/ui/ventanas.c:1121
+msgid "PANTALLA"
+msgstr "SCHERMO"
+
+#: src/ui/ventanas.c:1129
+msgid "TAMAÑO DE LA INTERFAZ Y DE LOS TEXTOS"
+msgstr "DIMENSIONE DELL'INTERFACCIA E DEI TESTI"
+
+#: src/ui/ventanas.c:1135
+msgid "Auto"
+msgstr "Auto"
+
+#: src/ui/ventanas.c:1144
+msgid "Ahora: %d %% (%dx%d)"
+msgstr "Ora: %d %% (%dx%d)"
+
+#: src/ui/ventanas.c:1149
+msgid "IDIOMA"
+msgstr "LINGUA"
+
+#: src/ui/ventanas.c:1154
+msgid "Del sistema"
+msgstr "Del sistema"
+
+#: src/ui/ventanas.c:1184
+msgid "No se puede (como mucho 40 vehículos por línea)"
+msgstr "Non si può (al massimo 40 veicoli per linea)"
+
+#: src/ui/ventanas.c:1205
+msgid "Esta ciudad no tiene el módulo de transporte público."
+msgstr "Questa città non ha il modulo di trasporto pubblico."
+
+#: src/ui/ventanas.c:1214
+msgid "LÍNEAS"
+msgstr "LINEE"
+
+#: src/ui/ventanas.c:1220
+msgid "Todavía no hay líneas."
+msgstr "Ancora nessuna linea."
+
+#: src/ui/ventanas.c:1221
+msgid "Pon paradas con las herramientas y"
+msgstr "Metti fermate con gli strumenti e"
+
+#: src/ui/ventanas.c:1222
+msgid "crea aquí una línea de su tipo."
+msgstr "crea qui una linea del loro tipo."
+
+#: src/ui/ventanas.c:1234
+msgid "%d paradas · %d %s"
+msgstr "%d fermate · %d %s"
+
+#: src/ui/ventanas.c:1234
+msgid "vehículo"
+msgstr "veicolo"
+
+#: src/ui/ventanas.c:1234
+msgid "vehículos"
+msgstr "veicoli"
+
+#: src/ui/ventanas.c:1235 src/ui/ventanas.c:1309
+msgid "Sin vehículos"
+msgstr "Nessun veicolo"
+
+#: src/ui/ventanas.c:1235
+msgid "Faltan paradas en la misma red"
+msgstr "Mancano fermate nella stessa rete"
+
+#: src/ui/ventanas.c:1239 src/ui/ventanas.c:1239
+msgid "viajes/mes"
+msgstr "viaggi/mese"
+
+#: src/ui/ventanas.c:1244
+msgid "Anteriores"
+msgstr "Precedenti"
+
+#: src/ui/ventanas.c:1247
+msgid "Siguientes"
+msgstr "Successive"
+
+#: src/ui/ventanas.c:1250
+msgid "NUEVA LÍNEA"
+msgstr "NUOVA LINEA"
+
+#: src/ui/ventanas.c:1253
+msgid "Nueva línea de %s"
+msgstr "Nuova linea di %s"
+
+#: src/ui/ventanas.c:1253
+msgid "tren"
+msgstr "treno"
+
+#: src/ui/ventanas.c:1260
+msgid "Línea creada: elige sus paradas en el mapa y compra vehículos"
+msgstr "Linea creata: scegli le fermate sulla mappa e compra veicoli"
+
+#: src/ui/ventanas.c:1262
+msgid "No caben más líneas (%d)"
+msgstr "Non c'è posto per altre linee (%d)"
+
+#: src/ui/ventanas.c:1267
+msgid "Crear líneas de las paradas sueltas"
+msgstr "Crea linee dalle fermate sparse"
+
+#: src/ui/ventanas.c:1268
+msgid "Una línea por cada red con paradas sin línea, con dos vehículos"
+msgstr "Una linea per ogni rete con fermate senza linea, con due veicoli"
+
+#: src/ui/ventanas.c:1270
+msgid "Se crearon %d líneas"
+msgstr "Sono state create %d linee"
+
+#: src/ui/ventanas.c:1270
+msgid "No hay paradas sueltas que unir (%d)"
+msgstr "Non ci sono fermate sparse da unire (%d)"
+
+#: src/ui/ventanas.c:1273
+msgid "Flota: $%s al año · billetes: $%s el último año"
+msgstr "Flotta: $%s all'anno · biglietti: $%s l'ultimo anno"
+
+#: src/ui/ventanas.c:1283
+msgid "lenta"
+msgstr "lenta"
+
+#: src/ui/ventanas.c:1283
+msgid "normal"
+msgstr "normale"
+
+#: src/ui/ventanas.c:1283
+msgid "rápida"
+msgstr "veloce"
+
+#: src/ui/ventanas.c:1284
+msgid "Barata"
+msgstr "Economica"
+
+#: src/ui/ventanas.c:1284
+msgid "Normal"
+msgstr "Normale"
+
+#: src/ui/ventanas.c:1284
+msgid "Cara"
+msgstr "Cara"
+
+#: src/ui/ventanas.c:1289
+msgid "Cómo funciona"
+msgstr "Come funziona"
+
+#: src/ui/ventanas.c:1291
+msgid "1. Pon paradas (autobús, tranvía, metro o tren) con las herramientas."
+msgstr "1. Metti fermate (autobus, tram, metro o treno) con gli strumenti."
+
+#: src/ui/ventanas.c:1292
+msgid "2. Crea aquí una línea de ese tipo y toca sus paradas en el mapa."
+msgstr "2. Crea qui una linea di quel tipo e tocca le fermate sulla mappa."
+
+#: src/ui/ventanas.c:1293
+msgid "3. Elige el vehículo, compra unos cuantos y pon la tarifa."
+msgstr "3. Scegli il veicolo, comprane alcuni e imposta la tariffa."
+
+#: src/ui/ventanas.c:1294
+msgid "Las zonas cerca de las paradas usan la línea: menos coches y más valor"
+msgstr "Le zone vicino alle fermate usano la linea: meno auto e più valore"
+
+#: src/ui/ventanas.c:1295
+msgid "del suelo, más cuanto más frecuente y barata sea."
+msgstr "del suolo, tanto più quanto è frequente ed economica."
+
+#: src/ui/ventanas.c:1305
+msgid "Tocar para cambiar el color de la línea"
+msgstr "Tocca per cambiare il colore della linea"
+
+#: src/ui/ventanas.c:1309
+msgid "Funciona"
+msgstr "Funziona"
+
+#: src/ui/ventanas.c:1310
+msgid "Elige al menos dos paradas"
+msgstr "Scegli almeno due fermate"
+
+#: src/ui/ventanas.c:1310
+msgid "Las paradas no están en la misma red"
+msgstr "Le fermate non sono nella stessa rete"
+
+#: src/ui/ventanas.c:1314
+msgid "VEHÍCULO"
+msgstr "VEICOLO"
+
+#: src/ui/ventanas.c:1322
+msgid "Modelo cambiado: los vehículos viejos se venden a mitad de precio"
+msgstr "Modello cambiato: i veicoli vecchi si vendono a metà prezzo"
+
+#: src/ui/ventanas.c:1328
+msgid "$%s · %d plazas"
+msgstr "$%s · %d posti"
+
+#: src/ui/ventanas.c:1330
+msgid "Velocidad %s · $%d/mes"
+msgstr "Velocità %s · $%d/mese"
+
+#: src/ui/ventanas.c:1335
+msgid "FLOTA"
+msgstr "FLOTTA"
+
+#: src/ui/ventanas.c:1336
+msgid "TARIFA (BILLETE DE $1, $2 O $3)"
+msgstr "TARIFFA (BIGLIETTO DA $1, $2 O $3)"
+
+#: src/ui/ventanas.c:1338
+msgid "Vender un vehículo (se recupera la mitad)"
+msgstr "Vendi un veicolo (si recupera la metà)"
+
+#: src/ui/ventanas.c:1339
+msgid "Vehículo vendido"
+msgstr "Veicolo venduto"
+
+#: src/ui/ventanas.c:1344
+msgid "Comprar un vehículo"
+msgstr "Compra un veicolo"
+
+#: src/ui/ventanas.c:1345
+msgid "Vehículo comprado"
+msgstr "Veicolo comprato"
+
+#: src/ui/ventanas.c:1348
+msgid "Uno: $%s"
+msgstr "Uno: $%s"
+
+#: src/ui/ventanas.c:1350
+msgid "Cuesta $%s al año"
+msgstr "Costa $%s all'anno"
+
+#: src/ui/ventanas.c:1355
+msgid "Más viajeros, menos ingresos por billete"
+msgstr "Più passeggeri, meno entrate per biglietto"
+
+#: src/ui/ventanas.c:1355
+msgid "Más ingresos por billete, menos viajeros"
+msgstr "Più entrate per biglietto, meno passeggeri"
+
+#: src/ui/ventanas.c:1362
+msgid "PARADAS"
+msgstr "FERMATE"
+
+#: src/ui/ventanas.c:1364
+msgid "%d paradas (%d en servicio) · sirve a %d zonas"
+msgstr "%d fermate (%d in servizio) · serve %d zone"
+
+#: src/ui/ventanas.c:1366
+msgid "Elegir paradas en el mapa"
+msgstr "Scegli le fermate sulla mappa"
+
+#: src/ui/ventanas.c:1367
+msgid "Toca las paradas en orden; tocar una que ya está la quita"
+msgstr "Tocca le fermate in ordine; toccarne una già presente la toglie"
+
+#: src/ui/ventanas.c:1374
+msgid "RESULTADOS"
+msgstr "RISULTATI"
+
+#: src/ui/ventanas.c:1379
+msgid "Viajes el último mes"
+msgstr "Viaggi l'ultimo mese"
+
+#: src/ui/ventanas.c:1381
+msgid "Frecuencia"
+msgstr "Frequenza"
+
+#: src/ui/ventanas.c:1383
+msgid "Dejan el coche"
+msgstr "Lasciano l'auto"
+
+#: src/ui/ventanas.c:1385
+msgid "Plazas por ciclo"
+msgstr "Posti per ciclo"
+
+#: src/ui/ventanas.c:1388
+msgid "Billetes este año: $%s · la flota cuesta $%s al año"
+msgstr "Biglietti quest'anno: $%s · la flotta costa $%s all'anno"
+
+#: src/ui/ventanas.c:1391
+msgid "¿Seguro? Toca otra vez"
+msgstr "Sicuro? Tocca di nuovo"
+
+#: src/ui/ventanas.c:1391
+msgid "Borrar la línea"
+msgstr "Elimina la linea"
+
+#: src/ui/ventanas.c:1392
+msgid "Se venden sus vehículos a mitad de precio"
+msgstr "I suoi veicoli si vendono a metà prezzo"
+
+#: src/ui/ventanas.c:1421
+msgid "Esta ciudad no tiene el módulo de turismo (se elige al crear la ciudad)."
+msgstr "Questa città non ha il modulo turismo (si sceglie quando si crea la città)."
+
+#: src/ui/ventanas.c:1427
+msgid "ATRACTIVO DE LA CIUDAD"
+msgstr "ATTRATTIVA DELLA CITTÀ"
+
+#: src/ui/ventanas.c:1434
+msgid "Parques y fuentes: %d"
+msgstr "Parchi e fontane: %d"
+
+#: src/ui/ventanas.c:1435
+msgid "Costa urbanizada: %d"
+msgstr "Costa urbanizzata: %d"
+
+#: src/ui/ventanas.c:1436
+msgid "Estadios: %d"
+msgstr "Stadi: %d"
+
+#: src/ui/ventanas.c:1437
+msgid "Aeropuertos: %d   Puertos: %d"
+msgstr "Aeroporti: %d   Porti: %d"
+
+#: src/ui/ventanas.c:1438
+msgid "Valor medio del suelo: %d"
+msgstr "Valore medio del suolo: %d"
+
+#: src/ui/ventanas.c:1439
+msgid "Crimen medio: %d (resta)"
+msgstr "Criminalità media: %d (sottrae)"
+
+#: src/ui/ventanas.c:1440
+msgid "Contaminación media: %d (resta)"
+msgstr "Inquinamento medio: %d (sottrae)"
+
+#: src/ui/ventanas.c:1441
+msgid "Vecinos conectados: los de los bordes"
+msgstr "Vicini collegati: quelli ai bordi"
+
+#: src/ui/ventanas.c:1455
+msgid "VISITANTES AL MES"
+msgstr "VISITATORI AL MESE"
+
+#: src/ui/ventanas.c:1457
+msgid "PLAZAS HOTELERAS"
+msgstr "POSTI LETTO"
+
+#: src/ui/ventanas.c:1459
+msgid "OCUPACIÓN"
+msgstr "OCCUPAZIONE"
+
+#: src/ui/ventanas.c:1461
+msgid "NOCHES ESTE AÑO"
+msgstr "NOTTI QUEST'ANNO"
+
+#: src/ui/ventanas.c:1467
+msgid "TASA HOTELERA"
+msgstr "TASSA DI SOGGIORNO"
+
+#: src/ui/ventanas.c:1469
+msgid "Por noche"
+msgstr "Per notte"
+
+#: src/ui/ventanas.c:1474
+msgid "Cada punto de tasa espanta un 3 %% de los visitantes. Gastan en las tiendas unos $%s al año."
+msgstr "Ogni punto di tassa allontana il 3 %% dei visitatori. Spendono nei negozi circa $%s all'anno."
+
+#: src/ui/ventanas.c:1480
+msgid "Aún no hay hoteles: pon uno con la herramienta Hotel (grupo Turismo)."
+msgstr "Ancora nessun hotel: mettine uno con lo strumento Hotel (gruppo Turismo)."
+
+#: src/ui/ventanas.c:1481
+msgid "Faltan plazas: los hoteles crecerán; con más hoteles vendrán más visitantes."
+msgstr "Mancano posti: gli hotel cresceranno; con più hotel arriveranno più visitatori."
+
+#: src/ui/ventanas.c:1482
+msgid "Sobran plazas: sube el atractivo (parques, estadio, costa) o baja la tasa."
+msgstr "Troppi posti: aumenta l'attrattiva (parchi, stadio, costa) o abbassa la tassa."
+
+#: src/ui/ventanas.c:1483
+msgid "Hoteles y visitantes están equilibrados."
+msgstr "Hotel e visitatori sono in equilibrio."
+
+#: src/ui/ventanas.c:1493
+msgid "Hotel %d (%d, %d): %d de %d plazas ocupadas"
+msgstr "Hotel %d (%d, %d): %d di %d posti occupati"
+
+#: src/ui/ventanas.c:1494
+msgid "Hotel %d (%d, %d): cerrado (sin crecer o sin corriente)"
+msgstr "Hotel %d (%d, %d): chiuso (non cresciuto o senza corrente)"
+
+#: src/ui/ventanas.c:1496
+msgid "Ver"
+msgstr "Vedi"
+
+#: src/ui/ventanas.c:1506
+msgid "… y %d hoteles más (capa «Hoteles» del minimapa)"
+msgstr "… e altri %d hotel (livello «Hotel» della minimappa)"
+

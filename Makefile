@@ -209,7 +209,7 @@ LIBSAGUI_OBJ := $(B)/userland/fonte8x16.o $(B)/userland/libsagui/sse2.o $(B)/use
 # depende de la otra; «medios» es el resto (sonido y vídeo, documentos, particiones, saguimark...). Los programas
 # estáticos siguen enlazando LIBSAGUI_OBJ entero, como siempre.
 LIBSAGUI_BASE_NOMES := ambiente catalogo chamadas compressao conf_maquina contas div64 empacotar entrada formatar fuso gui \
-  gui_arquivos gui_barras gui_explorador gui_moderno gui_progreso gui_revisar gui_paineis gui_inspetor gui_selcor gui_vista gui_paleta gui_codigo gui_desfazer gui_consola hilos hora http icones idioma imagem imagem_gif imagem_idct imagem_jpeg \
+  gui_arquivos gui_barras gui_explorador gui_moderno gui_progreso gui_revisar gui_paineis gui_inspetor gui_selcor gui_vista gui_paleta gui_codigo gui_desfazer gui_consola hilos hora http icones idioma imagem imagem_gif imagem_idct imagem_jpeg imagem_sse2 imagem_webp \
   inicio.asm mandos memoria rapido rede regex servicos sincronia sonidos sse1 sse2 sse3 ssse3 texto utilitarios zonas \
   widget cron raiz_live planificador sensores regional gui_componentes pdf_escribir des casa_migrar unidades_red
 # D462: widget, cron, raiz_live, planificador, sensores, regional, gui_componentes, pdf_escribir, des y casa_migrar
@@ -397,7 +397,8 @@ LMK_HDR := $(wildcard litemonkey/nucleo/*.h) litemonkey/plataforma.h
 LMK_PY  := $(wildcard litemonkey/python/litemonkey/*.py) litemonkey/python/lmk
 PROGRAMAS += $(B)/userland/bin/litemonkey
 # D378: las pruebas del enlace dinámico (dlprueba, dinamico y sus .so) van a /apps/testes, no al ramdisk.
-DL_PROG_TESTE := $(B)/userland/testes/dlprueba $(B)/userland/testes/dinamico $(B)/userland/testes/compartidas
+DL_PROG_TESTE := $(B)/userland/testes/dlprueba $(B)/userland/testes/dinamico $(B)/userland/testes/compartidas \
+  $(B)/userland/testes/locais_din
 PROG_TESTE := $(filter-out $(DL_PROG_TESTE),$(patsubst userland/testes/%.c,$(B)/userland/testes/%,$(wildcard userland/testes/*.c)))
 # O OpenTyrian (D156): um jogo de terceiros (opentyrian/opentyrian), com
 # licença GPL-2.0, por isso vive isolado em userland/terceros/opentyrian/ e
@@ -572,6 +573,7 @@ endif
 # solo si hay compilador de C++. OPENJAZZ=0 lo deja fuera.
 OPENJAZZ ?= 1
 include userland/libcxx/libcxx.mk
+include userland/libstdcxx/libstdcxx.mk   # D671: el C++ completo (la libstdc++ de GCC), para lo nuevo
 include userland/sdk_externo.mk   # D375: «make sdk_externo» para compilar aplicaciones en repositorios aparte
 ifneq ($(SEM_GPL),1)
 ifeq ($(OPENJAZZ)$(CXX_OK),11)
@@ -714,10 +716,20 @@ endif
 include userland/libsdl2/teste.mk
 # AoEN (D382): RTS propio estilo Age of Empires (GPL-3.0-or-later); los datos del juego original no se distribuyen.
 include userland/juegos/aoen/aoen.mk
+# OpenRCT2 (D671): RollerCoaster Tycoon 2 reimplementado (GPL-3.0-or-later), con la libstdc++; datos del RCT2 solo en /jogos (privadas).
+include userland/terceros/openrct2/openrct2.mk
 # Brumacanto (D444): juego de vóxeles con SDL 2 y OpenGL ES 1.1 (MIT; gráficos CC0 de Kenney). Entra también sin GPL. BRUMACANTO=0 lo deja fuera.
 BRUMACANTO ?= 1
 ifeq ($(BRUMACANTO),1)
 include userland/terceros/brumacanto/brumacanto.mk
+endif
+# Micropolis (D660): simulador de ciudades de Will Wright, motor en C y cliente con la SDL 2 (GPL-3.0, de Electronic Arts).
+# Fuera de la variante sin GPL. MICROPOLIS=0 lo deja fuera.
+MICROPOLIS ?= 1
+ifneq ($(SEM_GPL),1)
+ifeq ($(MICROPOLIS),1)
+include userland/terceros/micropolis/micropolis.mk
+endif
 endif
 # Cube (D543): motor y juego de Wouter van Oortmerssen (zlib), C++ con OpenGL 1.x sobre SaguiGL (ES 1.1) por userland/libglcompat y SDL 1.2 por
 # userland/libsdl12sobre2. Entra también sin GPL (zlib/MIT). Los datos NO son libres (docs/cube.md). CUBE=0 lo deja fuera.
@@ -753,6 +765,12 @@ endif
 # Fuera de la variante sin GPL, como TCC (enlaza con la libsagui GPL-3.0-only; libgit2 es GPL-2.0 con excepción de enlace).
 ifneq ($(SEM_GPL),1)
 include userland/terceros/git/git.mk
+endif
+
+# GCC dentro del SaguiOS (D647): binutils, gcc/g++ (13.3.0), patch y pkg-config en /apps (tools/gcc_fuentes.sh).
+# Necesita la libstdc++ de la D671 (va detrás de su .mk). GCC_DENTRO=0 lo deja fuera; también SEM_GPL=1.
+ifneq ($(SEM_GPL),1)
+include userland/terceros/gcc/gcc.mk
 endif
 
 # Soporte de Go con TinyGo (D364): solo si TinyGo está instalado (tools/tinygo_entorno.sh).
@@ -938,6 +956,8 @@ $(B)/userland/programas/simd.o: UCFLAGS := $(filter-out -mgeneral-regs-only,$(UC
 # __attribute__((target("sse2"))), SSE2; como o simd, sem -msse2 no arquivo
 # todo. Usa o SHA-256 do kernel, ligado só nos programas que têm o motor.
 $(B)/userland/libsagui/saguimark.o: UCFLAGS := $(filter-out -mgeneral-regs-only,$(UCFLAGS))
+# D684: las rutas SSE2 de los decodificadores de imagen; solo se llaman si cpu_tem_sse2() y imagem_simd_ativo().
+$(B)/userland/libsagui/imagem_sse2.o: UCFLAGS := $(filter-out -mgeneral-regs-only,$(UCFLAGS)) -msse -msse2 -mstackrealign
 # El ecualizador (D201) calcula los biquads con la x87 (el kernel solo recibe enteros).
 $(B)/userland/libsagui/ecualizador.o: UCFLAGS := $(filter-out -mgeneral-regs-only,$(UCFLAGS)) -mfpmath=387
 # El componente de gráficos (D469) calcula escalas, curvas y cobertura de píxeles con la x87; sin libm (la raíz es fsqrt en línea).
@@ -1143,6 +1163,10 @@ endif
 endif
 endif
 
+# Luanti (D675): prueba de viabilidad, apagada por defecto (LUANTI=1 la compila); fuentes con tools/luanti_fuentes.sh.
+# Va aquí, y no con los demás juegos, porque necesita SGL2_OBJ.
+include userland/terceros/luanti/luanti.mk
+
 # raylib (D639): biblioteca de juegos en C99 (zlib) con plataforma propia sobre la libsagui y OpenGL ES 2.0 de la SaguiGL 2.0.
 # Aislada en userland/terceros/raylib/; zlib es compatible con la GPL v3, así que entra también en la variante sin GPL. RAYLIB=0 la deja fuera.
 RAYLIB ?= 1
@@ -1164,7 +1188,7 @@ $(B)/userland/bin/amd: $(AMD_OBJ)
 $(B)/userland/programas/amd.o: UCFLAGS += -I$(AMD_DIR)
 $(B)/userland/programas/amd.o: $(AMD_HDR)
 
-$(B)/userland/libtls/%.o: userland/libtls/%.c userland/libtls/bignum.h userland/libtls/campo25519.h $(USER_HDR)
+$(B)/userland/libtls/%.o: userland/libtls/%.c userland/libtls/bignum.h userland/libtls/campo25519.h userland/libtls/hpack_huffman.h $(USER_HDR)
 	@mkdir -p $(dir $@)
 	$(CC) $(UCFLAGS) -c -o $@ $<
 
@@ -1290,6 +1314,10 @@ $(B)/$(WEB_DIR)/%.o: $(WEB_DIR)/%.c $(WEB_HDR) $(USER_HDR)
 	@mkdir -p $(dir $@)
 	$(CC) $(WEB_FLAGS) -c -o $@ $<
 
+# D684: el intérprete (quickjs.c) y las expresiones regulares son lo que pesa en velocidad: con -O2 y sin
+# inlinar de más corren un 20-30 % más deprisa; el resto del QuickJS (bridge, tablas Unicode, red) sigue en -Os.
+$(B)/$(QJS_DIR)/quickjs.o $(B)/$(QJS_DIR)/libregexp.o $(B)/$(QJS_DIR)/dtoa.o: QJSFLAGS += -O2 -fno-inline-functions
+
 # O QuickJS: compila sem libc (-nostdinc) e com as cabeceras de reemplazo.
 $(B)/$(QJS_DIR)/%.o: $(QJS_DIR)/%.c $(QJS_HDR)
 	@mkdir -p $(dir $@)
@@ -1301,9 +1329,13 @@ $(B)/$(QJS_DIR)/%.o: $(QJS_DIR)/%.c $(QJS_HDR)
 $(B)/$(QJS_DIR)/qjs_dom.h: $(QJS_DIR)/qjs_dom.js tools/js2h.py
 	@mkdir -p $(dir $@)
 	$(PY) tools/js2h.py $< $@ qjs_dom_js
-$(B)/$(QJS_DIR)/qjs_bridge.o: $(B)/$(QJS_DIR)/qjs_dom.h
+# cipo-web-real: Intl, MessageChannel, crypto, structuredClone, DOMParser, TreeWalker... (qjs_extra.js), también como cadena C.
+$(B)/$(QJS_DIR)/qjs_extra.h: $(QJS_DIR)/qjs_extra.js tools/js2h.py
+	@mkdir -p $(dir $@)
+	$(PY) tools/js2h.py $< $@ qjs_extra_js
+$(B)/$(QJS_DIR)/qjs_bridge.o: $(B)/$(QJS_DIR)/qjs_dom.h $(B)/$(QJS_DIR)/qjs_extra.h
 $(B)/$(QJS_DIR)/qjs_bridge.o: QJSFLAGS += -I$(B)/$(QJS_DIR)
-$(B)/userland/programas/cipo.o: $(QJS_DIR)/qjs_bridge.h $(WEB_DIR)/motor.h
+$(B)/userland/programas/cipo.o: $(QJS_DIR)/qjs_bridge.h $(WEB_DIR)/motor.h $(wildcard userland/programas/cipo_*.h)
 
 $(B)/userland/programas/cipo.o: UCFLAGS := $(filter-out -mgeneral-regs-only,$(UCFLAGS)) \
   -I$(QJS_DIR) \
@@ -1367,6 +1399,18 @@ $(B)/userland/testes/posix.o: userland/testes/posix.c $(LIBC_HDR) $(USER_HDR)
 	  -Iuserland/inc -idirafter kernel/inc -c -o $@ $<
 
 $(B)/userland/testes/posix: $(B)/userland/testes/posix.o $(LIBC_OBJ) $(QJS_LIBM) $(LIBSAGUI_OBJ) userland/programa.ld
+	@mkdir -p $(dir $@)
+	$(LD) $(ULDFLAGS) -o $@.elf $(filter %.o,$^)
+	objcopy --strip-all $@.elf $@
+
+# D648: la prueba de las parejas de sockets, carpetas como descriptores, getrusage... (h642), con la libc común:
+# estática en /testes/locais y dinámica en /apps/testes/locais_din.
+$(B)/userland/testes/locais.o: userland/testes/locais.c $(LIBC_HDR) $(USER_HDR)
+	@mkdir -p $(dir $@)
+	$(CC) $(LIBC_CFLAGS) -O2 -Wall -Wno-unused-parameter -finput-charset=UTF-8 -fexec-charset=ISO-8859-1 \
+	  -Iuserland/inc -idirafter kernel/inc -c -o $@ $<
+
+$(B)/userland/testes/locais: $(B)/userland/testes/locais.o $(LIBC_OBJ) $(QJS_LIBM) $(LIBSAGUI_OBJ) userland/programa.ld
 	@mkdir -p $(dir $@)
 	$(LD) $(ULDFLAGS) -o $@.elf $(filter %.o,$^)
 	objcopy --strip-all $@.elf $@
@@ -1697,14 +1741,17 @@ $(B)/userland/bin/buscaminas: $(B)/userland/programas/buscaminas.o $(B)/userland
 # La prueba de la fase 2 (h386): un programa dinámico con libc.so y dlopen por el intérprete.
 $(B)/userland/testes/dinamico: $(B)/userland/testes/dinamico.o $(B)/userland/libsagui/inicio.asm.o $(LIBSAGUI_SO) $(LIBC_SO)
 	$(call enlazar_dinamico,$(B)/userland/testes/dinamico.o,$(LIBC_SO) $(LIBSAGUI_SO),--export-dynamic-symbol=anfitriao_registrar)
+# D648 (h642): la misma prueba que /testes/locais, con las bibliotecas del sistema.
+$(B)/userland/testes/locais_din: $(B)/userland/testes/locais.o $(B)/userland/libsagui/inicio.asm.o $(LIBSAGUI_SO) $(LIBC_SO)
+	$(call enlazar_dinamico,$(B)/userland/testes/locais.o,$(LIBC_SO) $(LIBSAGUI_SO))
 # D378 (fase 3, h390): las páginas compartidas, con las tres bibliotecas del sistema.
 $(B)/userland/testes/compartidas: $(B)/userland/testes/compartidas.o $(B)/userland/libsagui/inicio.asm.o $(LIBSAGUI_SO) $(LIBC_SO) $(MEDIOS_SO)
 	$(call enlazar_dinamico,$(B)/userland/testes/compartidas.o,$(LIBC_SO) $(LIBSAGUI_SO) $(MEDIOS_SO))
 APPS_RECURSOS += testes:$(B)/apps-testes   # /apps/lib: SO_APPS (D462)
 $(APPS_DEP): $(MEDIOS_SO) $(LIBSAGUI_SO) $(LIBC_SO) $(B)/apps-testes/.feito
-$(B)/apps-testes/.feito: $(DL_PROG_TESTE) $(DL_TESTE_SO) $(CXX_TESTES_BIN)
+$(B)/apps-testes/.feito: $(DL_PROG_TESTE) $(DL_TESTE_SO) $(CXX_TESTES_BIN) $(STDCXX_TESTES_BIN)
 	@rm -rf $(B)/apps-testes && mkdir -p $(B)/apps-testes/lib
-	cp $(DL_PROG_TESTE) $(CXX_TESTES_BIN) $(B)/apps-testes/
+	cp $(DL_PROG_TESTE) $(CXX_TESTES_BIN) $(STDCXX_TESTES_BIN) $(B)/apps-testes/
 	cp $(DL_TESTE_SO) $(B)/apps-testes/lib/
 	@touch $@
 
@@ -1773,7 +1820,11 @@ $(B)/ramdisk.sgfs: $(B)/sonidos/saguios/.feito $(SONIDOS_KENNEY) $(SONIDOS_ABUBI
 	if [ -n "$(PROG_TESTE)" ]; then cp $(PROG_TESTE) "$$d/testes/"; fi; \
 	cp $(SO_SISTEMA) "$$d/lib/"; \
 	if [ -n "$(RAMDISK_APPS_DEP)" ]; then cp -r $(B)/apps/raiz "$$d/apps"; \
-	  for x in freeciv openttd glmark2; do \
+	  if [ -e "$$d/apps/libexec/gcc" ]; then \
+	    echo "Makefile: GCC, binutils y CMake fuera del ramdisk completo (rutas de más de $(SGFS_MAX_RUTA) caracteres y unos 118 MB; D647)"; \
+	    rm -rf "$$d/apps/gcc" "$$d/apps/lib/gcc" "$$d/apps/libexec/gcc" "$$d/apps/include/c++" "$$d"/apps/share/cmake-*; \
+	    for x in $(notdir $(GCCD_BINU_BINS) $(GCCD_GCC_BINS)) cmake; do rm -f "$$d/apps/bin/$$x"; done; fi; \
+	  for x in freeciv openttd glmark2 openrct2 luanti; do \
 	    if [ -e "$$d/apps/$$x" ]; then \
 	      echo "Makefile: $$x fuera del ramdisk completo (rutas de más de $(SGFS_MAX_RUTA) caracteres para el SGFS; D379)"; \
 	      rm -rf "$$d/apps/$$x" "$$d/apps/bin/$$x" "$$d/apps/bin/$$x"-*; fi; \
@@ -1856,7 +1907,7 @@ $(shell mkdir -p $(B)/apps && $(PY) tools/marca_carpeta.py $(APPS_MARCA_ENTRADA)
 # temporal que solo al final se renombra (como el ramdisk, D147).
 # D324: guiones de Python que van a /apps/bin junto a python (chip8-roms).
 APPS_GUIONES := $(if $(filter 1,$(MICROPYTHON)),$(wildcard userland/apps/bin/*))
-$(APPS_DEP): $(APPS_BINS) $(APPS_GUIONES) $(wildcard userland/apps/videos/*) $(NS_RECURSOS) $(FUENTES_RES) $(GAL_RES) $(OJ_RECURSOS) $(CNC_RECURSOS) $(QK_RECURSOS) $(CB_RECURSOS) $(GB_RECURSOS) $(DB_RECURSOS) $(LN_RECURSOS) $(GS_RECURSOS) $(MG_RECURSOS) $(SHINE_RECURSOS) $(GO_RECURSOS) $(FC_RECURSOS) $(AOEN_RES) $(GM_RECURSOS) $(BR_RECURSOS) $(CD_RECURSOS) $(JV_RECURSOS) $(RL_RECURSOS) $(APPS_MARCA_ENTRADA) userland/apps/leeme.txt tools/sonidos_privados.py
+$(APPS_DEP): $(APPS_BINS) $(APPS_GUIONES) $(wildcard userland/apps/videos/*) $(NS_RECURSOS) $(FUENTES_RES) $(GAL_RES) $(OJ_RECURSOS) $(CNC_RECURSOS) $(QK_RECURSOS) $(CB_RECURSOS) $(GB_RECURSOS) $(DB_RECURSOS) $(LN_RECURSOS) $(GS_RECURSOS) $(MG_RECURSOS) $(SHINE_RECURSOS) $(GO_RECURSOS) $(FC_RECURSOS) $(AOEN_RES) $(GM_RECURSOS) $(BR_RECURSOS) $(MPL_RECURSOS) $(CD_RECURSOS) $(JV_RECURSOS) $(RL_RECURSOS) $(APPS_RECURSOS_DEP) $(APPS_MARCA_ENTRADA) userland/apps/leeme.txt tools/sonidos_privados.py
 	@set -e; \
 	mkdir -p $(B)/apps; \
 	t="$$(mktemp -d $(B)/apps/tmp.XXXXXX)"; \
@@ -1922,7 +1973,7 @@ OJ_DATOS_DIR := userland/terceros/openjazz/datos
 QUAKE_DATOS ?= 1
 QK_DATOS_DIR := userland/terceros/quake/datos
 JOGOS_MARCA := $(B)/jogos/entradas.txt
-$(shell mkdir -p $(B)/jogos && $(PY) tools/marca_carpeta.py $(JOGOS_MARCA) "OPENJAZZ_DATOS=$(OPENJAZZ_DATOS) QUAKE_DATOS=$(QUAKE_DATOS) INPUT_SHARE=$(INPUT_SHARE) CNC_VIDEOS=$(CNC_VIDEOS)" "$(INPUT_SHARE)/games" "$(INPUT_SHARE)/Tzar Anthology" $(OJ_DATOS_DIR) $(QK_DATOS_DIR))
+$(shell mkdir -p $(B)/jogos && $(PY) tools/marca_carpeta.py $(JOGOS_MARCA) "OPENJAZZ_DATOS=$(OPENJAZZ_DATOS) QUAKE_DATOS=$(QUAKE_DATOS) INPUT_SHARE=$(INPUT_SHARE) CNC_VIDEOS=$(CNC_VIDEOS)" "$(INPUT_SHARE)/games" "$(INPUT_SHARE)/Tzar Anthology" "$(INPUT_SHARE)/mods_rct2" $(OJ_DATOS_DIR) $(QK_DATOS_DIR))
 JOGOS_BASE := $(shell find rootfs/jogos -type f 2>/dev/null | grep -v ' ')
 $(B)/jogos/.feito: $(OT_DIR)/dados.img.xz $(OT_DIR)/dados-leeme.txt $(JOGOS_MARCA) $(C8_ROMS) $(JOGOS_BASE) \
                    userland/terceros/openjazz/datos-leeme.txt userland/terceros/quake/datos-leeme.txt userland/terceros/gnuboy/roms-leeme.txt \
@@ -1992,6 +2043,16 @@ priv_descargas:
 	@[ -f userland/terceros/vim/fuentes/.preparado ] || bash tools/vim_fuentes.sh
 	@[ -e userland/terceros/valkey/fuentes ] || bash tools/valkey_fuentes.sh
 	@[ -e userland/terceros/glmark2/fuentes ] || bash tools/glmark2_fuentes.sh
+	@# D671: la libstdc++ de GCC (C++20 completo) y OpenRCT2 con sus datos libres; van también en las públicas
+	@# (mantenedor, 2026-12-13). Los datos del RCT2 original no: solo input_share/games/RCT2 en las privadas.
+	@[ -f userland/terceros/libstdcxx/fuentes/.preparado ] || bash tools/libstdcxx_fuentes.sh
+	@[ -d userland/terceros/openrct2/datos-libres/object ] || bash tools/openrct2_fuentes.sh --datos-libres
+	@# D647: GCC, binutils, patch y pkg-config dentro de SaguiOS; también en las públicas (mantenedor, 2026-12-17).
+	@[ -f userland/terceros/gcc/fuentes/.preparado ] || bash tools/gcc_fuentes.sh
+	@# D675: Luanti, solo en las privadas (priv_variantes pasa LUANTI=1).
+	@[ -f userland/terceros/luanti/fuentes/po/es/luanti.po ] || bash tools/luanti_fuentes.sh --forzar
+	@# D675: VoxeLibre, el juego de serie de Luanti (fuera de git; el guion no hace nada si ya está).
+	bash tools/voxelibre_fuentes.sh
 	@$(PY) -c "import sys; sys.path.insert(0, 'tools'); import fuentes_typodermic as f; sys.exit(0 if f.buscar_zip() else 3)" || \
 	    echo "priv_descargas: sin las fuentes de Typodermic (opcionales; se sigue sin ellas): baja a mano $(TYPODERMIC_ZIP) de typodermicfonts.com/public-domain/ y ponlo en NEW_FONTS/"
 	@# D499: firmware del pincho Aicsemi AIC8800 (licencia sin aclarar): a input_share/firmware, solo privadas.
@@ -2019,6 +2080,8 @@ PRIV_JOGOS_MB ?= 4096
 firmware-comprobar:
 	$(PY) tests/h605_firmware.py imagen $(B)/ramdisk.sgfs $(if $(INPUT_SHARE),,--publica)
 
+# Luanti (D675) va solo en las privadas, por decisión del mantenedor (2026-12-17).
+priv_variantes: export LUANTI = 1
 priv_variantes: priv_descargas
 	JOGOS_MB=$(PRIV_JOGOS_MB) ./gerar_versao.sh --todas --con-input-share --destino $(PRIV_DESTINO) $(GERAR_OPC)
 	@echo "priv_variantes: en $(PRIV_DESTINO): son para uso propio, NO publicar (D228)"
@@ -2028,6 +2091,9 @@ priv_variantes: priv_descargas
 #   make debug_variantes DEBUG_DESTINO=DIR [DEBUG_CLAVE=~/.ssh/saguios_amilo.pub] [JOGOS_MB=1600] [DEBUG_SIN_ROOT=1]
 #                        [DEBUG_GERAR="--solo-portatil"]   (solo la de los portátiles; o "--smp --uacpi --ext2"; por omisión --todas)
 #                        [DEBUG_TUNEL_CLAVE=~/.ssh/saguios_tunel [DEBUG_TUNEL_HOSTKEY=PUB]]   (D603: llama a casa sola)
+# Las de depuración llevan lo mismo que las privadas: Luanti (D675) y /jogos de PRIV_JOGOS_MB.
+debug_variantes: export LUANTI = 1
+debug_variantes: export JOGOS_MB = $(PRIV_JOGOS_MB)
 debug_variantes:
 	DEBUG_DESTINO="$(DEBUG_DESTINO)" DEBUG_CLAVE="$(DEBUG_CLAVE)" DEBUG_SIN_ROOT="$(DEBUG_SIN_ROOT)" DEBUG_GERAR="$(DEBUG_GERAR)" GERAR_OPC="$(GERAR_OPC)" DEBUG_TUNEL_CLAVE="$(DEBUG_TUNEL_CLAVE)" DEBUG_TUNEL_HOSTKEY="$(DEBUG_TUNEL_HOSTKEY)" bash tools/debug_variantes.sh
 

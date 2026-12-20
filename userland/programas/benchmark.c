@@ -109,21 +109,46 @@ static uint32_t c_hash(ctx_t *c)
     return h;
 }
 
-/* Entero 2: criba de Eratóstenes sobre 1 MB (cabe en la caché L2). */
+/* Entero 2: criba de Eratóstenes de los primos hasta 1 000 000, por segmentos de 16 KB (D657).
+ * Hasta la D657 cribaba de una vez un vector de 1 MB: con un núcleo cabe en una L2 propia de 1 MB,
+ * pero en las CPU que comparten la L2 entre dos núcleos (módulos de AMD Bulldozer..Excavator, Core 2,
+ * Atom) dos trabajadores a la vez necesitan 2 MB, se salen a la RAM y cada marca de la criba (un salto
+ * de p bytes) trae una línea entera: en el HP EliteBook 745 G3 (A8-8600B, 1 MB de L2 por módulo)
+ * cuatro trabajadores hacían menos trabajo total que uno (0,28x). Por segmentos, la criba vive en la L1
+ * de cada núcleo, mide el núcleo (lo que corresponde al grupo Entero) y no el tamaño de la caché, que
+ * ya miden copia y aleat. El resultado es el mismo: los primos hasta 1 000 000, CRIBA_V veces. */
 #define CRIBA_N 1000000u
 #define CRIBA_V 100
+#define CRIBA_SEG 16384u     /* cabe con holgura en la L1 de datos (16 KB o más) */
+#define CRIBA_RAIZ 1000u     /* raíz de CRIBA_N: bastan los primos hasta aquí */
 static uint32_t c_criba(ctx_t *c)
 {
-    if (!c->crivo && !(c->crivo = aloca(CRIBA_N + 1))) return 0xBAD00001u;
-    uint32_t total = 0;
+    /* crivo: el segmento (CRIBA_SEG) y detrás los primos base (168 de 32 bits) */
+    if (!c->crivo && !(c->crivo = aloca(CRIBA_SEG + 4 * 200))) return 0xBAD00001u;
+    uint8_t *seg = c->crivo;
+    uint32_t *base = (uint32_t *)(c->crivo + CRIBA_SEG), total = 0;
     for (int v = 0; v < CRIBA_V; v++) {
-        uint8_t *p = c->crivo;
-        memset(p, 1, CRIBA_N + 1);
-        p[0] = p[1] = 0;
-        for (uint32_t i = 2; i * i <= CRIBA_N; i++)
-            if (p[i]) for (uint32_t j = i * i; j <= CRIBA_N; j += i) p[j] = 0;
+        /* primos base hasta CRIBA_RAIZ con una criba pequeña sobre el propio segmento */
+        uint32_t nb = 0;
+        memset(seg, 1, CRIBA_RAIZ + 1);
+        for (uint32_t i = 2; i <= CRIBA_RAIZ; i++)
+            if (seg[i]) {
+                base[nb++] = i;
+                for (uint32_t j = i * i; j <= CRIBA_RAIZ; j += i) seg[j] = 0;
+            }
         uint32_t n = 0;
-        for (uint32_t i = 0; i <= CRIBA_N; i++) n += p[i];
+        for (uint32_t lo = 0; lo <= CRIBA_N; lo += CRIBA_SEG) {
+            uint32_t hi = lo + CRIBA_SEG - 1 > CRIBA_N ? CRIBA_N : lo + CRIBA_SEG - 1, tam = hi - lo + 1;
+            memset(seg, 1, tam);
+            if (lo == 0) seg[0] = seg[1] = 0;
+            for (uint32_t k = 0; k < nb; k++) {
+                uint32_t p = base[k], j = p * p;
+                if (j > hi) break;
+                if (j < lo) j = (lo + p - 1) / p * p;
+                for (j -= lo; j < tam; j += p) seg[j] = 0;
+            }
+            for (uint32_t i = 0; i < tam; i++) n += seg[i];
+        }
         total += n;
     }
     return total + (semente & 0);
@@ -366,7 +391,7 @@ typedef struct {
 /* REF_US: QEMU con KVM, una CPU, máquina de desarrollo (D176). */
 static const carga_t cargas[] = {
     { "hash",     G_ENTERO,   c_hash,     false, NULL, 0x087f476au, 83300 },
-    { "criba",    G_ENTERO,   c_criba,    false, NULL, 0x0077c748u, 83400 },
+    { "criba",    G_ENTERO,   c_criba,    false, NULL, 0x0077c748u, 70300 },   /* D657: 83400 x 917/1088 */
     { "mandel",   G_FLOTANTE, c_mandel,   true,  c_mandel_x87,   0x0271ec36u, 78900 },
     { "ncuerpos", G_FLOTANTE, c_ncuerpos, true,  c_ncuerpos_x87, 0x00028508u, 79400 },
     { "copia",    G_MEMORIA,  c_copia,    false, NULL, 0xda000000u, 81500 },

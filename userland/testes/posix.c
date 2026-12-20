@@ -7,6 +7,7 @@
  *
  * Cada comprobación sale como «  [ok] ...» o «  [FALHA] ...» y al final
  * «RESULTADO posix: SUCESSO (0 falhas)», como verifica.h. */
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -22,6 +23,7 @@
 #include <sys/wait.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <time.h>
 #include <unistd.h>
 #include "sagui.h"
 
@@ -332,6 +334,101 @@ static void p_hilos(void)
     if (s) thread_join(s);
     ok(soma_exacta == SUMAS, "un hilo suma %u mientras se hacen %d fork: %u (ninguna escritura perdida)", SUMAS, forks,
        soma_exacta);
+}
+
+/* D675: lo que un programa con varios hilos (Luanti) encontró roto. Cuatro hilos abren, escriben, cierran y releen cada uno su
+ * fichero: con el disco de por medio, el kernel daba el mismo descriptor a dos. A la vez miran el reloj monótono, que no puede
+ * volver atrás ni saltar (la vuelta de 32 a 64 bits se confundía con un hilo retrasado). */
+#define VOLTAS_FICH 40
+static volatile int fich_mal, relogio_mal;
+static void *hilo_ficheiros(void *arg)
+{
+    int n = (int)arg;
+    char nome[40], b[3000], c[3000];
+    snprintf(nome, sizeof nome, "/home/posix-hilo%d.txt", n);
+    struct timespec antes;
+    clock_gettime(CLOCK_MONOTONIC, &antes);
+    for (int v = 0; v < VOLTAS_FICH; v++) {
+        memset(b, 'a' + n + v % 8, sizeof b);
+        FILE *f = fopen(nome, "wb");
+        if (!f || fwrite(b, 1, sizeof b, f) != sizeof b) __sync_fetch_and_add(&fich_mal, 1);
+        if (f && fclose(f) != 0) __sync_fetch_and_add(&fich_mal, 1);
+        f = fopen(nome, "rb");
+        memset(c, 0, sizeof c);
+        if (!f || fread(c, 1, sizeof c, f) != sizeof c || memcmp(b, c, sizeof c) != 0) __sync_fetch_and_add(&fich_mal, 1);
+        if (f) fclose(f);
+        for (int i = 0; i < 2000; i++) {
+            struct timespec t;
+            clock_gettime(CLOCK_MONOTONIC, &t);
+            if (t.tv_sec < antes.tv_sec || t.tv_sec > antes.tv_sec + 60) __sync_fetch_and_add(&relogio_mal, 1);
+            antes = t;
+        }
+    }
+    unlink(nome);
+    return 0;
+}
+
+/* Cuatro hilos abren a la vez ficheros distintos que aún no se han leído del disco y los dejan abiertos un momento: si el
+ * mismo número de descriptor sale dos veces antes de cerrarse, lo tienen dos. */
+static char (*abrir_nome)[64];
+static int abrir_n;
+static volatile int abrir_prox, abrir_mal;
+static volatile unsigned char fd_com_dono[256];
+static void *hilo_abrir(void *arg)
+{
+    (void)arg;
+    int i;
+    while ((i = __sync_fetch_and_add(&abrir_prox, 1)) < abrir_n) {
+        int fd = open(abrir_nome[i], O_RDONLY);
+        if (fd < 0 || fd > 255) { __sync_fetch_and_add(&abrir_mal, 1); continue; }
+        if (__sync_lock_test_and_set(&fd_com_dono[fd], 1)) __sync_fetch_and_add(&abrir_mal, 1);
+        char c;
+        if (read(fd, &c, 1) < 0 && errno != EISDIR) __sync_fetch_and_add(&abrir_mal, 1);   /* las carpetas se abren (D648) */
+        fd_com_dono[fd] = 0;
+        if (close(fd) < 0) __sync_fetch_and_add(&abrir_mal, 1);
+    }
+    return 0;
+}
+
+static void p_hilos_ficheiros(void)
+{
+    parte("ficheros, reloj y puertos con hilos");
+    thread_t *h[4];
+    abrir_nome = malloc(400 * sizeof *abrir_nome);
+    static const char *const pastas[] = { "/ayuda", "/bin", "/apps/bin" };
+    for (int p = 0; p < 3; p++) {
+        DIR *d = opendir(pastas[p]);
+        struct dirent *x;
+        while (d && abrir_n < 400 && (x = readdir(d)))
+            if (x->d_name[0] != '.' && strlen(x->d_name) < 40) snprintf(abrir_nome[abrir_n++], 64, "%s/%s", pastas[p], x->d_name);
+        if (d) closedir(d);
+    }
+    for (int i = 0; i < 4; i++) h[i] = thread_create(hilo_abrir, 0, 0);
+    for (int i = 0; i < 4; i++) if (h[i]) thread_join(h[i]);
+    ok(abrir_n > 50 && abrir_mal == 0, "cuatro hilos abren %d ficheros del disco: ningún descriptor repetido (%d fallos)", abrir_n, abrir_mal);
+    for (int i = 0; i < 4; i++) h[i] = thread_create(hilo_ficheiros, (void *)i, 0);
+    for (int i = 0; i < 4; i++) if (h[i]) thread_join(h[i]);
+    ok(fich_mal == 0, "cuatro hilos con %d ficheros cada uno: cada descriptor es de quien lo abrió (%d fallos)", VOLTAS_FICH, fich_mal);
+    ok(relogio_mal == 0, "el reloj monótono ni salta ni vuelve atrás con cuatro hilos (%d veces)", relogio_mal);
+
+    int a = socket(AF_INET, SOCK_DGRAM, 0), b = socket(AF_INET, SOCK_DGRAM, 0);
+    struct sockaddr_in sa, sb;
+    memset(&sa, 0, sizeof sa);
+    sa.sin_family = AF_INET;
+    sb = sa;
+    socklen_t na = sizeof sa, nb = sizeof sb;
+    int r = bind(a, (struct sockaddr *)&sa, sizeof sa) == 0 && bind(b, (struct sockaddr *)&sb, sizeof sb) == 0 &&
+            getsockname(a, (struct sockaddr *)&sa, &na) == 0 && getsockname(b, (struct sockaddr *)&sb, &nb) == 0;
+    ok(r && sa.sin_port && sb.sin_port && sa.sin_port != sb.sin_port, "bind() al puerto 0 en UDP: getsockname dice el elegido (%d y %d)",
+       ntohs(sa.sin_port), ntohs(sb.sin_port));
+    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    char m[8] = "";
+    int e = sendto(b, "hola", 5, 0, (struct sockaddr *)&sa, sizeof sa) == 5;
+    struct pollfd pf = { a, POLLIN, 0 };
+    if (e && poll(&pf, 1, 3000) == 1) recv(a, m, sizeof m, 0);
+    ok(strcmp(m, "hola") == 0, "y en ese puerto se recibe por 127.0.0.1");
+    close(a);
+    close(b);
 }
 
 /* ------------------------------------------------------------------ 5. tuberías */
@@ -1207,6 +1304,7 @@ int principal(int argc, char **argv)
     p_cow();
     p_muchos();
     p_hilos();
+    p_hilos_ficheiros();
     p_tuberias();
     p_sinais();
     p_ctrl_c();

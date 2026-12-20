@@ -28,6 +28,17 @@ typedef enum { P_LIVRE, P_PRONTO, P_EXECUTANDO, P_BLOQUEADO, P_ZUMBI } estado_t;
 
 struct arquivo;
 
+/* D648: lo que cuenta getrusage además de los tics. En cada hilo, lo suyo; al liberar un hilo pasa a uso_hilos del líder. */
+typedef struct {
+    uint64_t ciclos_sistema;           /* TSC dentro de las llamadas al sistema, sin lo que durmió en ellas */
+    uint32_t tiques_usuario;           /* tics que pillaron a la CPU ejecutando el programa */
+    uint32_t usuario_ms, sistema_ms;   /* solo en uso_filhos: lo acumulado */
+    uint32_t residente_max_kb;         /* en el líder */
+    uint32_t faltas_menores, faltas_maiores;
+    uint32_t setores_lidos, setores_escritos;
+    uint32_t trocas_voluntarias, trocas_involuntarias;
+} conta_uso_t;
+
 typedef struct processo {
     int         pid;
     int         pai;
@@ -60,6 +71,11 @@ typedef struct processo {
     uint32_t    mmio_fim;          /* próxima dirección libre para los mapas de dispositivos (D158) */
     struct { uint32_t virt, bytes; } bar_mapas[BAR_MAPAS_MAX];   /* mapas de BAR vivos (D158) */
     uint32_t    tiques_cpu;
+    conta_uso_t uso;               /* D648: getrusage; y en el líder, lo de los hilos ya liberados y los hijos */
+    conta_uso_t uso_hilos, uso_filhos;
+    uint32_t    volta_eip;         /* D648: a dónde vuelve su última llamada al sistema */
+    uint64_t    chamada_ini;       /* D648: TSC desde el que se cuenta la llamada en curso (0 = fuera o dormido en ella) */
+    uint32_t    residente_medido;  /* D648: tic de la última medida de residente_max_kb por MEM_DEVOLVER */
     uint32_t    cpu;          /* a CPU onde este processo corre (D157) */
     volatile bool na_cpu;     /* D165: una CPU lo tiene elegido (en modo usuario, o en el kernel sin el cerrojo) */
     bool        espaco_pendente; /* D165: terminado desde otra CPU; su espacio se destruye cuando esa CPU lo deje */
@@ -147,6 +163,15 @@ void      processo_ocioso_preparar(uint32_t cpu);   /* o ocioso de um processado
 void      processo_encerrar(processo_t *p, int codigo, const char *motivo);
 void      processo_liberar(processo_t *p);
 const char *nome_estado(estado_t e);
+/* D648 (uso.c): cuentas de getrusage. */
+void      uso_tique(processo_t *p, const quadro_t *q);
+void      uso_chamada_inicio(processo_t *p);   /* entra en una llamada al sistema, */
+void      uso_chamada_fim(processo_t *p);      /* sale, */
+void      uso_chamada_pausa(processo_t *p);    /* deja la CPU dentro de ella, */
+void      uso_chamada_segue(processo_t *p);    /* la recupera */
+void      uso_medir_residente(processo_t *lider);                   /* anota el tamaño de ahora si es el mayor */
+void      uso_somar_hilo(processo_t *lider, const processo_t *h);   /* el hilo se libera: lo suyo pasa al proceso */
+void      uso_somar_filho(processo_t *pai, processo_t *filho);      /* wait recogió al hijo: antes de processo_liberar */
 void      processo_preparar_usuario(processo_t *p, uint32_t entrada, uint32_t pilha);
 int       processo_executar(const char *caminho, int argc, char *const argv[], processo_t *pai);
 int       processo_executar_como(const char *caminho, int argc, char *const argv[], uint32_t uid, uint32_t gid);   /* D255: sin padre */

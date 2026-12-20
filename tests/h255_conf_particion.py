@@ -165,7 +165,7 @@ def parte2():
 def parte3():
     dest = os.path.join(SAIDA, "h255-dest.img")
     with open(dest, "wb") as f:
-        f.truncate(512 * MB)
+        f.truncate(1024 * MB)   # 512 MB hasta la v8.5.9.3 y 768 después; con las apps de la v8.5.9.3 faltaban 165 MB
     origem = imagem_console(clasica=True)   # D379: el instalador de siempre (SAGUI-CONF); el nuevo, h387/h149
     extras = ["-drive", f"file={dest},if=ide,index=1,format=raw"]
     secreto = os.urandom(3000)

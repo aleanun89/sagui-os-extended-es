@@ -1,4 +1,4 @@
-<!-- Traducción de README.md en el commit 2350cc64 (sincronía: tools/readme_sincronia.py) -->
+<!-- Traducción de README.md en el commit d4f25744 (sincronía: tools/readme_sincronia.py) -->
 <div align="center">
 
 # 🐒 SaguiOS-Extended
@@ -53,7 +53,7 @@ O código das melhorias é escrito com o Claude (Anthropic) sob a sua direção.
   código do SaguiOS.
 - **Jogos e motores próprios**: **AoEN**, seu motor de estratégia em tempo real estilo Age of Empires (com desenho pela
   GPU e multijogador em rede local); **Brumacanto**, um jogo de voxels que roda pela GPU; e **Capibara**, um motor de
-  jogos 2D com seu editor visual. Além dos jogos livres portados (Quake, DOOM, Cube, Freeciv…).
+  jogos 2D com seu editor visual. Além dos jogos livres portados (Quake, DOOM, Cube, Freeciv, **Micropolis** (o simulador de cidades com interface moderna, em cinco idiomas, em tela cheia e em panorâmica) e **OpenRCT2**, que desenha em menor resolução nos computadores antigos…).
 - **Uma forma de trabalhar**: cada mudança com sua decisão escrita, seu teste automático e seu teste em
   hardware real; publicações com licença GPL v3 e código-fonte completo.
 
@@ -191,17 +191,19 @@ travar. Várias telas, troca de resolução a quente e cores de 16, 24 e 32 bits
 | | Realtek RTL8111/8168/8169 (r8169) | ✅ nas revisões confirmadas (HP dv7, Amilo); outras, experimental |
 | | Broadcom BCM5762 (bge) | ✅ HP EliteBook 745 G3 |
 | | Realtek RTL8139, NE2000 (PCI e ISA) | ✅ (QEMU, 86Box) |
-| | Intel I219 e 82574L (e1000e), Atheros AR813x/AR815x (alc) | 🟡 |
+| | **Intel I219-LM** (e1000e) | ✅ Fujitsu U7411, a 1000 Mb/s e de série (v8.5.9.3) |
+| | Intel 82574L (e1000e), Atheros AR813x/AR815x (alc) | 🟡 |
 | Ethernet USB | Realtek RTL8152/8153/8156 | ✅ (Dell) |
 | Wi-Fi USB | **Realtek RTL8188EU** (p. ex. CF-WU810N) | ✅ WPA2/WPA3, 802.11n |
 | | Aicsemi AIC8800 (Wi-Fi 6) | ✅ (Fujitsu U7411) |
 | | Realtek RTL8188CU/8192CU, Ralink RT2870/RT3070/RT5370 | 🟡 |
 | Wi-Fi integrada | **Intel 7265** | ✅ HP EliteBook 745 G3 (3 MB/s) |
-| | Intel AX201/AX210 (iwlwifi) | ✅ conecta (Fujitsu U7411); experimental |
+| | **Intel AX201** (iwlwifi) | ✅ Fujitsu U7411: sem perdas e de série desde a v8.5.9.3 |
+| | Intel AX210 (iwlwifi) | 🟡 experimental |
 | | Atheros AR9485, AR9285 (ath9k) | 🟡 |
 | Bluetooth | Controladores USB padrão (CSR8510 e clones), com firmware (Broadcom, Realtek, Atheros), Intel | ✅ CSR; o resto 🟡 |
 
-Pilha de rede própria: IPv4, DHCP, DNS, TCP/UDP, **TLS 1.3 e 1.2** escritos no projeto, SSH (cliente e servidor),
+Pilha de rede própria: IPv4, DHCP, DNS, TCP/UDP (com **SACK, NewReno, marcas de tempo e RTO** para a Internet real, v8.5.9.3), **TLS 1.3 e 1.2** escritos no projeto, SSH (cliente e servidor),
 VPN WireGuard, várias redes ao mesmo tempo e bloqueio de publicidade por DNS.
 
 ### Som, armazenamento, USB e entrada
@@ -218,13 +220,13 @@ VPN WireGuard, várias redes ao mesmo tempo e bloqueio de publicidade por DNS.
 
 | Máquina | Ano | O que funciona |
 | --- | --- | --- |
-| Fujitsu Amilo (Core Duo, Radeon X1400) | 2006 | SATA instalado, 2D e 3D pela GPU, rede Realtek |
+| Fujitsu Amilo (Core Duo, Radeon X1400) | 2006 | SATA instalado, 2D e 3D pela GPU (texturas de qualquer tamanho pela GPU, sem travar ao fechar um programa 3D), rede Realtek |
 | HP dv7 (Athlon X2, Radeon HD 4500) | 2008 | 2D e 3D pela GPU com OpenGL ES 2.0, rede Realtek |
 | Lenovo G470 (Sandy Bridge) | 2011 | A máquina do projeto original: inicialização, área de trabalho, touchpad |
 | Toshiba Satellite L850 (Ivy Bridge, HD 4000) | 2012 | Inicialização, área de trabalho |
-| HP EliteBook 745 G3 (AMD Carrizo, Radeon R6) | 2016 | 2D e 3D pela GPU de série, energia da GPU, Wi-Fi Intel 7265, Ethernet Broadcom, touchpad |
+| HP EliteBook 745 G3 (AMD Carrizo, Radeon R6) | 2016 | 2D e 3D pela GPU de série (com a memória de vídeo inteira: o Luanti roda a cerca de 30 quadros/s), energia da GPU, Wi-Fi Intel 7265, Ethernet Broadcom, touchpad |
 | Dell com Intel UHD 620 (Whiskey Lake) | 2018 | UEFI, 3D pela GPU, Ethernet USB |
-| Fujitsu LIFEBOOK U7411 (Tiger Lake, Iris Xe) | 2021 | UEFI, NVMe, tela acima de 4 GB, 3D pela GPU, som |
+| Fujitsu LIFEBOOK U7411 (Tiger Lake, Iris Xe) | 2021 | UEFI, NVMe, tela acima de 4 GB, 3D pela GPU, som, Wi-Fi AX201 sem perdas e Ethernet I219-LM a 1000 Mb/s de série |
 
 ## As fases
 
@@ -667,6 +669,7 @@ na seção «Sagui 3D» de [`docs/decisoes.md`](docs/decisoes.md).
   carrega inteiro.
 
 - **Cipó renovado** (v8.5.3, D373): abas com o seu ícone, barra de ferramentas, barra de favoritos, página inicial, configurações próprias e downloads em paralelo.
+- **Cipó frente à web real** (v8.5.9.3, D676, D680, D681, D684): **HTTP/2** próprio (uma conexão por servidor com vários fluxos ao mesmo tempo: es.wikipedia.org carrega na metade do tempo e github.com em uma quinta parte), **WebP** próprio (com perda, sem perda, com transparência), JPEG progressivo, motor CSS que suporta folhas de milhares de regras (o GitHub se vê bem), `<details>` e `<dialog>`, menos memória em imagens e diagramação, decodificadores com SSE2 (JPEG 2 a 2,6 vezes mais rápido) e JavaScript 30 % mais rápido. Detalhes: [`docs/cipo-web-real.md`](docs/cipo-web-real.md).
 
 ## Extras: sistema, usuários e ferramentas
 
@@ -704,6 +707,7 @@ na seção «Sagui 3D» de [`docs/decisoes.md`](docs/decisoes.md).
   uma partição) e o deixa inicializável por BIOS, com `/home`, os jogos (em `/jogos/opentyrian`) e os
   aplicativos (em `/apps`, com o que houver no `/apps` do sistema) em partições ext2 próprias que se
   montam por rótulo, como na imagem. Opcionalmente copia os dados dos jogos de `/jogos`.
+  **Desde a v8.5.9.3 você escolhe quais aplicativos instalar** (D683): um catálogo por categorias (Rede, Escritório, Mídia, Jogos, Código, Escola, IA) com os básicos sempre instalados, os jogos com seus dados e seu motor, e um modo «adicionar» para instalar depois mais aplicativos ou os de uma mídia local. Instalar **tudo** já pede cerca de 1,1 GB de raiz.
 - **Segurança:** o kernel só deixa escrever em um disco **reservado**, e só o reserva se nada estiver montado dele; o disco de boot pede **duas confirmações**; cada diálogo diz o que é apagado; a tabela é validada antes de ser escrita (EBR primeiro, MBR por último) e relida; o instalador
   deixa o disco **não inicializável** até ter verificado tudo. Detalhes em
   [`docs/decisoes.md`](docs/decisoes.md#d179-gestión-de-particiones-trim-y-un-instalador-de-saguios-a-disco-duro-o-pendrive-v70b).

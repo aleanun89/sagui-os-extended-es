@@ -148,6 +148,10 @@ resultado y menos velocidad.
   GPU en R6xx/R7xx.
 - **Límite: la aceleración en juegos es opcional.** AoEN dibuja por la GPU solo si se activa (decisión D436); el modo por
   CPU sigue igual.
+- **Límite: el estado de cada tarjeta cambia.** La tabla viva `docs/gpus.md` dice qué tarjeta acelera hoy el 2D, el 3D y
+  OpenGL ES 2.0 por la GPU. En la APU Carrizo (la Radeon R6 del HP EliteBook 745 G3, familia GCN 3) el 3D por GPU va de serie
+  (gpu3d v1 a v3) y OpenGL ES 2.0 también se ejecuta en la GPU (gpu3d v4); las dos cosas están probadas en ese equipo. El
+  resto de tarjetas GCN todavía no está probado en hardware.
 
 ## 3. Experimento en SaguiOS
 

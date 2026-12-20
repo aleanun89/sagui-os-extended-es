@@ -84,6 +84,20 @@ enum { IA_VIA_NAO = 0, IA_VIA_TERRA = 1, IA_VIA_MAR = 2 };   /* reach.rs NO, BY_
 typedef struct { TzId muro; int16_t x, y; } TzIaBrecha;
 
 
+/* D667: un soldado en el programa Approach (war.rs Approach, 0x42dde0): paso 1 mirar la distancia, 2 andar hasta el ancla del lugar,
+ * 3 esperar a los otros, 4 avanzar al punto. El lugar se reconoce por su tipo, reino, ancla y rectángulo (los lugares se rehacen en cada mirada). */
+#define IA_MARCHAS 128
+typedef struct {
+	TzId unid;
+	uint8_t tipo, passo;
+	uint32_t param;
+	TzId ancora;
+	int16_t rect[4];
+	int16_t ponto[2];
+	uint16_t raio;
+	uint32_t ate;                 /* paso 2: límite para llegar; paso 3: cuándo vuelve a mirar (ms) */
+} TzIaMarcha;
+
 struct TzIa {
 	TzMundo *m;
 	const TzIaBiblioteca *b;
@@ -150,6 +164,9 @@ struct TzIa {
 	uint16_t *sem_muros;          /* islas sin los muros enemigos (de la mirada, para las brechas) */
 	uint32_t sem_muros_olhar; uint8_t tem_muros;
 	TzIaContasD470 contas_d470;
+	/* D667: Approach de los grupos de guerra (ia_guerra.c) */
+	TzIaMarcha marcha[IA_MARCHAS]; int32_t nmarchas;
+	uint32_t marcha_cont[4];      /* sin guardar (pruebas): marchas empezadas, esperas, avances al punto y desistidas */
 };
 
 /* ------------------------------------------------------------------ utilidades (ia_jogador.c) */
@@ -258,6 +275,12 @@ int ia_invocar(TzIa *ia, int tipo);                     /* 0x409ab0 */
 int ia_cruzada(TzIa *ia);                               /* 0x409ed0 */
 int ia_jihad(TzIa *ia);                                 /* 0x409500 */
 void ia_converter(TzIa *ia, uint32_t quer);             /* rules.rs convert: la taberna cambia comida */
+
+/* ------------------------------------------------------------------ D667: Approach (ia_guerra.c) */
+int ia_marcha_de(const TzIa *ia, TzId i);                  /* la unidad va por el programa Approach */
+void ia_marchas(TzIa *ia);                                 /* cada mirada: los pasos 1 a 4 de cada soldado */
+int ia_marcha_gravar(const TzIa *ia, FILE *f);
+int32_t ia_marcha_ler(TzIa *ia, FILE *f, uint32_t resta);
 
 /* ------------------------------------------------------------------ D470: guardar lo nuevo (ia_agua.c) */
 int ia_d470_gravar(const TzIa *ia, FILE *f);            /* 0 bien */

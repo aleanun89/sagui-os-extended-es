@@ -139,6 +139,7 @@ la variante del driver) e `INFO_*` 71 a 74.
 | 2026-12-04 | D630 (sin cambio de interfaz): las Intel con el 3D ya probado en hardware (`intel3d_confirmadas` en `kernel/gui/gpu3d.c`: Iris Xe `8086:9a49`, UHD 620 `8086:3ea0`) arrancan «sin probar» en vez de apagadas: se encienden con el primer uso y la autoprueba decide |
 | 2026-11-22 | D457 (se amplía, nada incompatible): **gpu3d v3** (operaciones 15-18: búferes de vértices residentes, transformación por la GPU), `gpu3d_capas_t.bits3`, dos funciones más al final de `gpu3d_driver_t` (`vbuf`, `desenhar3`, pueden ser `NULL`). Ver «gpu3d v3» |
 | 2026-11-20 | D425 (se amplía, nada incompatible): **gpu3d v2** (operaciones 8-13, estado de varias unidades, esténcil, DXT, cubos, destino = textura) y bits de capacidad; cinco funciones nuevas al final de `gpu3d_driver_t` que pueden ser `NULL`. Ver «gpu3d v2» |
+| 2026-12-20 | D685 (se amplía, nada incompatible): `GPU3D_OP_APRESENTAR` acepta la fuente `GPU3D_FONTE_V4 \| recurso` (un recurso de color v4, de abajo arriba) con el bit `G3D4_C_APRESENTAR` (0x20) en las capacidades v4; `g3d_apres_t.v4rec` para el driver. GCN anuncia `G3D4_C_BUFERES` (la tabla de atributos `G4V4_F_ATAB`) |
 
 ### Cómo añadir un driver (como se hizo con las Radeon R7xx, D284)
 
@@ -1514,13 +1515,29 @@ traductor en `docs/saguigl2.md` («Fase 4a») y en la D642.
   son potencia de 2 y los programas que no caben en los registros.
 - **Memoria**: dos zonas tomadas de la memoria del 3D al primer uso (la legible, para los destinos de color, y la
   general); un anillo de 4 MB para los datos de cada dibujo. `gpu3d` y `acel2d probar --detalle` las enseñan en la línea
-  `v4 (D642)`.
+  `v4 (D642)`. **D677:** y la **zona grande**, casi toda la memoria robada que queda detrás (en el 745 G3, unos 438 de los 512 MB),
+  sin ventana fija en el kernel: la CPU la ve por su dirección física de RAM (como amdgpu en una APU) por una ventana de 4 MB
+  que se mueve en cada uso. Es la primera opción para texturas, Z y destinos; los programas y el anillo siguen en las otras.
+  Al arrancar sale `[GPU3D] gcn: 3d: zona grande (D677): N MB en el MC …, fisica …` (o por qué no hay); al primer uso v4,
+  `zonas de memoria: legible …, general …, grande …`. No hay zona grande si su dirección física toca RAM libre del E820, si
+  cruza 4 GB del MC o si el cursor por hardware cae dentro.
+- **D685: búferes de vértices residentes y presentar sin la RAM.** Con zona grande (y 64 MB libres en ella) el driver anuncia
+  `G3D4_C_BUFERES`: los VBO de ES 2.0 viven en trozos de 16 MB de la zona grande y cada dibujo manda solo una tabla de
+  descriptores (V#) por atributo en el anillo, que el VS carga en su prólogo (`G4V4_F_ATAB`, comprobado por el kernel). Y
+  `G3D4_C_APRESENTAR`: a pantalla completa, `eglSwapBuffers` pide `GPU3D_OP_APRESENTAR` con el recurso v4 y la GPU lo copia
+  a la pantalla (dado la vuelta y escalado), sin leerlo a la RAM; las primeras copias se comprueban leyendo la pantalla y, si no
+  cuadran, se apaga sola. Al primer uso v4: `[GPU3D] gcn v4 (D685): buferes de vertices residentes anunciados|apagados|sin
+  anunciar` y `presentar a pantalla completa sin volver a la RAM: si|<por qué no> (pantalla en el MC …, paso …)`; `gpu3d` y
+  `acel2d probar --detalle` cuentan escrituras, renombrados, esperas, zombis, dibujos desde búferes y presentaciones.
 
 **Banderas** (las mismas de v3, `inicio 28ffc N`, se suman): `40` anuncia v4; `80` lo quita aunque la máquina esté
 confirmada; `20` los 16 primeros dibujos v4 se esperan uno a uno y se dicen con los contadores de la tubería (`gcn v4
 sinc`); y para apagar piezas del traductor (los programas que las usen van por la CPU): `100` bucles, `200` derivadas,
 `400` la tabla de texturas (más de una textura en fragmentos, o texturas en vértices), `800` `gl_FragCoord`, `1000`
-`gl_FrontFacing`, `2000` sin/cos/exp2/log2/pow, `4000` uniformes con índice dinámico. Los bits `10000` a `100000` eligen otra regla
+`gl_FrontFacing`, `2000` sin/cos/exp2/log2/pow, `4000` uniformes con índice dinámico; **`200000` (D677)** cada dibujo y
+limpieza v4 se espera (lento: para dar con el dibujo que cuelga la GPU, el último de la historia). **`8000` (D685)** sin búferes
+residentes ni tabla de atributos (los vértices viajan en cada dibujo, como antes); **`400000` (D685)** sin presentar los
+recursos v4 directo a la pantalla (también `acel2d gcn presentar-no`, al momento). Los bits `10000` a `100000` eligen otra regla
 para la disposición de los niveles de las texturas (`G4V4_VAR_*`); `SAGUI_GL_V4_MIPDIAG=1 es20demo -d 1` escribe en el
 registro, nivel a nivel, de qué nivel es el color que lee la GPU. **Probado en el 745 G3** (addenda de la D642).
 
@@ -1541,6 +1558,10 @@ registro, nivel a nivel, de qué nivel es el color que lee la GPU. **Probado en 
 | `gcn v4: programa N rechazado al comprobarlo: ...` | el traductor emitió algo que el comprobador no admite (un fallo nuestro) | mandar la línea y el sombreador |
 | `gcn v4: no se hace por la GPU: ...` | un dibujo que el driver devuelve a la CPU, con su motivo | normal si es esténcil, cubos o mipmaps que no son potencia de 2 |
 | `la valla no llega en el plazo: se apaga el 3D` | la GPU no terminó (un sombreador colgado o el anillo parado) | `inicio 28ffc 80` (sin v4) y mandar `dmesg` |
+| `gcn v4 (D677): …: los ultimos N de M dibujos y limpiezas v4` | (tras la línea de arriba) qué iba en las últimas entregas: programa (con su crc), modo, vértices, textura, destino, Z; y las primeras palabras del VS/PS del último | mandar `dmesg`; para saber cuál cuelga, `inicio 28ffc 200000` y repetir: el último de la lista es el culpable |
+| `gcn v4 (D685): sin sitio para un bufer de N KB …` | la memoria de los búferes residentes se llenó: esos vértices viajan en cada dibujo | normal con muchísima geometría; mandar `dmesg` si sale enseguida |
+| `autoprueba GCN, buferes residentes: MAL` | la tabla de atributos o los V# no dan lo mismo que la CPU: ese proceso sigue sin búferes | `inicio 28ffc 8000` y mandar `dmesg` |
+| `gcn v4 presentar (D685): comprobacion de la copia N (…): K de 64 pixeles distintos` | con K > 4, la pantalla no tiene lo que la GPU debía copiar: se apaga y cada cuadro vuelve por la RAM | mandar `dmesg` y una foto; `inicio 28ffc 400000` lo deja apagado |
 
 ## Qué probar en una máquina con 945/G33 (para el mantenedor)
 

@@ -172,6 +172,12 @@ se traduce su RI (una vez, al enlazar) y se manda el dibujo a `gpu3d`.
 Con gpu3d v4 (hoy solo `gpu3d_virgl`) `sgl2_gpu.c` traduce cada programa enlazado a TGSI en texto (`sgl_tgsi.c`; `SGL2_TGSI=fichero` en el PC lo vuelca al
 enlazar) y manda los dibujos de triángulos a la GPU del anfitrión; puntos, líneas y lo que no cabe siguen por la CPU. La libsgl mantiene la coherencia con versiones por
 objeto y lee el destino antes de cualquier uso por la CPU; la primera vez hace una autoprueba contra la CPU. Detalles de la interfaz en `abi.h` (`GPU3D_OP_V4_*`) y en la D480.
+
+**D675 (2026-12-20), solo VirGL por ahora:** las líneas van por la GPU con su grosor (`G3D4_C_LINHAS`); los dibujos y las limpiezas se
+mandan en lotes (un `SUBMIT_3D` cuando no cabe lo siguiente o antes de subir, leer o soltar), y los búferes (VBO) con floats o bytes
+normalizados viven en la GPU (`GPU3D_OP_V4_BUFER`, `G3D4_C_BUFERES`): solo viaja lo que cambió con `glBufferSubData` o al mapear.
+`SGL2_PERFIL=1` en el entorno anota cada 200 cuadros, en el registro, cuánto cuesta cada operación v4 por cuadro. Luanti (visión 40,
+KVM): 20 -> 54 cuadros/s; con visión 100, 12 -> 29.
 `es20demo --cpu` y `es20conf --cpu` fuerzan la CPU; `es20demo -d N` compara la escena N por las dos.
 Medidas con QEMU TCG: por VirGL 3/1/3/0 ms por cuadro contra 12/48/139/269 ms por la CPU (triángulo, cubo, FBO, plasma).
 
@@ -228,7 +234,7 @@ RI ──ri_aplanar──> RI sin saltos ──bajadas (PVS / US)──> código
 - **Qué va por la GPU**: triángulos, tiras y abanicos (con índices o sin ellos), texturas 2D (con mipmaps si son potencia de 2) y cubo,
   filtros, repetición y espejo (potencia de 2), mezcla separada, Z, esténcil de las dos caras, tijera, máscaras, caras, FBO (texturas y
   renderbuffers), bucles con final conocido, IF por píxel, discard, derivadas, gl_FragCoord, funciones (seno, potencias, `normalize`...).
-- **Qué va por la CPU** (dibujo a dibujo, sin colgar): puntos y líneas (como VirGL), `gl_FrontFacing`, `gl_PointCoord`, texturas en el
+- **Qué va por la CPU** (dibujo a dibujo, sin colgar): puntos y líneas (VirGL ya hace las líneas, D675), `gl_FrontFacing`, `gl_PointCoord`, texturas en el
   sombreador de vértices, polygon offset, el color constante de la mezcla, NPOT con repetición o mipmaps, un programa de más de 512
   instrucciones de fragmentos (de glmark2, `terrain-noise`), un bucle sin final conocido, un índice que varía por píxel; y lo que la
   autoprueba de esa máquina vea mal.
@@ -292,8 +298,9 @@ cubos necesitan `DISABLE_CUBE_WRAP` (sin él la tarjeta mezcla las caras vecinas
 (`[GPU3D] v4 (libsgl): por la CPU: ...`). `glGetString(GL_RENDERER)` dice el camino real: «SaguiGL 2.0 (Radeon R7xx)», «(Radeon R6xx)»,
 «(Radeon R5xx)», «(VirGL)» o «(CPU)» (abre la sesión de la GPU si aún no estaba abierta).
 
-**Límites:** puntos, líneas y `gl_PointCoord` por la CPU (como VirGL); los vértices se copian en cada dibujo (sin VBO residentes);
-sin presentación directa (D432); Evergreen/NI (HD 7600M) es la fase 4: otro ISA (constantes por kcache, interpolación en el programa).
+**Límites:** puntos, líneas y `gl_PointCoord` por la CPU (VirGL ya hace las líneas); los vértices se copian en cada dibujo (sin VBO
+residentes: VirGL ya los tiene, D675, y GCN, D685);
+sin presentación directa (D432; en GCN y VirGL a pantalla completa sí, D685); Evergreen/NI (HD 7600M) es la fase 4: otro ISA (constantes por kcache, interpolación en el programa).
 
 ## Qué falta (fase 1)
 
@@ -337,6 +344,43 @@ que escriba en un FBO cuya profundidad o esténcil sea una **textura** y cualqui
 (el Z de la GPU es un recurso propio que no se puede leer ni muestrear desde la libsgl sin una ruta nueva en gpu3d; el color de esos
 FBO se trae antes de la GPU como con cualquier otro dibujo por la CPU). Las escenas `shadow` y `refract` de glmark2 hacen así parte
 de su trabajo por la CPU incluso con VirGL. La prueba compara cada escena GPU contra CPU píxel a píxel (0 píxeles distintos en las medidas).
+
+**D677: el Z en textura que nunca se muestrea, en la GPU.** Luanti con `undersampling` (lo de serie) dibuja el mundo en un FBO con
+una textura `DEPTH_STENCIL` que nunca lee, y por lo de arriba todo el mundo iba por la CPU (1 cuadro/s en el 745 G3). Ahora, si una
+textura de profundidad (nivel 0, cara 0) se limpia **entera** (sin tijera que recorte, máscara de Z abierta) en un cuadro que llega
+**dos `eglSwapBuffers` después** de la primera limpieza y **nada la ha muestreado**, pasa a tratarse como un renderbuffer: el Z vive
+en la GPU (`sgl2_ztex_limpeza` en la limpieza; `z_gpu` en `s2_tex_t`). En ese momento la CPU y la GPU tienen el mismo Z (el limpio),
+y lo de un solo cuadro (dibujar en el FBO y muestrear enseguida, como `es20ext`) sigue por la CPU y sale bien. Si después algo la
+muestrea, vuelve a la CPU para siempre (`z_amostrada`), y **ese primer muestreo ve el Z de la última limpieza** (sin lo que dibujó la
+GPU): la misma limitación que un renderbuffer de Z; cuenta como muestreo tanto el de la GPU (`tex_gpu`) como el de la CPU
+(`sgl2_amostrar`). `SGL2_ZTEX_CPU=1` en el entorno lo apaga. Luanti en QEMU con VirGL, visión 40,
+`undersampling = 2`: 15,8 → 35,1 cuadros/s (41 → 0 dibujos por la CPU por cuadro).
+
+**D677: `eglSwapBuffers` solo trae la pantalla.** Antes leía de la GPU, en cada cuadro, también cada textura y renderbuffer que la GPU
+hubiera dibujado (el color del FBO de Luanti, que luego solo se muestrea en la GPU). Ahora se quedan en la GPU («sucios») hasta que
+la CPU los use: un dibujo o una limpieza por la CPU, `glReadPixels` y `glCopyTex*` (por `sgl2_alvo_x`), `glTexSubImage2D`,
+`glTexImage2D` de otro nivel y `glGenerateMipmap` (que llaman antes a `sgl2_gpu_sincronizar`); `glTexImage2D` del nivel 0 y
+`glRenderbufferStorage` sustituyen el contenido y no traen nada. `glFinish` y `eglMakeCurrent` siguen trayéndolo todo. Luanti con
+VirGL, `undersampling = 2`: 35,1 → 49,3 cuadros/s (una lectura por cuadro en vez de dos). Lo que lleva dos cuadros sin que la GPU lo dibuje
+(una textura dibujada una vez y luego solo muestreada) se trae una sola vez en `eglSwapBuffers`, para que la CPU lo tenga si la
+GPU se cuelga después (revisión de la D677).
+
+**D677: dibujos grandes partidos.** Un dibujo de `GL_TRIANGLES` o `GL_LINES` con más bytes de vértices e índices de los que el
+driver acepta (`max_bytes`, 1 MB) o, sin búferes residentes, con más de 2 MB de vértices como float4, ya no va entero a la CPU:
+`sgl2_gpu_desenhar` lo dice (`sgl2_gpu_grande`) y `sgl2_desenhar` lo parte en dos mitades de primitivas enteras, cada una otra
+vez a la GPU (o partida otra vez, o a la CPU solo esa mitad). Tiras y abanicos no se parten. En el 745 G3, Luanti/VoxeLibre
+pasaba de 15 a 0,7 cuadros/s al cargarse el mapa por las mallas grandes que iban a la CPU; ahora sigue en 9-16.
+
+**D685: búferes residentes en GCN y presentar sin la RAM.** En el 745 G3 (GCN) el driver ya anuncia `G3D4_C_BUFERES` (como
+VirGL desde la D675): los VBO se suben una vez y cada dibujo manda solo descriptores; la libsgl exige la alineación de 4 bytes de
+los atributos de 8 bits con 3-4 componentes (si no, ese atributo viaja en el dibujo). La autoprueba de GCN tiene la escena
+«buferes residentes» (VBO intercalado float + unorm8, constante, índices en un búfer, `glBufferSubData` de un búfer en uso y
+`glBufferData` entero); si sale mal, ese proceso sigue sin búferes. **Presentar:** con la ventana a pantalla completa (el
+compositor la cede, D432) y un driver con `G3D4_C_APRESENTAR` (GCN y VirGL), `eglSwapBuffers` pide al kernel que copie el
+framebuffer por defecto de la GPU a la pantalla (`sgl2_gpu_apresentar`) y no lo lee a la RAM; la copia en la RAM queda
+pendiente («sucia») y se trae si la CPU la necesita (`glReadPixels`, un dibujo por la CPU…). En ventana el kernel contesta
+«ahora no» y se vuelve a pedir tras 30, 60… hasta 480 cuadros. `SGL2_PRESENTAR=0` lo apaga. Con `SGL2_PERFIL=1` sale otra
+línea por cada 200 cuadros: `perfil 200 (D685): pres P x K kc, D dib con buferes residentes por cuadro`.
 
 ## Medidas con glmark2 (D481)
 
@@ -427,5 +471,6 @@ ambas en SaguiOS con SaguiGL 2.0 por la CPU.
 `glDrawArraysInstancedEXT` / `glDrawElementsInstancedEXT` / `glVertexAttribDivisorEXT` los lleva la CPU (cada instancia, un dibujo; un atributo con
 divisor lee el elemento `instancia / divisor`). Por la GPU **no**: se probó partir el dibujo en N dibujos normales con los atributos con divisor como
 valores constantes y es ~100 veces más lento con VirGL (0,7 ms por dibujo; 10000 cubos: CPU 60 ms, GPU partida 6920 ms; ver D639, ampliación del
-2026-12-08). Queda detrás de `sgl2_gpu_inst_modo(1)` (apagado de serie); `es20demo -i N [cuadros]` compara y mide los dos caminos. El instanciado
+2026-12-08). Desde los lotes de la D675 un dibujo de VirGL ya no espera al anfitrión y la prueba de 100 instancias da GPU partida 0 ms contra CPU 5:
+encenderlo de serie con VirGL queda para decidir (h480 ya solo anota los tiempos). Queda detrás de `sgl2_gpu_inst_modo(1)` (apagado de serie); `es20demo -i N [cuadros]` compara y mide los dos caminos. El instanciado
 nativo exigiría un campo de instancias y divisores en gpu3d v4 y cada driver (VirGL, R6xx e Intel lo traen en hardware; la R500 es más difícil).

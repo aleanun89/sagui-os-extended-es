@@ -102,6 +102,8 @@ static void llamadas(void)
     livre(SIS_PIPE, (unsigned)fds, 0, 0);
     fechar(fds[0]); fechar(fds[1]);
     livre(SIS_DUPLICAR, 99, 98, 0);
+    livre(SIS_PAR, 99, 0, 0);                  /* D648 */
+    livre(SIS_USO, 0, b, sizeof(uso_recursos_t));
     livre(SIS_DISPONIVEL, 99, 0, 0);
     livre(SIS_TIPO_DESCRITOR, 1, 0, 0);
     livre(SIS_DORMIR, 0, 0, 0);

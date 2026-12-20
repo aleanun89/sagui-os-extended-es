@@ -118,8 +118,7 @@ Some verifiable details:
   (`kconfig`, from `kernel/nucleo/kconf.c`).
 - **Limit: each boot format is maintained by hand.** The tool `tools/mkimagem.py` writes the header; a change in the memory
   layout forces changes to loader, header and kernel at once.
-- **Limit: 2 TB boot.** MBR partitions reach 2 TB; UEFI boot with GPT is the path for larger disks (theory in section 1.2,
-  not tested in this version on such disks).
+- **Limit: 2 TB boot.** MBR partitions reach 2 TB; UEFI boot with GPT is the path to larger disks. A real machine (an HP EliteBook 745 G3) boots from a GPT disk installed by UEFI (decision **D620**); disks above 2 TB are not tested.
 
 ## 3. Experiment in SaguiOS
 

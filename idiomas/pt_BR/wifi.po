@@ -8,6 +8,9 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+msgid "AVISO: esta tarjeta Intel es experimental: probada solo en algunas máquinas y apagada de serie (D516).\n"
+msgstr "AVISO: esta placa Intel é experimental: testada só em algumas máquinas e desligada por padrão (D516).\n"
+
 #: userland/programas/wifi.c:266
 msgid "AVISO: este pincho es experimental: el driver se escribió sin tener el dispositivo y no se ha probado en hardware (D409).\n"
 msgstr "AVISO: este adaptador é experimental: o driver foi escrito sem ter o dispositivo e não foi testado em hardware (D409).\n"

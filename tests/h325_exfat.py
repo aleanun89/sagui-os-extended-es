@@ -28,7 +28,7 @@ from exfat_lib import ExFat  # noqa: E402
 random.seed(325)
 FRAG = bytes(random.getrandbits(8) for _ in range(300 * 1024 + 77))      # fragmentado
 GRANDE = bytes(random.getrandbits(8) for _ in range(1536 * 1024 + 5))    # contiguo, sin cadena
-LARGO = "un nombre largo con acentos áéíóú y ñ de más de quince caracteres.txt"   # 66 caracteres: se recorta a 63
+LARGO = "un nombre largo con acentos áéíóú y ñ de más de quince caracteres.txt"   # 66 caracteres: cabe entero desde la D673 (antes se recortaba a 63)
 
 
 def sha(b):

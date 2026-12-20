@@ -42,9 +42,42 @@ __asm__(".text\n"
 
 /* ------------------------------------------------------------- procesos */
 
+/* D648: pthread_atfork. Los registros se quedan para siempre (no hay forma de quitarlos en POSIX); la lista solo crece
+ * por delante, así que fork() la recorre sin cerrojo: hacia atrás es el orden de «antes» y hacia delante el de los
+ * otros dos. */
+typedef struct atfork {
+    void (*antes)(void), (*padre)(void), (*hijo)(void);
+    struct atfork *anterior, *siguiente;
+} atfork_t;
+static atfork_t *atfork_primero, *atfork_ultimo;
+static mutex_t atfork_cerrojo = MUTEX_INICIAL;
+
+__attribute__((weak)) int pthread_atfork(void (*antes)(void), void (*padre)(void), void (*hijo)(void))
+{
+    atfork_t *n = malloc(sizeof *n);
+    if (!n) return ENOMEM;
+    n->antes = antes;
+    n->padre = padre;
+    n->hijo = hijo;
+    n->siguiente = NULL;
+    mutex_tomar(&atfork_cerrojo);
+    n->anterior = atfork_ultimo;
+    if (atfork_ultimo) atfork_ultimo->siguiente = n;
+    else atfork_primero = n;
+    atfork_ultimo = n;
+    mutex_largar(&atfork_cerrojo);
+    return 0;
+}
+
 pid_t fork(void)
 {
+    atfork_t *ultimo = atfork_ultimo;   /* los que se registren mientras tanto no cuentan en este fork */
+    for (atfork_t *n = ultimo; n; n = n->anterior) if (n->antes) n->antes();
     int r = bifurcar();
+    for (atfork_t *n = ultimo ? atfork_primero : NULL; n; n = n == ultimo ? NULL : n->siguiente) {
+        void (*f)(void) = r == 0 ? n->hijo : n->padre;
+        if (f) f();
+    }
     return r < 0 ? falha(r) : r;
 }
 

@@ -1,0 +1,1080 @@
+--- a/irr/src/CIrrDeviceSDL.cpp
++++ b/irr/src/CIrrDeviceSDL.cpp
+@@ -25,6 +25,9 @@
+ #include <SDL_video.h>
+ #include <SDL_messagebox.h>
+ #endif
++#ifdef __SAGUIOS__
++#include "sdl_faltas.h"
++#endif
+ 
+ #include <cstdio>
+ #include <cstdlib>
+@@ -1299,15 +1302,19 @@
+ //! Minimizes window if possible
+ void CIrrDeviceSDL::minimizeWindow()
+ {
++#ifndef __SAGUIOS__ // la SDL del SaguiOS no deja minimizar ni maximizar desde el programa
+ 	if (Window)
+ 		SDL_MinimizeWindow(Window);
++#endif
+ }
+ 
+ //! Maximize window
+ void CIrrDeviceSDL::maximizeWindow()
+ {
++#ifndef __SAGUIOS__ // la SDL del SaguiOS no deja minimizar ni maximizar desde el programa
+ 	if (Window)
+ 		SDL_MaximizeWindow(Window);
++#endif
+ }
+ 
+ //! Get the position of this window on screen
+@@ -1319,8 +1326,10 @@
+ //! Restore original window size
+ void CIrrDeviceSDL::restoreWindow()
+ {
++#ifndef __SAGUIOS__ // la SDL del SaguiOS no deja minimizar ni maximizar desde el programa
+ 	if (Window)
+ 		SDL_RestoreWindow(Window);
++#endif
+ }
+ 
+ bool CIrrDeviceSDL::isWindowMaximized() const
+--- a/irr/src/CNullDriver.cpp
++++ b/irr/src/CNullDriver.cpp
+@@ -65,7 +65,9 @@
+ 	SurfaceLoader.push_back(video::createImageLoaderPNG());
+ 	SurfaceLoader.push_back(video::createImageLoaderJPG());
+ 
++#ifndef __SAGUIOS__ // sin escritor de JPEG
+ 	SurfaceWriter.push_back(video::createImageWriterJPG());
++#endif
+ 	SurfaceWriter.push_back(video::createImageWriterPNG());
+ 
+ 	// set ExposedData to 0
+--- a/irr/src/OpenGL/Driver.cpp
++++ b/irr/src/OpenGL/Driver.cpp
+@@ -992,7 +992,11 @@
+ void COpenGL3DriverBase::drawElements(GLenum primitiveType, const VertexType &vertexType, const void *vertices, int vertexCount, const u16 *indices, int indexCount)
+ {
+ 	beginDraw(vertexType, reinterpret_cast<uintptr_t>(vertices));
+-	GL.DrawRangeElements(primitiveType, 0, vertexCount - 1, indexCount, GL_UNSIGNED_SHORT, indices);
++	// SaguiOS: glDrawRangeElements no existe en OpenGL ES 2.0 (es de ES 3.0 y OpenGL 1.2); solo es una pista.
++	if (GL.DrawRangeElements)
++		GL.DrawRangeElements(primitiveType, 0, vertexCount - 1, indexCount, GL_UNSIGNED_SHORT, indices);
++	else
++		GL.DrawElements(primitiveType, indexCount, GL_UNSIGNED_SHORT, indices);
+ 	endDraw(vertexType);
+ }
+ 
+--- a/irr/src/OpenGL/ExtensionHandler.h
++++ b/irr/src/OpenGL/ExtensionHandler.h
+@@ -145,12 +145,15 @@
+ 	inline void irrGlDrawBuffer(GLenum mode)
+ 	{
+ 		// GLES only has DrawBuffers, so use that
+-		GL.DrawBuffers(1, &mode);
++		// SaguiOS: en OpenGL ES 2.0 no existe y solo hay un destino (el 0): nada que elegir
++		if (GL.DrawBuffers)
++			GL.DrawBuffers(1, &mode);
+ 	}
+ 
+ 	inline void irrGlDrawBuffers(GLsizei n, const GLenum *bufs)
+ 	{
+-		GL.DrawBuffers(n, bufs);
++		if (GL.DrawBuffers)
++			GL.DrawBuffers(n, bufs);
+ 	}
+ 
+ 	inline void irrGlBlendFuncSeparate(GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha, GLenum dfactorAlpha)
+--- a/irr/src/OpenGL/MaterialRenderer.cpp
++++ b/irr/src/OpenGL/MaterialRenderer.cpp
+@@ -243,7 +243,8 @@
+ 			return false;
+ 		}
+ 
+-		GLuint blockIndex = GL.GetUniformBlockIndex(Program, "JointMatrices");
++		// SaguiOS: en OpenGL ES 2.0 no hay bloques de uniformes
++		GLuint blockIndex = GL.GetUniformBlockIndex ? GL.GetUniformBlockIndex(Program, "JointMatrices") : GL_INVALID_INDEX;
+ 		if (GL_INVALID_INDEX != blockIndex) {
+ 			GL.UniformBlockBinding(Program, blockIndex, 0);
+ 			Skinning = true;
+--- a/irr/src/os.cpp
++++ b/irr/src/os.cpp
+@@ -15,7 +15,11 @@
+ #endif
+ #define bswap_16(X) SDL_Swap16(X)
+ #define bswap_32(X) SDL_Swap32(X)
++#ifdef __SAGUIOS__
++#define bswap_64(X) __builtin_bswap64(X)
++#else
+ #define bswap_64(X) SDL_Swap64(X)
++#endif
+ #elif defined(_IRR_WINDOWS_API_) && defined(_MSC_VER)
+ #include <cstdlib>
+ #define bswap_16(X) _byteswap_ushort(X)
+--- a/lib/jsoncpp/jsoncpp.cpp
++++ b/lib/jsoncpp/jsoncpp.cpp
+@@ -1220,7 +1220,7 @@
+ // never races during concurrent parsing; the increment is negligible and only
+ // runs while parsing comments. Not part of the supported public API.
+ JSON_API size_t& newlineScanByteCountForTesting() {
+-  static thread_local size_t count = 0;
++  static size_t count = 0; // SaguiOS: sin TLS; solo lo leen las pruebas de jsoncpp
+   return count;
+ }
+ 
+--- a/lib/lstrpack/lstrpack.h
++++ b/lib/lstrpack/lstrpack.h
+@@ -4,4 +4,7 @@
+ #include "lauxlib.h"
+ 
+ /// Populates string.{pack,unpack,packsize}
++#ifdef __cplusplus // SaguiOS: se compila como C++, igual que la Lua (los errores son excepciones)
++extern "C"
++#endif
+ void setup_lstrpack(lua_State *L);
+--- a/src/activeobjectmgr.h
++++ b/src/activeobjectmgr.h
+@@ -3,6 +3,7 @@
+ // Copyright (C) 2010-2018 nerzhul, Loic BLOT <loic.blot@unix-experience.fr>
+ 
+ #pragma once
++#include "hilo_local.h"
+ 
+ #include <memory>
+ #include "util/container.h"
+@@ -52,7 +53,7 @@
+ 	u16 getFreeId() const
+ 	{
+ 		// try to reuse id's as late as possible
+-		static thread_local u16 last_used_id = 0;
++		HILO_LOCAL(u16, last_used_id, 0);
+ 		u16 startid = last_used_id;
+ 		while (!isFreeId(++last_used_id)) {
+ 			if (last_used_id == startid)
+--- a/src/client/client.cpp
++++ b/src/client/client.cpp
+@@ -1908,11 +1908,10 @@
+ 	if (!do_draw)
+ 		return;
+ 
+-	std::wostringstream strm;
+-	strm << targs->text_base << L" " << cur_percent << L"%...";
++	std::wstring strm = targs->text_base + L" " + std::to_wstring(cur_percent) + L"%...";
+ 	// 70% -> 99%
+ 	int shown_progress = 70 + std::ceil(0.29f * cur_percent);
+-	m_rendering_engine->draw_load_screen(strm.str(), guienv, m_tsrc,
++	m_rendering_engine->draw_load_screen(strm, guienv, m_tsrc,
+ 		0, shown_progress);
+ }
+ 
+--- a/src/client/clientmap.cpp
++++ b/src/client/clientmap.cpp
+@@ -126,8 +126,9 @@
+ 
+ 	// file-scope thread-local instances of the above two data structures, because
+ 	// allocating memory in a hot path can be expensive.
+-	thread_local MeshBufListMaps tl_meshbuflistmaps;
+-	thread_local DrawDescriptorList tl_drawdescriptorlist;
++	// SaguiOS: clientmap.cpp solo dibuja en el hilo principal.
++	MeshBufListMaps tl_meshbuflistmaps;
++	DrawDescriptorList tl_drawdescriptorlist;
+ }
+ 
+ void CachedMeshBuffer::drop()
+--- a/src/client/content_cao.cpp
++++ b/src/client/content_cao.cpp
+@@ -3,6 +3,7 @@
+ // Copyright (C) 2010-2013 celeron55, Perttu Ahola <celeron55@gmail.com>
+ 
+ #include "content_cao.h"
++#include "hilo_local.h"
+ #include <IBillboardSceneNode.h>
+ #include <ICameraSceneNode.h>
+ #include <IMeshManipulator.h>
+@@ -185,7 +186,7 @@
+ 
+ static bool logOnce(const std::ostringstream &from, std::ostream &log_to)
+ {
+-	thread_local std::vector<u64> logged;
++	HILO_LOCAL(std::vector<u64>, logged);
+ 
+ 	std::string message = from.str();
+ 	u64 hash = murmur_hash_64_ua(message.data(), message.length(), 0xBADBABE);
+--- a/src/client/filecache.cpp
++++ b/src/client/filecache.cpp
+@@ -10,6 +10,24 @@
+ #include <string>
+ #include <iostream>
+ #include <fstream>
++#ifdef __SAGUIOS__
++#include <map>
++#include <mutex>
++/* SaguiOS (D675): con el servidor en el mismo proceso, la caché de medios no copia los ficheros del juego (con VoxeLibre,
++ * unos 100 MB que en el sistema en vivo irían a la RAM): apunta de dónde leerlos. Solo vive lo que dura el proceso. */
++static std::map<std::string, std::string> g_cache_local;
++static std::mutex g_cache_local_cerrojo;
++static bool cache_local(const std::string &name, std::string *src)
++{
++	std::lock_guard<std::mutex> l(g_cache_local_cerrojo);
++	auto it = g_cache_local.find(name);
++	if (it == g_cache_local.end())
++		return false;
++	if (src)
++		*src = it->second;
++	return true;
++}
++#endif
+ 
+ void FileCache::createDir()
+ {
+@@ -68,18 +86,34 @@
+ 
+ bool FileCache::load(const std::string &name, std::ostream &os)
+ {
++#ifdef __SAGUIOS__
++	std::string src;
++	if (cache_local(name, &src) && loadByPath(src, os))
++		return true;
++#endif
+ 	std::string path = m_dir + DIR_DELIM + name;
+ 	return loadByPath(path, os);
+ }
+ 
+ bool FileCache::exists(const std::string &name)
+ {
++#ifdef __SAGUIOS__
++	if (cache_local(name, nullptr))
++		return true;
++#endif
+ 	std::string path = m_dir + DIR_DELIM + name;
+ 	return fs::PathExists(path);
+ }
+ 
+ bool FileCache::updateCopyFile(const std::string &name, const std::string &src_path)
+ {
++#ifdef __SAGUIOS__
++	{
++		std::lock_guard<std::mutex> l(g_cache_local_cerrojo);
++		g_cache_local[name] = src_path;
++	}
++	return true;
++#endif
+ 	std::string path = m_dir + DIR_DELIM + name;
+ 
+ 	createDir();
+--- a/src/client/game.cpp
++++ b/src/client/game.cpp
+@@ -2833,7 +2833,7 @@
+ 	std::vector<aabb3f> *selectionboxes = hud->getSelectionBoxes();
+ 	selectionboxes->clear();
+ 	hud->setSelectedFaceNormal(v3f());
+-	static thread_local const bool show_entity_selectionbox = g_settings->getBool(
++	static const bool show_entity_selectionbox = g_settings->getBool(
+ 		"show_entity_selectionbox");
+ 
+ 	ClientEnvironment &env = client->getEnv();
+--- a/src/client/gameui.cpp
++++ b/src/client/gameui.cpp
+@@ -3,6 +3,9 @@
+ // Copyright (C) 2010-2013 celeron55, Perttu Ahola <celeron55@gmail.com>
+ // Copyright (C) 2018 nerzhul, Loic Blot <loic.blot@unix-experience.fr>
+ 
++#ifdef __SAGUIOS__
++#include "lancador.h"
++#endif
+ #include "gameui.h"
+ #include <irrlicht_changes/static_text.h>
+ #include <gettext.h>
+@@ -87,6 +90,13 @@
+ 
+ 	s32 minimal_debug_height = 0;
+ 
++#ifdef __SAGUIOS__
++	if (player) {
++		const v3f p = player->getPosition() / BS;
++		sagui_medida(stats.drawtime, draw_control->wanted_range, p.X, p.Y, p.Z, cam.camera_yaw, cam.camera_pitch);
++	}
++#endif
++
+ 	// Minimal debug text must only contain info that can't give a gameplay advantage
+ 	if (m_flags.show_minimal_debug) {
+ 		const u16 fps = 1.0f / stats.dtime_jitter.avg;
+--- a/src/client/mesh_generator_thread.cpp
++++ b/src/client/mesh_generator_thread.cpp
+@@ -368,7 +368,7 @@
+ void MeshUpdateManager::updateBlock(Map *map, v3s16 p, bool ack_block_to_server,
+ 		bool urgent, bool update_neighbors)
+ {
+-	static thread_local const bool many_neighbors =
++	static const bool many_neighbors =
+ 			g_settings->getBool("smooth_lighting")
+ 			&& !g_settings->getFlag("performance_tradeoffs");
+ 	if (!m_queue_in.addBlock(map, p, ack_block_to_server, urgent, false)) {
+--- a/src/client/particles.cpp
++++ b/src/client/particles.cpp
+@@ -526,7 +526,7 @@
+ {
+ 	m_time += dtime;
+ 
+-	static thread_local const float radius =
++	const float radius =
+ 			g_settings->getS16("max_block_send_distance") * MAP_BLOCKSIZE;
+ 
+ 	bool unloaded = false;
+--- a/src/client/texturesource.cpp
++++ b/src/client/texturesource.cpp
+@@ -3,6 +3,7 @@
+ // Copyright (C) 2010-2013 celeron55, Perttu Ahola <celeron55@gmail.com>
+ 
+ #include "texturesource.h"
++#include "hilo_local.h"
+ 
+ #include <cassert>
+ #include <IVideoDriver.h>
+@@ -259,7 +260,8 @@
+ 	infostream << std::endl;
+ 
+ 	// We're gonna ask the result to be put into here
+-	static thread_local decltype(m_get_texture_queue)::result_queue_type result_queue;
++	using ColaResultado = decltype(m_get_texture_queue)::result_queue_type;
++	HILO_LOCAL(ColaResultado, result_queue);
+ 
+ 	// Throw a request in
+ 	m_get_texture_queue.add(req, std::this_thread::get_id(), 0, &result_queue);
+--- a/src/collision.cpp
++++ b/src/collision.cpp
+@@ -1,3 +1,4 @@
++#include "hilo_local.h" // SaguiOS: sin TLS
+ // Luanti
+ // SPDX-License-Identifier: LGPL-2.1-or-later
+ // Copyright (C) 2013 celeron55, Perttu Ahola <celeron55@gmail.com>
+@@ -223,7 +224,7 @@
+ 	const auto *nodedef = gamedef->getNodeDefManager();
+ 	bool any_position_valid = false;
+ 
+-	thread_local std::vector<aabb3f> nodeboxes;
++	HILO_LOCAL(std::vector<aabb3f>, nodeboxes);
+ 	Map *map = &env->getMap();
+ 
+ 	const bool air_walkable = nodedef->get(CONTENT_AIR).walkable;
+@@ -460,7 +461,7 @@
+ 	// Collect node boxes in movement range
+ 
+ 	// cached allocation
+-	thread_local std::vector<NearbyCollisionInfo> cinfo;
++	HILO_LOCAL(std::vector<NearbyCollisionInfo>, cinfo);
+ 	cinfo.clear();
+ 	{
+ 		// Movement if no collisions
+--- a/src/filesys.cpp
++++ b/src/filesys.cpp
+@@ -16,7 +16,9 @@
+ #include "config.h"
+ #include "porting.h"
+ #if CHECK_CLIENT_BUILD()
++#ifndef __SAGUIOS__
+ #include <zip.h>
++#endif
+ #include <algorithm>
+ #endif
+ 
+@@ -924,6 +926,9 @@
+ 		assert(bytes_written == content.size());
+ 	CloseHandle(handle);
+ #else
++#ifndef O_NOFOLLOW // SaguiOS
++	#define O_NOFOLLOW 0
++#endif
+ 	int fd = open(tmp_file.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0664);
+ 	if (fd == -1) {
+ 		errorstream << "Failed to open \"" << tmp_file << "\": " << LAST_OS_ERROR() << std::endl;
+@@ -1009,6 +1014,14 @@
+ 	}
+ };
+ 
++#ifdef __SAGUIOS__
++bool extractZipFile(const char *filename, const std::string &destination)
++{
++	// Sin libzip (D675): solo la usa la instalación de paquetes, que tampoco hay (sin cURL).
++	errorstream << "fs::extractZipFile(): sin soporte de zip en SaguiOS: " << filename << std::endl;
++	return false;
++}
++#else
+ bool extractZipFile(const char *filename, const std::string &destination)
+ {
+ 	const std::string normalized_destination = fs::RemoveRelativePathComponents(destination);
+@@ -1107,6 +1120,7 @@
+ 	return true;
+ }
+ #endif
++#endif
+ 
+ bool ReadFile(const std::string &path, std::string &out, bool log_error)
+ {
+--- a/src/gettext.h
++++ b/src/gettext.h
+@@ -65,10 +65,17 @@
+ template <typename ...Args>
+ inline std::wstring fwgettext(const char *src, Args&&... args)
+ {
++#ifdef __SAGUIOS__
++	// Sin swprintf: el mismo formato en UTF-8 (solo se usa con números).
++	char est[255];
++	porting::mt_snprintf(est, sizeof(est), strgettext(src).c_str(), std::forward<Args>(args)...);
++	return utf8_to_wide(est);
++#else
+ 	wchar_t buf[255];
+ 	swprintf(buf, sizeof(buf) / sizeof(wchar_t), wstrgettext(src).c_str(),
+ 			std::forward<Args>(args)...);
+ 	return std::wstring(buf);
++#endif
+ }
+ 
+ /**
+--- a/src/log.cpp
++++ b/src/log.cpp
+@@ -3,6 +3,7 @@
+ // Copyright (C) 2013 celeron55, Perttu Ahola <celeron55@gmail.com>
+ 
+ #include "log_internal.h"
++#include "hilo_local.h"
+ 
+ #include "threading/mutex_auto_lock.h"
+ #include "gettime.h"
+@@ -72,6 +73,18 @@
+ LevelTarget verbose_target(g_logger, LL_VERBOSE);
+ LevelTarget trace_target(g_logger, LL_TRACE);
+ 
++#ifdef __SAGUIOS__
++__constinit HiloLocal<LogStream> dstream_hl([]() { return new LogStream(none_target); });
++__constinit HiloLocal<LogStream> rawstream_hl([]() { return new LogStream(none_target_raw); });
++__constinit HiloLocal<LogStream> errorstream_hl([]() { return new LogStream(error_target); });
++__constinit HiloLocal<LogStream> warningstream_hl([]() { return new LogStream(warning_target); });
++__constinit HiloLocal<LogStream> actionstream_hl([]() { return new LogStream(action_target); });
++__constinit HiloLocal<LogStream> infostream_hl([]() { return new LogStream(info_target); });
++__constinit HiloLocal<LogStream> verbosestream_hl([]() { return new LogStream(verbose_target); });
++__constinit HiloLocal<LogStream> tracestream_hl([]() { return new LogStream(trace_target); });
++__constinit HiloLocal<LogStream> derr_con_hl([]() { return new LogStream(verbose_target); });
++__constinit HiloLocal<LogStream> dout_con_hl([]() { return new LogStream(trace_target); });
++#else
+ thread_local LogStream dstream(none_target);
+ thread_local LogStream rawstream(none_target_raw);
+ thread_local LogStream errorstream(error_target);
+@@ -82,6 +95,7 @@
+ thread_local LogStream tracestream(trace_target);
+ thread_local LogStream derr_con(verbose_target);
+ thread_local LogStream dout_con(trace_target);
++#endif
+ 
+ // Android
+ #ifdef __ANDROID__
+@@ -224,7 +238,7 @@
+ 	if (it != m_thread_names.end())
+ 		return it->second;
+ 
+-	thread_local std::string fallback_name;
++	HILO_LOCAL(std::string, fallback_name);
+ 	if (fallback_name.empty()) {
+ 		std::ostringstream os;
+ 		os << "#0x" << std::hex << id;
+--- a/src/log.h
++++ b/src/log.h
+@@ -185,6 +185,30 @@
+  * by the mutex in g_logger.
+ */
+ 
++#ifdef __SAGUIOS__
++// Sin TLS (D671): un LogStream por hilo con HiloLocal.
++#include "hilo_local.h"
++extern HiloLocal<LogStream> dstream_hl;
++#define dstream (dstream_hl.get())
++extern HiloLocal<LogStream> rawstream_hl;
++#define rawstream (rawstream_hl.get())
++extern HiloLocal<LogStream> errorstream_hl;
++#define errorstream (errorstream_hl.get())
++extern HiloLocal<LogStream> warningstream_hl;
++#define warningstream (warningstream_hl.get())
++extern HiloLocal<LogStream> actionstream_hl;
++#define actionstream (actionstream_hl.get())
++extern HiloLocal<LogStream> infostream_hl;
++#define infostream (infostream_hl.get())
++extern HiloLocal<LogStream> verbosestream_hl;
++#define verbosestream (verbosestream_hl.get())
++extern HiloLocal<LogStream> tracestream_hl;
++#define tracestream (tracestream_hl.get())
++extern HiloLocal<LogStream> derr_con_hl;
++#define derr_con (derr_con_hl.get())
++extern HiloLocal<LogStream> dout_con_hl;
++#define dout_con (dout_con_hl.get())
++#else
+ extern thread_local LogStream dstream;
+ extern thread_local LogStream rawstream;  // Writes directly to all LL_NONE log outputs with no prefix.
+ extern thread_local LogStream errorstream;
+@@ -196,6 +220,7 @@
+ // TODO: Search/replace these with verbose/tracestream
+ extern thread_local LogStream derr_con;
+ extern thread_local LogStream dout_con;
++#endif
+ 
+ #define TRACESTREAM(x) do {	\
+ 	if (tracestream) { 	\
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -6,7 +6,9 @@
+ #include "irrlichttypes_bloated.h"
+ #include "chat_interface.h"
+ #include "debug.h"
++#if BUILD_UNITTESTS
+ #include "unittest/test.h"
++#endif
+ #include "server.h"
+ #include "filesys.h"
+ #include "version.h"
+@@ -40,8 +42,10 @@
+ #include "test/test.h"
+ #endif
+ #if BUILD_BENCHMARKS
++#if BUILD_BENCHMARKS
+ #include "benchmark/benchmark.h"
+ #endif
++#endif
+ 
+ // for version information only
+ extern "C" {
+--- a/src/mapblock.cpp
++++ b/src/mapblock.cpp
+@@ -3,6 +3,7 @@
+ // Copyright (C) 2013 celeron55, Perttu Ahola <celeron55@gmail.com>
+ 
+ #include "mapblock.h"
++#include "hilo_local.h"
+ 
+ #include <memory>
+ #include <sstream>
+@@ -66,7 +67,7 @@
+ 
+ 	static IdIdMapping &giveClearedThreadLocalInstance()
+ 	{
+-		static thread_local IdIdMapping tl_ididmapping;
++		HILO_LOCAL(IdIdMapping, tl_ididmapping);
+ 		tl_ididmapping.clear();
+ 		return tl_ididmapping;
+ 	}
+--- a/src/network/serverpackethandler.cpp
++++ b/src/network/serverpackethandler.cpp
+@@ -952,7 +952,7 @@
+ 	/*
+ 		Check that target is reasonably close
+ 	*/
+-	static thread_local const u32 anticheat_flags =
++	static const u32 anticheat_flags =
+ 		g_settings->getFlagStr("anticheat_flags", flagdesc_anticheat, nullptr);
+ 
+ 	if ((action == INTERACT_START_DIGGING || action == INTERACT_DIGGING_COMPLETED ||
+--- a/src/porting.cpp
++++ b/src/porting.cpp
+@@ -25,7 +25,7 @@
+ #if !defined(_WIN32)
+ 	#include <unistd.h>
+ 	#include <sys/utsname.h>
+-	#if !defined(__ANDROID__)
++	#if !defined(__ANDROID__) && !defined(__SAGUIOS__)
+ 		#include <spawn.h>
+ 	#endif
+ #endif
+@@ -946,6 +946,9 @@
+ 	const char *argv[] = {"open", uri.c_str(), NULL};
+ 	return posix_spawnp(NULL, "open", NULL, NULL, (char**)argv,
+ 		(*_NSGetEnviron())) == 0;
++#elif defined(__SAGUIOS__)
++	warningstream << "Sin lanzador de direcciones en SaguiOS: " << uri << std::endl;
++	return false;
+ #else
+ 	const char *argv[] = {"xdg-open", uri.c_str(), NULL};
+ 	return posix_spawnp(NULL, "xdg-open", NULL, NULL, (char**)argv, environ) == 0;
+--- a/src/script/common/c_converter.cpp
++++ b/src/script/common/c_converter.cpp
+@@ -1,3 +1,4 @@
++#include "hilo_local.h" // SaguiOS: sin TLS
+ // Luanti
+ // SPDX-License-Identifier: LGPL-2.1-or-later
+ // Copyright (C) 2013 celeron55, Perttu Ahola <celeron55@gmail.com>
+@@ -448,7 +449,7 @@
+ 
+ bool check_field_or_nil(lua_State *L, int index, int type, const char *fieldname)
+ {
+-	thread_local std::set<u64> warned_msgs;
++	HILO_LOCAL(std::set<u64>, warned_msgs);
+ 
+ 	int t = lua_type(L, index);
+ 	if (t == LUA_TNIL)
+--- a/src/script/common/c_internal.cpp
++++ b/src/script/common/c_internal.cpp
+@@ -3,6 +3,7 @@
+ // Copyright (C) 2013 celeron55, Perttu Ahola <celeron55@gmail.com>
+ 
+ #include "common/c_internal.h"
++#include "hilo_local.h"
+ #include "util/numeric.h"
+ #include "debug.h"
+ #include "log.h"
+@@ -131,7 +132,7 @@
+ bool script_log_unique(lua_State *L, std::string_view message_in, std::ostream &log_to,
+ 	int stack_depth)
+ {
+-	thread_local std::vector<u64> logged_messages;
++	HILO_LOCAL(std::vector<u64>, logged_messages);
+ 
+ 	auto message = script_log_add_source(L, message_in, stack_depth);
+ 	u64 hash = murmur_hash_64_ua(message.data(), message.length(), 0xBADBABE);
+@@ -148,8 +149,8 @@
+ 
+ DeprecatedHandlingMode get_deprecated_handling_mode()
+ {
+-	static thread_local bool configured = false;
+-	static thread_local DeprecatedHandlingMode ret = DeprecatedHandlingMode::Ignore;
++	HILO_LOCAL(bool, configured, false);
++	HILO_LOCAL(DeprecatedHandlingMode, ret, DeprecatedHandlingMode::Ignore);
+ 
+ 	// Only read settings on first call
+ 	if (!configured) {
+--- a/src/script/lua_api/l_base.cpp
++++ b/src/script/lua_api/l_base.cpp
+@@ -1,3 +1,4 @@
++#include "hilo_local.h" // SaguiOS: sin TLS
+ // Luanti
+ // SPDX-License-Identifier: LGPL-2.1-or-later
+ // Copyright (C) 2013 celeron55, Perttu Ahola <celeron55@gmail.com>
+@@ -96,7 +97,7 @@
+ 
+ int ModApiBase::l_deprecated_function(lua_State *L, const char *good, const char *bad, lua_CFunction func)
+ {
+-	thread_local std::vector<u64> deprecated_logged;
++	HILO_LOCAL(std::vector<u64>, deprecated_logged);
+ 
+ 	DeprecatedHandlingMode dep_mode = get_deprecated_handling_mode();
+ 	if (dep_mode == DeprecatedHandlingMode::Ignore)
+--- a/src/serialization.cpp
++++ b/src/serialization.cpp
+@@ -3,6 +3,7 @@
+ // Copyright (C) 2013 celeron55, Perttu Ahola <celeron55@gmail.com>
+ 
+ #include "serialization.h"
++#include "hilo_local.h"
+ #include "log.h"
+ #include "util/serialize.h"
+ 
+@@ -185,8 +186,8 @@
+ 		ZSTD_freeCStream(cstream);
+ 	}
+ 
+-	void operator() (ZSTD_DStream* dstream) {
+-		ZSTD_freeDStream(dstream);
++	void operator() (ZSTD_DStream* ds) {
++		ZSTD_freeDStream(ds);
+ 	}
+ };
+ 
+@@ -194,7 +195,8 @@
+ {
+ 	// reusing the context is recommended for performance
+ 	// it will be destroyed when the thread ends
+-	thread_local std::unique_ptr<ZSTD_CStream, ZSTD_Deleter> stream(ZSTD_createCStream());
++	using CStreamPtr = std::unique_ptr<ZSTD_CStream, ZSTD_Deleter>;
++	HILO_LOCAL(CStreamPtr, stream, ZSTD_createCStream());
+ 
+ 	ZSTD_initCStream(stream.get(), level);
+ 
+@@ -235,7 +237,8 @@
+ {
+ 	// reusing the context is recommended for performance
+ 	// it will be destroyed when the thread ends
+-	thread_local std::unique_ptr<ZSTD_DStream, ZSTD_Deleter> stream(ZSTD_createDStream());
++	using DStreamPtr = std::unique_ptr<ZSTD_DStream, ZSTD_Deleter>;
++	HILO_LOCAL(DStreamPtr, stream, ZSTD_createDStream());
+ 
+ 	ZSTD_initDStream(stream.get());
+ 
+--- a/src/server/player_sao.cpp
++++ b/src/server/player_sao.cpp
+@@ -636,7 +636,7 @@
+ 
+ bool PlayerSAO::checkMovementCheat()
+ {
+-	static thread_local const u32 anticheat_flags =
++	const u32 anticheat_flags =
+ 		g_settings->getFlagStr("anticheat_flags", flagdesc_anticheat, nullptr);
+ 
+ 	if (m_is_singleplayer ||
+@@ -722,7 +722,7 @@
+ 		required_time = MYMAX(required_time, d_vert / s);
+ 	}
+ 
+-	static thread_local float anticheat_movement_tolerance =
++	const float anticheat_movement_tolerance =
+ 		std::max(g_settings->getFloat("anticheat_movement_tolerance"), 1.0f);
+ 
+ 	required_time /= anticheat_movement_tolerance;
+--- a/src/server.cpp
++++ b/src/server.cpp
+@@ -249,10 +249,7 @@
+ 
+ std::wstring Server::ShutdownState::getShutdownTimerMessage() const
+ {
+-	std::wstringstream ws;
+-	ws << L"*** Server shutting down in "
+-		<< duration_to_string(myround(m_timer)).c_str() << ".";
+-	return ws.str();
++	return utf8_to_wide("*** Server shutting down in " + duration_to_string(myround(m_timer)) + ".");
+ }
+ 
+ static void enrich_exception(BaseException &e, const NetworkPacket &pkt, bool include_pos)
+@@ -1092,7 +1089,7 @@
+ 	{
+ 		float &counter = m_savemap_timer;
+ 		counter += dtime;
+-		static thread_local const float save_interval =
++		const float save_interval =
+ 			g_settings->getFloat("server_map_save_interval");
+ 		if (counter >= save_interval) {
+ 			counter = 0.0;
+@@ -1106,7 +1103,10 @@
+ 			}
+ 
+ 			// Save changed parts of map
+-			m_env->getMap().save(MOD_STATE_WRITE_NEEDED);
++			// SaguiOS (D675): a trozos de 40 ms; si queda algo, se sigue dentro de 0,25 s
++			// (un mundo nuevo eran 3300 bloques de una vez: el servidor se paraba 3-4 s).
++			if (!m_env->getServerMap().savePartial(MOD_STATE_WRITE_NEEDED, 40000))
++				counter = std::max(0.0f, save_interval - 0.25f);
+ 
+ 			// Save players
+ 			m_env->saveLoadedPlayers();
+@@ -1653,7 +1653,7 @@
+ void Server::SendSpawnParticles(RemotePlayer *player,
+ 		const std::vector<ParticleParameters> &particles)
+ {
+-	static thread_local const float radius =
++	const float radius =
+ 		g_settings->getS16("max_block_send_distance") * MAP_BLOCKSIZE * BS;
+ 	const float radius_sq = radius * radius;
+ 
+@@ -1719,7 +1719,7 @@
+ 	const std::string &exclude_player,
+ 	const ParticleSpawnerParameters &p, u16 attached_id, u32 id)
+ {
+-	static thread_local const float radius =
++	const float radius =
+ 			g_settings->getS16("max_block_send_distance") * MAP_BLOCKSIZE * BS;
+ 	const float radius_sq = radius * radius;
+ 
+@@ -2212,15 +2212,15 @@
+ void Server::SendActiveObjectRemoveAdd(RemoteClient *client, PlayerSAO *playersao)
+ {
+ 	// Radius inside which objects are active
+-	static thread_local const s16 radius =
++	const s16 radius =
+ 		g_settings->getS16("active_object_send_range_blocks") * MAP_BLOCKSIZE;
+ 
+ 	// Radius inside which players are active
+-	static thread_local const bool is_transfer_limited =
++	const bool is_transfer_limited =
+ 		g_settings->exists("unlimited_player_transfer_distance") &&
+ 		!g_settings->getBool("unlimited_player_transfer_distance");
+ 
+-	static thread_local const s16 player_transfer_dist =
++	const s16 player_transfer_dist =
+ 		g_settings->getS16("player_transfer_distance") * MAP_BLOCKSIZE;
+ 
+ 	s16 player_radius = player_transfer_dist == 0 && is_transfer_limited ?
+@@ -2549,7 +2549,7 @@
+ void Server::SendBlockNoLock(session_t peer_id, MapBlock *block, u8 ver,
+ 		u16 net_proto_version, SerializedBlockCache *cache)
+ {
+-	thread_local const int net_compression_level = rangelim(g_settings->getS16("map_compression_level_net"), -1, 9);
++	const int net_compression_level = rangelim(g_settings->getS16("map_compression_level_net"), -1, 9);
+ 	std::string s, *sptr = nullptr;
+ 
+ 	if (cache) {
+@@ -3288,11 +3288,11 @@
+ 	if (player) {
+ 		switch (player->canSendChatMessage()) {
+ 		case RPLAYER_CHATRESULT_FLOODING: {
+-			std::wstringstream ws;
+-			ws << L"You cannot send more messages. You are limited to "
++			std::ostringstream ws;
++			ws << "You cannot send more messages. You are limited to "
+ 					<< g_settings->getFloat("chat_message_limit_per_10sec")
+-					<< L" messages per 10 seconds.";
+-			return ws.str();
++					<< " messages per 10 seconds.";
++			return utf8_to_wide(ws.str());
+ 		}
+ 		case RPLAYER_CHATRESULT_KICK:
+ 			DenyAccess(player->getPeerId(), SERVER_ACCESSDENIED_CUSTOM_STRING,
+--- a/src/serverenvironment.cpp
++++ b/src/serverenvironment.cpp
+@@ -862,7 +862,7 @@
+ 	// Update this one
+ 	// NOTE: This is kind of funny on a singleplayer game, but doesn't
+ 	// really matter that much.
+-	static thread_local const float server_step =
++	const float server_step =
+ 			g_settings->getFloat("dedicated_server_step");
+ 	m_recommended_send_interval = server_step;
+ 
+@@ -903,9 +903,9 @@
+ 		*/
+ 		// use active_object_send_range_blocks since that is max distance
+ 		// for active objects sent the client anyway
+-		static thread_local const s16 active_object_range =
++		const s16 active_object_range =
+ 				g_settings->getS16("active_object_send_range_blocks");
+-		static thread_local const s16 active_block_range =
++		const s16 active_block_range =
+ 				g_settings->getS16("active_block_range");
+ 		std::set<v3s16> blocks_removed;
+ 		std::set<v3s16> blocks_added;
+--- a/src/servermap.cpp
++++ b/src/servermap.cpp
+@@ -508,10 +508,16 @@
+ 
+ void ServerMap::save(ModifiedState save_level)
+ {
++	savePartial(save_level, 0);
++}
++
++bool ServerMap::savePartial(ModifiedState save_level, u64 budget_us)
++{
+ 	if (!m_map_saving_enabled) {
+ 		warningstream<<"Not saving map, saving disabled."<<std::endl;
+-		return;
++		return true;
+ 	}
++	bool complete = true;
+ 
+ 	const auto start_time = porting::getTimeUs();
+ 
+@@ -553,8 +559,16 @@
+ 
+ 				saveBlock(block);
+ 				block_count++;
++				// el tiempo de serializar es poco: lo que cuesta es el COMMIT de la base de datos, así que también
++				// se limita el número de bloques por transacción
++				if (budget_us && (block_count >= 256 || porting::getTimeUs() - start_time >= budget_us)) {
++					complete = false;
++					break;
++				}
+ 			}
+ 		}
++		if (!complete)
++			break;
+ 	}
+ 
+ 	if(save_started)
+@@ -576,6 +590,7 @@
+ 
+ 	const auto end_time = porting::getTimeUs();
+ 	reportMetrics(end_time - start_time, block_count, block_count_all);
++	return complete;
+ }
+ 
+ void ServerMap::listAllLoadableBlocks(std::vector<v3s16> &dst)
+--- a/src/servermap.h
++++ b/src/servermap.h
+@@ -110,6 +110,9 @@
+ 	void endSave() override;
+ 
+ 	void save(ModifiedState save_level) override;
++	// SaguiOS (D675): guarda como mucho budget_us microsegundos (0: todo) y dice si no queda nada pendiente.
++	// El servidor lo usa en el guardado periódico para no pararse segundos con un mundo recién generado.
++	bool savePartial(ModifiedState save_level, u64 budget_us);
+ 	void listAllLoadableBlocks(std::vector<v3s16> &dst);
+ 	void listAllLoadedBlocks(std::vector<v3s16> &dst);
+ 
+--- a/src/threading/thread.cpp
++++ b/src/threading/thread.cpp
+@@ -24,6 +24,7 @@
+ */
+ 
+ #include "threading/thread.h"
++#include "hilo_local.h"
+ #include "threading/mutex_auto_lock.h"
+ #include "log_internal.h"
+ #include "porting.h"
+@@ -62,7 +63,8 @@
+ // See https://msdn.microsoft.com/en-us/library/hh920601.aspx#thread__native_handle_method
+ #define win32_native_handle() ((HANDLE) getThreadHandle())
+ 
+-thread_local Thread *current_thread = nullptr;
++static HiloLocal<Thread *> current_thread_hl([]() { return new Thread *(nullptr); });
++#define current_thread (current_thread_hl.get())
+ 
+ 
+ Thread::Thread(const std::string &name) :
+@@ -193,12 +195,14 @@
+ 
+ 	thr->m_retval = thr->run();
+ 
++
+ 	thr->m_running = false;
+ 	// Unlock m_start_finished_mutex to prevent data race condition on Windows.
+ 	// On Windows with VS2017 build TerminateThread is called and this mutex is not
+ 	// released. We try to unlock it from caller thread and it's refused by system.
+ 	sf_lock.unlock();
+ 	g_logger.deregisterThread();
++	hilo_local_fin();
+ }
+ 
+ 
+@@ -250,7 +254,7 @@
+ 	} __except (EXCEPTION_CONTINUE_EXECUTION) {
+ 	}
+ 
+-#elif defined(_WIN32) || defined(__GNU__)
++#elif defined(_WIN32) || defined(__GNU__) || defined(__SAGUIOS__)
+ 
+ 	// These platforms are known to not support thread names.
+ 	// Silently ignore the request.
+@@ -332,6 +336,11 @@
+ 
+ 	return SetThreadPriority(win32_native_handle(), prio);
+ 
++#elif defined(__SAGUIOS__)
++
++	// Los hilos del SaguiOS no tienen prioridad propia.
++	return false;
++
+ #else
+ 
+ 	struct sched_param sparam;
+--- a/src/translation.cpp
++++ b/src/translation.cpp
+@@ -174,22 +174,22 @@
+ 		// All other escapes are preserved.
+ 
+ 		size_t i = 0;
+-		std::wostringstream word1, word2;
++		std::wstring word1, word2;
+ 		while (i < wline.length() && wline[i] != L'=') {
+ 			if (wline[i] == L'@') {
+ 				if (i + 1 < wline.length()) {
+ 					if (wline[i + 1] == L'=') {
+-						word1.put(L'=');
++						word1.push_back(L'=');
+ 					} else if (wline[i + 1] == L'n') {
+-						word1.put(L'\n');
++						word1.push_back(L'\n');
+ 					} else {
+-						word1.put(L'@');
+-						word1.put(wline[i + 1]);
++						word1.push_back(L'@');
++						word1.push_back(wline[i + 1]);
+ 					}
+ 					i += 2;
+ 				} else {
+ 					// End of line, go to the next one.
+-					word1.put(L'\n');
++					word1.push_back(L'\n');
+ 					if (!is.good()) {
+ 						break;
+ 					}
+@@ -198,7 +198,7 @@
+ 					wline = utf8_to_wide(line);
+ 				}
+ 			} else {
+-				word1.put(wline[i]);
++				word1.push_back(wline[i]);
+ 				i++;
+ 			}
+ 		}
+@@ -214,17 +214,17 @@
+ 			if (wline[i] == L'@') {
+ 				if (i + 1 < wline.length()) {
+ 					if (wline[i + 1] == L'=') {
+-						word2.put(L'=');
++						word2.push_back(L'=');
+ 					} else if (wline[i + 1] == L'n') {
+-						word2.put(L'\n');
++						word2.push_back(L'\n');
+ 					} else {
+-						word2.put(L'@');
+-						word2.put(wline[i + 1]);
++						word2.push_back(L'@');
++						word2.push_back(wline[i + 1]);
+ 					}
+ 					i += 2;
+ 				} else {
+ 					// End of line, go to the next one.
+-					word2.put(L'\n');
++					word2.push_back(L'\n');
+ 					if (!is.good()) {
+ 						break;
+ 					}
+@@ -233,12 +233,12 @@
+ 					wline = utf8_to_wide(line);
+ 				}
+ 			} else {
+-				word2.put(wline[i]);
++				word2.push_back(wline[i]);
+ 				i++;
+ 			}
+ 		}
+ 
+-		addTranslation(textdomain, word1.str(), word2.str(), is_fallback);
++		addTranslation(textdomain, word1, word2, is_fallback);
+ 	}
+ }
+ 
+--- a/src/util/string.cpp
++++ b/src/util/string.cpp
+@@ -3,6 +3,7 @@
+ // Copyright (C) 2010-2013 celeron55, Perttu Ahola <celeron55@gmail.com>
+ 
+ #include "string.h"
++#include "hilo_local.h"
+ #include "serialize.h" // BYTE_ORDER
+ #include "numeric.h"
+ #include "log.h"
+@@ -86,7 +87,7 @@
+ 
+ std::wstring utf8_to_wide(std::string_view input)
+ {
+-	thread_local IconvSmartPointer cd;
++	HILO_LOCAL(IconvSmartPointer, cd);
+ 	if (!cd)
+ 		cd.reset(iconv_open(DEFAULT_ENCODING, "UTF-8"));
+ 
+@@ -114,7 +115,7 @@
+ 
+ std::string wide_to_utf8(std::wstring_view input)
+ {
+-	thread_local IconvSmartPointer cd;
++	HILO_LOCAL(IconvSmartPointer, cd);
+ 	if (!cd)
+ 		cd.reset(iconv_open("UTF-8", DEFAULT_ENCODING));
+ 
+--- a/src/voxelalgorithms.cpp
++++ b/src/voxelalgorithms.cpp
+@@ -5,6 +5,7 @@
+ #include <array>
+ 
+ #include "voxelalgorithms.h"
++#include "hilo_local.h"
+ #include "nodedef.h"
+ #include "mapblock.h"
+ #include "map.h"
+@@ -460,8 +461,8 @@
+ 	bool is_valid_position;
+ 
+ 	// cached allocations
+-	thread_local UnlightQueue disappearing_lights(1);
+-	thread_local ReLightQueue light_sources(4);
++	HILO_LOCAL(UnlightQueue, disappearing_lights, 1);
++	HILO_LOCAL(ReLightQueue, light_sources, 4);
+ 
+ 	// Process each light bank separately
+ 	for (LightBank bank : banks) {

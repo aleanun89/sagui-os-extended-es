@@ -1,0 +1,101 @@
+# Micropolis C -- build de la referencia C++ original.
+#
+# Compila el motor original (MicropolisCore/MicropolisEngine) con -m32 para
+# usarlo como referencia en el harness diferencial.
+#
+# El -m32 es esencial: el codigo original usa `long`/`Quad` (32 bits) para el
+# PRNG y para el formato de los ficheros de ciudad. En LP64 (`long` = 8 bytes)
+# el original se comporta de forma distinta a como fue disenado.
+
+REF_ENGINE := ../MicropolisCore/src/MicropolisEngine/src
+
+# Solo se compila MicropolisEngine: implementa su propio autómata celular
+# (cellSrc/cellDst en main.cpp) y NO depende del módulo CellEngine, que a su
+# vez incluye <Python.h> por ser el binding SWIG.
+REF_SRC := $(wildcard $(REF_ENGINE)/*.cpp)
+
+# Se ignoran los avisos del codigo heredado: no son objeto de este port.
+#
+# -msse2 -mfpmath=sse son IMPRESCIINDIBLES a partir de evaluate.cpp:
+# sin ellos, gcc en -m32 usa la pila x87 (80 bits de precision extendida)
+# mientras que el port en C (64 bits) usa SSE (32/64 bits). Los dos motores
+# harian la aritmetica en coma flotante con distinta precision y las
+# comparaciones bit a bit fallarian por un ulp.
+#
+# Con SSE en ambos lados, `float` se evalua en precision simple y `double` en
+# precision doble en los dos compiladores, que es lo que exige el codigo.
+#
+# -ftrivial-auto-var-init=zero hace que TODA variable automatica sin
+# inicializar valga cero. Es IMPRESCIINDIBLE a partir de evaluate.cpp:293,
+# donde `voteProblems()` lee `problemTable[PROBNUM]` FUERA DE RANGOS (el
+# comparador es `>` y no `>=`). Ese valor sale del array local y depende de la
+# basura de pila, asi que el numero de votos (y por tanto el numero de llamadas
+# al PRNG) cambia entre ejecuciones: la referencia era NO DETERMINISTA (10 de
+# cada 25 ejecuciones daban una salida distinta). Con esta opcion el valor
+# leido es 0, que es justo el valor que el port fija de forma explicita
+# (ver PORTAJE.md, seccion 6.1).
+REF_CXXFLAGS := -m32 -std=c++11 -O2 -w -fpermissive \
+                -msse2 -mfpmath=sse \
+                -ftrivial-auto-var-init=zero \
+                -I$(REF_ENGINE)
+
+.PHONY: ref clean-ref
+
+REF_PATCH_DIR := build/refsrc
+REF_PATCHED := $(REF_PATCH_DIR)/evaluate.cpp
+REF_PATCHED_RANDOM := $(REF_PATCH_DIR)/random.cpp
+
+ref: build/mp_ref
+
+# El upstream se compila tal cual, EXCEPTO evaluate.cpp y random.cpp, a los que
+# se aplican dos parches sobre COPIAS (el arbol del upstream no se modifica):
+#
+#   * tools/patch_ref_evaluate.py: hace DEFINIDA la lectura fuera de rango de
+#     `problemTable[PROBNUM]` (evaluate.cpp:293). Sin ese parche la referencia
+#     lee basura de pila, consume un numero variable de valores del PRNG y NO
+#     es determinista.
+#
+#   * tools/patch_ref_random.py: `randomlySeedRandom()` siembra el PRNG con el
+#     RELOJ (random.cpp:155), y `initWillStuff()` la llama al cargar una ciudad
+#     o un escenario. Sin ese parche la seccion 13 del harness (guardar/cargar
+#     ciudad y los ocho escenarios) es NO DETERMINISTA: el mapa resultante
+#     depende de la hora de la ejecucion.
+#
+# Los parches se aplican a copias en build/refsrc/ y se compilan esas.
+build/mp_ref: tests/ref_main.cpp $(REF_SRC) tools/patch_ref_evaluate.py \
+               tools/patch_ref_random.py
+	@mkdir -p build $(REF_PATCH_DIR)
+	@python3 tools/patch_ref_evaluate.py \
+	    $(REF_ENGINE)/evaluate.cpp $(REF_PATCHED)
+	@python3 tools/patch_ref_random.py \
+	    $(REF_ENGINE)/random.cpp $(REF_PATCHED_RANDOM)
+	@g++ $(REF_CXXFLAGS) -o $@ tests/ref_main.cpp $(REF_PATCHED) \
+	    $(REF_PATCHED_RANDOM) \
+	    $(filter-out $(REF_ENGINE)/evaluate.cpp $(REF_ENGINE)/random.cpp,$(REF_SRC))
+
+clean-ref:
+	rm -rf build/mp_ref build/refsrc
+
+# Sonda de diagnostico (lado C++): vuelca el mapa de un escenario tile a tile.
+build/mp_scen_probe: tests/scen_probe.cpp $(REF_SRC) tools/patch_ref_evaluate.py \
+                      tools/patch_ref_random.py
+	@mkdir -p build $(REF_PATCH_DIR)
+	@python3 tools/patch_ref_evaluate.py \
+	    $(REF_ENGINE)/evaluate.cpp $(REF_PATCHED)
+	@python3 tools/patch_ref_random.py \
+	    $(REF_ENGINE)/random.cpp $(REF_PATCHED_RANDOM)
+	@g++ $(REF_CXXFLAGS) -o $@ tests/scen_probe.cpp $(REF_PATCHED) \
+	    $(REF_PATCHED_RANDOM) \
+	    $(filter-out $(REF_ENGINE)/evaluate.cpp $(REF_ENGINE)/random.cpp,$(REF_SRC))
+
+# Sonda de diagnostico (lado C++): estado del PRNG tras cada columna de mapScan.
+build/mp_scen_cols: tests/scen_cols.cpp $(REF_SRC) tools/patch_ref_evaluate.py \
+                    tools/patch_ref_random.py
+	@mkdir -p build $(REF_PATCH_DIR)
+	@python3 tools/patch_ref_evaluate.py \
+	    $(REF_ENGINE)/evaluate.cpp $(REF_PATCHED)
+	@python3 tools/patch_ref_random.py \
+	    $(REF_ENGINE)/random.cpp $(REF_PATCHED_RANDOM)
+	@g++ $(REF_CXXFLAGS) -o $@ tests/scen_cols.cpp $(REF_PATCHED) \
+	    $(REF_PATCHED_RANDOM) \
+	    $(filter-out $(REF_ENGINE)/evaluate.cpp $(REF_ENGINE)/random.cpp,$(REF_SRC))

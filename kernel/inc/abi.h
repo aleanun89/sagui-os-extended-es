@@ -226,7 +226,11 @@
 #define SIS_TV_TAMANHO    162   /* D627: tamaño de la terminal virtual: (TV_TAM_LER|TV_TAM_FIJAR, fd, lineas, columnas) -> (lineas<<16)|columnas */
 #define TV_TAM_LER   0   /* fd: la entrada/salida de un programa en la terminal (esclavo); 0 si el tamaño no se conoce */
 #define TV_TAM_FIJAR 1   /* fd: el extremo maestro (quien dibuja) o el esclavo; si cambia, SIGWINCH al primer plano */
-#define SIS_MAX           163
+/* D648: lo de POSIX que faltaba para CMake: parejas de sockets locales (socketpair) con paso de descriptores
+ * (SCM_RIGHTS) y las cuentas de recursos de un proceso (getrusage). */
+#define SIS_PAR           163   /* (PAR_*, a, b) -> según la operación (abajo, con par_mensagem_t) */
+#define SIS_USO           164   /* (USO_*, &uso_recursos_t, sizeof) -> 0 */
+#define SIS_MAX           165
 
 /* SIS_USUARIO (D255). Cada proceso tiene un usuario (uid) y un grupo (gid);
  * los hijos y los hilos los heredan. Solo root (uid 0) los cambia. Lo que
@@ -624,12 +628,61 @@ typedef struct {
 #define SONDA_INVALIDO 0x020  /* POLLNVAL */
 #define SONDA_MAX     256     /* entradas por llamada */
 
+/* SIS_PAR (D648): una pareja de sockets conectados entre sí, sin nombre y de flujo (socketpair(AF_UNIX,
+ * SOCK_STREAM)). Leer, escribir, cerrar, poll y fcntl son los de cualquier descriptor; esto es lo demás. Un mensaje
+ * puede llevar descriptores (SCM_RIGHTS): quien lo recibe se queda con otro descriptor al mismo fichero abierto.
+ *   - Van pegados al primer byte de su mensaje, que tiene que llevar al menos uno; una lectura nunca pasa de un
+ *     mensaje con descriptores al siguiente. Un read() corriente que pase por ellos los cierra (como en Linux).
+ *   - PAR_RECEBER con PAR_ESPIAR vale también en un socket TCP o UDP (MSG_PEEK): mira sin sacar, sin descriptores.
+ *   - No se pasa una pareja dentro de otra (ERRO_NAO_SUPORTADO): así nunca hay ciclos que nadie pueda cerrar. Ni
+ *     el audio ni el túnel, que son de un proceso concreto.
+ *   - Límites: PAR_FDS_MAX por mensaje, PAR_CARGAS_MAX mensajes con descriptores sin leer en cada sentido (el
+ *     siguiente espera) y PAR_TRANSITO_MAX descriptores en camino en todo el sistema (ERRO_LIMITE). */
+#define PAR_CRIAR     0   /* (int fds[2], PAR_FECHAR_EXEC | PAR_NAO_BLOQUEAR) -> 0 */
+#define PAR_ENVIAR    1   /* (fd, &par_mensagem_t) -> bytes escritos (puede ser parte) */
+#define PAR_RECEBER   2   /* (fd, &par_mensagem_t) -> bytes leídos, 0 = fin; rellena nfds, fds y saida */
+#define PAR_DESLIGAR  3   /* (fd, 0 leer | 1 escribir | 2 las dos) -> 0 (shutdown) */
+#define PAR_FECHAR_EXEC   1   /* PAR_CRIAR; en PAR_RECEBER, los descriptores que lleguen (MSG_CMSG_CLOEXEC) */
+#define PAR_NAO_BLOQUEAR  2   /* PAR_CRIAR: O_NONBLOCK en los dos; enviar y recibir: solo esta vez (MSG_DONTWAIT) */
+#define PAR_ESPIAR        4   /* PAR_RECEBER: mirar sin sacar (MSG_PEEK); los descriptores no se entregan */
+#define PAR_SEM_SINAL     8   /* PAR_ENVIAR: sin SIGPIPE (MSG_NOSIGNAL) */
+#define PAR_FDS_MAX       16
+#define PAR_CARGAS_MAX    8
+#define PAR_TRANSITO_MAX  512
+#define PAR_SAIDA_CORTADO 1   /* llegaron más descriptores de los que cabían: los que sobran se cerraron (MSG_CTRUNC) */
+typedef struct {
+    unsigned int dados, tamanho;   /* el búfer del programa */
+    unsigned int fds, nfds;        /* int fds[nfds]; al recibir, nfds es el sitio y vuelve con los que llegaron */
+    unsigned int flags;            /* PAR_* */
+    unsigned int saida;            /* al recibir: PAR_SAIDA_* */
+} par_mensagem_t;
+
+/* SIS_USO (D648): lo que getrusage necesita, contado de verdad por el kernel. El tiempo del programa va por tics del
+ * reloj (10 ms); el del kernel se mide con el TSC en cada llamada (0 si no hay TSC medido). */
+#define USO_PROCESSO   0    /* el proceso, con todos sus hilos (RUSAGE_SELF) */
+#define USO_HILO       1    /* solo el hilo que llama (RUSAGE_THREAD) */
+#define USO_FILHOS   (-1)   /* los hijos terminados y recogidos con wait, y los de ellos (RUSAGE_CHILDREN) */
+typedef struct {
+    unsigned int usuario_ms, sistema_ms;
+    unsigned int residente_max_kb;        /* el mayor tamaño visto; en USO_FILHOS, el del hijo más grande */
+    unsigned int faltas_menores;          /* pila que crece y copias al escribir */
+    unsigned int faltas_maiores;          /* páginas traídas de la swap comprimida */
+    unsigned int setores_lidos;           /* de 512 bytes, del disco (no de la caché) */
+    unsigned int setores_escritos;        /* de 512 bytes, entregados a la caché o al disco */
+    unsigned int trocas_voluntarias;      /* dejó la CPU porque esperaba algo */
+    unsigned int trocas_involuntarias;    /* dejó la CPU estando listo */
+    unsigned int reservado[7];
+} uso_recursos_t;
+
 /* SIS_DESCRITOR (fcntl). */
 #define DESC_LER_FD     1   /* () -> DESC_FD_* del descriptor (F_GETFD) */
 #define DESC_FIXAR_FD   2   /* (DESC_FD_*) -> 0 (F_SETFD) */
 #define DESC_LER_FL     3   /* () -> DESC_FL_* del fichero abierto (F_GETFL) */
 #define DESC_FIXAR_FL   4   /* (DESC_FL_*) -> 0 (F_SETFL: solo NAO_BLOQUEAR y ACRESCENTAR) */
 #define DESC_DUPLICAR   5   /* (mínimo) -> el primer descriptor libre >= mínimo, al mismo fichero (F_DUPFD) */
+#define DESC_CAMINHO    6   /* D648: (&búfer, bytes) -> largo; la ruta de una carpeta abierta con ABRIR_PASTA */
+#define DESC_MUDAR_PASTA 7  /* D648: () -> 0; la carpeta actual pasa a ser esa (fchdir), con los permisos de ahora */
+#define DESC_TIPO_SOCKET 8  /* D648: () -> SOCK_TCP, SOCK_UDP, SOCK_TUN o SOCK_PAR; ERRO_INVALIDO si no es un socket */
 #define DESC_FD_FECHAR_EXEC 1     /* FD_CLOEXEC */
 #define DESC_FL_LER         0x0001
 #define DESC_FL_ESCREVER    0x0002
@@ -724,6 +777,10 @@ typedef struct {
 #define ABRIR_CRIAR     4
 #define ABRIR_TRUNCAR   8
 #define ABRIR_ACRESCENTAR 16
+/* D648: abrir una carpeta como descriptor (open de POSIX sobre una carpeta): no se lee ni se escribe; sirve para
+ * DESC_MUDAR_PASTA (fchdir), DESC_CAMINHO (openat y compañía) y tipo_descritor (TIPO_PASTA). Sin esta bandera,
+ * abrir una carpeta sigue dando ERRO_E_PASTA, como siempre. Si no es una carpeta, ERRO_NAO_E_PASTA. */
+#define ABRIR_PASTA       32
 
 /* Origem do posicionar */
 #define POS_INICIO 0
@@ -737,7 +794,7 @@ typedef struct {
 #define TIPO_TERMINAL 4
 #define TIPO_PIPE     5
 
-#define NOME_MAX 64
+#define NOME_MAX 128   /* bytes de un nombre (con el cero); 64 hasta D673: OpenRCT2 trae nombres de hasta 72 */
 
 typedef struct {
     unsigned int tipo;
@@ -1479,13 +1536,16 @@ typedef struct { unsigned int op, a, b, c, ptr, bytes; } gpu3d_pedido_t;
  * varias pantallas, el driver no sabe...): se presenta como siempre (LER y actualizar la ventana). */
 #define GPU3D_OP_APRESENTAR  14 /* ptr = gpu3d_apresentar_t */
 typedef struct {
-    unsigned int   fonte;          /* GPU3D_DESTINO_PRINCIPAL o un hueco de textura ARGB */
+    unsigned int   fonte;          /* GPU3D_DESTINO_PRINCIPAL, un hueco de textura ARGB o GPU3D_FONTE_V4 | recurso v4 */
     unsigned int   janela;         /* la ventana (del proceso, a pantalla completa y con el foco) */
     unsigned short ox, oy, ol, oa; /* rectángulo de la fuente, en sus píxeles */
     unsigned short dx, dy, dl, da; /* rectángulo de destino, en píxeles del contenido de la ventana; el resto queda negro */
     unsigned int   flags;          /* G3D_APRES_* */
     unsigned int   reservado[3];
 } gpu3d_apresentar_t;
+/* D685: la fuente es un recurso de color de gpu3d v4 (el framebuffer por defecto de SaguiGL 2.0): su fila 0 es la de
+ * abajo (la de ES 2.0) y se presenta dada la vuelta. Solo con G3D4_C_APRESENTAR en las capacidades de v4. */
+#define GPU3D_FONTE_V4       0x40000000u
 #define G3D_APRES_LINEAR     0x1u   /* filtro bilineal al escalar (sin él, vecino más próximo) */
 #define G3D_APRES_VSYNC      0x2u   /* esperar al retrazado vertical antes de copiar (si el driver sabe; con plazo) */
 
@@ -1836,6 +1896,7 @@ typedef struct {
 #define GPU3D_OP_V4_LIMPAR    24  /* ptr = gpu3d_v4_limpar_t */
 #define GPU3D_OP_V4_LER       25  /* ptr = gpu3d_v4_ler_t: espera a la GPU y copia un rectángulo de un recurso */
 #define GPU3D_OP_V4_INFORME   26  /* a = 1 bien / 2 mal, b = diferencias: la autoprueba v4 de la libsgl lo anota en el log */
+#define GPU3D_OP_V4_BUFER     27  /* D675: ptr = gpu3d_v4_bufer_t: crear, escribir o soltar un búfer de vértices en la GPU */
 #define G3D4_PROGRAMAS   64
 #define G3D4_RECURSOS    512
 #define G3D4_ATRIBS      16
@@ -1847,6 +1908,13 @@ typedef struct {
 #define G3D4_C_V4        0x01u   /* el driver sabe v4 */
 #define G3D4_C_ESTENCIL  0x02u   /* un recurso Z/esténcil puede llevar esténcil de 8 bits */
 #define G3D4_C_CUBO      0x04u   /* texturas cubo */
+#define G3D4_C_LINHAS    0x08u   /* D675: líneas (G3D4_PRIM_LINHAS, _LACO y _TIRA_L) con su grosor (estado.linha_larg) */
+#define G3D4_C_BUFERES   0x10u   /* D675: búferes de vértices residentes (GPU3D_OP_V4_BUFER y atributos con ativo = 2) */
+#define G3D4_C_APRESENTAR 0x20u  /* D685: GPU3D_OP_APRESENTAR con fonte = GPU3D_FONTE_V4 | recurso (pantalla completa) */
+#define G3D4_BUFERES     4096    /* D675: ids de búfer 1 .. G3D4_BUFERES - 1 (otro espacio que el de los recursos) */
+#define G3D4_BUFER_MAX   (16u << 20)
+#define G3D4_AT_FLOAT    0u      /* D675: formato de un atributo con ativo = 2 (cte[1]): floats */
+#define G3D4_AT_UNORM8   1u      /*        bytes sin signo normalizados (el color de Irrlicht) */
 /* D490/D491: gpu3d_v4_caps_t.formato = el formato de los sombreadores que espera V4_PROGRAMA, y formato_info lo que
  * ese formato necesite saber. Un solo mecanismo para todos los drivers (la libsgl elige el traductor por él,
  * sgl2_gpu.c): un driver que no lo toca deja 0 = TGSI en texto (VirGL, D480), como antes de existir el campo. */
@@ -1902,9 +1970,19 @@ typedef struct {
     unsigned int passo;         /* bytes por fila de dados */
     unsigned int invertir;      /* 1: la fila j de dados va a la fila alt - 1 - j del rectángulo (el framebuffer por defecto está al revés) */
 } gpu3d_v4_subir_t;
+/* D675: un búfer de vértices que vive en la GPU (como un VBO). tam 0: soltarlo. Si no, se crea (o se rehace si su tamaño
+ * cambió, perdiendo lo que tenía) y se escriben «bytes» bytes de «dados» en «desl» (bytes 0: solo crearlo). La escritura va
+ * en orden con los dibujos: un dibujo anterior ve lo de antes. */
+typedef struct {
+    unsigned int id;            /* 1 .. G3D4_BUFERES - 1 */
+    unsigned int tam;           /* bytes, hasta G3D4_BUFER_MAX */
+    unsigned int desl, bytes, dados;
+    unsigned int reservado[3];
+} gpu3d_v4_bufer_t;
 /* un atributo del sombreador de vértices; el índice es el registro de entrada de la RI */
 typedef struct {
-    unsigned int ativo;         /* 0: constante cte (glVertexAttrib); 1: datos */
+    unsigned int ativo;         /* 0: constante cte (glVertexAttrib); 1: datos; 2 (D675, con G3D4_C_BUFERES): del búfer cte[0], con
+                                 * formato cte[1] (G3D4_AT_*), «dados» = desplazamiento del primer vértice en él y passo de 1 a 2048 */
     unsigned int comps;         /* 1 a 4 floats por vértice */
     unsigned int passo;         /* bytes entre vértices (>= comps * 4) */
     unsigned int dados;         /* nverts vértices; ya empieza en el primero que se dibuja */
@@ -1912,6 +1990,8 @@ typedef struct {
 } gpu3d_v4_atrib_t;
 #define G3D4_PRIM_PONTOS     0
 #define G3D4_PRIM_LINHAS     1
+#define G3D4_PRIM_LACO       2      /* D675: GL_LINE_LOOP (solo con G3D4_C_LINHAS) */
+#define G3D4_PRIM_TIRA_L     3      /* D675: GL_LINE_STRIP (solo con G3D4_C_LINHAS) */
 #define G3D4_PRIM_TRIANGULOS 4
 #define G3D4_PRIM_TIRA       5
 #define G3D4_PRIM_LEQUE      6
@@ -1932,6 +2012,7 @@ typedef struct {
     unsigned int tij_on; int tij[4];             /* x, y, ancho, alto */
     int          vp[4];
     unsigned int z_escala, z_trasl;              /* bits de float: (far - near) / 2 y (far + near) / 2 (la libsgl los calcula) */
+    unsigned int linha_larg;                     /* D675: bits de float, glLineWidth (solo con G3D4_C_LINHAS; 0 = 1) */
 } gpu3d_v4_estado_t;
 typedef struct {
     unsigned int rec;           /* recurso de textura (0: ninguno, negro opaco como una textura incompleta) */
@@ -2228,6 +2309,7 @@ typedef struct adapt_bt {       /* D516 */
  * la interfaz, sus rutas y su DNS desaparecen. disponivel = bytes del siguiente paquete, 0 si no
  * hay, ERRO_PIPE_QUEBRADO si alguien pidió apagarla (REDE_TUNEL_DESLIGAR). */
 #define SOCK_TUN 3
+#define SOCK_PAR 4   /* D648: un extremo de SIS_PAR (solo lo dice DESC_TIPO_SOCKET; no se crea con SIS_SOCKET) */
 /* SIS_OPCAO_SOCKET */
 #define OPC_TEMPO_LIMITE 1   /* valor = ms para ler/aceitar/conectar (0 = sem limite) -> 0 */
 #define OPC_FECHAR_ENVIO 2   /* TCP: manda o FIN, mas continua lendo -> 0 */
@@ -2921,8 +3003,8 @@ typedef struct {
 #define EV_MENU      12  /* resposta de SIS_MENU_CONTEXTUAL (D051): x = índice da linha escolhida
                             (contando separadores e desativadas, a partir de 0) ou -1 se cancelado;
                             tecla = o "codigo" passado na chamada. */
-#define MENU_MAX_ITENS 120  /* linhas num menu de contexto, somando as dos submenus (eram 20 antes de D064; 96 hasta D460: Inicio > Programación;
-                               64 hasta D229: el menú Inicio con todas las apps ya pasaba de 64; como mucho 127, menu.c guarda el panel en int8_t) */
+#define MENU_MAX_ITENS 160  /* linhas num menu de contexto, somando as dos submenus (eram 20 antes de D064; 96 hasta D460: Inicio > Programación;
+                               64 hasta D229; 120 hasta D672: las categorías de Juegos; menu.c guarda el panel en int16_t) */
 #define MENU_MAX_TEXTO 40   /* letras por linha (o resto é cortado) */
 #define RODA_LINHAS  3   /* linhas roladas por entalhe nos componentes da libsagui */
 #define EV_TELA      16  /* a resolução da tela mudou (D059): x = largura, y = altura. Vai para

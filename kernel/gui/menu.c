@@ -67,7 +67,7 @@ static struct {
     char texto[MENU_MAX_ITENS][MENU_MAX_TEXTO + 1];
     uint8_t tipo[MENU_MAX_ITENS];
     bool marcada[MENU_MAX_ITENS];
-    int8_t pai[MENU_MAX_ITENS];    /* panel al que pertenece la línea (la línea ">" de él, o -1) */
+    int16_t pai[MENU_MAX_ITENS];   /* panel al que pertenece la línea (la línea ">" de él, o -1); D672: int16_t, el menú pasa de 127 líneas */
     const desenho_t *icone[MENU_MAX_ITENS];
     painel_t p[MENU_PROF];
     int  np;                       /* paneles abiertos; el último es el que tiene el teclado */
@@ -147,7 +147,7 @@ static int ler_itens(const char *itens)
         uint8_t tipo = ITEM_NORMAL;
         bool marcada = false;
         const char *ini = p;
-        m.pai[n] = (int8_t)pai;
+        m.pai[n] = (int16_t)pai;
         if (fim - p == 1 && *p == '-') {
             tipo = ITEM_SEPARADOR;
         } else if (fim - p == 1 && *p == '<') {
@@ -214,21 +214,23 @@ static int medir(painel_t *p)
  * por aquí ("-" separador, ">" submenú, "~" desactivada, "*" marcada). */
 static void registrar_painel(painel_t *p, int n)
 {
-    char s[400];
-    int k = 0;
-    for (int i = 0; i < m.qtd && k < (int)sizeof s - 2; i++) {
+    static char s[MENU_MAX_ITENS * (MENU_MAX_TEXTO + 3) + 32];   /* D672: con 400 letras el submenú Juegos salía cortado */
+    int k = snformatar(s, sizeof s, "[GUI] menu linhas: "), k0 = k;
+    for (int i = 0; i < m.qtd && k < (int)sizeof s - 3; i++) {
         if (!visivel(i, p->pai)) continue;
         const char *pre = m.tipo[i] == ITEM_SUBMENU ? ">" : m.tipo[i] == ITEM_DESATIVADO ? "~" : "";
-        k += snformatar(s + k, sizeof s - (uint32_t)k, "%s%s%s%s", k ? "|" : "", m.marcada[i] ? "*" : "", pre,
+        k += snformatar(s + k, sizeof s - (uint32_t)k, "%s%s%s%s", k > k0 ? "|" : "", m.marcada[i] ? "*" : "", pre,
                         m.tipo[i] == ITEM_SEPARADOR ? "-" : m.texto[i]);
     }
-    s[k < (int)sizeof s ? k : (int)sizeof s - 1] = 0;
+    if (k > (int)sizeof s - 2) k = (int)sizeof s - 2;
+    s[k++] = '\n';
+    s[k] = 0;
     if (p->pai < 0)
         klog("[GUI] menu aberto em (%d,%d) %dx%d com %d linhas\n", p->x, p->y, p->l, p->a, n);
     else
         klog("[GUI] submenu %d (%s) aberto em (%d,%d) %dx%d com %d linhas\n", p->pai, m.texto[p->pai], p->x, p->y,
              p->l, p->a, n);
-    klog("[GUI] menu linhas: %s\n", s);
+    klog_texto(s);
 }
 
 /* Cierra los paneles a partir de k (k >= 1). */

@@ -9,8 +9,8 @@
  * candidatos 0x4111b0, 0x410cd0, 0x410fe0, milicia 0x4120d0), defence.rs (fase especial 0x409220, torres 0x4107d0,
  * defensas 0x410b60, 0x4104f0), build.rs (seguridad 0x411a30, 0x411dd0) e idle.rs (unidades ociosas 0x4140b0).
  * Diferencias: los lugares se rehacen en cada mirada con lo que el reino VE (el gestor del original lo sabe todo y los
- * lleva al día con ganchos); de los enemigos no se sabe adónde van; los grupos van con «mover» al punto del lugar (la
- * simulación los hace pelear con lo que encuentran) en vez del programa Approach; y la exploración es nuestra (el
+ * lleva al día con ganchos); de los enemigos no se sabe adónde van; los grupos van por el programa Approach (D667: andan hasta el
+ * radio del ancla, esperan a los otros y avanzan al punto; el avance es un «mover», la simulación los hace pelear con lo que ven); y la exploración es nuestra (el
  * original no la necesita porque ve todo el mapa; D470: también cruza en barco). La flota, el transporte, los hechizos y
  * las brechas están en ia_agua.c, ia_magia.c e ia_brecha.c (D470).
  */
@@ -109,11 +109,13 @@ static TzIaLugar *novo(TzIa *ia, int tipo, uint32_t param, TzId ancora)
 	return l;
 }
 
-/* el destino de una unidad propia (war.rs heading): la casilla de su orden */
+/* el destino de una unidad propia (war.rs heading): la casilla de su orden; en Approach, el ancla de su lugar (heading cuenta el sector del ancla) */
+static int marcha_destino(const TzIa *ia, TzId i, int *x, int *y);
 static int destino(const TzIa *ia, TzId i, int *x, int *y)
 {
 	const TzObj *o = &ia->m->obj[i];
 	if (!o->ator) return 0;
+	if (marcha_destino(ia, i, x, y)) return 1;
 	const TzOrdem *d = &o->ator->ordem;
 	if (d->tipo == TZ_O_MOVER || d->tipo == TZ_O_PATRULHAR || d->tipo == TZ_O_EXPLORAR) { *x = d->x; *y = d->y; return 1; }
 	if (d->tipo == TZ_O_ATACAR) {
@@ -384,6 +386,8 @@ static int la(TzIa *ia, TzId i, const TzIaLugar *l)
 	return 1;
 }
 
+static void marcha_mandar(TzIa *ia, const TzIaLugar *l, const TzId *ids, int n, int px, int py);
+
 /* 0x4113a0: un grupo para el lugar */
 static int mandar(TzIa *ia, int at)
 {
@@ -472,7 +476,7 @@ static int mandar(TzIa *ia, int at)
 				membros[nt++] = membros[j];
 			}
 			nt = ia_avancar(ia, membros, nt, px, py);
-			if (nt) ia_ordem_grupo(ia, membros, nt, TZ_O_MOVER, TZ_NENHUM, px, py);
+			if (nt) marcha_mandar(ia, l, membros, nt, px, py);   /* D667: el programa Approach en vez de «mover» al punto */
 			ia->contas.grupos++;
 			if (casa_outro && ia->paz_ate && !(ia->modo & 0x80)) ia->paz_ate = agora + IA_PAUSA_CASA_MS;
 			r = 1;
@@ -497,6 +501,157 @@ void ia_fase_guerra(TzIa *ia)
 		}
 	}
 }
+
+/* ------------------------------------------------------------------ Approach (D667: war.rs Approach, gameplay.rs Intent::Approach, 0x42dde0) */
+#define RAIO_MIN 24          /* war.rs RADIUS */
+#define RAIO_MAX 32
+#define ESPERA_MS 3000       /* war.rs WAIT_MS */
+#define CHEGADA_MS 180000u   /* tope nuestro para llegar (el original da el camino por perdido por sí solo) */
+
+static int marcha_idx(const TzIa *ia, TzId i)
+{
+	for (int j = 0; j < ia->nmarchas; ++j) if (ia->marcha[j].unid == i) return j;
+	return -1;
+}
+
+int ia_marcha_de(const TzIa *ia, TzId i) { return marcha_idx(ia, i) >= 0; }
+
+/* el lugar de la marcha (los lugares se rehacen en cada mirada: se reconoce por tipo, reino, ancla y rectángulo) */
+static const TzIaLugar *marcha_lugar(const TzIa *ia, const TzIaMarcha *mc)
+{
+	for (int p = 0; p < ia->nlugares; ++p) {
+		const TzIaLugar *l = &ia->lugar[p];
+		if (l->tipo == mc->tipo && l->param == mc->param && l->ancora == mc->ancora && !memcmp(l->rect, mc->rect, sizeof mc->rect)) return l;
+	}
+	return NULL;
+}
+
+static int marcha_destino(const TzIa *ia, TzId i, int *x, int *y)
+{
+	int j = marcha_idx(ia, i);
+	if (j < 0) return 0;
+	const TzIaLugar *l = marcha_lugar(ia, &ia->marcha[j]);
+	if (!l) return 0;
+	*x = (l->arect[0] + l->arect[2]) / 2; *y = (l->arect[1] + l->arect[3]) / 2;
+	return 1;
+}
+
+static void marcha_tirar(TzIa *ia, int j) { ia->marcha[j] = ia->marcha[--ia->nmarchas]; }
+
+/* paso 1 (op 0x4f, Check approach distance): dentro del ancla ensanchada por el radio espera; si no, anda hacia ella */
+static void marcha_mandar(TzIa *ia, const TzIaLugar *l, const TzId *ids, int n, int px, int py)
+{
+	TzId *andar = malloc((size_t)(n ? n : 1) * sizeof *andar);
+	int na = 0, ax = (l->arect[0] + l->arect[2]) / 2, ay = (l->arect[1] + l->arect[3]) / 2;
+	uint32_t agora = ia_ms(ia);
+	for (int j = 0; j < n; ++j) {
+		TzId i = ids[j];
+		int k = marcha_idx(ia, i);
+		if (k >= 0) marcha_tirar(ia, k);
+		if (ia->nmarchas >= IA_MARCHAS || !andar) {   /* sin sitio en la lista: directo al punto, como antes */
+			ia_ordem(ia, i, TZ_O_MOVER, TZ_NENHUM, px, py);
+			continue;
+		}
+		const TzObj *o = &ia->m->obj[i];
+		TzIaMarcha *mc = &ia->marcha[ia->nmarchas++];
+		memset(mc, 0, sizeof *mc);
+		ia->marcha_cont[0]++;
+		mc->unid = i; mc->tipo = l->tipo; mc->param = l->param; mc->ancora = l->ancora;
+		memcpy(mc->rect, l->rect, sizeof mc->rect);
+		mc->ponto[0] = (int16_t)px; mc->ponto[1] = (int16_t)py;
+		mc->raio = (uint16_t)ia_rng(ia, RAIO_MIN, RAIO_MAX);
+		int r[4] = { l->arect[0], l->arect[1], l->arect[2], l->arect[3] };
+		if (ia_dist(o->cx, o->cy, r) <= mc->raio) {
+			mc->passo = 3; mc->ate = agora;
+			if (o->ator && o->ator->ordem.tipo == TZ_O_MOVER) ia_ordem(ia, i, TZ_O_PARAR, TZ_NENHUM, 0, 0);
+		} else {
+			mc->passo = 2; mc->ate = agora + CHEGADA_MS;
+			andar[na++] = i;
+		}
+	}
+	if (na) ia_ordem_grupo(ia, andar, na, TZ_O_MOVER, TZ_NENHUM, ax, ay);
+	free(andar);
+}
+
+/* op 0x50, Wait others (0x413c80): 0 espera, 1 avanza, 2 desiste */
+static int marcha_espera(const TzIa *ia, const TzIaMarcha *mc, const TzIaLugar *l)
+{
+	uint32_t meio = l->minimo >> 1;
+	uint32_t amigo = forca(&l->amigo, M_MILITAR | M_TORRES);
+	if (!forca(&l->hostil, M_MILITAR | M_TORRES) || amigo >= meio) return 1;
+	for (int j = 0; j < ia->nmarchas; ++j) {   /* mientras otros del mismo lugar siguen andando, espera */
+		const TzIaMarcha *q = &ia->marcha[j];
+		if (q != mc && q->passo == 2 && q->tipo == mc->tipo && q->param == mc->param && q->ancora == mc->ancora && !memcmp(q->rect, mc->rect, sizeof q->rect)) return 0;
+	}
+	return forca(&l->amigo_vindo, M_MILITAR) + amigo >= meio ? 1 : 2;
+}
+
+void ia_marchas(TzIa *ia)
+{
+	uint32_t agora = ia_ms(ia);
+	for (int j = ia->nmarchas - 1; j >= 0; --j) {
+		if (j >= ia->nmarchas) continue;
+		TzIaMarcha *mc = &ia->marcha[j];
+		const TzObj *o = ia_obj(ia, mc->unid);
+		const TzIaLugar *l = o ? marcha_lugar(ia, mc) : NULL;
+		if (!o || !ia_contado(o) || !o->ator || (o->flags & (TZ_F_MORRENDO | TZ_F_DENTRO | TZ_F_HISTORIA)) || !l) { marcha_tirar(ia, j); continue; }
+		if (mc->unid < ia->cappeao && ia->mandado[mc->unid] == ia->m->tic + 1) continue;
+		int ord = o->ator->ordem.tipo;
+		int r[4] = { l->arect[0], l->arect[1], l->arect[2], l->arect[3] };
+		if (mc->passo == 2) {   /* andar hasta estar a su radio del ancla */
+			if (ord == TZ_O_ATACAR) continue;
+			if (ord != TZ_O_MOVER && ord != TZ_O_NADA) { marcha_tirar(ia, j); continue; }
+			if (ia_dist(o->cx, o->cy, r) <= mc->raio) {
+				ia_ordem(ia, mc->unid, TZ_O_PARAR, TZ_NENHUM, 0, 0);
+				mc->passo = 3; mc->ate = agora;
+			} else if (ord == TZ_O_NADA || agora >= mc->ate) marcha_tirar(ia, j);   /* no llega: lo da por perdido */
+			continue;
+		}
+		if (ord == TZ_O_ATACAR) continue;   /* pelea con lo que ve (0x413c80) */
+		if (ord != TZ_O_NADA) { marcha_tirar(ia, j); continue; }
+		if (agora < mc->ate) continue;
+		int w = marcha_espera(ia, mc, l);
+		if (w == 0) { mc->ate = agora + ESPERA_MS; ia->marcha_cont[1]++; continue; }
+		if (w == 1) {   /* paso 4: avanzar al punto */
+			ia_ordem(ia, mc->unid, TZ_O_MOVER, TZ_NENHUM, mc->ponto[0], mc->ponto[1]);
+			ia->marcha_cont[2]++;
+		}
+		else ia->marcha_cont[3]++;
+		marcha_tirar(ia, j);
+	}
+}
+
+#define ESC(v) do { if (fwrite(&(v), sizeof(v), 1, f) != 1) return -1; } while (0)
+#define LER(v) do { if (lidos + sizeof(v) > resta || fread(&(v), sizeof(v), 1, f) != 1) return -1; lidos += sizeof(v); } while (0)
+int ia_marcha_gravar(const TzIa *ia, FILE *f)
+{
+	int32_t n = ia->nmarchas;
+	ESC(n);
+	for (int j = 0; j < ia->nmarchas; ++j) {
+		const TzIaMarcha *mc = &ia->marcha[j];
+		ESC(mc->unid); ESC(mc->tipo); ESC(mc->passo); ESC(mc->param); ESC(mc->ancora); ESC(mc->rect); ESC(mc->ponto); ESC(mc->raio); ESC(mc->ate);
+	}
+	return 0;
+}
+
+int32_t ia_marcha_ler(TzIa *ia, FILE *f, uint32_t resta)
+{
+	uint32_t lidos = 0;
+	int32_t n;
+	LER(n);
+	if (n < 0 || n > IA_MARCHAS) return -1;
+	ia->nmarchas = 0;
+	for (int j = 0; j < n; ++j) {
+		TzIaMarcha *mc = &ia->marcha[j];
+		memset(mc, 0, sizeof *mc);
+		LER(mc->unid); LER(mc->tipo); LER(mc->passo); LER(mc->param); LER(mc->ancora); LER(mc->rect); LER(mc->ponto); LER(mc->raio); LER(mc->ate);
+		if (mc->unid < 0 || mc->unid >= ia->m->nobj || mc->passo < 2 || mc->passo > 3) return -1;
+	}
+	ia->nmarchas = n;
+	return (int32_t)lidos;
+}
+#undef ESC
+#undef LER
 
 /* ------------------------------------------------------------------ la milicia (0x4120d0) */
 /* war.rs uncaptured (0x271e): lo que un campesino no captura: muros y puertas, el campo, el portal mágico, las minas y el

@@ -1,6 +1,6 @@
 # Energía y pantalla («energia»)
 
-SaguiOS cuida la pantalla y la batería cuando no tocas el equipo (D422). Todo se configura en
+SaguiOS cuida la pantalla y la batería cuando no tocas el equipo. Todo se configura en
 **Configuración > Sistema > Energía y pantalla** y es de la máquina: se guarda en `/etc/energia.conf` y
 cambiarlo pide permisos de administrador.
 

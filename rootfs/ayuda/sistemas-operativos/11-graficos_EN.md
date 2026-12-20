@@ -145,6 +145,10 @@ into what each card understands. It can also be run by the CPU, with the same re
   goes on through v2, with the CPU transforming the vertices. ES 1.1 lights and exponential fog are not yet done by the GPU on
   R6xx/R7xx.
 - **Limit: game acceleration is optional.** AoEN draws on the GPU only if it is enabled (decision D436); the CPU mode stays the same.
+- **Limit: the status of each card changes.** The live table `docs/gpus.md` says which card accelerates 2D, 3D and OpenGL ES
+  2.0 on the GPU today. In the Carrizo APU (the Radeon R6 of the HP EliteBook 745 G3, GCN 3 family) 3D on the GPU comes as
+  standard (gpu3d v1 to v3) and OpenGL ES 2.0 also runs on the GPU (gpu3d v4); both are tested on that machine. The other GCN
+  cards are not yet tested on hardware.
 
 ## 3. Experiment in SaguiOS
 

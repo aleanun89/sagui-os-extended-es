@@ -1,4 +1,4 @@
-<!-- Traducción de README.md en el commit 2350cc64 (sincronía: tools/readme_sincronia.py) -->
+<!-- Traducción de README.md en el commit d4f25744 (sincronía: tools/readme_sincronia.py) -->
 <div align="center">
 
 # 🐒 SaguiOS-Extended
@@ -52,7 +52,7 @@ The code for the improvements is written with Claude (Anthropic) under his direc
   with manuals and a **Fundamentals of Operating Systems** course explained with SaguiOS's own code.
 - **Games and own engines**: **AoEN**, his real-time strategy engine in the style of Age of Empires (with GPU drawing
   and multiplayer over the local network); **Brumacanto**, a voxel game that runs on the GPU; and **Capibara**, a 2D
-  game engine with its visual editor. Plus the ported free games (Quake, DOOM, Cube, Freeciv…).
+  game engine with its visual editor. Plus the ported free games (Quake, DOOM, Cube, Freeciv, **Micropolis** (the city simulator with a modern interface, in five languages, full screen and panoramic) and **OpenRCT2**, which draws at a lower resolution on old computers…).
 - **A way of working**: every change with its written decision, its automatic test and its test on real
   hardware; releases under the GPL v3 license with full source code.
 
@@ -190,17 +190,19 @@ on the CPU without hanging. Several screens, hot resolution change and 16, 24 an
 | | Realtek RTL8111/8168/8169 (r8169) | ✅ on the confirmed revisions (HP dv7, Amilo); others, experimental |
 | | Broadcom BCM5762 (bge) | ✅ HP EliteBook 745 G3 |
 | | Realtek RTL8139, NE2000 (PCI and ISA) | ✅ (QEMU, 86Box) |
-| | Intel I219 and 82574L (e1000e), Atheros AR813x/AR815x (alc) | 🟡 |
+| | **Intel I219-LM** (e1000e) | ✅ Fujitsu U7411, at 1000 Mb/s and out of the box (v8.5.9.3) |
+| | Intel 82574L (e1000e), Atheros AR813x/AR815x (alc) | 🟡 |
 | USB Ethernet | Realtek RTL8152/8153/8156 | ✅ (Dell) |
 | USB Wi-Fi | **Realtek RTL8188EU** (e.g. CF-WU810N) | ✅ WPA2/WPA3, 802.11n |
 | | Aicsemi AIC8800 (Wi-Fi 6) | ✅ (Fujitsu U7411) |
 | | Realtek RTL8188CU/8192CU, Ralink RT2870/RT3070/RT5370 | 🟡 |
 | Built-in Wi-Fi | **Intel 7265** | ✅ HP EliteBook 745 G3 (3 MB/s) |
-| | Intel AX201/AX210 (iwlwifi) | ✅ connects (Fujitsu U7411); experimental |
+| | **Intel AX201** (iwlwifi) | ✅ Fujitsu U7411: without losses and out of the box since v8.5.9.3 |
+| | Intel AX210 (iwlwifi) | 🟡 experimental |
 | | Atheros AR9485, AR9285 (ath9k) | 🟡 |
 | Bluetooth | Standard USB controllers (CSR8510 and clones), with firmware (Broadcom, Realtek, Atheros), Intel | ✅ CSR; the rest 🟡 |
 
-Own network stack: IPv4, DHCP, DNS, TCP/UDP, **TLS 1.3 and 1.2** written in the project, SSH (client and server), WireGuard
+Own network stack: IPv4, DHCP, DNS, TCP/UDP (with **SACK, NewReno, timestamps and RTO** for the real Internet, v8.5.9.3), **TLS 1.3 and 1.2** written in the project, SSH (client and server), WireGuard
 VPN, several networks at once and DNS ad blocking.
 
 ### Sound, storage, USB and input
@@ -217,13 +219,13 @@ VPN, several networks at once and DNS ad blocking.
 
 | Machine | Year | What works |
 | --- | --- | --- |
-| Fujitsu Amilo (Core Duo, Radeon X1400) | 2006 | SATA installed, 2D and 3D on the GPU, Realtek network |
+| Fujitsu Amilo (Core Duo, Radeon X1400) | 2006 | SATA installed, 2D and 3D on the GPU (textures of any size on the GPU, no freezes when closing a 3D program), Realtek network |
 | HP dv7 (Athlon X2, Radeon HD 4500) | 2008 | 2D and 3D on the GPU with OpenGL ES 2.0, Realtek network |
 | Lenovo G470 (Sandy Bridge) | 2011 | The original project's machine: boot, desktop, touchpad |
 | Toshiba Satellite L850 (Ivy Bridge, HD 4000) | 2012 | Boot, desktop |
-| HP EliteBook 745 G3 (AMD Carrizo, Radeon R6) | 2016 | 2D and 3D on the GPU as standard, GPU power management, Intel 7265 Wi-Fi, Broadcom Ethernet, touchpad |
+| HP EliteBook 745 G3 (AMD Carrizo, Radeon R6) | 2016 | 2D and 3D on the GPU as standard (with the whole video memory: Luanti runs at about 30 frames/s), GPU power management, Intel 7265 Wi-Fi, Broadcom Ethernet, touchpad |
 | Dell with Intel UHD 620 (Whiskey Lake) | 2018 | UEFI, 3D on the GPU, USB Ethernet |
-| Fujitsu LIFEBOOK U7411 (Tiger Lake, Iris Xe) | 2021 | UEFI, NVMe, screen above 4 GB, 3D on the GPU, sound |
+| Fujitsu LIFEBOOK U7411 (Tiger Lake, Iris Xe) | 2021 | UEFI, NVMe, screen above 4 GB, 3D on the GPU, sound, AX201 Wi-Fi without losses and I219-LM Ethernet at 1000 Mb/s out of the box |
 
 ## The phases
 
@@ -662,6 +664,7 @@ text files, with textures and characters drawn in the code itself. Full explanat
   loads in full.
 
 - **Cipó renewed** (v8.5.3, D373): tabs with their icon, toolbar, bookmarks bar, home page, own settings and parallel downloads.
+- **Cipó against the real web** (v8.5.9.3, D676, D680, D681, D684): its own **HTTP/2** (one connection per server with several streams at once: es.wikipedia.org loads in half the time and github.com in a fifth), its own **WebP** (lossy, lossless, with transparency), progressive JPEG, a CSS engine that handles style sheets with thousands of rules (GitHub looks right), `<details>` and `<dialog>`, less memory for images and layout, SSE2 decoders (JPEG 2 to 2.6 times faster) and JavaScript 30 % faster. Details: [`docs/cipo-web-real.md`](docs/cipo-web-real.md).
 
 ## Extras: system, users and tools
 
@@ -699,6 +702,7 @@ text files, with textures and characters drawn in the code itself. Full explanat
   a partition) and leaves it bootable by BIOS, with `/home`, the games (in `/jogos/opentyrian`) and the
   applications (in `/apps`, with whatever is in the system's `/apps`) in their own ext2 partitions that are
   mounted by label, as in the image. Optionally copies the game data from `/jogos`.
+  **From v8.5.9.3 you choose which applications to install** (D683): a catalog by category (Network, Office, Media, Games, Code, School, AI) with the basics always installed, the games with their data and their engine, and an "add" mode to install more applications later or those from local media. Installing **everything** already needs about 1.1 GB of root.
 - **Security:** the kernel only allows writing to a **reserved** disk, and only reserves it if nothing is mounted from it; the boot disk asks for **two confirmations**; each dialog says what is erased; the table is validated before being written (EBR first, MBR last) and re-read; the installer
   leaves the disk **non-bootable** until everything has been verified. Details in
   [`docs/decisoes.md`](docs/decisoes.md#d179-gestión-de-particiones-trim-y-un-instalador-de-saguios-a-disco-duro-o-pendrive-v70b).

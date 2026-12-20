@@ -39,6 +39,7 @@ int cfg_set_int(const char *key, int value);
 
 /* carpeta de las partidas guardadas (se crea si falta) */
 void cfg_saves_dir(char *out, size_t n);
+void cfg_mapas_dir(char *out, size_t n);   /* D644: mapas del editor */
 
 /* texturas HD del terreno opcionales (PNG, 512x512): carpeta con g_gr2_00_color.png, g_des_..., g_wt5_..., g_wt3_... */
 int cfg_find_textures(char *out, size_t n);

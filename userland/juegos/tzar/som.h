@@ -61,6 +61,12 @@ int tz_som_nfontes(const TzSom *s);
  * reloj del juego (se para con la partida). */
 void tz_som_chuva(TzSom *s, int chove, uint32_t ms);
 int tz_som_chovendo(const TzSom *s);
+/* Los sonidos de la naturaleza (D667, audio/ambience.rs): cada 10-25 s un clip del hábitat (0 mar, 1 bosque, 2 llanura; -1 sin explorar) y la
+ * hora (noite) del centro de la vista, de la lista [sounds] del INI del bioma. 1 si empezó un clip. */
+/* hábitat de una casilla (0x455680): 0 mar, 1 bosque, 2 llanura; y si el reloj del juego (ms) marca noche (simulation.rs night_amount >= 0.5) */
+int tz_habitat_casilla(uint16_t c);
+int tz_noite_do_relogio(uint64_t ms);
+int tz_som_natureza(TzSom *s, uint32_t ms, int pausado, int habitat, int noite, const char *bioma);
 /* Habla de una historia o conversación («USER\voz.wav» de la misión): para los efectos y suena; NULL o vacío la calla. */
 int tz_som_fala(TzSom *s, const char *wav);
 /* Sonido de una película (PCM estéreo de 44100 Hz): se encola; mientras haya, calla el resto. */

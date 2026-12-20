@@ -14,7 +14,7 @@
   falso      en el PC: es20conf, es20ext y es20demo con una R500 de mentira (tests/sgl/r500_falso.c: el simulador más un
              rasterizador sencillo enchufados en sgl2_gpu.c) pasan por todo el camino de la libsgl de la R500 (traducción en el
              primer dibujo, variantes, constantes, limpiezas, autoprueba escena a escena): la conformidad 156/0 y 106/0, las
-             escenas como la CPU salvo bordes, la autoprueba BIEN en las nueve escenas, también con ASan/UBSan; y con una
+             escenas como la CPU salvo bordes, la autoprueba BIEN en las once escenas (D678: con la NPOT repetida y el control de flujo partido en condiciones y discard), también con ASan/UBSan; y con una
              «tarjeta» de otras convenciones (seno en radianes, derivada vertical al revés) la autoprueba las encuentra;
   glmark2    en QEMU (KVM, sin GPU): las 33 escenas de glmark2 con SGL2_FONTES, el corpus se trae al PC y se traduce y simula
              como arriba (se omite si glmark2 no está construido);
@@ -185,7 +185,7 @@ def falso():
             verificar(gp and int(gp.group(2)) > 20, f"{nome}: la GPU dibujó ({gp.group(0) if gp else '-'})")
             verificar("ERROR: AddressSanitizer" not in p.stderr and "runtime error" not in p.stderr, f"{nome}: sin errores de memoria ({p.stderr[-400:]})")
             esc = re.findall(r"autoprueba R500, ([^:]+): (BIEN|MAL)", p.stderr)
-            verificar(len(esc) == 9 and all(b == "BIEN" for _, b in esc), f"{nome}: la autoprueba R500, nueve escenas BIEN ({esc})")
+            verificar(len(esc) == 11 and all(b == "BIEN" for _, b in esc), f"{nome}: la autoprueba R500, once escenas BIEN ({esc})")
     for n, nome in ((1, "triangulo"), (2, "cubo"), (3, "fbo"), (4, "plasma")):
         p = subprocess.run([exes[("es20demo", 0)], "-d", str(n)], capture_output=True, text=True, env=env, timeout=600)
         r = re.search(r"gpu-vs-cpu: (\d+) pixeles distintos.*gpu (\d)", p.stdout)

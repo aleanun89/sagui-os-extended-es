@@ -728,10 +728,13 @@ int principal(int argc, char **argv)
         egl_fim();
         return 0;
     }
-    int por_cena = 0;
+    int por_cena = 0, cheia = 0;
+    /* D685: «-f» (al final): a pantalla completa (la GPU puede presentar el cuadro directo, sin volver a la RAM) */
+    if (argc > 1 && argv[argc - 1][0] == '-' && argv[argc - 1][1] == 'f' && !argv[argc - 1][2]) { cheia = 1; argc--; }
     if (argc > 2 && argv[1][0] == '-' && argv[1][1] == 'n') por_cena = numero(argv[2]);
     jan_t *j = jan_abrir("OpenGL ES 2.0 + EGL", L, A);
     if (!j) { imprimir("es20demo: sin ventana\n"); return 1; }
+    if (cheia && !jan_tela_cheia(j, true)) imprimir("es20demo: sin pantalla completa\n");
     if (!egl_iniciar((EGLNativeWindowType)j)) { imprimir("es20demo: sin EGL (%x)\n", eglGetError()); jan_fechar(j); return 1; }
     int cena = 0, quadros = 0, sair = 0;
     unsigned t0 = tempo_ms(), tc = t0;
@@ -749,7 +752,8 @@ int principal(int argc, char **argv)
         if (por_cena && quadros >= por_cena) {
             unsigned ms = tempo_ms() - tc;
             if (!ms) ms = 1;
-            imprimir("es20demo: %s %d cuadros en %u ms, %u fps%s\n", nomes[cena], quadros, ms, (unsigned)quadros * 1000u / ms, sgl2_gpu_estado() > 0 ? " (GPU)" : "");
+            imprimir("es20demo: %s %d cuadros en %u ms, %u fps%s%s\n", nomes[cena], quadros, ms, (unsigned)quadros * 1000u / ms, sgl2_gpu_estado() > 0 ? " (GPU)" : "",
+                     cheia ? " a pantalla completa" : "");
             quadros = 0; tc = tempo_ms();
             if (++cena == N_CENAS) sair = 1;
         }

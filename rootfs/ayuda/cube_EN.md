@@ -6,9 +6,8 @@ and network play. SaguiOS draws it with SaguiGL (OpenGL ES 1.1, in software or o
 ## Data
 
 The system ships a **free package** (a test map, "libre1", with textures and sounds by Aardappel, the author). To play with
-the original maps, models and music you must supply its data: when building, `tools/cube_datos.sh` downloads the official 2005
-package to `input_share/games/Cube` (private use, not published), or copy the game folder (with `data/` and `packages/`) to
-`/jogos/Cube`. That data comes from many authors with their own licenses, so it does not ship with the system (`docs/cube.md`).
+the original maps, models and music you must supply its data: copy the game folder (with `data/` and `packages/`) to
+`/jogos/Cube`. That data comes from many authors with their own licenses, so it does not ship with the system.
 
 If you do not have the original game data, the **"Descargar los datos originales del juego"** button (Download the original game data;
 it shows the first time Cube opens with only the free package; afterwards, by hand from Start > Games > "Cube: download the original data", or with `cube --descargar`) downloads it from the original web site: the August 2005

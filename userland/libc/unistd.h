@@ -39,6 +39,10 @@ int     chown(const char *caminho, uid_t u, gid_t g);
 int     fchown(int fd, uid_t u, gid_t g);
 int     lchown(const char *caminho, uid_t u, gid_t g);
 int     fsync(int fd);
+int     fdatasync(int fd);                        /* D648: como fsync (los datos y las fechas van juntos) */
+int     fchdir(int fd);                           /* D648: a una carpeta abierta con open() o dirfd() */
+int     dup3(int fd, int novo, int flags);        /* D648 */
+int     nice(int suma);                           /* D648 */
 unsigned sleep(unsigned s);
 int     usleep(unsigned us);
 pid_t   getpid(void);
@@ -79,4 +83,11 @@ int     link(const char *de, const char *para);
 pid_t   getsid(pid_t pid);
 #define _SC_PAGE_SIZE _SC_PAGESIZE
 #include <getopt.h>
+/* D671: con SAGUI_LIBC_COMPLETA se declara la versión de X/Open: la libstdc++ mira _XOPEN_VERSION >= 700 para
+ * saber que realpath(ruta, NULL) reserva la memoria (la nuestra lo hace, posix.c). */
+#ifdef SAGUI_LIBC_COMPLETA
+#ifndef _XOPEN_VERSION
+#define _XOPEN_VERSION 700
+#endif
+#endif
 #endif

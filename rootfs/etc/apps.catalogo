@@ -1,0 +1,101 @@
+# Catalogo de aplicaciones de /apps (D683). Lo lee el instalador (instalar, asistente y -- apps) y el modo
+# "anadir aplicaciones" (instalar --anadir-apps). Solo ASCII (la interfaz pone los acentos de las categorias).
+#
+# id | categoria | basica | nombre | ejecutables de /apps/bin | rutas bajo /apps | depende de | origen
+#
+#  - categoria: internet oficina multimedia juegos desarrollo educacion ia
+#  - basica: 1 = siempre se instala y no se puede desmarcar; 0 = opcional
+#  - ejecutables: separados por comas; un * final es un prefijo (rl_* = todos los rl_...)
+#  - rutas: carpetas o ficheros bajo /apps (datos de la app, bibliotecas propias), separados por comas;
+#    @jogos/<carpeta> es la carpeta de datos de un juego en /jogos (en un medio, la carpeta jogos junto a apps)
+#  - depende de: ids de otras entradas que se instalan tambien, separados por comas (un juego sobre un motor: el motor;
+#    las bibliotecas SDL, libstdc++ y la libc van en la base del sistema y no se catalogan)
+#  - origen: local = lo que trae el medio (la propia imagen, otra copia de SaguiOS por USB). Otros valores
+#    (un repositorio remoto) quedan reservados: hoy se ignora toda entrada que no sea local.
+#  - lo que no esta en el catalogo (sonidos, leeme.txt, lo que ponga la persona) se copia siempre.
+#  - los nombres, de 20 letras como mucho (caben en la casilla del asistente)
+#  - el tamano no se escribe: lo mide el instalador sobre el medio.
+#
+# Basicas (ademas de la base del ramdisk: terminal, Archivos, editor, Configuracion, visor de imagenes,
+# calculadora, red y wifi, Discos, instalar): navegador, procesador de textos, lector de PDF y fuentes.
+cipo|internet|1|Cipo (navegador web)|cipo||fuentes|local
+fuentes|oficina|1|Fuentes vectoriales||fuentes||local
+pluma|oficina|1|Pluma (textos)|pluma||fuentes|local
+visorpdf|oficina|1|Visor de PDF|visorpdf||fuentes|local
+netsurf|internet|0|NetSurf (navegador)|netsurf|netsurf||local
+correo|internet|0|Correo|correo|||local
+abubilla|internet|0|Abubilla (Matrix)|abubilla|||local
+benteveo|internet|0|Benteveo (RSS)|benteveo|||local
+lince|internet|0|Lince (GitHub)|lince|||local
+macaco|oficina|0|Macaco (hojas)|macaco|||local
+tucan|oficina|0|Tucan (diapositivas)|tucan|||local
+mico|oficina|0|Mico (codigo)|mico|||local
+quati|oficina|0|Quati (maquetacion)|quati|||local
+arara|oficina|0|Arara (diagramas)|arara|||local
+traductor|oficina|0|Traductor|traductor|||local
+coruja|oficina|0|Coruja (calculo)|coruja|||local
+planomini|oficina|0|Planomini (planos)|planomini|||local
+paint|multimedia|0|Paint y galeria|paint|galeria||local
+camara|multimedia|0|Camara|camara|||local
+grabadora|multimedia|0|Grabadora de sonido|grabadora|||local
+reproductor|multimedia|0|Reproductor de video|reproductor|||local
+musica|multimedia|0|Musica|musica|||local
+sintonia|multimedia|0|Sintonia (radio)|sintonia|||local
+shine|multimedia|0|Shine (MP3)||shine||local
+ffmpeg|multimedia|0|FFmpeg (conversion)|ffmpeg,ffprobe,convertir-audio|||local
+videos|multimedia|0|Video de demo||videos||local
+ia|ia|0|IA (asistente)|ia|||local
+chatia|ia|0|Chat de IA|chatia||ia|local
+llm|ia|0|LLM (locales)|llm|||local
+gcc|desarrollo|0|GCC y binutils|gcc,g++,cpp,c++filt,as,ld,ar,nm,objcopy,objdump,ranlib,readelf,size,strings,strip,addr2line|gcc,lib/gcc,libexec/gcc,include||local
+make|desarrollo|0|Make|make|make||local
+cmake|desarrollo|0|CMake|cmake|share/cmake-3.28|make,gcc|local
+pkg-config|desarrollo|0|pkg-config y patch|pkg-config,patch|||local
+git|desarrollo|0|Git|git|||local
+rsync|desarrollo|0|rsync|rsync|||local
+cc|desarrollo|0|cc (C de SaguiOS)|cc|||local
+tcc|desarrollo|0|TinyCC|tcc|tcc||local
+pascal|desarrollo|0|Pascal|pascal|||local
+python|desarrollo|0|Python (MicroPython)|python,python-x87|||local
+qjs|desarrollo|0|QuickJS (JavaScript)|qjs|||local
+lua|desarrollo|0|Lua|lua,luac|lib/liblua.so.5.4,lua||local
+java|desarrollo|0|Java (miniJVM)|java,javac|java||local
+awk|desarrollo|0|AWK (ejemplos)||awk||local
+go|desarrollo|0|Ejemplos de Go||go||local
+gprolog|desarrollo|0|GNU Prolog|gprolog,pl2wam|||local
+vim|desarrollo|0|Vim|vim,vi|vim||local
+sqlite3|desarrollo|0|SQLite|sqlite3|||local
+valkey|desarrollo|0|Valkey (datos)|valkey-server,valkey-cli|valkey||local
+raylib|desarrollo|0|raylib y ejemplos|raylib,rl_*,rfxgen|raylib||local
+sdl2|desarrollo|0|Pruebas de SDL2|sdl2*,es11demo,es20demo,sgldemo,glmark2-es2|glmark2||local
+pruebas|desarrollo|0|Pruebas del sistema||testes||local
+gebramini|educacion|0|Gebramini|gebramini|||local
+jclic|educacion|0|JClic|jclic,jclicbajar|||local
+jabuti|educacion|0|Jabuti (tortuga)|jabuti|||local
+chip8|educacion|0|CHIP-8|chip8,chip8asm,chip8-roms,chip8-roms-gui|||local
+capibara|educacion|0|Capibara|capibara,capibara-editor|capibara||local
+buscaminas|juegos|0|Buscaminas|buscaminas|||local
+snake|juegos|0|Snake|snake|||local
+banana|juegos|0|Banana|banana|||local
+spider|juegos|0|Spider (solitario)|spider|||local
+sagui3d|juegos|0|Sagui3D|sagui3d|||local
+brumacanto|juegos|0|Brumacanto|brumacanto|brumacanto||local
+laines|juegos|0|Laines|laines|laines||local
+labc|juegos|0|Labc|labc|labc||local
+recreativa|juegos|0|Recreativa (DOS)|recreativa||dosbox|local
+dosbox|juegos|0|DOSBox|dosbox|dosbox||local
+doom|juegos|0|Chocolate Doom|chocolate-*|doom||local
+quake|juegos|0|Quake|quake|quake,@jogos/quake||local
+openjazz|juegos|0|OpenJazz|openjazz|openjazz,@jogos/openjazz||local
+opentyrian|juegos|0|OpenTyrian|opentyrian|@jogos/opentyrian||local
+openttd|juegos|0|OpenTTD|openttd|openttd||local
+openrct2|juegos|0|OpenRCT2|openrct2|openrct2||local
+freeciv|juegos|0|Freeciv|freeciv-sdl2,freeciv-server|freeciv||local
+conquer|juegos|0|Conquer|conquer|conquer||local
+cube|juegos|0|Cube|cube|cube,@jogos/CubeLibre||local
+micropolis|juegos|0|Micropolis|micropolis|micropolis||local
+mgba|juegos|0|mGBA (GBA)|mgba|mgba,@jogos/gb||local
+gnuboy|juegos|0|Gnuboy (Game Boy)|gnuboy|gnuboy,@jogos/gb||local
+gearsystem|juegos|0|Gearsystem (SMS)|gearsystem|gearsystem||local
+aoen|juegos|0|AoEN|aoen,aoen-config|aoen||local
+tzar|juegos|0|Tzar|tzar|||local

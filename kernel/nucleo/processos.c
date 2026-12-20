@@ -235,6 +235,7 @@ void processo_liberar(processo_t *p)
         }
     } else if (p->lider->estado != P_LIVRE) {
         p->lider->tiques_cpu += p->tiques_cpu;   /* el tiempo del hilo cuenta en el proceso */
+        uso_somar_hilo(p->lider, p);             /* D648 */
     }
     fpu_esquecer(p);
     if (!p->lider && p->espaco_pendente && p->espaco != espaco_kernel()) {
@@ -297,6 +298,7 @@ void processo_encerrar(processo_t *p, int codigo, const char *motivo)
      * terminaría la operación, volvería a correr y cerraría los mismos archivos. */
     if (p != processo_atual()) { p->estado = P_ZUMBI; p->espera = NULL; p->acordar_em = 0; }
     arquivos_fechar_todos(p);
+    uso_medir_residente(p);          /* D648: su tamaño final, antes de que el espacio desaparezca */
     janelas_do_processo_fechar(p);   /* antes de destruir el espacio: las páginas de las ventanas son del gestor */
     if (p->usuario && p->espaco != espaco_kernel()) {
         /* D167: otra CPU con un hilo suyo aún tiene el espacio en el CR3. */
@@ -609,7 +611,13 @@ quadro_t *escalonar(quadro_t *q)
     /* Esta CPU deja "atual": otra puede tomarlo. Con el cerrojo general eso
      * no puede pasar hasta que esta CPU lo suelte en kernel_saida, ya sobre
      * la pila del marco que reanuda: la pila de "atual" ya no se usa (D165). */
+    if (prox != atual) {   /* D648: lo que duerme dentro de una llamada no es tiempo de CPU */
+        if (atual->pid != 0) uso_chamada_pausa(atual);
+        if (prox) uso_chamada_segue(prox);
+    }
     if (prox != atual && atual->pid != 0) {
+        if (atual->estado == P_BLOQUEADO) atual->uso.trocas_voluntarias++;        /* D648 */
+        else if (atual->estado == P_PRONTO) atual->uso.trocas_involuntarias++;
         atual->na_cpu = false;
         atual->saiu_em = relogio_tiques();   /* D174: desde aquí su caché se enfría */
         if (atual->estado == P_ZUMBI) {
@@ -642,6 +650,7 @@ quadro_t *escalonador_tique(quadro_t *q)
     processo_t *atual = processo_atual();
     if (!atual) return q;
     atual->tiques_cpu++;
+    uso_tique(atual, q);   /* D648 */
     d->tiques++;
     if (atual->pid == 0)
         d->tiques_ociosos++;   /* esta CPU no tenía ningún proceso en marcha (D157) */
@@ -689,6 +698,7 @@ quadro_t *escalonador_tique_secundaria(quadro_t *q)
     processo_t *atual = processo_atual();
     if (!atual) return q;
     atual->tiques_cpu++;
+    uso_tique(atual, q);   /* D648 */
     d->tiques++;
     if (atual->pid == 0)
         d->tiques_ociosos++;

@@ -205,8 +205,24 @@ static void fase_a(void)
           nvm.tx == 3 && nvm.rx == 3 && nvm.lar == 1 && nvm.canais == 37, "NVM simulada v4: version, SKU (2,4+5, 11n/ac/ax), antenas, LAR, 37 canales");
     check(!iwl_nvm_ler(p.dados, p.ndados, false, &nvm), "NVM v4 leida como v3: tamano erroneo, rechazada");
     check(iwl_pacote_ler(rb, IWL_RBUF, off, &p) == 0, "paquete 3: el marcador 0x55550000 termina el bufer");
-    /* U7411 (2026-12-04): en la RX multicola cada búfer trae UN paquete; lo de detrás es de usos anteriores */
-    check(iwl_rb_pacote(rb, &p) && p.id == IWL_ALIVE, "RX multicola: del búfer solo sale el primer paquete (el ALIVE)");
+    /* AX210: cada búfer trae UN paquete (iwl_rb_pacote) */
+    check(iwl_rb_pacote(rb, &p) && p.id == IWL_ALIVE, "RX AX210: del búfer solo sale el primer paquete (el ALIVE)");
+    /* U7411 (2026-12-20): en la 22000 un búfer puede traer un aviso y DETRÁS una trama; rx_atender lee todos los paquetes
+     * y borra el búfer al acabar, así que tras lo de un uso nuevo solo hay ceros y no salen paquetes viejos */
+    {
+        static uint8_t b2[IWL_RBUF];
+        memset(b2, 0, sizeof b2);
+        iwl_p32(b2, 12); b2[4] = 0xf8; b2[5] = 0x05; b2[7] = 0x80;              /* BEACON_FILTER_IN_NOTIF, 8 bytes */
+        iwl_p32(b2 + 64, 104); b2[64 + 4] = 0xc1; b2[64 + 7] = 0x80;            /* trama recibida, 100 bytes */
+        uint32_t o = 0, n = 0, ids[4] = {0};
+        while ((o = iwl_pacote_ler(b2, IWL_RBUF, o, &p)) != 0 && n < 4) ids[n++] = p.id;
+        check(n == 2 && ids[0] == IWL_ID(5, 0xf8) && ids[1] == 0xc1, "RX 22000: aviso y trama en el mismo búfer, salen los dos");
+        memset(b2, 0, sizeof b2);   /* lo que hace rx_atender al acabar */
+        iwl_p32(b2, 12); b2[4] = 0xf8; b2[5] = 0x05; b2[7] = 0x80;
+        o = 0; n = 0;
+        while ((o = iwl_pacote_ler(b2, IWL_RBUF, o, &p)) != 0 && n < 4) n++;
+        check(n == 1, "RX 22000: búfer borrado y vuelto a usar con un paquete: no sale la trama vieja de detrás");
+    }
     memset(rb, 0, 16);
     check(iwl_pacote_ler(rb, IWL_RBUF, 0, &p) == 0, "bufer a ceros: nada");
     iwl_p32(rb, 0x3fff); rb[4] = 1;
@@ -267,7 +283,7 @@ static void fase_a(void)
     check(iwl_phy_montar(cb, IWL_ACAO_ADD, 6, false, true, 3) == 28 && iwl_le32(cb + 4) == 1 && cb[8] == 1 && cb[9] == 6 && iwl_le32(cb + 16) == 0,
           "PHY_CONTEXT v3/v4: canal 6, banda 2,4 (1), 20 MHz; con RLC v2 sin rxchain_info");
     check(iwl_phy_montar(cb, IWL_ACAO_ADD, 36, true, false, 3) == 32 && iwl_le32(cb + 8) == 36 && cb[12] == 0 &&
-          iwl_le32(cb + 20) == ((3u << 1) | (1u << 10) | (1u << 12)), "PHY_CONTEXT UHB: canal de 32 bits, banda 5 (0); rxchain_info sin RLC v2");
+          iwl_le32(cb + 20) == ((3u << 1) | (2u << 10) | (2u << 12)), "PHY_CONTEXT UHB: canal de 32 bits, banda 5 (0); rxchain_info sin RLC v2 (dos cadenas)");
     check(iwl_phy_montar_v1(cb, IWL_ACAO_ADD, 2, false, 3, 3) == 36 && iwl_le32(cb + 4) == 1 && iwl_le32(cb + 8) == 0 && cb[16] == 1 &&
           cb[17] == 2 && iwl_le32(cb + 20) == 3u && iwl_le32(cb + 24) == ((3u << 1) | (1u << 10) | (1u << 12)) && iwl_le32(cb + 32) == 0,
           "PHY_CONTEXT v1/v2: 36 bytes, apply_time 0, canal 2 en 2,4 GHz, txchain y rxchain");
@@ -281,7 +297,8 @@ static void fase_a(void)
           "SCD_QUEUE_CONFIG v3 ADD: operación 0, estación 0 en la máscara, TID 15, cb_size, direcciones de 64 bits (36 bytes)");
     check(iwl_fila_montar_v3(cb, false, 0, 0, 0) == 36 && iwl_le32(cb) == 1 && iwl_le32(cb + 4) == 1 && iwl_le32(cb + 8) == IWL_MGMT_TID,
           "SCD_QUEUE_CONFIG v3 REMOVE: operación 1, máscara y TID de 32 bits");
-    check(iwl_rlc_montar(cb, 3) == 32 && iwl_le32(cb + 4) == ((3u << 1) | (1u << 10) | (1u << 12)), "RLC_CONFIG: cadenas válidas, 1 estática y 1 dinámica");
+    check(iwl_rlc_montar(cb, 3) == 32 && iwl_le32(cb + 4) == ((3u << 1) | (2u << 10) | (2u << 12)), "RLC_CONFIG: dos antenas válidas, dos cadenas (diversidad, como Linux)");
+    check(iwl_rlc_montar(cb, 1) == 32 && iwl_le32(cb + 4) == ((1u << 1) | (1u << 10) | (1u << 12)), "RLC_CONFIG: una antena, una cadena");
     check(iwl_mac_montar(cb, IWL_ACAO_ADD, mm, ap, 6, false, 0, 100, false, false, 0) == 148 && iwl_le32(cb + 8) == 5 && !memcmp(cb + 16, mm, 6) &&
           !memcmp(cb + 24, ap, 6) && iwl_le32(cb + 52) == ((1u << 2) | (1u << 6)) && iwl_le32(cb + 100) == 0 && iwl_le32(cb + 116) == 100,
           "MAC_CONTEXT: estación BSS, nuestra MAC, BSSID, grupo y balizas, sin asociar, intervalo 100");
@@ -309,12 +326,12 @@ static void fase_a(void)
     check(iwl_sessao_montar(cb, IWL_ACAO_ADD, 900) == 24 && iwl_le32(cb + 12) == 900, "SESSION_PROTECTION: 900 TU");
     check(iwl_sf_montar(cb) == 92 && iwl_le32(cb) == 1 && iwl_le32(cb + 12) == 1000000 && iwl_le32(cb + 52 + 16) == 10016, "SF_CFG: lleno, temporizadores");
     check(iwl_mcast_montar(cb, ap) == 12 && cb[0] == 1 && cb[3] == 1 && !memcmp(cb + 4, ap, 6), "MCAST_FILTER: pasa todo");
-    check(iwl_tlc_montar(cb, 4, false, 0, 6) == 28 && cb[5] == 0 && iwl_le16(cb + 10) == 0x0fff && iwl_le16(cb + 24) == 2346, "TLC v4: legadas en 2,4 GHz");
-    iwl_tlc_montar(cb, 4, true, 0xff, 36);
+    check(iwl_tlc_montar(cb, 4, false, 0, 6, 3) == 28 && cb[5] == 0 && cb[6] == 3 && iwl_le16(cb + 10) == 0x0fff && iwl_le16(cb + 24) == 2346, "TLC v4: legadas en 2,4 GHz");
+    iwl_tlc_montar(cb, 4, true, 0xff, 36, 3);
     check(cb[5] == 1 && iwl_le16(cb + 10) == 0x0ff0 && iwl_le16(cb + 12) == 0xff && iwl_le16(cb + 24) == 3839, "TLC v4: HT MCS 0-7 en 5 GHz");
-    check(iwl_tlc_montar(cb, 3, true, 0xff, 6) == 28 && iwl_le16(cb + 12) == 0xff && iwl_le16(cb + 20) == 3839 && iwl_le16(cb + 24) == 0,
+    check(iwl_tlc_montar(cb, 3, true, 0xff, 6, 1) == 28 && cb[6] == 1 && iwl_le16(cb + 12) == 0xff && iwl_le16(cb + 20) == 3839 && iwl_le16(cb + 24) == 0,
           "TLC v3: max_mpdu_len en 20 (iwx_tlc_config_cmd_v3)");
-    check(iwl_tlc_montar(cb, 2, false, 0, 6) == 24 && iwl_tlc_montar(cb, 5, false, 0, 6) == 0 && iwl_tlc_montar(cb, 1, false, 0, 6) == 0,
+    check(iwl_tlc_montar(cb, 2, false, 0, 6, 3) == 24 && iwl_tlc_montar(cb, 5, false, 0, 6, 3) == 0 && iwl_tlc_montar(cb, 1, false, 0, 6, 3) == 0,
           "TLC v2: 24 bytes; v1 y v5: no se montan");
     check(iwl_pm_montar(cb, 100, 3) == 40 && iwl_le16(cb + 4) == 0 && iwl_le16(cb + 6) == 25 && iwl_pm_montar(cb, 1000, 10) == 40 &&
           iwl_le16(cb + 6) == 30, "MAC_PM_POWER_TABLE: 40 bytes, sin ahorro, keep alive max(3 DTIM, 25 s)");
@@ -352,6 +369,24 @@ static void fase_a(void)
     check(!iwl_baliza_tim(bz, 36 + sizeof ies, &tsf, &dc, &dp), "IE que se sale de la trama: sin DTIM (sin leer fuera)");
     bz[0] = 0x50;
     check(!iwl_baliza_tim(bz, 36 + sizeof ies, &tsf, &dc, &dp), "respuesta de sondeo: no es baliza");
+    /* TIM con nuestro AID (U7411, 2026-12-20): ¿el AP nos guarda tramas creyéndonos dormidos? */
+    {
+        uint8_t tb[64];
+        memset(tb, 0, sizeof tb);
+        tb[0] = 0x80;
+        /* TIM: contador 0, periodo 1, control de mapa 0x02 (N1 = 2: el mapa empieza en el octeto 2 = AID 16..), 2 octetos */
+        uint8_t tim[] = { 0, 3, 'a', 'b', 'c', 5, 5, 0, 1, 0x02, 0x00, 0x08 };
+        memcpy(tb + 36, tim, sizeof tim);
+        uint32_t nt = 36 + sizeof tim;
+        check(iwl_tim_aid(tb, nt, 27) == 1, "TIM: AID 27 (octeto 3, bit 3) marcado");
+        check(iwl_tim_aid(tb, nt, 26) == 0 && iwl_tim_aid(tb, nt, 16) == 0, "TIM: otros AID del mapa sin marcar");
+        check(iwl_tim_aid(tb, nt, 5) == 0 && iwl_tim_aid(tb, nt, 40) == 0, "TIM: AID fuera del mapa parcial = sin tramas");
+        check(iwl_tim_aid(tb, nt, 0xC000 | 27) == 1, "TIM: los dos bits altos del AID de la asociación no cuentan");
+        tb[36 + 6] = 40;
+        check(iwl_tim_aid(tb, nt, 27) == -1, "TIM que se sale de la trama: -1 (sin leer fuera)");
+        tb[36 + 6] = 5; tb[0] = 0x50;
+        check(iwl_tim_aid(tb, nt, 27) == -1, "TIM: solo en balizas");
+    }
     uint8_t ds[64];
     memset(ds, 0, sizeof ds);
     iwl_p32(ds + 36, 0xabcdef01u); iwl_p32(ds + 44, 0x12345678u);

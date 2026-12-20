@@ -552,7 +552,8 @@ static int est_guardar_como(const char *nome_pedido)
     return 0;
 }
 
-/* configuracion estilo [lista | NOMBRE | color N RRGGBB | guardar NOMBRE | inicio] (D428; N = elemento 0..EE_QTD-1) */
+/* configuracion estilo [lista | NOMBRE | color N RRGGBB | guardar NOMBRE | inicio | transparencia 0|1 | desenfoque 1-3] (D428, D662;
+ * N = elemento 0..EE_QTD-1) */
 static int estilo_cli(int argc, char **argv)
 {
     esquema_t e;
@@ -591,6 +592,16 @@ static int estilo_cli(int argc, char **argv)
         esquema_op(ESQ_OP_FIJAR_LOGIN, &est_vigente, sizeof est_vigente);
         return 0;
     }
+    if ((compara_texto(argv[2], "transparencia") == 0 || compara_texto(argv[2], "desenfoque") == 0) && argc == 4) {   /* D662 */
+        int v = texto_para_int(argv[3]);
+        bool tr = compara_texto(argv[2], "transparencia") == 0;
+        if (!est_vigente.marco) { imprimir_em(ERROS, "configuracion: el estilo vigente no es de cristal (configuracion estilo cristal)\n"); return 2; }
+        if (tr ? (v < 0 || v > 1) : (v < 1 || v > 3)) { imprimir_em(ERROS, "configuracion: estilo transparencia 0|1 | estilo desenfoque 1-3\n"); return 2; }
+        e = est_vigente;
+        if (tr) e.transparencia = (uint32_t)v; else e.desenfoque = (uint32_t)v;
+        est_aplicar(&e);
+        return 0;
+    }
     if (compara_texto(argv[2], "fuente") == 0 && argc == 4) {   /* D428: 0 SaguiOS, 1 Terminus, 2 Terminus negrita, 3 Fixed */
         int f = texto_para_int(argv[3]);
         if (f < 0 || f > 3) { imprimir_em(ERROS, "configuracion: estilo fuente 0-3\n"); return 2; }
@@ -601,7 +612,7 @@ static int estilo_cli(int argc, char **argv)
     }
     for (int i = 0; i < ESQ_QTD; i++)
         if (compara_texto(argv[2], esq_claves[i]) == 0) {
-            esq_incluido(&e, i, i == ESQ_SAGUIOS ? (conf.acento != 0xFFFFFFFFu ? conf.acento : ACENTO_PADRAO) : 0xFFFFFFFFu);
+            esq_incluido(&e, i, esq_usa_acento((uint32_t)i) ? (conf.acento != 0xFFFFFFFFu ? conf.acento : ACENTO_PADRAO) : 0xFFFFFFFFu);
             e.fonte = est_vigente.fonte;
             est_aplicar(&e);
             return 0;
@@ -1396,10 +1407,10 @@ static int aplicar_tudo(int argc, char **argv)
         ler_zona(&z);
         if (compara_texto(z.nome, conf.zona) != 0) registrar("configuracion: zona %s -> %d", conf.zona, aplicar_zona(conf.zona));
     }
-    if (conf.acento != 0xFFFFFFFFu) {   /* el acento elegido solo manda con «SaguiOS»; en los demás esquemas el esquema trae el suyo */
+    if (conf.acento != 0xFFFFFFFFu) {   /* el acento elegido solo manda con «SaguiOS» y «Cristal» (D662); en los demás esquemas el esquema trae el suyo */
         esquema_t cur;
         esquema_op(ESQ_OP_LER, &cur, sizeof cur);
-        if (cur.id == ESQ_SAGUIOS) registrar("configuracion: acento %06x -> %d", conf.acento, acento_cor((int)conf.acento) < 0);
+        if (esq_usa_acento(cur.id)) registrar("configuracion: acento %06x -> %d", conf.acento, acento_cor((int)conf.acento) < 0);
     }
     if (conf.cur_tema >= 0 || conf.cur_tam >= 0)   /* D482 */
         registrar("configuracion: cursor tema %d tamano %d -> %d", conf.cur_tema < 0 ? 0 : conf.cur_tema, conf.cur_tam < 0 ? 0 : conf.cur_tam,
@@ -1873,7 +1884,8 @@ static int linha_de_comandos(int argc, char **argv)
     } else {
         imprimir_em(ERROS, "uso: configuracion [--aplicar | mostrar | teclado es|abnt2|la|pt|us|us-intl|uk|fr|de|it | idioma es|pt_BR|en [--sistema] | volumen N | zona NOMBRE |\n"
                            "                      salida N | balance -100..100 | latencia MS | microfono entrada N|ganancia N|silencio|activar |\n"
-                           "                      acento RRGGBB | estilo [lista | NOMBRE | color N RRGGBB | guardar NOMBRE | inicio] |\n"
+                           "                      acento RRGGBB | estilo [lista | NOMBRE | color N RRGGBB | guardar NOMBRE | inicio |\n"
+                           "                      transparencia 0|1 | desenfoque 1-3] |\n"
                            "                      fondo ARCHIVO [modo] | fondo ninguno | fondo-siguiente |\n"
                            "                      fondo-rotar CARPETA MINUTOS [orden|azar] [corte] | fondo-rotar no | fondo-color RRGGBB|degradado |\n"
                            "                      fondo-tipo | fondo-acento si|no |\n"
@@ -6525,7 +6537,7 @@ static const char *const nomes_esq[ESQ_QTD] = {
     N_("SaguiOS"), N_("SaguiOS clásico"), N_("Desierto"), N_("Berenjena"), N_("Pizarra"), N_("Marino"), N_("Ladrillo"),
     N_("Lluvia"), N_("Bosque"), N_("Alto contraste negro"), N_("Alto contraste blanco"), N_("Oscuro"), N_("Arce"), N_("Lavanda"),
     N_("Océano"), N_("Cereza"), N_("Grafito"), N_("Nórdico"), N_("Terminal"), N_("Solarizado claro"), N_("Solarizado oscuro"),
-    N_("Alto contraste amarillo"),
+    N_("Alto contraste amarillo"), N_("Cristal"),
 };
 static const char *const nomes_fonte[4] = { N_("Normal (SaguiOS)"), N_("Terminus"), N_("Terminus negrita"), N_("Fixed") };
 static const char *const nomes_elem[EE_QTD] = {
@@ -6544,6 +6556,7 @@ static bool est_ini_ok;
 static bool est_personal;         /* el modo «Personalizado» está abierto */
 static caixa_t c_est_nombre;
 static bool est_registrado;       /* la posición de la lista ya está en el registro (para las pruebas) */
+static bool est_cristal_reg;      /* D662: la posición de las opciones del cristal ya está en el registro */
 
 static void p_estilos(void)
 {
@@ -6569,7 +6582,7 @@ static void p_estilos(void)
 static void est_elegir(int k)
 {
     esquema_t e;
-    if (k < ESQ_QTD) esq_incluido(&e, k, k == ESQ_SAGUIOS ? (conf.acento != 0xFFFFFFFFu ? conf.acento : ACENTO_PADRAO) : 0xFFFFFFFFu);
+    if (k < ESQ_QTD) esq_incluido(&e, k, esq_usa_acento((uint32_t)k) ? (conf.acento != 0xFFFFFFFFu ? conf.acento : ACENTO_PADRAO) : 0xFFFFFFFFu);
     else if (k - ESQ_QTD < est_nguard) e = est_guard[k - ESQ_QTD];
     else return;
     est_leer_vigente();
@@ -6669,6 +6682,38 @@ static void pg_estilos(void)
             return;
         }
     y += 56;
+    if (est_vigente.marco == ESQ_MARCO_CRISTAL) {   /* D662: el cristal: transparencia sí/no y cuánto desenfoque */
+        if (!ui_ev && !est_cristal_reg) {
+            est_cristal_reg = true;
+            registrar("configuracion: estilos cristal x=%d y=%d", XL, y);
+        }
+        if (ui_casilla(XL, y, N_("Transparencia: el título deja ver lo de detrás, desenfocado"), est_vigente.transparencia != 0)) {
+            esquema_t e = est_vigente;
+            e.transparencia = !e.transparencia;
+            est_aplicar(&e);
+            est_leer_vigente();
+            dizer(e.transparencia ? _("Transparencia activada.") : _("Transparencia desactivada: cristal opaco, más rápido."));
+            ui_mudou = true;
+            return;
+        }
+        if (!ui_ev) g_texto(jn, XL, y + 26, _("Desenfoque:"), ui_gris || !est_vigente.transparencia ? COR_TEXTO_FRACO : COR_TEXTO);
+        static const char *const nomes_desenf[3] = { N_("Suave"), N_("Medio"), N_("Fuerte") };
+        ui_gris = !est_vigente.transparencia;
+        for (int i = 0; i < 3; i++)
+            if (ui_opcion(XL + 110 + i * 110, y + 26, nomes_desenf[i], est_vigente.desenfoque == (uint32_t)(i + 1)) &&
+                est_vigente.transparencia && est_vigente.desenfoque != (uint32_t)(i + 1)) {
+                esquema_t e = est_vigente;
+                e.desenfoque = (uint32_t)(i + 1);
+                ui_gris = false;
+                est_aplicar(&e);
+                est_leer_vigente();
+                dizer(_("Desenfoque aplicado."));
+                ui_mudou = true;
+                return;
+            }
+        ui_gris = false;
+        y += 56;
+    } else est_cristal_reg = false;
     if (!est_personal) {
         if (!ui_ev) ui_grupo(0, y - 4, N_("Estilos"));
         cont_h = y + 6;

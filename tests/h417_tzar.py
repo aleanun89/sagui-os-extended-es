@@ -560,10 +560,15 @@ def ia():
     verificar(len(cont) == 2 and all(c[2] >= 3 and c[3] >= 5 and c[4] >= 1 for c in cont),
               "las dos IA construyen, entrenan e investigan: %s" % cont)
     verificar(any(c[5] >= 1 for c in cont) and re.search(r"matadas [1-9]", out) is not None, "la IA manda grupos y pelea")
+    # D667: los grupos de guerra van por el programa Approach (andan al ancla, esperan y avanzan)
+    marchas = [tuple(map(int, x)) for x in re.findall(r"d667: marchas (\d+) esperas (\d+) avances (\d+) desistidas (\d+)", out)]
+    marchas = marchas[:2]
+    verificar(len(marchas) == 2 and sum(x[0] for x in marchas) >= 1 and sum(x[2] + x[3] for x in marchas) >= 1,
+              "los grupos de la IA entran en Approach y lo terminan (marchas, esperas, avances, desistidas): %s" % marchas)
     # D470: casos sintéticos (por dónde se llega, transporte, flota, puerto, hechizos, sacerdote, brecha, yihad, taberna, rendición)
     r = subprocess.run([casos, d], capture_output=True, text=True, errors="replace", env=dict(os.environ, ASAN_OPTIONS="detect_leaks=1"), timeout=900)
     m = re.search(r"tzar_ia_casos: (\d+) comprobaciones, (\d+) fallos", r.stdout)
-    verificar(r.returncode == 0 and m is not None and m.group(2) == "0" and int(m.group(1)) >= 32,
+    verificar(r.returncode == 0 and m is not None and m.group(2) == "0" and int(m.group(1)) >= 35,
               "casos de la IA (agua, magia, brechas, metas, rendición): %s%s" % (m.group(0) if m else "?", "" if r.returncode == 0 else
               "\n" + "\n".join(l for l in r.stdout.splitlines() if l.startswith("FALLO")) + r.stderr[-2000:]))
     # D470: dos islas: la IA hace puerto y barcos, cruza el canal y pelea; determinista y guardar/cargar igual

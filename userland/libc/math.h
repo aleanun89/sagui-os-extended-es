@@ -46,6 +46,7 @@ double pow(double, double);
 double erf(double), erfc(double), tgamma(double), lgamma(double);
 double nan(const char *);
 double fmin(double, double), fmax(double, double), hypot(double, double), cbrt(double);
+float hypotf(float, float);   /* la define (débil) raylib/plataforma/matematica_extra.c; GCC 15 no admite usarla sin declarar */
 long   lround(double);
 long   lrint(double);
 /* Precisión simple: libc/matematica.c, a partir de las dobles. */
@@ -64,4 +65,51 @@ long long llrint(double), llround(double), llrintf(float), llroundf(float);
 long double ceill(long double), floorl(long double), roundl(long double), truncl(long double), fabsl(long double);
 long long llroundl(long double);
 long double strtold(const char *s, char **fin);
+
+/* D671: el resto de la <math.h> de C99 (completa/matematica_c99.c), para el C++ completo (la libstdc++) y para
+ * quien lo pida con -DSAGUI_LIBC_COMPLETA. Los programas de antes no ven estas declaraciones: alguno
+ * define las suyas con otra firma. */
+#ifdef SAGUI_LIBC_COMPLETA
+#define HUGE_VALL  __builtin_huge_vall()
+#define FP_ILOGB0   (-2147483647 - 1)
+#define FP_ILOGBNAN (-2147483647 - 1)
+#define MATH_ERRNO     1
+#define MATH_ERREXCEPT 2
+#define math_errhandling MATH_ERRNO
+#define isgreater(x, y)      __builtin_isgreater(x, y)
+#define isgreaterequal(x, y) __builtin_isgreaterequal(x, y)
+#define isless(x, y)         __builtin_isless(x, y)
+#define islessequal(x, y)    __builtin_islessequal(x, y)
+#define islessgreater(x, y)  __builtin_islessgreater(x, y)
+#define isunordered(x, y)    __builtin_isunordered(x, y)
+double fdim(double, double), fma(double, double, double), nextafter(double, double), nexttoward(double, long double);
+double remainder(double, double), remquo(double, double, int *), logb(double), scalbln(double, long);
+int    ilogb(double);
+float coshf(float), sinhf(float), tanhf(float), acoshf(float), asinhf(float), atanhf(float);
+float frexpf(float, int *), ldexpf(float, int), modff(float, float *), copysignf(float, float);
+float erff(float), erfcf(float), expm1f(float), log1pf(float), lgammaf(float), tgammaf(float);
+float fdimf(float, float), fmaf(float, float, float), logbf(float), nanf(const char *);
+float nearbyintf(float), rintf(float), remainderf(float, float), remquof(float, float, int *);
+float scalbnf(float, int), scalblnf(float, long), nextafterf(float, float), nexttowardf(float, long double);
+int   ilogbf(float);
+long double sqrtl(long double), rintl(long double), nearbyintl(long double), copysignl(long double, long double);
+long double fmodl(long double, long double), remainderl(long double, long double), remquol(long double, long double, int *);
+long double fdiml(long double, long double), fmal(long double, long double, long double);
+long double fmaxl(long double, long double), fminl(long double, long double), nanl(const char *);
+long double nextafterl(long double, long double), nexttowardl(long double, long double);
+long double logbl(long double), scalbnl(long double, int), scalblnl(long double, long), ldexpl(long double, int);
+long double frexpl(long double, int *), modfl(long double, long double *), hypotl(long double, long double);
+long double acosl(long double), asinl(long double), atanl(long double), atan2l(long double, long double);
+long double cosl(long double), sinl(long double), tanl(long double);
+long double coshl(long double), sinhl(long double), tanhl(long double);
+long double acoshl(long double), asinhl(long double), atanhl(long double);
+long double expl(long double), exp2l(long double), expm1l(long double);
+long double logl(long double), log10l(long double), log1pl(long double), log2l(long double);
+long double powl(long double, long double), cbrtl(long double), erfl(long double), erfcl(long double);
+long double lgammal(long double), tgammal(long double);
+long   lrintl(long double), lroundl(long double);
+long long llrintl(long double);
+int    ilogbl(long double);
+void   sincosl(long double, long double *, long double *);
+#endif
 #endif

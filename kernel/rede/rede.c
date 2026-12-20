@@ -1427,6 +1427,15 @@ static void tarefa_rede(void *arg)
             continue;
         }
         seguidas = 0;
+        if (lo_qtd) {
+            /* D679: quedan tramas en la cola del bucle local (lo_processar() hace 32 por vuelta y las
+             * respuestas entran detrás): otra vuelta en cuanto los demás tengan su turno, sin esperar
+             * al tic. Antes despertaba la tarea el aviso de ventana del que lee, que con anillos
+             * grandes casi no sale (127.0.0.1 bajaba de >200 MB/s a 2,7 MB/s). */
+            ceder();
+            int_liga();
+            continue;
+        }
         processo_atual()->acordar_em = agora() + 1;
         bloquear(&canal_rede);
         ceder();

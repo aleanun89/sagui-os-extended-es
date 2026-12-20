@@ -163,12 +163,15 @@ static void t_taberna(void)
 	ticar(m, 400);
 	CHK(m->reino[1].recursos[TZ_COMIDA] == 100 && contar_ev(m, TZ_EV_TROCA, 0) == 1, "el intercambio acaba con 100 de comida (%d)", m->reino[1].recursos[TZ_COMIDA]);
 	/* préstamos */
+	int vo0 = contar_ev(m, TZ_EV_ORDEM, 0);
 	cmd(m, 1, TZ_C_EMPRESTAR, tb, TZ_PEDRA, 0, 0, 0);
 	ticar(m, 2);
 	CHK(m->reino[1].recursos[TZ_PEDRA] == 1000, "el préstamo da 1000 (%d)", m->reino[1].recursos[TZ_PEDRA]);
+	CHK(contar_ev(m, TZ_EV_ORDEM, 0) == vo0 + 1 && contar_ev(m, TZ_EV_ORDEM, m->tic - 2) == 1, "D667: un comando de ventana que se cumple hace contestar a la taberna (voz de orden)");
 	cmd(m, 1, TZ_C_EMPRESTAR, tb, TZ_OURO, 0, 0, 0);
 	ticar(m, 2);
 	CHK(m->reino[1].recursos[TZ_OURO] == 4000, "solo un préstamo vivo");
+	CHK(contar_ev(m, TZ_EV_ORDEM, 0) == vo0 + 1, "D667: el que se rechaza no contesta");
 	m->reino[1].recursos[TZ_PEDRA] = 100;
 	cmd(m, 1, TZ_C_DEVOLVER, tb, 0, 0, 0, 0);
 	ticar(m, 2);
@@ -705,6 +708,36 @@ static void t_compartidos(void)
 	CHK(m->reino[1].recursos[TZ_COMIDA] == 0 && m->reino[2].recursos[TZ_COMIDA] == 430, "se gasta primero lo propio y después lo que falta de quien comparte (%d y %d)", m->reino[1].recursos[TZ_COMIDA], m->reino[2].recursos[TZ_COMIDA]);
 }
 
+/* D667: los trucos del panel (cheats.rs): recursos, sin niebla solo del reino, población sin tope, tecnologías, dios, crear unidad */
+static void t_trucos(void)
+{
+	TzMundo *m = novo(&mundoA, 93);
+	TzId pn = criar(m, TZC_PEON, 1, 11, 10);
+	uint32_t ouro = m->reino[1].recursos[TZ_OURO];
+	cmd(m, 1, TZ_C_TRUCO, TZ_NENHUM, 1, 10000, 0, 0); ticar(m, 1);
+	CHK(m->reino[1].recursos[TZ_OURO] == ouro + 10000, "el truco de recursos da 10 000 de cada uno");
+	int cantos = 0;
+	for (int i = 0; i < m->lado * m->lado; ++i) cantos += m->reino[2].nevoa[i] == 0;
+	cmd(m, 1, TZ_C_TRUCO, TZ_NENHUM, 4, 0, 0, 0); ticar(m, 2);
+	int sin1 = 0, sin2 = 0;
+	for (int i = 0; i < m->lado * m->lado; ++i) { sin1 += m->reino[1].nevoa[i] == 0; sin2 += m->reino[2].nevoa[i] == 0; }
+	CHK(sin1 == 0 && sin2 == cantos, "sin niebla despeja todo el mapa del reino 1 y no toca el del 2 (%d, %d de %d)", sin1, sin2, cantos);
+	cmd(m, 1, TZ_C_TRUCO, TZ_NENHUM, 5, 0, 0, 0); ticar(m, 2);
+	CHK(m->reino[1].populacao_max >= 1000, "población sin tope (%d)", m->reino[1].populacao_max);
+	CHK(m->reino[2].populacao_max < 1000, "la población sin tope no cambia a otro reino");
+	cmd(m, 1, TZ_C_TRUCO, pn, 7, 0, 0, 0); ticar(m, 1);
+	CHK(m->obj[pn].flags & TZ_F_DEUS, "dios marca la unidad elegida");
+	cmd(m, 1, TZ_C_TRUCO, pn, 7, 0, 0, 0); ticar(m, 1);
+	CHK(!(m->obj[pn].flags & TZ_F_DEUS), "y la segunda vez la quita");
+	cmd(m, 1, TZ_C_TRUCO, TZ_NENHUM, 6, 0, 0, 0); ticar(m, 1);
+	int algun = 0;
+	for (int t = 0; t < m->cat->ntec; ++t) algun += !m->cat->tec[t].mejora && m->reino[1].pesquisas[t];
+	CHK(algun > 0, "todas las tecnologías: hay %d hechas", algun);
+	int antes = m->nobj;
+	cmd(m, 1, TZ_C_TRUCO, TZ_NENHUM, 8, TZC_PEON, 20, 20); ticar(m, 1);
+	CHK(m->nobj == antes + 1 && m->obj[antes].classe == TZC_PEON && m->obj[antes].dono == 1, "crear unidad pone un campesino del reino");
+}
+
 static void t_resgate(void)
 {
 	TzMundo *m = novo(&mundoA, 92);
@@ -929,6 +962,7 @@ int main(int argc, char **argv)
 	t_grandes();
 	t_compartidos();
 	t_resgate();
+	t_trucos();
 	t_v856();
 	t_determinismo();
 	tz_mundo_liberar(&mundoA); tz_mundo_liberar(&mundoB);

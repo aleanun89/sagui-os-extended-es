@@ -1,3 +1,4 @@
+<!-- categoria: Programación/Valkey; orden: 10; titulo: Valkey -->
 # valkey: base de datos en memoria
 
 **valkey-server** y **valkey-cli** (`/apps/bin`) son Valkey 8.0.2, la continuación libre de Redis. Guardan claves con cadenas,

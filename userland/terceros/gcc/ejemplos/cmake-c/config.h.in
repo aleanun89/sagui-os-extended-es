@@ -1,0 +1,7 @@
+/* Lo rellena CMake (configure_file) con lo que contestó el compilador. */
+#define SISTEMA "@CMAKE_SYSTEM_NAME@"
+#define BYTES_PUNTERO @BYTES_PUNTERO@
+#cmakedefine TIENE_POPCOUNT
+#cmakedefine TIENE_DISPARATE
+#cmakedefine TIENE_SOCKETPAIR
+#cmakedefine TIENE_INVENTADA

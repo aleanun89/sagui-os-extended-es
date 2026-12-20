@@ -402,6 +402,7 @@ static void s_fechar(void *priv, void *arq)
 static int s_sincronizar(void *priv, void *arq)
 {
     (void)priv;
+    if (!arq) return vol.sup.fs->sincronizar ? vol.sup.fs->sincronizar(vol.sup.priv, NULL) : 0;   /* D648: solo se escribe en la de arriba */
     capa_t *c = CAPA(arq);
     return c->fs->sincronizar ? c->fs->sincronizar(c->priv, ((arq_t *)arq)->sub) : 0;
 }

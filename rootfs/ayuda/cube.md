@@ -7,10 +7,8 @@ código tiene licencia zlib.
 ## Datos
 
 El sistema trae un **paquete libre** (un mapa de prueba, «libre1», con texturas y sonidos de Aardappel, el autor). Para
-jugar con los mapas, modelos y música del juego original hay que poner sus datos: al compilar, `tools/cube_datos.sh`
-baja el paquete oficial de 2005 a `input_share/games/Cube` (uso propio, no se publica), o copia la carpeta del juego
-(con `data/` y `packages/`) a `/jogos/Cube`. Esos datos son de muchos autores con licencias propias, por eso no vienen
-con el sistema (`docs/cube.md`).
+jugar con los mapas, modelos y música del juego original hay que poner sus datos: copia la carpeta del juego (con `data/` y `packages/`) a `/jogos/Cube`. Esos datos son de muchos autores con licencias propias, por eso no vienen
+con el sistema.
 
 Si no tiene los datos del juego original, el botón **«Descargar los datos originales del juego»** (aparece la primera vez que abre Cube
 con solo el paquete libre; después, a mano en Inicio > Juegos > «Cube: descargar los datos originales», o con `cube --descargar`) los baja de la web original: el paquete de agosto de 2005 de SourceForge

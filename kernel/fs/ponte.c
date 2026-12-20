@@ -427,6 +427,7 @@ static int p_sincronizar(void *priv, void *arq)
 {
     unidade_t *u = U;
     arq_ponte_t *a = arq;
+    if (!a) return 0;   /* D648: una carpeta; crear, borrar y renombrar ya esperaron la respuesta del servidor */
     if (a->geracao != u->geracao) return ERRO_NAO_EXISTE;
     return pedir_simples(u, PO_SINCRONIZAR, NULL, NULL, a->arq, 0, 0, PLAZO_LARGO_MS, NULL);
 }

@@ -18,6 +18,9 @@
 #include <dirent.h>
 #define PATH_SEP '/'
 #endif
+#ifdef __ANDROID__
+#include <SDL.h>
+#endif
 
 const char *cfg_required_files[3] = { "GRAPHICS.DRS", "INTERFAC.DRS", "TERRAIN.DRS" };
 
@@ -30,7 +33,12 @@ static int file_exists(const char *p) {
 
 static void exe_dir(char *out, size_t n) {
 	out[0] = 0;
-#ifdef _WIN32
+#if defined(__ANDROID__)
+	/* D665: la carpeta externa de la app (Android/data/org.saguios.aoen/files), que se ve desde el PC por USB:
+	 * ahí van los datos del juego (o en data/ o AOE/), texturas/ y musica/, como junto al ejecutable en el PC */
+	const char *ext = SDL_AndroidGetExternalStoragePath();
+	if (ext) snprintf(out, n, "%s", ext);
+#elif defined(_WIN32)
 	char buf[1024];
 	DWORD len = GetModuleFileNameA(NULL, buf, sizeof buf);
 	if (len == 0 || len >= sizeof buf) return;
@@ -50,6 +58,9 @@ void cfg_user_path(char *out, size_t n) {
 #ifdef _WIN32
 	const char *base = getenv("APPDATA");
 	snprintf(out, n, "%s\\aoen\\aoen.cfg", base ? base : ".");
+#elif defined(__ANDROID__)
+	const char *base = SDL_AndroidGetInternalStoragePath();   /* D665: el perfil, en el almacenamiento interno */
+	snprintf(out, n, "%s/aoen.cfg", base ? base : ".");
 #else
 	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
 	if (xdg && *xdg) snprintf(out, n, "%s/aoen/aoen.cfg", xdg);
@@ -123,6 +134,19 @@ void cfg_saves_dir(char *out, size_t n) {
 	while (l > 0 && p[l - 1] != '/' && p[l - 1] != '\\') --l;
 	p[l] = 0;
 	snprintf(out, n, "%ssaves%c", p, PATH_SEP);
+	char probe[1200];
+	snprintf(probe, sizeof probe, "%s.keep", out);
+	make_dirs(probe);
+}
+
+/* D644: los mapas del editor, en «mapas» junto a «saves» */
+void cfg_mapas_dir(char *out, size_t n) {
+	char p[1100];
+	cfg_user_path(p, sizeof p);
+	size_t l = strlen(p);
+	while (l > 0 && p[l - 1] != '/' && p[l - 1] != '\\') --l;
+	p[l] = 0;
+	snprintf(out, n, "%smapas%c", p, PATH_SEP);
 	char probe[1200];
 	snprintf(probe, sizeof probe, "%s.keep", out);
 	make_dirs(probe);
@@ -321,6 +345,8 @@ int cfg_find_data(const char *cmdline, char *resolved, size_t n) {
 		if (cfg_check_dir(cand, resolved, n, NULL, 0)) return 1;
 		snprintf(cand, sizeof cand, "%s", ex);
 		if (cfg_check_dir(cand, resolved, n, NULL, 0)) return 1;
+		snprintf(cand, sizeof cand, "%s%cAOE", ex, PATH_SEP);
+		if (cfg_check_dir(cand, resolved, n, NULL, 0)) return 1;
 	}
 	static const char *places[] = { "/jogos/AOE/DATA", "/jogos/AOE", "/jogos/aoe", "/jogos/aoe/data", "data", "../data", "GAME/DATA", "../GAME/DATA", "C:\\Program Files\\Microsoft Games\\Age of Empires\\Data", "C:\\Program Files (x86)\\Microsoft Games\\Age of Empires\\Data", "D:\\GAME\\DATA", "/media/cdrom/GAME/DATA", "/mnt/cdrom/GAME/DATA" };
 	for (int i = 0; i < (int)(sizeof places / sizeof places[0]); ++i)
@@ -342,6 +368,13 @@ const char *cfg_instructions(void) {
 		"  - En el juego instalado:  carpeta Data dentro de la carpeta de Age of Empires\n"
 		"  - Tambien sirve la carpeta del CD o la carpeta GAME: AoEN busca la subcarpeta correcta.\n"
 		"\n"
+#ifdef __ANDROID__
+		"En Android: conecte el movil al PC por USB (transferencia de archivos) y copie los tres archivos a\n"
+		"  Android/data/org.saguios.aoen/files   (o a su subcarpeta AOE o data)\n"
+		"Las texturas HD van en files/texturas y la musica MIDI en files/musica.\n"
+		"Despues vuelva a abrir AoEN.\n"
+		"\n"
+#endif
 #ifdef SAGUI_AOEN
 		"En SaguiOS: copie la carpeta del juego a /jogos/AOE (con GAME/DATA o DATA dentro): se encuentra sola.\n"
 		"Las imagenes privadas la llevan si estaba en input_share/games/AOE al compilar.\n"

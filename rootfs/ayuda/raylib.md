@@ -1,3 +1,4 @@
+<!-- categoria: Programación/C; orden: 13; titulo: raylib -->
 # raylib
 
 **raylib** (Inicio > Programación > «raylib: ejemplos») es una biblioteca de C para hacer juegos y herramientas gráficas
@@ -20,9 +21,8 @@ capturado (Ctrl+Alt lo suelta).
 
 ## Para programar con raylib
 
-Los fuentes de la biblioteca y de los ejemplos están en `userland/terceros/raylib`. Un programa nuevo se compila como los demás
-ejemplos: con `raylib.mk`, enlazando `libraylib.a`, la SaguiGL 2.0 y la libsagui. Lo que no hay todavía: mandos y pantalla
-táctil. Más datos y licencias: `docs/decisoes.md` (D639) y `docs/terceros.md`.
+Un programa nuevo se compila como los ejemplos del sistema, enlazando la biblioteca raylib, la SaguiGL 2.0 y la libsagui. Lo que no hay todavía: mandos y pantalla
+táctil. Licencia de la biblioteca: zlib.
 
 ## Herramientas hechas con raylib
 

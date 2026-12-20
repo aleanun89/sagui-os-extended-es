@@ -368,6 +368,34 @@ static void ent_kill(Entity *e) {
 	e->alive = 0;
 }
 
+/* D644: el editor de mapas pone y quita recursos y animales sin dueño (sin sonidos ni efectos) */
+void ent_quitar(int idx) {
+	if (idx < 0 || idx >= W.nents || !W.ents[idx].alive) return;
+	Entity *e = &W.ents[idx];
+	if (is_building(e->type) || is_resource(e->type)) block_rect(e->bx, e->by, e->size, -1);
+	free(e->path); e->path = NULL;
+	e->alive = 0;
+}
+/* D644: el editor y los escenarios ponen unidades y edificios con dueño ya hechos (edificios terminados, sin coste) */
+int dueno_valido(EntType t, float x, float y) {
+	if (is_building(t)) {
+		int s = bld_def[t].size;
+		return can_place(t, (int)floorf(x - s / 2.0f + 0.5f), (int)floorf(y - s / 2.0f + 0.5f));
+	}
+	if (is_unit(t) && t != E_HORSE && t != E_ELEPHANT) return is_naval(t) ? tile_sail((int)floorf(x), (int)floorf(y)) : tile_walk((int)floorf(x), (int)floorf(y));
+	return 0;
+}
+int ent_poner_dueno(EntType t, int dueno, float x, float y, int validar) {
+	if (dueno < 0 || dueno >= MAX_PLAYERS || (!is_building(t) && !(is_unit(t) && t != E_HORSE && t != E_ELEPHANT))) return -1;
+	if (validar && !dueno_valido(t, x, y)) return -1;
+	return ent_new(t, dueno, x, y);
+}
+int ent_poner(EntType t, float x, float y) {
+	if (!is_resource(t) && t != E_HORSE && t != E_ELEPHANT) return -1;
+	if (is_resource(t) && (!in_map((int)floorf(x), (int)floorf(y)) || W.block[tidx((int)floorf(x), (int)floorf(y))])) return -1;
+	return ent_new(t, -1, x, y);
+}
+
 /* ---------- búsqueda de caminos (A* sobre casillas, 8 vecinos) ---------- */
 
 /* D393: el espacio de trabajo de una búsqueda va aparte (Busca), para poder buscar varios caminos a la vez en varios hilos.
@@ -2473,8 +2501,9 @@ static int dock_site(int p) {
 	return 0;
 }
 
+static int inicio_solo;   /* D644: mapa del editor: solo centro urbano y aldeanos (los recursos los puso quien hizo el mapa) */
 static void place_start(int p, int sx, int sy) {
-	carve_land(sx, sy, 9);
+	carve_land(sx, sy, inicio_solo ? 3 : 9);
 	int tc = ent_new(E_TOWN_CENTER, p, (float)sx + 0.5f, (float)sy + 0.5f);
 	(void)tc;
 
@@ -2486,6 +2515,7 @@ static void place_start(int p, int sx, int sy) {
 		nearest_walk(&x, &y);
 		ent_new(E_VILLAGER, p, x, y);
 	}
+	if (inicio_solo) return;
 
 	/* bayas, árboles, oro y piedra cercanos */
 	float a0 = frand() * 6.2831853f;
@@ -3119,7 +3149,23 @@ static void dev_escena_tick(void) {
 	}
 }
 
+char mapa_propio[1100];
+
+/* D644: tipo de un mapa del editor para la IA y los muelles: islas si hay inicios en tierras distintas, costero con bastante agua */
+static int tipo_mapa_propio(const int *sx, const int *sy, int np) {
+	size_t n = (size_t)W.w * W.h, agua = 0;
+	for (size_t i = 0; i < n; ++i) agua += W.tile[i] >= TILE_WATER;
+	unsigned short *lab = (unsigned short *)malloc(sizeof(unsigned short) * n);
+	int islas = 0;
+	if (lab && etiquetar_islas(lab))
+		for (int p = 1; p < np; ++p) if (lab[tidx(sx[p], sy[p])] != lab[tidx(sx[0], sy[0])]) islas = 1;
+	free(lab);
+	return islas ? MAP_ISLANDS : agua * 100 >= n * 12 ? MAP_COASTAL : MAP_INLAND;
+}
+
 void world_new(const Setup *s) {
+	MapaCab mc;
+	int propio = mapa_propio[0] && mapa_cabecera(mapa_propio, &mc) && mc.ninicios > 0;
 	world_free();
 	memset(&W, 0, sizeof W);
 	memset(caida_t, 0, sizeof caida_t); memset(tuvo_edif, 0, sizeof tuvo_edif); memset(rendido, 0, sizeof rendido);   /* D415 */
@@ -3130,6 +3176,10 @@ void world_new(const Setup *s) {
 	int lado_min = s->players > 8 ? 100 : 48;   /* D530: 12 inicios necesitan sitio (anillo de 0,35 del lado) */
 	W.w = CLAMP(s->width, lado_min, 512);
 	W.h = CLAMP(s->height, lado_min, 512);
+	if (propio) {
+		W.w = W.setup.width = mc.w; W.h = W.setup.height = mc.h;
+		W.setup.players = CLAMP(s->players, 1, mc.ninicios);
+	}
 	W.rng = (unsigned)s->seed * 2654435761u + 12345u;
 	if (!W.rng) W.rng = 1;
 
@@ -3137,9 +3187,14 @@ void world_new(const Setup *s) {
 	if (!world_alloc(W.w, W.h)) { world_free(); return; }
 	W.human = 0;
 
-	gen_terrain(s);
+	if (propio && !mapa_rellenar(mapa_propio, &mc)) { AOEN_LOG("[AOEN] mapa propio: no se pudo leer %.300s; se genera uno", mapa_propio); propio = 0; W.setup.players = s->players; }
+	if (!propio) gen_terrain(s);
+	/* D644: escenario (mapa versión 2): civilización, edad y recursos por jugador y unidades y edificios con dueño */
+	MapaEsc esc; MapaObjD *dd = NULL; int ndd = 0, tiene[MAX_PLAYERS] = { 0 };
+	mapa_esc_defecto(&esc);
+	if (propio) { mapa_escenario(mapa_propio, &esc); ndd = mapa_leer_duenos(mapa_propio, &mc, &esc, &dd); }
 
-	int np = CLAMP(s->players, 1, MAX_PLAYERS);
+	int np = CLAMP(propio ? W.setup.players : s->players, 1, MAX_PLAYERS);
 	int sx[MAX_PLAYERS], sy[MAX_PLAYERS];
 	float a0 = frand() * 6.2831853f;
 
@@ -3148,17 +3203,19 @@ void world_new(const Setup *s) {
 		float rx = W.w * 0.35f, ry = W.h * 0.35f;
 		int x = (int)(W.w * 0.5f + dcosf(a) * rx), y = (int)(W.h * 0.5f + dsinf(a) * ry);
 		sx[p] = CLAMP(x, 14, W.w - 15); sy[p] = CLAMP(y, 14, W.h - 15);
+		if (propio) { sx[p] = CLAMP(mc.ini[p][0], 3, W.w - 4); sy[p] = CLAMP(mc.ini[p][1], 3, W.h - 4); }
 		W.pl[p].active = 1;
 		W.pl[p].ai = p != 0;
 		W.pl[p].team = s->team[p];
 		W.pl[p].civ = CLAMP(s->civ[p], 0, NUM_CIVS - 1);
+		if (propio && esc.jug[p].civ >= 0) W.pl[p].civ = W.setup.civ[p] = esc.jug[p].civ;   /* el escenario fija la civilización */
 		for (int k = 0; k < 4; ++k) W.pl[p].price[k] = 100;
-		for (int k = 0; k < RES_COUNT; ++k) W.pl[p].res[k] = s->start_res[k];
+		for (int k = 0; k < RES_COUNT; ++k) W.pl[p].res[k] = propio && esc.jug[p].res[k] >= 0 ? esc.jug[p].res[k] : s->start_res[k];
 		W.pl[p].res[RES_WOOD] += civ_def[W.pl[p].civ].start_wood;
 		W.pl[p].res[RES_FOOD] += civ_def[W.pl[p].civ].start_food;
 		W.pl[p].res[RES_GOLD] += civ_def[W.pl[p].civ].start_gold;
 		W.pl[p].ai_t = 1.0f + p * 0.3f;
-		W.pl[p].age = AGE_STONE;
+		W.pl[p].age = propio ? CLAMP(esc.jug[p].edad, 0, AGE_COUNT - 1) : AGE_STONE;
 		W.pl[p].age_t = -1;
 		W.pl[p].diff = CLAMP(s->ai_diff[p], 0, 3);   /* 3 = muy difícil (ia.c) */
 		W.pl[p].ai_t = 1.0f + p * 0.3f;
@@ -3171,6 +3228,33 @@ void world_new(const Setup *s) {
 	W.setup.victory = CLAMP(s->victory, 0, VIC_COUNT - 1);
 	W.setup.time_limit = s->time_limit > 0 ? CLAMP(s->time_limit, 5, 240) : 30;
 
+	if (propio) {
+		/* D644: el mapa del editor trae sus recursos y animales: se despeja el sitio del centro urbano y se ponen los inicios */
+		/* si el escenario fija unidades o edificios de un jugador, ese jugador no recibe el inicio estándar (centro urbano y
+		 * aldeanos): empieza con exactamente lo que puso el mapa */
+		for (int k = 0; k < ndd; ++k) if (dd[k].dueno >= 0 && dd[k].dueno < np) tiene[dd[k].dueno] = 1;
+		for (int i = 0; i < W.nents; ++i) {
+			Entity *e = &W.ents[i];
+			if (!e->alive) continue;
+			for (int p = 0; p < np; ++p)
+				if (!tiene[p] && fabsf(e->x - sx[p] - 0.5f) < 3.5f && fabsf(e->y - sy[p] - 0.5f) < 3.5f) { ent_quitar(i); break; }
+		}
+		inicio_solo = 1;
+		for (int p = 0; p < np; ++p) if (!tiene[p]) place_start(p, sx[p], sy[p]);
+		inicio_solo = 0;
+		int puestas = 0;
+		for (int k = 0; k < ndd; ++k)
+			if (dd[k].tipo >= 0 && dd[k].tipo < E_TYPE_COUNT && dd[k].dueno >= 0 && dd[k].dueno < np && dd[k].x >= 0 && dd[k].y >= 0 && dd[k].x < W.w && dd[k].y < W.h
+			    && ent_poner_dueno((EntType)dd[k].tipo, dd[k].dueno, dd[k].x, dd[k].y, 0) >= 0) ++puestas;
+		free(dd);
+		if (ndd) AOEN_LOG("[AOEN] escenario: %d unidades y edificios con dueño puestos de %d", puestas, ndd);
+		for (int i = 0; i < W.nents; ++i) if (W.ents[i].alive && W.ents[i].type == E_RELIC) ++W.setup.relics_total;
+		W.setup.map_kind = tipo_mapa_propio(sx, sy, np);
+		AOEN_LOG("[AOEN] mapa propio: %s, %dx%d, %d de %d inicios, tipo %d, %d reliquias", mc.nombre, W.w, W.h, np, mc.ninicios, W.setup.map_kind, W.setup.relics_total);
+		memset(W.fog, s->explored ? 1 : 0, n);
+		update_fog();
+		return;
+	}
 	/* excava todos los inicios antes de colocar nada, para que los vecinos no se inunden entre sí */
 	for (int p = 0; p < np; ++p) carve_land(sx[p], sy[p], 9);
 	if (s->map_kind == MAP_ISLANDS || s->map_kind == MAP_COASTAL) {

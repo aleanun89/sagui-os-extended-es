@@ -19,7 +19,7 @@ Escribe una orden en la línea de abajo y pulsa **Intro** (o el botón **Ejecuta
 (doble clic sobre una escribe su nombre en la línea). Si la orden no termina en `;`, se muestra el resultado; `ans` guarda el último.
 
 - **Tab** completa el nombre de una función (si hay varias, escribe lo común y lista las posibles) y, cuando hay una sola, muestra su ayuda corta encima de la línea.
-- **↑** y **↓** recorren las órdenes anteriores.
+- **Flecha arriba** y **Flecha abajo** recorren las órdenes anteriores.
 - Un bloque (`if`, `for`, `while`, `function`, `select`) sigue pidiendo líneas (`..`) hasta su `end`.
 - `clc` borra el historial; `who` lista las variables; `help nombre` explica una función.
 
@@ -116,7 +116,7 @@ Si hay un error de sintaxis no se ejecuta nada; un error de ejecución para el s
 | Ventana | **F1** | abre este manual |
 | Consola | Intro | ejecuta la línea |
 | Consola | Tab | completa el nombre de una función y enseña su ayuda |
-| Consola | ↑ ↓ | recorre el historial |
+| Consola | Arriba, Abajo | recorre el historial |
 | Gráfico | `+` `-` | acerca y aleja |
 | Gráfico | flechas | mueve la vista |
 | Gráfico | `0` | ajusta a todos los datos |

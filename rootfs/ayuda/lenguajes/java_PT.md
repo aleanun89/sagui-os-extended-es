@@ -55,7 +55,7 @@ numa máquina virtual sem aceleração. Na segunda vez que você executar o mesm
 
 Os exemplos do sistema estão em `/apps/java/ejemplos/` (em console: `Hola`, `Argumentos`, `Ficheros`, `Colecciones`,
 `Hilos`, `Excepciones`, `Adivinar`, `Acentos`, `Bucle`; com janelas: `Calculadora`, `BlocNotas`, `Serpiente`). Os
-fontes estão em `userland/java/ejemplos/` se quiser lê-los.
+
 
 `System.exit(n)` termina com o código `n` (veja com `echo $?`). Se o programa lançar uma exceção que não é capturada,
 sai com código 1 e mostra a pilha de chamadas.
@@ -152,7 +152,7 @@ public class Colecciones {
 ```
 
 O exemplo não usa genéricos (`List<Integer>`, `Map<String, Integer>`): o `javac` do SaguiOS (Janino) falha com eles.
-Compile no PC (`tools/javac-sagui`) os programas que usam genéricos, que o aceita.
+Compile no PC os programas que usam genéricos, que o aceita.
 
 ### Classes
 

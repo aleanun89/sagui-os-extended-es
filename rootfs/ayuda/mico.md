@@ -121,4 +121,3 @@ guardar el `.mico` desde el propio Mico, se vuelve a leer.
   si tienes cambios sin guardar).
 - Al cerrar con cambios sin guardar, Mico pregunta.
 
-Más detalles: decisiones D074 (portapapeles) y D075 (Mico).

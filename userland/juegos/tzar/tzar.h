@@ -23,6 +23,7 @@
 
 /* ------------------------------------------------------------------ errores y utilidades */
 const char *tz_erro(void);
+extern unsigned tz_nfalhas;   /* D667: cuenta de las llamadas a tz_falha */
 int tz_falha(const char *fmt, ...);                /* guarda el motivo y devuelve -1 */
 uint32_t tz_u32(const uint8_t *p);
 uint16_t tz_u16(const uint8_t *p);

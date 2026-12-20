@@ -59,7 +59,7 @@ Las cabeceras (`lua.h`, `lauxlib.h`, `lualib.h`, `luaconf.h`, `lua.hpp`) están 
     tcc incrustar.c -llua -o incrustar
     ./incrustar 'return 6 * 7'
 
-Para programas enlazados dinámicamente (D378) hay también `/apps/lib/liblua.so.5.4`; `/apps/lua/lua-din` es el
+Para programas enlazados dinámicamente hay también `/apps/lib/liblua.so.5.4`; `/apps/lua/lua-din` es el
 intérprete enlazado así.
 
-Licencia MIT (`/apps/lua/LICENCIA-LUA.txt`), D440.
+Licencia MIT (`/apps/lua/LICENCIA-LUA.txt`).

@@ -29,5 +29,14 @@ static inline int fesetround(int modo) { return modo == FE_TONEAREST ? 0 : -1; }
 static inline int feclearexcept(int e) { (void)e; return 0; }
 static inline int fetestexcept(int e) { (void)e; return 0; }
 static inline int feraiseexcept(int e) { (void)e; return 0; }
-
+/* D671: el resto de C99, igual de mínimo (siempre al más cercano, sin excepciones), con SAGUI_LIBC_COMPLETA. */
+#ifdef SAGUI_LIBC_COMPLETA
+#define FE_DFL_ENV ((const fenv_t *)0)
+static inline int fegetexceptflag(fexcept_t *f, int e) { (void)e; *f = 0; return 0; }
+static inline int fesetexceptflag(const fexcept_t *f, int e) { (void)f; (void)e; return 0; }
+static inline int fegetenv(fenv_t *a) { a->control = 0x37f; a->estado = 0; return 0; }
+static inline int feholdexcept(fenv_t *a) { return fegetenv(a); }
+static inline int fesetenv(const fenv_t *a) { (void)a; return 0; }
+static inline int feupdateenv(const fenv_t *a) { (void)a; return 0; }
+#endif
 #endif

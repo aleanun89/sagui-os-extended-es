@@ -3,7 +3,7 @@
 **Aviso:** escanea solo redes propias o con permiso expreso de quien las administra. Un escaneo
 puede ser ilegal en redes ajenas y salta las alarmas de cualquier cortafuegos.
 
-`escaner` es un escáner de red propio de SaguiOS (D398): descubre equipos y busca puertos TCP
+`escaner` es un escáner de red propio de SaguiOS: descubre equipos y busca puertos TCP
 abiertos. Está escrito desde cero; se inspira en el uso de los escáneres clásicos, no copia su código.
 
     escaner 192.168.1.1                     # los 100 puertos más comunes de un equipo

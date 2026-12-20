@@ -85,7 +85,7 @@ has a **Master** list to apply one (or none) to each page.
 
 ## Shapes, icons and clip art
 
-The **Insert** menu has three entries that open the picker of SaguiOS' **shared gallery** (D538), the same one Arara uses: **Shapes...** (flowchart, UML, BPMN, network, floor plans,
+The **Insert** menu has three entries that open the picker of SaguiOS' **shared gallery**, the same one Arara uses: **Shapes...** (flowchart, UML, BPMN, network, floor plans,
 electrical, org chart and mind maps), **Icons...** (Tabler, Lucide and Material Symbols) and **Clip art...** (free Openclipart illustrations, CC0). The picker has a **search box** (name, category and keywords,
 in Spanish or English), the library list and a thumbnail grid with wheel and scroll bar; **double click**, **Enter** or *Insert* place it in the middle of the page and **Esc** cancels. It is a frame like any
 other: move, rotate, group, resize and recolour it (fill and line in the inspector).
@@ -146,7 +146,3 @@ The result is **a single PDF**. A sample `contactos.csv` is in `/ejemplos/quati/
 
 Up to 64 pages, 120 frames per page and 96 texts; text is Latin-1 (other
 alphabets cannot be typed). PNG images with transparency are blended with white.
-
-## Portable version
-
-Quati builds for Linux with SDL 2 (`make -f userland/portable/Makefile APPS=quati`, see `docs/apps-portables.md`).

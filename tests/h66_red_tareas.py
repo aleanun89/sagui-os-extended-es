@@ -28,13 +28,13 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from qemu import Maquina, FalhaTeste, verificar  # noqa: E402
 
-# Geometria de userland/programas/tareas.c no tamanho inicial (664x470).
+# Geometria de userland/programas/tareas.c no tamanho inicial (D658: 880x580).
 ABA_RED = (328 + 32, 20)
 TAB_X = 12
-LINHA0_Y = 242 + 1 + 20 + 2 + 9          # centro da 1ª linha da tabela de conexões
+LINHA0_Y = 264 + 1 + 20 + 2 + 9          # centro da 1ª linha da tabela de conexões
 LIN_A = 18
-B_RENOVAR = (356 + 60, 42 + 11)
-B_ATIVAR = (484 + 84, 42 + 11)
+B_RENOVAR = (572 + 60, 42 + 11)
+B_ATIVAR = (700 + 84, 42 + 11)
 LINHA_MENU, SEP_MENU = 22, 9             # kernel/gui/menu.c
 DIREITO = 2
 
@@ -213,7 +213,7 @@ def main():
             k = len(m.serial())
             m.clique(j["fx"] + 120, j["fy"] + 10, duplo=True)
             t = esperar(m, r"tareas: tamano (\d+)x(\d+)", k, 10)
-            verificar(int(t[0]) > 664 and int(t[1]) > 470, f"maximizada: {t[0]}x{t[1]}")
+            verificar(int(t[0]) > 880 and int(t[1]) > 580, f"maximizada: {t[0]}x{t[1]}")
             esperar(m, r"tareas: red eth0", k, 10)
             time.sleep(1.2)
             m.captura("H66-tareas-red-maximizada")

@@ -613,7 +613,7 @@ static void ociosas(TzIa *ia)
 		if (o->ator->ordem.tipo != TZ_O_NADA || o->ator->nfila || ia->mandado[i] == ia->m->tic + 1) { ia->ocioso[i] = 0; continue; }
 		if (!ia->ocioso[i]) ia->ocioso[i] = agora + 1;
 		uint32_t ms = agora + 1 - ia->ocioso[i];
-		if (i == ia->explorador || ia_em_transporte(ia, i) || (o->flags & TZ_F_DENTRO)) continue;
+		if (i == ia->explorador || ia_em_transporte(ia, i) || (o->flags & TZ_F_DENTRO) || ia_marcha_de(ia, i)) continue;   /* D667: el soldado en Approach espera a los suyos */
 		if (o->classe == TZC_PEON) { if (ia->modo & 1) ia_ocioso_campones(ia, i, ms); }
 		else if (o->classe == TZC_FISHING_BOAT) ia_ocioso_pesqueiro(ia, i);   /* D470: navy.rs idle_fishing */
 		else if (o->classe == TZC_PRIEST && ia_ocioso_sacerdote(ia, i)) continue;   /* D470: spells.rs idle_priest */
@@ -635,6 +635,7 @@ static void olhar(TzIa *ia)
 	ia_lugares(ia);
 	ia_brechas_olhar(ia);
 	ia_transportes(ia);
+	ia_marchas(ia);   /* D667: Approach */
 	/* las amenazas de los eventos llaman a la milicia (0x413a99) */
 	for (int a = 0; a < ia->nameacas; ++a) {
 		const TzObj *o = ia_obj(ia, ia->ameaca[a]);
@@ -684,7 +685,7 @@ static void gancho_tic(TzMundo *m, void *dados)
 /* ------------------------------------------------------------------ guardar y cargar */
 #define ESC(v) do { if (fwrite(&(v), sizeof(v), 1, f) != 1) return -1; } while (0)
 #define LER(v) do { if (lidos + sizeof(v) > tam || fread(&(v), sizeof(v), 1, f) != 1) return -1; lidos += sizeof(v); } while (0)
-#define IA_VERSAO 3u          /* 3: D470 (rendición, flota, transportes, brechas); se cargan también las de la 2 */
+#define IA_VERSAO 4u          /* 4: D667 (Approach); 3: D470 (rendición, flota, transportes, brechas); se cargan también las de la 3 y la 2 */
 
 static int gravar(TzMundo *m, void *dados, FILE *f)
 {
@@ -719,7 +720,8 @@ static int gravar(TzMundo *m, void *dados, FILE *f)
 	for (int j = 0; j < ia->cappeao; ++j) { ESC(ia->ocioso[j]); ESC(ia->mandado[j]); }
 	/* versión 3 (D470) */
 	ESC(ia->rendicao); ESC(ia->rendeu);
-	return ia_d470_gravar(ia, f);
+	if (ia_d470_gravar(ia, f)) return -1;
+	return ia_marcha_gravar(ia, f);   /* versión 4 (D667) */
 }
 
 static int carregar(TzMundo *m, void *dados, FILE *f, uint32_t tam)
@@ -727,7 +729,7 @@ static int carregar(TzMundo *m, void *dados, FILE *f, uint32_t tam)
 	TzIa *ia = dados;
 	uint32_t lidos = 0, v, n;
 	LER(v);
-	if (v != IA_VERSAO && v != 2u) return -1;
+	if (v != IA_VERSAO && v != 3u && v != 2u) return -1;
 	LER(ia->modo); LER(ia->rng.s); LER(ia->paz_ate); LER(ia->proximo_olhar); LER(ia->fase); LER(ia->tem_casa);
 	LER(ia->sem_casa); LER(ia->casa); LER(ia->ilha); LER(ia->tope); LER(ia->disponivel); LER(ia->comprometido);
 	LER(ia->baldes); LER(ia->trancado); LER(ia->ordem); LER(ia->quer); LER(ia->bloqueado);
@@ -768,6 +770,12 @@ static int carregar(TzMundo *m, void *dados, FILE *f, uint32_t tam)
 	if (v >= 3u) {
 		LER(ia->rendicao); LER(ia->rendeu);
 		int32_t r = ia_d470_ler(ia, f, tam - lidos);
+		if (r < 0) return -1;
+		lidos += (uint32_t)r;
+	}
+	ia->nmarchas = 0;
+	if (v >= 4u) {
+		int32_t r = ia_marcha_ler(ia, f, tam - lidos);
 		if (r < 0) return -1;
 		lidos += (uint32_t)r;
 	}
@@ -876,6 +884,7 @@ const char *tz_ia_fala(const TzIa *ia, uint32_t *cursor)
 const TzIaPrograma *tz_ia_programa(const TzIa *ia) { return &ia->prog; }
 TzIaContas tz_ia_contas(const TzIa *ia) { return ia->contas; }
 TzIaContasD470 tz_ia_contas_d470(const TzIa *ia) { return ia->contas_d470; }
+void tz_ia_contas_marcha(const TzIa *ia, uint32_t out[4]) { memcpy(out, ia->marcha_cont, sizeof ia->marcha_cont); }
 
 static uint32_t fnv(uint32_t h, const void *p, size_t n)
 {
@@ -897,6 +906,8 @@ uint32_t tz_ia_suma(const TzIa *ia)
 	h = fnv(h, &ia->contas_d470, sizeof ia->contas_d470); h = fnv(h, &ia->ntr, sizeof ia->ntr);
 	for (int j = 0; j < ia->ntr; ++j) h = fnv(h, &ia->tr[j], sizeof ia->tr[j]);
 	h = fnv(h, &ia->nbrechas, sizeof ia->nbrechas); h = fnv(h, &ia->rendeu, 1);
+	h = fnv(h, &ia->nmarchas, sizeof ia->nmarchas);   /* D667 */
+	for (int j = 0; j < ia->nmarchas; ++j) { h = fnv(h, &ia->marcha[j].unid, 4); h = fnv(h, &ia->marcha[j].passo, 1); h = fnv(h, &ia->marcha[j].raio, 2); }
 	return h;
 }
 

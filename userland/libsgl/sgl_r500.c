@@ -161,7 +161,7 @@ static int vs_baixar(ri_plano_t *o, char *mot)
 }
 
 /* ------------------------------------------------------------ bajadas del US */
-static int fs_baixar(ri_plano_t *o, int ent_pos, uint32_t opcoes, char *mot)
+static int fs_baixar(ri_plano_t *o, int ent_pos, uint32_t opcoes, uint32_t envolver, char *mot)
 {
     vlin_t L = { 0, 0, 0 };
     int ok = 1, fc = -1;
@@ -217,6 +217,32 @@ static int fs_baixar(ri_plano_t *o, int ent_pos, uint32_t opcoes, char *mot)
         }
         case RI_TEX: case RI_TXB: case RI_TXL: {
             ri_ins_t K = *I;
+            /* D678: una textura NPOT con REPEAT o MIRRORED_REPEAT: la R5xx solo sabe recortar con NPOT (el driver la muestrea
+             * con CLAMP_TO_EDGE), así que la repetición se hace aquí, en x e y de la coordenada, como Mesa
+             * (radeon_program_tex.c): repetir = fract(v); reflejar = 1 - |fract(v / 2) * 2 - 1|. z y w (sesgo, nivel) igual. */
+            uint32_t env = K.f[1].ind < 8 ? (envolver >> (4u * K.f[1].ind)) & 15u : 0u;
+            if (env) {
+                int t = o->ntemp++;
+                ri_ins_t a = I1(RI_MOV, DT(t, 15), K.f[0]);
+                ok = vl_por(&L, &a);
+                for (int eixo = 0; eixo < 2; eixo++) {   /* x (S) y luego y (T): cada una con su modo */
+                    uint32_t modo = (env >> (2 * eixo)) & 3u;
+                    int m = 1 << eixo;
+                    if (modo == SGL_R5_ENV_REPETIR) {
+                        ri_ins_t b = I1(RI_FRC, DT(t, m), FT(t));
+                        ok = ok && vl_por(&L, &b);
+                    } else if (modo == SGL_R5_ENV_REFLEJAR) {
+                        ri_ins_t b = I2(RI_MUL, DT(t, m), FT(t), FK(o, 0.5f));
+                        ri_ins_t c = I1(RI_FRC, DT(t, m), FT(t));
+                        ri_ins_t d = I3(RI_MAD, DT(t, m), FT(t), FK(o, 2.0f), FK(o, -1.0f));
+                        ri_fonte_t ab = FT(t);
+                        ab.mod = RI_ABS | RI_NEG;
+                        ri_ins_t e = I2(RI_ADD, DT(t, m), FK(o, 1.0f), ab);
+                        ok = ok && vl_por(&L, &b) && vl_por(&L, &c) && vl_por(&L, &d) && vl_por(&L, &e);
+                    }
+                }
+                K.f[0] = FT(t);
+            }
             if ((K.f[0].arq != RI_TEMP && K.f[0].arq != RI_ENT) || K.f[0].mod) {
                 int t = o->ntemp++;
                 ri_ins_t a = I1(RI_MOV, DT(t, 15), K.f[0]);
@@ -731,7 +757,7 @@ int sgl_r5_traduzir(const sgl_r5_entrada_t *e, sgl_r5_prog_t *o)
     memcpy(o->dep[0], lv.dep, sizeof lv.dep); memcpy(o->dep[1], lf.dep, sizeof lf.dep);
     o->ndep = lv.ndep + lf.ndep;
     /* 2. lo que la máquina no tiene */
-    if (!vs_baixar(&lv, mot) || !fs_baixar(&lf, ent_pos, e->opcoes, mot)) goto fim;
+    if (!vs_baixar(&lv, mot) || !fs_baixar(&lf, ent_pos, e->opcoes, e->envolver, mot)) goto fim;
     ri_lin_morto(lv.ins, &lv.nins, lv.ntemp);
     ri_lin_morto(lf.ins, &lf.nins, lf.ntemp);
     /* 3. registros */

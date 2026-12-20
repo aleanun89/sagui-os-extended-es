@@ -320,7 +320,7 @@ def preparar_sesion(m):
 
 
 def parte2():
-    dest = disco_vazio("h318-entero", 2048)
+    dest = disco_vazio("h318-entero", 3072)
     extras = ["-drive", f"file={dest},if=ide,index=1,format=raw"]
     with Maquina("h318-gui", "ide", extras=extras) as m:
         m.esperar_serial("sagui:/$", 180)
@@ -370,7 +370,9 @@ def parte2():
         a.pulsar("cc-docs")
         m.captura("H318-6-configuracion")
         a.pulsar("siguiente")
-        a.esperar_pagina(6)
+        a.esperar_pagina(6)          # D683: el paso «Aplicaciones» (por defecto, todas)
+        a.pulsar("siguiente")
+        a.esperar_pagina(7)
         m.captura("H318-7-resumen")
         a.pulsar("siguiente")                 # «Instalar»
         time.sleep(1.5)
@@ -384,7 +386,7 @@ def parte2():
         s = m.serial()
         verificar("instalar: resultado 0" in s, f"el asistente instala sin errores ({s[s.rfind('instalar: resultado'):][:300]})")
         m.captura("H318-10-terminado")
-        verificar("instalar: zona reiniciar" in s[s.rfind("instalar: pagina 8"):], "al final, «Reiniciar ahora»")
+        verificar("instalar: zona reiniciar" in s[s.rfind("instalar: pagina 9"):], "al final, «Reiniciar ahora»")
     t = sfdisk(dest)
     print("    tabla:", t)
     verificar(t[1][2] == "da" and t[1][3] and any(v[2] == "ef" for v in t.values()), "SaguiOS (0xDA, activa) y la partición EFI (BIOS y UEFI)")
@@ -451,7 +453,7 @@ def parte2():
 
 def parte3():
     datos = {f"foto{i}.bin": os.urandom(400_000 + i) for i in range(3)}
-    dest = disco_vazio("h318-junto", 1536)
+    dest = disco_vazio("h318-junto", 3072)
     subprocess.run(["sfdisk", "-q", dest], input="label: dos\nstart=2048, type=c\n", text=True, check=True)
     t = sfdisk(dest)
     part = extrair_particao(dest, t[1][0], t[1][1] // 2048)
@@ -500,7 +502,9 @@ def parte3():
         a.pulsar("siguiente")
         a.esperar_pagina(5)
         a.pulsar("siguiente")
-        a.esperar_pagina(6)
+        a.esperar_pagina(6)          # D683: el paso «Aplicaciones» (por defecto, todas)
+        a.pulsar("siguiente")
+        a.esperar_pagina(7)
         s = m.serial()
         m.captura("H318-14-resumen-junto")
         a.pulsar("siguiente")

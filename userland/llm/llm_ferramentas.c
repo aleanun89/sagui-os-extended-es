@@ -385,6 +385,13 @@ static int plantilla_lfm(const char *t, const json_tok_t *tk, const char *sistem
 
 /* ------------------------------------------------------------ Qwen3.5 y Gemma 3 (D616) */
 
+static int achar_txt(const char *s, int n, int de, const char *x)
+{
+    int k = (int)llm_strlen(x);
+    for (int i = de; i + k <= n; i++) if (!llm_memcmp(s + i, x, (size_t)k)) return i;
+    return -1;
+}
+
 static bool branco(char c) { return c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == '\f' || c == '\v'; }
 
 /* trim de jinja (str.strip) sobre [*a, *b) */
@@ -660,9 +667,84 @@ static int plantilla_gemma(const char *t, const json_tok_t *tk, const char *sist
     return 0;
 }
 
+/* D659: la plantilla de Gemma 4 sin pensar ni herramientas (las que manden los agentes se ignoran, como en
+ * Gemma 3): <bos>, el sistema en su propio turno, «<|turn>user|model\n» TEXTO «<turn|>\n» (las respuestas
+ * anteriores sin lo que haya entre <|channel> y <channel|>, como strip_thinking) y «<|turn>model\n». */
+static void sem_pensamento(llm_buf_t *b)
+{
+    int w = 0, r = 0;
+    while (r < b->n) {
+        int c = achar_txt(b->p, b->n, r, "<|channel>");
+        int f = c >= 0 ? achar_txt(b->p, b->n, c, "<channel|>") : -1;
+        if (c < 0 || f < 0) { llm_memcpy(b->p + w, b->p + r, (size_t)(b->n - r)); w += b->n - r; break; }
+        llm_memcpy(b->p + w, b->p + r, (size_t)(c - r)); w += c - r;
+        r = f + 10;
+    }
+    b->n = w;
+}
+
+static int plantilla_gemma4(const char *t, const json_tok_t *tk, const char *sistema, llm_segs_t *s,
+                            llm_plantilla_t *info, char *erro, int max)
+{
+    llm_memset(info, 0, sizeof *info);
+    info->tools = -1;
+    int msgs = json_campo(t, tk, 0, "messages");
+    if (msgs < 0 || tk[msgs].tipo != JSON_ARR || tk[msgs].n == 0) { llm_formatar(erro, (size_t)max, "faltan los messages"); return -1; }
+    llm_buf_t b = { 0 };
+    int n_img = 0, ini = 0;
+    seg_txt(s, SEG_CONTROLE, "<bos>");
+    int m0 = json_elem(tk, msgs, 0);
+    if (m0 >= 0 && !llm_strcmp(papel_de(t, tk, m0), "system")) {
+        conteudo(t, tk, json_campo(t, tk, m0, "content"), &b, NULL, NULL);
+        ini = 1;
+    } else if (sistema && *sistema) llm_buf_txt(&b, sistema);
+    if (ini || (sistema && *sistema)) {
+        int x = 0, y = b.n;
+        aparar(b.p, &x, &y);
+        seg_txt(s, SEG_CONTROLE, "<|turn>system\n");
+        seg(s, SEG_TEXTO, b.p ? b.p + x : "", y - x);
+        seg_txt(s, SEG_CONTROLE, "<turn|>\n");
+    }
+    bool ant_modelo = false;   /* el anterior (sin contar los de herramienta) era del asistente */
+    for (int k = ini; k < tk[msgs].n; k++) {
+        int m = json_elem(tk, msgs, k);
+        if (tk[m].tipo != JSON_OBJ) continue;
+        const char *papel = papel_de(t, tk, m);
+        if (!llm_strcmp(papel, "tool")) continue;
+        bool modelo = !llm_strcmp(papel, "assistant");
+        /* como la jinja: dos respuestas seguidas del asistente van en el mismo turno */
+        if (!(modelo && ant_modelo))
+            seg_txt(s, SEG_CONTROLE, modelo ? "<|turn>model\n" : !llm_strcmp(papel, "system") ? "<|turn>system\n" : "<|turn>user\n");
+        b.n = 0;
+        conteudo(t, tk, json_campo(t, tk, m, "content"), &b, NULL, &n_img);
+        if (modelo) sem_pensamento(&b);
+        int x = 0, y = b.n;
+        aparar(b.p, &x, &y);
+        seg(s, SEG_TEXTO, b.p ? b.p + x : "", y - x);
+        bool sigue = false;   /* el siguiente que no es de herramienta también es del asistente */
+        for (int j = k + 1; modelo && j < tk[msgs].n; j++) {
+            int mj = json_elem(tk, msgs, j);
+            if (tk[mj].tipo != JSON_OBJ) continue;
+            const char *pj = papel_de(t, tk, mj);
+            if (!llm_strcmp(pj, "tool")) continue;
+            sigue = !llm_strcmp(pj, "assistant");
+            break;
+        }
+        if (!sigue) seg_txt(s, SEG_CONTROLE, "<turn|>\n");
+        ant_modelo = modelo;
+    }
+    bool sm = b.sem_memoria;
+    llm_buf_libera(&b);
+    if (sm) { llm_formatar(erro, (size_t)max, "sin memoria"); return -1; }
+    seg_txt(s, SEG_CONTROLE, "<|turn>model\n");
+    info->n_imagens = n_img;
+    return 0;
+}
+
 int llm_plantilla(int familia, const char *t, const json_tok_t *tk, const char *sistema, llm_segs_t *s,
                   llm_plantilla_t *info, char *erro, int max)
 {
+    if (familia == LLM_ARQ_GEMMA4) return plantilla_gemma4(t, tk, sistema, s, info, erro, max);
     if (familia == LLM_ARQ_QWEN35) return plantilla_qwen(t, tk, sistema, s, info, erro, max);
     if (familia == LLM_ARQ_GEMMA3) return plantilla_gemma(t, tk, sistema, s, info, erro, max);
     return plantilla_lfm(t, tk, sistema, s, info, erro, max);

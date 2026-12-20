@@ -23,29 +23,80 @@ static inline uint32_t dr6_ler(void) { uint32_t v; __asm__ volatile("mov %%dr6, 
 
 /* la vigía armada en cada CPU (NULL: ninguna o ya no es de nadie) */
 static vigia_t *volatile por_cpu[CPU_MAX];
+/* D678: el hilo que la armó (su pid) y su nombre, fuera de su pila: si el hilo muere dentro de la función vigilada
+ * (kill mientras cede la CPU en una espera de la GPU), su vigía no sale nunca, la pila se libera y otro la reutiliza;
+ * el aviso de esa escritura NO es una pila pisada. Antes daba la pantalla roja (y el Amilo colgado). */
+static volatile int dono_cpu[CPU_MAX];
+static const char *volatile quem_cpu[CPU_MAX];
+static uint32_t n_alheios;
+/* D678 (segunda prueba en el Amilo): el manejador de la excepción 1 NO escribe en el registro: la escritura que salta puede
+ * ser del propio klog (o de quien tenga otro cerrojo) sobre la pila reutilizada, con el cerrojo de la consola tomado en esta
+ * CPU y las interrupciones cerradas: klog ahí giraba para siempre (el Amilo, colgado sin pantalla roja tras matar es20demo).
+ * Se apunta aquí y lo escribe vigia_relatar(), desde un proceso, la próxima vez que se entra en una función vigilada. */
+/* revisión: dos CPU pueden saltar a la vez: cada una reserva su hueco (n_reservados, atómico) y lo publica con «pronto» */
+typedef struct { const char *quem; uint32_t cpu, dr6, eip; int dono, escritor; bool vivo; char nome[16]; volatile bool pronto; } vigia_aviso_t;
+static vigia_aviso_t avisos[4];
+static volatile uint32_t n_reservados;
+static volatile uint32_t n_avisos, n_relatados, n_velhos, velho_eip, velho_cpu;
+static uint32_t n_velhos_relatados, n_alheios_relatados;
 static volatile bool pisada;
 static bool ligada;                 /* la autoprueba vio el aviso de la CPU */
 static volatile uint32_t prova_alvo, prova_avisos;
 static volatile bool em_prova;
-static uint32_t n_ignorados;
 /* lo que dice la pantalla roja de la excepción 1 */
 static const vigia_t *ultima;
 static uint32_t ultimo_dr6;
 
 static uint32_t cpu_segura(void) { uint32_t c = cpu_atual(); return c < CPU_MAX ? c : 0; }
+
+/* D678: ¿sigue vivo el hilo «pid»? (un zombi ya no vuelve a su función: su pila no es de nadie) */
+static bool dono_vivo(int pid)
+{
+    if (pid < 0) return false;
+    processo_t *p = processo_por_pid(pid);
+    return p && p->estado != P_ZUMBI && p->estado != P_LIVRE;
+}
 volatile bool vigia_pedida;
+
+/* D678: lo que apuntó el manejador de la excepción 1, al registro (desde un proceso, con las interrupciones como estén) */
+void vigia_relatar(void)
+{
+    while (n_relatados < n_avisos && n_relatados < sizeof avisos / sizeof avisos[0] &&
+           __atomic_load_n(&avisos[n_relatados].pronto, __ATOMIC_ACQUIRE)) {
+        const vigia_aviso_t *a = &avisos[n_relatados++];
+        klog("[VIGIA] %s: la CPU %u escribio en %s del marco del hilo %d (%s) desde el hilo %d (%s), EIP=%x: %s\n",
+             a->quem ? a->quem : "?", a->cpu, (a->dr6 & 1u) ? "el EBP guardado" : "la vuelta", a->dono, a->vivo ? "vivo" : "ya terminado",
+             a->escritor, a->nome, a->eip,
+             a->vivo ? "ESCRITURA AJENA EN UNA PILA EN USO (se sigue; el 3D se apaga)" : "su pila ya es de otro (murio dentro); desarmada");
+    }
+    if (n_alheios != n_alheios_relatados && n_relatados == n_avisos) {
+        if (n_alheios > n_avisos) klog("[VIGIA] %u avisos de pilas ajenas en total (solo se detallan los %u primeros)\n", n_alheios, n_avisos);
+        n_alheios_relatados = n_alheios;
+    }
+    if (n_velhos != n_velhos_relatados) {
+        klog("[VIGIA] %u avisos viejos (vigia que salio en otra CPU), el ultimo en la CPU %u, EIP=%x: desarmada\n",
+             n_velhos - n_velhos_relatados, velho_cpu, velho_eip);
+        n_velhos_relatados = n_velhos;
+    }
+}
 
 void vigia_entrar(vigia_t *v, void *fp, const char *quem)
 {
     v->armada = false;
+    if (n_relatados != n_avisos || n_velhos != n_velhos_relatados || n_alheios != n_alheios_relatados) vigia_relatar();
     if (!vigia_pedida && !em_prova) { v->fp = NULL; return; }
     v->fp = (uint32_t *)fp; v->quem = quem;
     for (int i = 0; i < VIGIA_PAL; i++) v->copia[i] = v->fp[i - VIGIA_ABAIXO];
     if (!ligada) return;
     bool ints = int_salva_desliga();
     v->cpu = cpu_segura();
+    /* D678: la de un hilo que ya no existe no cuenta (murió dentro de la función vigilada) */
+    if (por_cpu[v->cpu] && !dono_vivo(dono_cpu[v->cpu])) por_cpu[v->cpu] = NULL;
     if (!por_cpu[v->cpu]) {     /* una sola por CPU: una anidada solo compara al salir */
         por_cpu[v->cpu] = v;
+        processo_t *eu = processo_atual();
+        dono_cpu[v->cpu] = eu ? eu->pid : -1;
+        quem_cpu[v->cpu] = quem;
         dr_por(0, (uint32_t)&v->fp[0]);
         dr_por(1, (uint32_t)&v->fp[1]);
         dr_por(6, 0);
@@ -98,6 +149,31 @@ static quadro_t *depuracao(quadro_t *q)
     if (em_prova && (dr6 & 1u)) { prova_avisos++; return q; }
     uint32_t c = cpu_segura();
     vigia_t *v = por_cpu[c];
+    processo_t *eu = processo_atual();
+    if ((dr6 & 3u) && v && !(eu && eu->pid == dono_cpu[c])) {
+        /* D678: escribe otro hilo, no el dueño de la vigía. Si el dueño ya no vive (lo mataron mientras cedía la CPU
+         * dentro de la función vigilada), su pila se ha liberado y esto es su nuevo dueño: no es un fallo. Si vive, sí
+         * es una escritura ajena en una pila en uso: se apunta con todo lo que se sabe y se sigue (al salir, la vigía
+         * devuelve el EBP guardado y la vuelta a su sitio y la capa apaga el 3D); la pantalla roja dejaba el equipo
+         * sin red ni registro. En los dos casos se desarma esta CPU (no se lee nada de la pila vieja). */
+        int dono = dono_cpu[c];
+        bool vivo = dono_vivo(dono);
+        por_cpu[c] = NULL;
+        dr_por(7, 0);
+        if (vivo) pisada = true;
+        __atomic_fetch_add(&n_alheios, 1u, __ATOMIC_RELAXED);
+        uint32_t i = __atomic_fetch_add(&n_reservados, 1u, __ATOMIC_RELAXED);
+        if (i < sizeof avisos / sizeof avisos[0]) {
+            vigia_aviso_t *a = &avisos[i];
+            a->quem = quem_cpu[c]; a->cpu = c; a->dr6 = dr6; a->eip = q->eip; a->dono = dono; a->vivo = vivo;
+            a->escritor = eu ? eu->pid : -1;
+            for (uint32_t k = 0; k < sizeof a->nome; k++) { a->nome[k] = eu ? eu->nome[k] : 0; if (!a->nome[k]) break; }
+            a->nome[sizeof a->nome - 1] = 0;
+            __atomic_store_n(&a->pronto, true, __ATOMIC_RELEASE);
+            __atomic_fetch_add(&n_avisos, 1u, __ATOMIC_RELEASE);
+        }
+        return q;
+    }
     if ((dr6 & 3u) && v) {
         ultima = v; ultimo_dr6 = dr6;
         klog("[VIGIA] %s: la CPU %u escribio en %s de su marco (%x): EIP=%x\n", v->quem, c, (dr6 & 1u) ? "el EBP guardado" : "la vuelta",
@@ -107,7 +183,7 @@ static quadro_t *depuracao(quadro_t *q)
     if (dr6 & 3u) {
         /* el aviso de una vigía que salió en otra CPU: ya no vigila nada */
         dr_por(7, 0);
-        if (n_ignorados++ < 4) klog("[VIGIA] aviso viejo en la CPU %u (EIP=%x): desarmada\n", c, q->eip);
+        __atomic_fetch_add(&n_velhos, 1u, __ATOMIC_RELAXED); velho_eip = q->eip; velho_cpu = c;   /* sin klog aquí (ver vigia_aviso_t) */
         return q;
     }
     excecao_fatal(q);   /* un paso a paso o un punto de ruptura del kernel que nadie puso */

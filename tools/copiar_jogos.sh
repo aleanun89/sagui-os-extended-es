@@ -160,6 +160,37 @@ if [ -n "$a2" ]; then
     for x in graphics.drs interfac.drs; do [ -f "$a2/$x" ] && cp "$a2/$x" "$R/AOE2/Data/"; done
     echo "copiar_jogos: $a2 -> /jogos/AOE2/Data (graphics.drs e interfac.drs; AoEN los lee en tiempo de ejecución)"
 fi
+# OpenRCT2 (D671): los objetos de más que pone el mantenedor en INPUT_SHARE/mods_rct2 (.DAT sueltos o dentro de .zip) van
+# a /jogos/RCT2/ObjData junto a los del juego, con el nombre en mayúsculas como los originales; OpenRCT2 los indexa al
+# arrancar. Solo si están los datos del RCT2 (imágenes privadas): sin el juego no sirven de nada.
+if [ -n "$ENTRADA" ] && [ -d "$ENTRADA/mods_rct2" ] && [ -d "$R/RCT2/ObjData" ]; then
+    python3 -I - "$ENTRADA/mods_rct2" "$R/RCT2/ObjData" <<'PY'
+import os, sys, zipfile
+org, dst = sys.argv[1], sys.argv[2]
+n = 0
+def guardar(nombre, datos):
+    global n
+    base = os.path.basename(nombre.replace("\\", "/"))
+    if not base.lower().endswith(".dat") or base.startswith("."):
+        return
+    with open(os.path.join(dst, base.upper()), "wb") as f:
+        f.write(datos)
+    n += 1
+for x in sorted(os.listdir(org)):
+    ruta = os.path.join(org, x)
+    if not os.path.isfile(ruta):
+        continue
+    if x.lower().endswith(".zip"):
+        with zipfile.ZipFile(ruta) as z:
+            for i in z.infolist():
+                if not i.is_dir():
+                    guardar(i.filename, z.read(i))
+    else:
+        with open(ruta, "rb") as f:
+            guardar(x, f.read())
+print("copiar_jogos: %s -> /jogos/RCT2/ObjData (%d objetos)" % (org, n))
+PY
+fi
 # Las marcas de descarga de Windows no son del juego.
 find "$R" -name '*:Zone.Identifier' -exec rm -f {} +
 

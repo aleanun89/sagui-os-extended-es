@@ -43,11 +43,31 @@ void g4v4_tdesc(uint32_t d[8], uint64_t mc, uint32_t larg, uint32_t alt, uint32_
 /* S#: env 0 repetir, 1 al borde, 2 espejo; mip 0 sin niveles, 1 el más cercano, 2 lineal. */
 void g4v4_sdesc(uint32_t d[4], uint32_t env_s, uint32_t env_t, bool lin_mag, bool lin_min, uint32_t mip, uint32_t niveis);
 
+/* ---- D685: los atributos por la tabla (G4V4_F_ATAB) ----
+ * El V# de un atributo: en «mc» (la dirección del primer vértice), «bytes» legibles desde ahí (NUM_RECORDS: en gfx8, con
+ * VMEM y sin SWIZZLE_ENABLE, en bytes; lo que pase de ahí la GPU lo lee como 0), «passo» bytes entre vértices (0: el mismo
+ * valor para todos, una constante), «comps» de 1 a 4 de formato G4V4_AT_* (los de abi.h: 0 floats, 1 bytes sin signo
+ * normalizados); lo que falta sale (0, 0, 0, 1) como en GL. false si no vale (floats sin alinear a 4, paso de más de
+ * 16383, comps fuera de 1-4, dirección de más de 48 bits o nula). */
+#define G4V4_AT_FLOAT   0u
+#define G4V4_AT_UNORM8  1u
+bool g4v4_vdesc_atrib(uint32_t d[4], uint64_t mc, uint32_t bytes, uint32_t passo, uint32_t comps, uint32_t fmt);
+/* Bytes que lee la GPU por vértice con ese formato (los de 3 bytes leen 4: no hay formato 8_8_8). */
+uint32_t g4v4_atrib_bytes(uint32_t comps, uint32_t fmt);
+/* D685: la lista ordenada de huecos libres de un trozo de memoria (los búferes residentes; en gcn_v4.c para probarla en el
+ * PC). tomar: el primer hueco en el que cabe «tam» (sin redondear: quien llama alinea). por: devuelve un trozo,
+ * juntándolo con sus vecinos; false si la lista está llena y no se pudo juntar (ese trozo se pierde). */
+typedef struct { uint32_t off, tam; } g4v4_faixa_t;
+typedef struct { uint32_t n, max; g4v4_faixa_t *l; } g4v4_livres_t;
+void g4v4_livres_iniciar(g4v4_livres_t *L, g4v4_faixa_t *mem, uint32_t max, uint32_t total);
+bool g4v4_livres_tomar(g4v4_livres_t *L, uint32_t tam, uint32_t *off);
+bool g4v4_livres_por(g4v4_livres_t *L, uint32_t off, uint32_t tam);
+
 /* ---- el dibujo ---- */
 typedef struct {
     const g4v4_cab_t *vs, *ps;
     uint64_t vs_mc, ps_mc;                  /* el código, alineado a 256 bytes */
-    uint64_t vert_mc; uint32_t vert_bytes;  /* los atributos intercalados (16 bytes cada uno) */
+    uint64_t vert_mc; uint32_t vert_bytes;  /* los atributos intercalados (16 bytes cada uno); con G4V4_F_ATAB, la tabla de V# */
     uint64_t uni_mc[2]; uint32_t uni_bytes[2];
     uint64_t tab_mc[2];                     /* la tabla de texturas de cada etapa (con G4V4_F_TAB) */
     uint32_t tex[8], amo[4];                /* fragmentos con una sola textura: su T# y su S# */

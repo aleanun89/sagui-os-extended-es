@@ -45,7 +45,7 @@ e **distribuir** na horizontal ou na vertical (três figuras ou mais).
 
 ## A galeria de formas e ícones
 
-Depois das quatro paletas clássicas, o seletor de bibliotecas traz a **galeria** (D538): *Formas básicas*, *Fluxo ampliado*, *UML*, *BPMN*, *Rede e infraestrutura*,
+Depois das quatro paletas clássicas, o seletor de bibliotecas traz a **galeria**: *Formas básicas*, *Fluxo ampliado*, *UML*, *BPMN*, *Rede e infraestrutura*,
 *Plantas baixas*, *Elétrico e eletrônico*, *Organograma ampliado* e *Mapas mentais* (formas próprias do SaguiOS) e, se estiverem instalados, os ícones *Tabler*, *Lucide* e
 *Material Symbols* e as *Ilustrações* do Openclipart. A última entrada, *Buscar em todas as galerias*, procura em todas de uma vez.
 

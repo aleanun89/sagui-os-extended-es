@@ -3,7 +3,7 @@
 """Manuales de lenguajes (v8.5.6, D456): prueba en el PC, sin QEMU.
 
 Comprueba la carpeta rootfs/ayuda/lenguajes/:
-  - existen cada guía (C, Go, Python, Java, sagsh) y el índice, en español, inglés (_EN) y portugués (_PT);
+  - existen cada guía (C, GCC, Go, Python, Java, sagsh) y el índice, en español, inglés (_EN) y portugués (_PT);
   - cada fichero es UTF-8 con un primer título «# ...»;
   - los enlaces relativos (a otros ficheros de ayuda o de docs) apuntan a ficheros que existen;
   - no hay caracteres de otros alfabetos (griego, cirílico, CJK, árabe, hebreo, coreano, devanagari);
@@ -18,7 +18,7 @@ import sys
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIR = os.path.join(RAIZ, "rootfs", "ayuda", "lenguajes")
-BASES = ["indice", "c", "go", "python", "java", "sagsh"]
+BASES = ["indice", "c", "gcc", "go", "python", "java", "sagsh"]
 SUFIJOS = ["", "_EN", "_PT"]
 OTROS_ALFABETOS = re.compile(
     "[Ͱ-ϿЀ-ӿ֐-׿؀-ۿऀ-ॿ"

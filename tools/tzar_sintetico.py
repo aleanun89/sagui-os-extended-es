@@ -683,6 +683,11 @@ oak=2
 [treeterrain]
 pine=1,2
 oak=2,3
+[sounds]
+SOUND\\NATURE\\FIELD01.WAV=plains day
+SOUND\\NATURE\\OWL01.WAV=plains night
+SOUND\\NATURE\\GULL01.WAV=marine
+SOUND\\NATURE\\WOOD01.WAV=forest
 """))
     # mapa aleatorio (v8.5.5.2): formas de inicio (el juego completo las pide con los datos sintéticos)
     def forma_ini(x, y):
@@ -812,7 +817,8 @@ def instalacion_campanhas(dst):
             imagenes.append(("IMAGES\\RANDOMMAP\\%d_RND_SHAPE%d.BMP" % (fam, n), bmp24(28, 28, forma)))
     terreno = (b"[terrain]\r\nwater=1\r\nground=7\r\n[randomterrainset]\r\nbase=128,0,3,1\r\n21=100,255,3,1\r\n"
                b"[randomtreeset]\r\n64=1,255,11,5,1,1,40,235\r\n96=1,255,11,5,1,1,40,235\r\n128=1,255,11,5,1,1,40,235\r\n"
-               b"[treename]\r\npine=3\r\noak=2\r\n[treeterrain]\r\npine=1,2\r\noak=2,3\r\n")
+               b"[treename]\r\npine=3\r\noak=2\r\n[treeterrain]\r\npine=1,2\r\noak=2,3\r\n"
+               b"[sounds]\r\nSOUND\\NATURE\\FIELD01.WAV=plains day\r\nSOUND\\NATURE\\OWL01.WAV=plains night\r\nSOUND\\NATURE\\GULL01.WAV=marine\r\nSOUND\\NATURE\\WOOD01.WAV=forest\r\n")
     imagenes.append(("IMAGES\\TERRAIN\\GRASS.TERRAIN.INI", terreno))
     escribir(os.path.join(dst, "Packs", "images.wdt"), lzss(hmmsys(imagenes), trozo=8192))
     # sonido: WAV y MIDI sintéticos en sounds.wdt (sin LZSS) y los grupos de DATA\\SOUNDS.INI
@@ -840,6 +846,7 @@ def instalacion_campanhas(dst):
         ("SOUND\\ATTACKS\\HAND2.WAV", wav16(500, 0.3, canales=2)),
         ] + [("SOUND\\WORK\\%s %d.WAV" % (p, i), wav16(200, 0.2)) for p, n in (("CHOP", 11), ("MINE", 3), ("DIG", 3), ("HIT", 7)) for i in range(1, n + 1)] + [
         ("SOUND\\ATTACKS\\HAND3.WAV", wav16(700, 0.3, taxa=11025, bits=8)),
+        ("SOUND\\NATURE\\FIELD01.WAV", wav16(250, 0.2)), ("SOUND\\NATURE\\OWL01.WAV", wav16(260, 0.2)), ("SOUND\\NATURE\\GULL01.WAV", wav16(270, 0.2)), ("SOUND\\NATURE\\WOOD01.WAV", wav16(280, 0.2)),
         ("MUSIC\\INTRO.MID", midi([60, 64, 67, 72])),
         ("MUSIC\\1.MID", midi([62, 65])),
         ("MUSIC\\2.MID", midi([64, 67])),

@@ -120,6 +120,7 @@ typedef struct {
     int      ox, oy, ol, oa;       /* en píxeles de la fuente */
     int      dx, dy, dl, da;       /* en píxeles de la pantalla */
     uint32_t flags;                /* G3D_APRES_* (abi.h) y G3D_APRES_BANDAS */
+    uint32_t v4rec;                /* D685: > 0: la fuente es ese recurso de color v4 (fila 0 abajo: se da la vuelta); vaga no cuenta */
 } g3d_apres_t;
 /* Los rectángulos negros (hasta 4: arriba, abajo, izquierda, derecha) que rodean el destino en una
  * pantalla de larg x alt; devuelve cuántos (los vacíos no cuentan). r[i] = { x, y, l, a }. */
@@ -143,6 +144,7 @@ typedef struct {
     int  (*limpar)(const gpu3d_v4_limpar_t *l);
     int  (*ler)(const gpu3d_v4_ler_t *l);
     void (*soltar_tudo)(void);       /* al abrir y al cerrar el motor: recursos y programas v4 */
+    int  (*bufer)(const gpu3d_v4_bufer_t *b);   /* D675: búferes de vértices residentes (NULL: no los hay) */
 } gpu3d_v4_driver_t;
 /* D493: el orden de los campos es parte del contrato con los drivers (que los rellenan con nombre): si alguien lo
  * cambia, que no compile. */
@@ -154,7 +156,8 @@ _Static_assert(__builtin_offsetof(gpu3d_v4_driver_t, desenhar) == 4 * sizeof(voi
 _Static_assert(__builtin_offsetof(gpu3d_v4_driver_t, limpar) == 5 * sizeof(void *), "gpu3d_v4_driver_t: limpar");
 _Static_assert(__builtin_offsetof(gpu3d_v4_driver_t, ler) == 6 * sizeof(void *), "gpu3d_v4_driver_t: ler");
 _Static_assert(__builtin_offsetof(gpu3d_v4_driver_t, soltar_tudo) == 7 * sizeof(void *), "gpu3d_v4_driver_t: soltar_tudo");
-_Static_assert(sizeof(gpu3d_v4_driver_t) == 8 * sizeof(void *), "gpu3d_v4_driver_t: tamano");
+_Static_assert(__builtin_offsetof(gpu3d_v4_driver_t, bufer) == 8 * sizeof(void *), "gpu3d_v4_driver_t: bufer");
+_Static_assert(sizeof(gpu3d_v4_driver_t) == 9 * sizeof(void *), "gpu3d_v4_driver_t: tamano");
 
 typedef struct {
     const char *nome;

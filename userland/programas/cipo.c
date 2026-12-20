@@ -23,6 +23,7 @@
  *      el momento, para el ancho fijo de la ventana);
  *   3. dibujar es solo pintar los segmentos de las líneas visibles. */
 #include "tls.h"
+#include "h2.h"          /* D676: HTTP/2 con ALPN (la vía común HTTP/1.1 / HTTP/2) */
 #include "gui.h"
 #include "imagem.h"
 #include "video.h"   /* <video> con H.264/AAC (mejora 100, D276) */
@@ -64,6 +65,7 @@ static int dev_largura(void);       /* el panel lateral de desarrollador (D522):
 #define IMG_MAX_QTD   12            /* imágenes descargadas por página */
 #define IMG_MAX_BYTES (4 * 1024 * 1024)  /* tamaño máximo de cada archivo de imagen */
 #define IMG_MAX_PIXELS (800 * 600)       /* píxeles de la imagen ya escalada (a janela tem 860 px) */
+#define IMG_ORCAMENTO_KB (48 * 1024)     /* D681: píxeles decodificados que se quedan; lo lejano se libera */
 #define IMG_ALTURA_MAX 700          /* altura máxima en pantalla (px) */
 #define MOTOR_NOS_MAX 20000
 #define MOTOR_CMDS_MAX 40000
@@ -492,10 +494,12 @@ static bool juntar_url(const char *base, const char *rel, char *saida, int max)
         copia_texto(saida, rel, (size_t)max);
         return true;
     }
-    if (comeca_com(rel, "//")) { formatar_texto(saida, (size_t)max, "http:%s", rel); return true; }
-    if (!comeca_com(base, "http://")) return false;
-    /* Raíz del sitio: "http://host[:puerto]". */
-    int raiz = 7;
+    /* La base puede ser http o https (las redirecciones con Location relativo de una página HTTPS fallaban: MDN). */
+    bool seguro = comeca_com(base, "https://");
+    if (comeca_com(rel, "//")) { formatar_texto(saida, (size_t)max, seguro ? "https:%s" : "http:%s", rel); return true; }
+    if (!seguro && !comeca_com(base, "http://")) return false;
+    /* Raíz del sitio: "http[s]://host[:puerto]". */
+    int raiz = seguro ? 8 : 7;
     while (base[raiz] && base[raiz] != '/' && base[raiz] != '?' && base[raiz] != '#') raiz++;
     int fim = raiz, ultima = -1;   /* fin del camino (sin consulta) y su última barra */
     while (base[fim] && base[fim] != '?' && base[fim] != '#') { if (base[fim] == '/') ultima = fim; fim++; }
@@ -2331,6 +2335,14 @@ static void correr_scripts(void)
                 i = (k + 8 <= doc_tam) ? k + 8 : doc_tam;
                 continue;
             }
+            /* Un <script> en línea con otro tipo (application/json, ld+json, importmap, speculationrules, text/template, module...)
+             * son datos, no código: no se ejecutan (daban «SyntaxError» en GitHub, Wikipedia...). */
+            char tpl[48];
+            if (atributo_valor(doc + i + 7, j - i - 7, "type", tpl, sizeof tpl) && tpl[0] &&
+                !contem_sem_caixa(tpl, "javascript") && !contem_sem_caixa(tpl, "ecmascript")) {
+                i = (k + 8 <= doc_tam) ? k + 8 : doc_tam;
+                continue;
+            }
             char *codigo = aloca((size_t)n * 2 + 2);
             if (codigo) {
                 int m = latin1_para_utf8(doc + j + 1, n, codigo, n * 2 + 2);
@@ -2504,6 +2516,7 @@ typedef struct {
     char  detalhe[200];
     char  mime[48];     /* el Content-Type (para el panel Red, D522) */
     bool  de_cache;
+    int   proto;        /* D676: 1 = HTTP/1.1, 2 = HTTP/2 */
 } baixa_t;
 
 #include "cipo_rede.h"   /* la red por hilos y el registro del panel Red (D522) */
@@ -2547,6 +2560,17 @@ static void cert_resumo_em(tls_t *t, const char *host, char *texto, int max, boo
                    host, suj, emi, d1, d2, tls_versao_texto(t), hu);
 }
 
+/* Medida de la carga: milisegundos desde que se pidió la página y memoria libre del sistema. */
+static unsigned med_t0;
+static void med_registrar(const char *que)
+{
+    info_memoria_t m;
+    memset(&m, 0, sizeof m);
+    unsigned kb = info_sistema(INFO_MEMORIA, &m, sizeof m) >= 0 ? m.livre_kb : 0;
+    /* D681: también lo que tiene el montón de Cipó (para separar lo suyo de lo del sistema) */
+    registrar("cipo: medida %s %u ms, memoria libre %u KB, montón %u KB\n", que, tempo_ms() - med_t0, kb, memoria_total() / 1024);
+}
+
 /* D487: el pedido de red completo (método, cuerpo, cookies, caché, descompresión, redirecciones).
  * baixar() es el GET de siempre; los formularios POST y el JavaScript entran por baixar_ex(). */
 #define PEDIDO_MAX 16384
@@ -2554,22 +2578,26 @@ static char nav_ref[URL_MAX];      /* página desde la que se hizo clic (Referer
 static bool nav_ref_valido;
 
 static void baixar_int(char *url, const rede_pedido_t *q, bool pagina, baixa_t *b, rede_resposta_t *extra,
-                       http_resposta_t *rr, conexao_t *cn, char *pedido, pedido_ctx_t *ctx);
+                       http_resposta_t *rr, via_t *cn, char *pedido, pedido_ctx_t *ctx);
 /* Un pedido, desde cualquier hilo. ctx = NULL: el hilo principal (toca la ventana y las globales de la
  * página); si no, lo que el hilo necesita (cancelación, certificado). Queda en el registro (panel Red). */
 static void baixar_ctx(char *url, const rede_pedido_t *q, bool pagina, baixa_t *b, rede_resposta_t *extra, pedido_ctx_t *ctx)
 {
     uint32_t reg = rlog_abrir(url, q->metodo, ctx ? ctx->tipo : (pagina ? RT_DOC : RT_OTRO), ctx ? ctx->gen : pag_gen);
     http_resposta_t *rr = aloca_zerado(sizeof *rr);
-    conexao_t *cn = aloca_zerado(sizeof *cn);
+    via_t *cn = aloca_zerado(sizeof *cn);
     char *pedido = aloca(PEDIDO_MAX);
     if (!rr || !cn || !pedido) { memset(b, 0, sizeof *b); b->erro = "Sin memoria"; libera(rr); libera(cn); libera(pedido); rlog_fechar(reg, 0, 0, NULL, RL_ERRO, false); return; }
     baixar_int(url, q, pagina, b, extra, rr, cn, pedido, ctx);
     libera(rr);
     libera(cn);
     libera(pedido);
+    rlog_proto(reg, b->proto);
     int est = ctx && ctx->cancela && *ctx->cancela ? RL_CANCELADO : b->erro ? RL_ERRO : RL_OK;
     rlog_fechar(reg, b->codigo, b->tam, b->mime, est, b->de_cache || (extra && extra->de_cache));
+    /* Diagnóstico de la web real (cipo-web-real.md): una línea por recurso, con su resultado y el motivo del fallo. */
+    registrar("cipo: rec %d %d %s [%s] %s %s\n", est, b->codigo, b->mime ? b->mime : "-", b->erro ? b->erro : "ok",
+              b->erro && b->detalhe[0] ? b->detalhe : "-", url);
 }
 
 static void baixar_ex(char *url, const rede_pedido_t *q, bool pagina, baixa_t *b, rede_resposta_t *extra)
@@ -2657,6 +2685,7 @@ static int rede_js_executor(const rede_pedido_t *q, rede_resposta_t *r)
         r->erro = "CORS";
         libera(r->corpo); r->corpo = NULL; r->tam = 0;
     }
+    if (r->erro) registrar("cipo: rede: %s %s: %s (%s)\n", q->metodo ? q->metodo : "GET", url, r->erro, r->detalhe);   /* D676 */
     return r->erro ? -1 : 0;
 }
 
@@ -2684,7 +2713,7 @@ static bool baixa_da_cache(const char *url, baixa_t *b, rede_resposta_t *extra, 
 }
 
 static void baixar_int(char *url, const rede_pedido_t *q, bool pagina, baixa_t *b, rede_resposta_t *extra,
-                       http_resposta_t *rr, conexao_t *cn, char *pedido, pedido_ctx_t *ctx)
+                       http_resposta_t *rr, via_t *cn, char *pedido, pedido_ctx_t *ctx)
 {
     memset(b, 0, sizeof *b);
     b->html = true;
@@ -2726,42 +2755,46 @@ static void baixar_int(char *url, const rede_pedido_t *q, bool pagina, baixa_t *
             copia_texto(b->detalhe, e2, sizeof b->detalhe);
             return;
         }
-        int rc = conexao_abrir(cn, &u, &cfg);
+        /* D676: la vía usa la conexión HTTP/2 que ya haya con ese servidor, o abre una ofreciendo h2 por
+         * ALPN; si no, HTTP/1.1 como siempre. Un hilo no se queda colgado de un servidor callado (GE_LER_MS). */
+        int rc = via_abrir(cn, &u, &cfg, usar_h2, cancela, ctx ? GE_LER_MS : 0);
         if (rc < 0) {
             b->erro = rc == TLS_ERRO_CERT ? "Conexión no segura" : "No se pudo abrir la página";
             formatar_texto(b->detalhe, sizeof b->detalhe, "%s: %s.", u.host, cn->erro);
-            conexao_fechar(cn);
+            via_fechar(cn);
             return;
         }
-        if (pagina && u.https && cn->tls) {
-            if (ctx) { cert_resumo_em(cn->tls, u.host, ctx->cert, sizeof ctx->cert, &ctx->cert_ok); ctx->cert_tem = true; }
-            else cert_resumo_em(cn->tls, u.host, cert_texto, sizeof cert_texto, &cert_ok);
+        if (pagina && u.https && via_tls(cn)) {
+            if (ctx) { cert_resumo_em(via_tls(cn), u.host, ctx->cert, sizeof ctx->cert, &ctx->cert_ok); ctx->cert_tem = true; }
+            else cert_resumo_em(via_tls(cn), u.host, cert_texto, sizeof cert_texto, &cert_ok);
         }
-        if (ctx) tempo_limite(cn->fd, GE_LER_MS);   /* un hilo no se queda colgado para siempre de un servidor callado */
         int np = rede_montar_pedido(&qq, metodo, &u, url, tipo_corpo, ncorpo, est == CACHE_VELHA ? etag : NULL,
                                     est == CACHE_VELHA ? lm : NULL, pedido, PEDIDO_MAX);
-        if (np < 0) { conexao_fechar(cn); b->erro = "Petición demasiado larga"; return; }
-        if (conexao_escrever(cn, pedido, (unsigned)np) < 0 ||
-            (ncorpo > 0 && conexao_escrever(cn, corpo_env, (unsigned)ncorpo) < 0) ||
-            http_ler_cabecalho_de(rr, conexao_ler, cn) < 0) {
-            conexao_fechar(cn);
+        if (np < 0) { via_fechar(cn); b->erro = "Petición demasiado larga"; return; }
+        if (via_enviar(cn, pedido, np, corpo_env, ncorpo) < 0 || http_ler_cabecalho_de(rr, via_ler, cn) < 0) {
+            if (cn->erro[0]) formatar_texto(b->detalhe, sizeof b->detalhe, "%s: %s.", u.host, cn->erro);
+            b->proto = cn->proto;
+            via_fechar(cn);
             b->erro = "Respuesta no válida del servidor";
             return;
         }
+        b->proto = cn->proto;
         if (compara_texto(metodo, "HEAD") == 0) rr->acabou = true;
         if (!(q->flags & RP_SEM_COOKIES)) rede_cookies_da_resposta(url, rr->cabecalho);   /* todos los Set-Cookie, también los de las redirecciones */
         b->codigo = rr->codigo;
         if (b->codigo == 304 && est == CACHE_VELHA) {   /* no ha cambiado: sirve la copia */
-            conexao_fechar(cn);
+            via_fechar(cn);
             rede_cache_renovar(url, rr->cabecalho);
             if (baixa_da_cache(url, b, extra, pagina)) { if (extra) copia_texto(extra->url, url, sizeof extra->url); return; }
         }
         char destino[URL_MAX];
         if (b->codigo >= 300 && b->codigo < 400 && b->codigo != 304 && !(q->flags & RP_MANUAL) &&
             http_campo(rr->cabecalho, "Location", destino, sizeof destino)) {
-            conexao_fechar(cn);
+            via_fechar(cn);
             char nova[URL_MAX];
-            if (!juntar_url(url, destino, nova, sizeof nova)) { b->erro = "Redirección no válida"; return; }
+            /* D676: url_juntar (libsagui) y no juntar_url: esta solo resuelve relativas sobre http://, y un
+             * Location relativo de una página https daba «Redirección no válida». */
+            if (!url_juntar(url, destino, nova, sizeof nova)) { b->erro = "Redirección no válida"; return; }
             if (!rede_redirecao(rr->codigo, metodo, sizeof metodo)) { ncorpo = 0; corpo_env = NULL; tipo_corpo = NULL; }
             if (extra) extra->redirigido = true;
             copia_texto(url, nova, URL_MAX);
@@ -2778,19 +2811,19 @@ static void baixar_int(char *url, const rede_pedido_t *q, bool pagina, baixa_t *
         b->html = comeca_com(tipo, "text/html") || comeca_com(tipo, "application/xhtml");
         copia_texto(b->mime, tipo, sizeof b->mime);
         if (pagina && !bruto && !b->html && !comeca_com(tipo, "text/")) {
-            conexao_fechar(cn);
+            via_fechar(cn);
             b->arquivo = true;   /* no es una página: lo recoge el gestor de descargas (D373) */
             copia_texto(b->detalhe, tipo, sizeof b->detalhe);
             return;
         }
         if (!pagina && !bruto && b->codigo != 200) {
-            conexao_fechar(cn);
+            via_fechar(cn);
             b->erro = "Imagen no disponible";
             return;
         }
         int cap = 65536;
         b->corpo = aloca((size_t)cap);
-        if (!b->corpo) { conexao_fechar(cn); b->erro = "Sin memoria"; return; }
+        if (!b->corpo) { via_fechar(cn); b->erro = "Sin memoria"; return; }
         int n, mostrado = 0;
         while ((n = http_ler_corpo(rr, b->corpo + b->tam, cap - b->tam)) > 0) {
             b->tam += n;
@@ -2811,7 +2844,7 @@ static void baixar_int(char *url, const rede_pedido_t *q, bool pagina, baixa_t *
             }
         }
         if (n < 0) b->erro = "Error al leer la respuesta";
-        conexao_fechar(cn);
+        via_fechar(cn);
         /* gzip, deflate y brotli (D487) */
         if (b->corpo && b->tam > 0 && !b->truncado) {
             const char *erro_dec = NULL;
@@ -3333,13 +3366,9 @@ static void imagem_para_caber(uint32_t **px, int *l, int *a, int max_pixels)
         if (nl < 1) nl = 1;
         if (na < 1) na = 1;
     }
-    uint32_t *novo = (uint32_t *)aloca((size_t)nl * (size_t)na * sizeof(uint32_t));
+    /* D681: media de área (antes el vecino más próximo: dientes y moiré en las fotos grandes) */
+    uint32_t *novo = imagem_reduzir_argb(*px, *l, *a, nl, na);
     if (!novo) return;
-    for (int y = 0; y < na; y++)
-        for (int x = 0; x < nl; x++) {
-            int ox = x * *l / nl, oy = y * *a / na;
-            novo[y * nl + x] = (*px)[oy * *l + ox];
-        }
     libera(*px);
     *px = novo;
     *l = nl;
@@ -3347,10 +3376,32 @@ static void imagem_para_caber(uint32_t **px, int *l, int *a, int max_pixels)
     registrar("cipo: imagem reduzida para %dx%d\n", nl, na);
 }
 
+/* Diagnóstico: por qué no se pudo decodificar una imagen (formato por la cabecera; JPEG progresivo = marcador SOF2). */
+static void imagem_fallo_registrar(const uint8_t *d, unsigned n, const char *motivo)
+{
+    const char *fmt = "desconocido";
+    if (n >= 8 && d[0] == 0x89 && d[1] == 'P') fmt = "PNG";
+    else if (n >= 3 && d[0] == 0xFF && d[1] == 0xD8) {
+        fmt = "JPEG baseline";
+        for (unsigned i = 2; i + 4 < n && i < 65536;) {
+            if (d[i] != 0xFF) { i++; continue; }
+            if (d[i + 1] == 0xC2) { fmt = "JPEG progresivo"; break; }
+            if (d[i + 1] == 0xC0 || d[i + 1] == 0xC1 || d[i + 1] == 0xDA) break;
+            if (d[i + 1] == 0xFF || d[i + 1] == 0 || (d[i + 1] >= 0xD0 && d[i + 1] <= 0xD8)) { i += (d[i + 1] == 0xFF) ? 1 : 2; continue; }
+            i += 2 + (((unsigned)d[i + 2] << 8) | d[i + 3]);
+        }
+    }
+    else if (n >= 6 && d[0] == 'G' && d[1] == 'I' && d[2] == 'F') fmt = "GIF";
+    else if (n >= 12 && d[0] == 'R' && d[1] == 'I' && d[2] == 'F' && d[3] == 'F' && d[8] == 'W') fmt = "WebP";
+    else if (n >= 12 && d[4] == 'f' && d[5] == 't' && d[6] == 'y' && d[7] == 'p') fmt = (d[8] == 'a' && d[9] == 'v') ? "AVIF" : "HEIF/MP4";
+    else if (n >= 5 && (d[0] == '<' || d[0] == ' ')) fmt = "texto (SVG o HTML)";
+    registrar("cipo: imagem no decodificada: %s, formato %s, %u bytes\n", motivo, fmt, n);
+}
+
 static bool motor_imagem(const uint8_t *d, unsigned n, uint32_t **px, int *l, int *a)
 {
-    if (n > IMG_MAX_BYTES) return false;
-    if (!web_imagem_decodificar(d, n, px, l, a)) return false;
+    if (n > IMG_MAX_BYTES) { imagem_fallo_registrar(d, n, "demasiado grande"); return false; }
+    if (!web_imagem_decodificar(d, n, px, l, a)) { imagem_fallo_registrar(d, n, "el decodificador la rechaza"); return false; }
     if (*l <= 0 || *a <= 0) { libera(*px); *px = NULL; return false; }
     registrar("cipo: imagem %dx%d, primeiro pixel %08x\n", *l, *a, (*px)[0]);
     imagem_para_caber(px, l, a, IMG_MAX_PIXELS);
@@ -3368,6 +3419,16 @@ static void liberar_imagens(void)
 }
 
 static unsigned rec_t0;   /* cuándo empezó la descarga de recursos de la página (para medirla) */
+
+/* D681: cuánto ocupan las imágenes de la página (píxeles y archivos guardados) y qué hizo con ellas el gestor. */
+static void imagens_memoria_registrar(void)
+{
+    if (!motor) return;
+    motor_imgs_estat_t e;
+    motor_imagens_estat(motor, &e);
+    registrar("cipo: imagens memoria: %d com pixels %u KB, %d arquivos %u KB, %d sem pixels; reduzidas %u, liberadas %u, decodificadas de novo %u\n",
+              e.com_px, e.kb_px, e.com_dados, e.kb_dados, e.sem_px, e.reduzidas, e.liberadas, e.redecod);
+}
 
 #define REPINTA_MS 80            /* durante la carga, como mucho ~12 repintados por segundo (D441) */
 
@@ -3388,7 +3449,7 @@ static void relayout_agora(void)
         motor_altura = 0;
         recursos_pendentes = false;
     }
-    registrar("cipo: recurso en trozo nos=%d cmds=%d imgs=%d\n", nos, cmds, im);
+    registrar("cipo: recurso en trozo nos=%d cmds=%d imgs=%d montón=%u KB\n", nos, cmds, im, memoria_total() / 1024);
     desenhar_pagina();
 }
 
@@ -3476,6 +3537,8 @@ static bool processar_recurso(void)
     if (relayout_pendente) relayout_agora();
     recursos_pendentes = false;
     registrar("cipo: recursos listos en %u ms\n", tempo_ms() - rec_t0);
+    imagens_memoria_registrar();
+    med_registrar("recursos");
     registrar("cipo: pintura: %u repintados, %u apresentacoes, %u layouts, %u ms pintando, %u trozos\n", est_repintados, est_apresentacoes, est_layouts, est_ms_pintura, est_trozos);
     rodape("Listo");
     desenhar_pagina();
@@ -3540,6 +3603,8 @@ static void carregar(const char *pedido)
     atomico_inc32(&rlog_versao);
     if (qtd_abas) { abas[aba_atual].gen = pag_gen; abas[aba_atual].carregando = true; abas[aba_atual].tem_fav = false; abas[aba_atual].fav_tentado = comeca_com(url, "sobre:"); }
     registrar("cipo: abrindo %s\n", url);
+    med_t0 = tempo_ms();
+    med_registrar("inicio");
     if (comeca_com(url, "sobre:")) { carregar_confirmar(url, NULL); return; }
     gestor_t *g = ges_novo();
     if (!g) { carregar_confirmar(url, NULL); return; }   /* sin memoria: lo dice la página de error */
@@ -3601,10 +3666,15 @@ static void carregar_confirmar(const char *pedido, gestor_t *g)
              * almacenamiento del disco: solo lo acepta una dirección escrita, no una página. */
             if (compara_texto(url, "sobre:red?recargar") == 0 && !pedido_por_js) { rede_cookie_gravar(true); rede_cookie_recarregar(); rede_alm_recarregar(); }
             int ses = 0, ck = rede_cookie_contar(&ses), cb = 0, cn = rede_cache_contar(&cb);
-            char h[900];
+            char h[2200], h2txt[1000];
+            h2_estat_t he;
+            h2_estatisticas(&he);
+            h2_resumo(h2txt, sizeof h2txt);   /* D676: las conexiones HTTP/2 vivas y los servidores «solo HTTP/1.1» */
             formatar_texto(h, sizeof h, "<title>Red</title><h1>Red del Cipó</h1><p>Cookies: %d (%d de sesión), %d en disco.</p>"
                            "<p>Almacenamiento local: %d origen(es) en disco.</p><p>Caché HTTP: %d recursos, %d KB.</p>"
-                           "<p>User-Agent: %s</p>", ck, ses, rede_cookie_em_disco(), rede_alm_em_disco(), cn, cb / 1024, REDE_UA);
+                           "<p>User-Agent: %s</p><p>HTTP/2: %s; %u conexiones, %u peticiones, %u repetidas por HTTP/1.1, %u GOAWAY.</p><pre>%s</pre>",
+                           ck, ses, rede_cookie_em_disco(), rede_alm_em_disco(), cn, cb / 1024, REDE_UA,
+                           usar_h2 ? "activado" : "desactivado (--http1)", he.conexoes, he.fluxos, he.repetidos_h1, he.goaway, h2txt);
             registrar("cipo: red: cookies=%d sesion=%d disco=%d storage_disco=%d cache=%d\n", ck, ses, rede_cookie_em_disco(), rede_alm_em_disco(), cn);
             definir_doc_texto(h);
         } else if (compara_texto(url, "sobre:blanco") == 0) definir_doc_texto("<title>En blanco</title>");
@@ -3663,6 +3733,7 @@ static void carregar_confirmar(const char *pedido, gestor_t *g)
     if (codigo_pagina > 0 && codigo_pagina < 400) hst_registar(url_atual, titulo);
     rede_cookie_gravar(false);
     registrar("cipo: pronto \"%s\" (%d linhas, %d links)\n", titulo, linhas, motor ? motor_links(motor) : qtd_alvos);
+    med_registrar("pronto");
     rodape(recursos_pendentes ? "Cargando recursos de la página..." : "Listo");
     /* Se a pagina nao pediu outra, a cadeia de reenvios acaba aqui (D159). */
     if (!tem_url_pendente) redirecoes = 0;
@@ -5837,12 +5908,13 @@ static void dev_desenhar(void)
     const int cx_est = x0 + 4, cx_tipo = cx_est + 4 * LETRA_L, cx_nome = cx_tipo + 6 * LETRA_L;
     int largo_resto = l - (cx_nome - x0) - 4;
     int cw_nome = largo_resto * 42 / 100;
-    int cx_tam = cx_nome + cw_nome, cx_hilo = cx_tam + 8 * LETRA_L, cx_casc = cx_hilo + 5 * LETRA_L;
+    int cx_tam = cx_nome + cw_nome, cx_prot = cx_tam + 8 * LETRA_L, cx_hilo = cx_prot + 5 * LETRA_L, cx_casc = cx_hilo + 5 * LETRA_L;
     int cw_casc = x0 + l - 6 - cx_casc;
     g_texto(j, cx_est, yc, _("Est"), COR_TEXTO);
     g_texto(j, cx_tipo, yc, _("Tipo"), COR_TEXTO);
     g_texto(j, cx_nome, yc, _("Archivo"), COR_TEXTO);
     g_texto(j, cx_tam, yc, _("Tamaño"), COR_TEXTO);
+    g_texto(j, cx_prot, yc, _("Prot"), COR_TEXTO);   /* D676: h1 / h2 */
     g_texto(j, cx_hilo, yc, _("Hilo"), COR_TEXTO);
     if (cw_casc > 30) g_texto(j, cx_casc, yc, _("Cascada"), COR_TEXTO);
     /* filas */
@@ -5875,6 +5947,7 @@ static void dev_desenhar(void)
             else dev_tamanho(r->bytes, tam, sizeof tam);
             g_texto_n(j, cx_tam, y, tam, 8, r->cache ? COR_TEXTO_FRACO : COR_TEXTO);
         }
+        if (r->proto) g_texto_n(j, cx_prot, y, r->proto == 2 ? "h2" : "h1", 4, r->proto == 2 ? 0x2F6FDE : COR_TEXTO_FRACO);
         if (r->hilo == pid) copia_texto(c, "ppal", sizeof c);
         else formatar_texto(c, sizeof c, "%d", r->hilo);
         g_texto_n(j, cx_hilo, y, c, 4, r->hilo == pid ? 0xA06000 : COR_TEXTO_FRACO);
@@ -5892,8 +5965,8 @@ static void dev_desenhar(void)
         /* el log de la prueba: cada fila, una vez, cuando acaba */
         if (r->estado != RL_CURSO && dev_log_k[dev_k[i] % RLOG_MAX] != dev_k[i] + 1) {
             dev_log_k[dev_k[i] % RLOG_MAX] = dev_k[i] + 1;
-            registrar("cipo: red: fila %s %d %d bytes %u ms hilo %s %s\n", dev_tipo_curto(r->tipo), r->codigo, r->bytes,
-                      r->t1 - r->t0, r->hilo == pid ? "principal" : "hijo", r->url);
+            registrar("cipo: red: fila %s %d %d bytes %u ms hilo %s %s proto %s\n", dev_tipo_curto(r->tipo), r->codigo, r->bytes,
+                      r->t1 - r->t0, r->hilo == pid ? "principal" : "hijo", r->url, r->proto == 2 ? "h2" : r->proto == 1 ? "h1" : "-");
         }
     }
     if (!dev_n) g_texto_n(j, x0 + 8, yf + 4, _("Sin peticiones en esta página."), (l - 16) / LETRA_L, COR_TEXTO_FRACO);
@@ -5910,8 +5983,8 @@ static void dev_desenhar(void)
         g_texto_n(j, x0 + 6, yd + 2, r->url, cols, COR_TEXTO);
         if (n > cols) g_texto_n(j, x0 + 6, yd + 2 + LETRA_A, r->url + cols, cols, COR_TEXTO);
         dev_tamanho(r->bytes, tam, sizeof tam);
-        formatar_texto(t, sizeof t, "%s %s, %s, HTTP %d, %s%s", r->metodo, rt_nome[r->tipo], r->estado == RL_CURSO ? _("en curso") : r->estado == RL_CANCELADO ? _("cancelada") : r->estado == RL_ERRO ? _("error") : _("lista"),
-                       r->codigo, tam, r->cache ? _(" (caché)") : "");
+        formatar_texto(t, sizeof t, "%s %s, %s, %s %d, %s%s", r->metodo, rt_nome[r->tipo], r->estado == RL_CURSO ? _("en curso") : r->estado == RL_CANCELADO ? _("cancelada") : r->estado == RL_ERRO ? _("error") : _("lista"),
+                       r->proto == 2 ? "HTTP/2" : r->proto == 1 ? "HTTP/1.1" : "HTTP", r->codigo, tam, r->cache ? _(" (caché)") : "");
         g_texto_n(j, x0 + 6, yd + 2 + 2 * LETRA_A, t, cols, COR_TEXTO_FRACO);
         unsigned fim = r->estado == RL_CURSO ? agora : r->t1;
         formatar_texto(t, sizeof t, _("Inicio +%u ms, duración %u ms, hilo %s %d"), r->t0 - tmin, fim - r->t0, r->hilo == pid ? _("principal") : _("hijo"), r->hilo);
@@ -5978,9 +6051,10 @@ int principal(int argc, char **argv)
     desenhar_barra();
     rodape("Listo");
     ler_conf();
-    const char *url_arg = NULL;           /* cipo [--hilos N] [dirección]: --hilos fija las descargas simultáneas solo esta vez */
+    const char *url_arg = NULL;           /* cipo [--hilos N] [--http1] [dirección]: --hilos fija las descargas simultáneas solo esta vez */
     for (int i = 1; i < argc; i++) {
         if (!compara_texto(argv[i], "--hilos") && i + 1 < argc) { conf.hilos = num_de(argv[i + 1], 1, HILOS_MAX, 1); i++; }
+        else if (!compara_texto(argv[i], "--http1")) usar_h2 = false;   /* D676: sin HTTP/2 (para comparar) */
         else url_arg = argv[i];
     }
     ler_hst();
@@ -6001,7 +6075,7 @@ int principal(int argc, char **argv)
     jan_mostrar(j);
 
     evento_t e;
-    unsigned ultimo_ws_ms = 0;
+    unsigned ultimo_ws_ms = 0, ult_mem_img = 0, ult_img_lib = 0, ult_img_red = 0;
     for (;;) {
         /* O script pediu outra pagina (D159): navega-se aqui, fora do script,
          * para o motor poder ser destruido com calma (e nao a meio de um
@@ -6044,6 +6118,17 @@ int principal(int argc, char **argv)
                 copia_texto(u, ges->e[ges->doc_k].url, sizeof u);
                 carregar_confirmar(u, ges);
                 continue;
+            }
+            /* D681: las imágenes al tamaño con que se ven; las lejanas, fuera si se pasa del presupuesto */
+            if (motor && !painel && tempo_ms() - ult_mem_img >= 250) {   /* también durante la carga */
+                ult_mem_img = tempo_ms();
+                if (motor_imagens_memoria(motor, rol_px, rol_px + AREA_A, IMG_ORCAMENTO_KB)) desenhar_pagina();
+                motor_imgs_estat_t ie;
+                motor_imagens_estat(motor, &ie);
+                if (ie.liberadas != ult_img_lib || ie.redecod != ult_img_red) {   /* al registro, solo cuando cambia */
+                    ult_img_lib = ie.liberadas; ult_img_red = ie.redecod;
+                    imagens_memoria_registrar();
+                }
             }
             if ((pintura_pendente || recursos_pendentes) && processar_recurso()) continue;
             if (painel_red) dev_tick();

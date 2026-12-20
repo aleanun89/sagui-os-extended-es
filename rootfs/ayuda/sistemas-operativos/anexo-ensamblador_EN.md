@@ -245,9 +245,9 @@ interrupt has a fixed format that the C code knows (see the next section).
 The **interrupt descriptor table** (IDT) has 256 entries, one per vector. Each entry gives the address of the handler,
 the code selector and the **DPL**, which decides whether a ring 3 program may call it with `int n`:
 
-- `kernel/arch/idt.c:72` sets all the entries with `0x8E`: a 32-bit interrupt gate, DPL 0. A user program that runs
+- `kernel/arch/idt.c:73` sets all the entries with `0x8E`: a 32-bit interrupt gate, DPL 0. A user program that runs
   `int 0x20`, for example, receives #GP.
-- `kernel/arch/idt.c:74` sets the system call, `VETOR_SISTEMA` (`kernel/inc/cpu.h:27`, value `0x80`), with `0xEE`:
+- `kernel/arch/idt.c:75` sets the system call, `VETOR_SISTEMA` (`kernel/inc/cpu.h:27`, value `0x80`), with `0xEE`:
   DPL 3, so that ring 3 can use it.
 
 When the processor receives an interrupt, it pushes the frame that the entry code must respect, and if there was a
@@ -258,7 +258,7 @@ makes the frame always the same size:
 - `kernel/arch/vetores.asm:27-36` is a `%rep` loop of 256 iterations that pushes a 0 if the processor did not push an
   error code (the `%if` condition, lines 30-32), pushes the vector number and jumps to the common stub.
 - `entrada_comum` (lines 38-59) saves all the registers with `pushad`, loads the kernel segments and calls
-  `tratar_interrupcao` (`kernel/arch/idt.c:334`).
+  `tratar_interrupcao` (`kernel/arch/idt.c:335`).
 - `retomar_quadro` (lines 63-70) restores the registers and ends with `iretd`, which pops EIP, CS and EFLAGS, and if
   the frame belongs to another ring, also ESP and SS.
 
@@ -280,7 +280,7 @@ bit.
 
 ### Ring 3: how a program starts
 
-`processo_preparar_usuario` (`kernel/nucleo/processos.c:741-756`) prepares the frame of a new program as if it came
+`processo_preparar_usuario` (`kernel/nucleo/processos.c:752-767`) prepares the frame of a new program as if it came
 from a ring 3 interrupt. It sets the user selectors (`SEL_UCODIGO` 0x1B and `SEL_UDADOS` 0x23,
 `kernel/inc/cpu.h:11-12`), the program's stack and the entry point. EFLAGS is `0x202`: IF set and IOPL 0, so the program
 cannot use `cli`, `sti` or the I/O ports. Then `retomar_quadro` runs the `iretd` and the CPU goes to ring 3 without
@@ -299,7 +299,7 @@ Paging gives each process its own address space. The CPU controls it with three 
 
 The context switch in the kernel brings all this together: when `tratar_interrupcao` returns the frame of another
 process, `entrada_comum` loads its stack (`mov esp, eax`, `vetores.asm:53`). When changing process, the kernel calls
-`espaco_ativar` with the address space of the new process (`kernel/nucleo/processos.c:603`), that is, it loads CR3.
+`espaco_ativar` with the address space of the new process (`kernel/nucleo/processos.c:604`), that is, it loads CR3.
 This way an interrupt can end in another program with other memory.
 
 ### Secondary processors: from 16 to 32 bits again
@@ -368,7 +368,7 @@ reads the given port and leaves the value in `v`. `porta_escreve8` (lines 7-9) d
 | Instruction | What it does | Where it is used |
 |-------------|--------------|------------------|
 | `cpuid` | Queries the CPU's capabilities (leaf in EAX) | `kernel/arch/msr.c:105-107`, `kernel/dispositivos/sensores.c:74`, `userland/programas/simd.c:26` |
-| `rdtsc` | Reads the cycle counter (TSC) into EDX:EAX | `kernel/dispositivos/ahci.c:167`, `kernel/dispositivos/sensores.c:80` |
+| `rdtsc` | Reads the cycle counter (TSC) into EDX:EAX | `kernel/dispositivos/ahci.c:169`, `kernel/dispositivos/sensores.c:80` |
 | `in` / `out` | Read and write an I/O port | `kernel/inc/portas.h:7-15` (`outb`, `inb`) |
 | `cli` / `sti` | Disable and enable interrupts | `kernel/inc/cpu.h:83-84` (`int_liga`, `int_desliga`) |
 | `cli; hlt` | Halt the CPU for good | `kernel/arch/excecoes.c:38` (after a fatal fault) |
@@ -589,7 +589,7 @@ registers. In QEMU without KVM it prints `GenuineIntel` (EBX = `756e6547`, EDX =
 
 5. **Why does `int 0x80` have DPL 3 (`0xEE`) and `int 0x20` does not?**
    Solution: the DPL of the gate says which ring may call it with `int`. System calls must be callable by programs,
-   and IRQs are fired by the hardware (`kernel/arch/idt.c:66-74`).
+   and IRQs are fired by the hardware (`kernel/arch/idt.c:67-75`).
 
 6. **Who cleans up the stack in cdecl?**
    Solution: the caller, with an `add esp, N` after the `call` (`kernel/arch/vetores.asm:60` is an example).

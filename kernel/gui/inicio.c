@@ -21,6 +21,7 @@
  * se recompone también, como la sombra de menu.c). */
 #include "gui.h"
 #include "aparencia.h"
+#include "cristal.h"
 #include "console.h"
 #include "esquemas.h"
 #include "idioma.h"
@@ -1238,7 +1239,10 @@ static void desenhar_tudo(superficie_t *t)
         desenhar_botao(t, &c, S.col == Z_ENERGIA);
         sup_moldura(t, S.x, S.y, S.l, S.a, esquema()->barra_propia ? esquema()->inicio_b : aparencia_escurecer(c.acento, 40));
     } else {
-        if (S.p.translucido) {
+        if (S.p.translucido && cristal_transparente()) {   /* D662: con el estilo «Cristal», lo de debajo además desenfocado */
+            cristal_tinte_t ct = { esquema()->barra_propia ? esq_mix(esquema()->barra, 0, 20) : 0x0A1C34, 190, 48, 0 };
+            cristal_pintar(t, CRISTAL_HUECO_INICIO, 0x1A1C10u, S.x, S.y, S.l, S.a, janelas_qtd_ordem(), &ct);
+        } else if (S.p.translucido) {
             retangulo_alfa(t, S.x, S.y, S.l, S.a, esquema()->barra_propia ? esq_mix(esquema()->barra, 0, 20) : 0x0A1C34, 205);   /* cristal: lo de debajo se transparenta */
             retangulo_alfa(t, S.x, S.y, S.l, S.a / 3, esquema()->barra_propia ? 0x6A9AD0 : aparencia_clarear(c.acento, 35), 40);
         } else {

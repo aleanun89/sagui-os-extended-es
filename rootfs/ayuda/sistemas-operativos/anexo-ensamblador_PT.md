@@ -242,9 +242,9 @@ tem um formato fixo que o código C conhece (veja a próxima seção).
 A **tabela de descritores de interrupção** (IDT) tem 256 entradas, uma por vetor. Cada entrada diz o endereço do
 tratador, o seletor de código e o **DPL**, que decide se um programa do anel 3 pode chamá-la com `int n`:
 
-- `kernel/arch/idt.c:72` põe todas as entradas com `0x8E`: porta de interrupção de 32 bits, DPL 0. Um programa de usuário
+- `kernel/arch/idt.c:73` põe todas as entradas com `0x8E`: porta de interrupção de 32 bits, DPL 0. Um programa de usuário
   que execute `int 0x20`, por exemplo, recebe #GP.
-- `kernel/arch/idt.c:74` põe a chamada ao sistema, `VETOR_SISTEMA` (`kernel/inc/cpu.h:27`, valor `0x80`), com `0xEE`:
+- `kernel/arch/idt.c:75` põe a chamada ao sistema, `VETOR_SISTEMA` (`kernel/inc/cpu.h:27`, valor `0x80`), com `0xEE`:
   DPL 3, para que o anel 3 possa usá-la.
 
 Ao receber uma interrupção, o processador empilha o quadro que o código de entrada deve respeitar, e se houve troca de
@@ -255,7 +255,7 @@ mesmo tamanho:
 - `kernel/arch/vetores.asm:27-36` é um laço `%rep` de 256 voltas que empilha um 0 se o processador não empilhou código de
   erro (a condição `%if`, linhas 30-32), empilha o número do vetor e salta para o trecho comum.
 - `entrada_comum` (linhas 38-59) guarda todos os registradores com `pushad`, carrega os segmentos do kernel e chama
-  `tratar_interrupcao` (`kernel/arch/idt.c:334`).
+  `tratar_interrupcao` (`kernel/arch/idt.c:335`).
 - `retomar_quadro` (linhas 63-70) restaura os registradores e termina com `iretd`, que desempilha EIP, CS e EFLAGS e, se
   o quadro for de outro anel, também ESP e SS.
 
@@ -277,7 +277,7 @@ não têm o bit de usuário.
 
 ### Anel 3: como um programa começa
 
-`processo_preparar_usuario` (`kernel/nucleo/processos.c:741-756`) prepara o quadro de um programa novo como se viesse de
+`processo_preparar_usuario` (`kernel/nucleo/processos.c:752-767`) prepara o quadro de um programa novo como se viesse de
 uma interrupção do anel 3. Põe os seletores de usuário (`SEL_UCODIGO` 0x1B e `SEL_UDADOS` 0x23, `kernel/inc/cpu.h:11-12`),
 a pilha do programa e o ponto de entrada. O EFLAGS é `0x202`: IF ligado e IOPL 0, de modo que o programa não pode usar
 `cli`, `sti` nem as portas de E/S. Depois, `retomar_quadro` executa o `iretd` e a CPU passa ao anel 3 sem nenhuma
@@ -296,7 +296,7 @@ A paginação dá a cada processo o seu próprio espaço de endereços. A CPU a 
 
 A troca de contexto no kernel reúne tudo isso: quando `tratar_interrupcao` devolve o quadro de outro processo,
 `entrada_comum` carrega a pilha dele (`mov esp, eax`, `vetores.asm:53`). Ao trocar de processo, o núcleo chama
-`espaco_ativar` com o espaço do processo novo (`kernel/nucleo/processos.c:603`), ou seja, carrega CR3. Assim uma
+`espaco_ativar` com o espaço do processo novo (`kernel/nucleo/processos.c:604`), ou seja, carrega CR3. Assim uma
 interrupção pode terminar em outro programa, com outra memória.
 
 ### Processadores secundários: de 16 a 32 bits outra vez
@@ -366,7 +366,7 @@ compilador não reordene os acessos.
 | Instrução | O que faz | Onde se usa |
 |-----------|-----------|-------------|
 | `cpuid` | Consulta as capacidades da CPU (folha em EAX) | `kernel/arch/msr.c:105-107`, `kernel/dispositivos/sensores.c:74`, `userland/programas/simd.c:26` |
-| `rdtsc` | Lê o contador de ciclos (TSC) em EDX:EAX | `kernel/dispositivos/ahci.c:167`, `kernel/dispositivos/sensores.c:80` |
+| `rdtsc` | Lê o contador de ciclos (TSC) em EDX:EAX | `kernel/dispositivos/ahci.c:169`, `kernel/dispositivos/sensores.c:80` |
 | `in` / `out` | Ler e escrever uma porta de E/S | `kernel/inc/portas.h:7-15` (`outb`, `inb`) |
 | `cli` / `sti` | Desligar e ligar as interrupções | `kernel/inc/cpu.h:83-84` (`int_liga`, `int_desliga`) |
 | `cli; hlt` | Parar a CPU para sempre | `kernel/arch/excecoes.c:38` (após uma falha fatal) |
@@ -584,7 +584,7 @@ registradores. No QEMU sem KVM sai `GenuineIntel` (EBX = `756e6547`, EDX = `4965
 
 5. **Por que `int 0x80` tem DPL 3 (`0xEE`) e `int 0x20` não?**
    Solução: o DPL da porta diz qual anel pode chamá-la com `int`. As chamadas ao sistema precisam ser chamáveis pelos
-   programas, e as IRQ são disparadas pelo hardware (`kernel/arch/idt.c:66-74`).
+   programas, e as IRQ são disparadas pelo hardware (`kernel/arch/idt.c:67-75`).
 
 6. **Quem limpa a pilha na convenção cdecl?**
    Solução: quem chama, com um `add esp, N` depois do `call` (`kernel/arch/vetores.asm:60` é um exemplo).

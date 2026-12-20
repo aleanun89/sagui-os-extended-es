@@ -9,7 +9,9 @@ struct iovec {
     void  *iov_base;
     size_t iov_len;
 };
+#ifndef IOV_MAX
 #define IOV_MAX 1024
+#endif
 ssize_t readv(int fd, const struct iovec *v, int n);
 ssize_t writev(int fd, const struct iovec *v, int n);
 #endif

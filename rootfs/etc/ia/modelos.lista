@@ -5,7 +5,8 @@
 # Tamaños y sumas SHA-256 (el «lfs.oid») comprobados en la API de Hugging Face el 2026-12-03 y, los
 # que había en el PC del mantenedor, también con sha256sum. Ningún modelo va dentro de SaguiOS (ni a
 # git): se bajan a /home/compartido/modelos. LFM3: LFM Open License 1.0, de Liquid AI. Qwen3.5:
-# Apache-2.0. Gemma 3: Gemma Terms of Use de Google, que no es libre (D616).
+# Apache-2.0. Gemma 3: Gemma Terms of Use de Google, que no es libre (D616). Gemma 4: Apache-2.0 (D659;
+# la página de su licencia en ai.google.dev es el texto de la Apache 2.0), comprobado el 2026-12-09.
 # Q8_0 (1,8 GB) aún no cabe en el proceso de `llm` (~1,44 GB): hace falta la fase de pesos por ventanas (PAE).
 lfm3-1.7b-q4km|LFM3 1.7B Q4_K_M (texto, recomendado)|LFM3-1.7B-Q4_K_M.gguf|1099627808|3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4|https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-Q4_K_M.gguf|2048||el de serie: 1,1 GB; con 12k de contexto usa ~1,2 GB
 lfm3-1.7b-q4_0|LFM3 1.7B Q4_0 (texto, CPU sin SSSE3)|LFM3-1.7B-QAD-Q4_0.gguf|1049615680|43a7d09a0e9cba91b63eb7052488b9564569bddfd65754d2e426465e572a7452|https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-QAD-Q4_0.gguf|2048||el más rápido en Core Duo, Pentium 4 y Athlon 64 (versión QAD de Liquid AI)
@@ -16,3 +17,4 @@ lfm3-vl-2b-q8_0|LFM3-VL 2B Q8_0 (texto e imágenes, más preciso)|LFM3-VL-2B-Q8_
 mmproj-lfm3-vl-2b|Proyector de imágenes de LFM3-VL 2B (Q8_0)|mmproj-LFM3-VL-2B-Q8_0.gguf|203031872|c5c5b58d544a18da919172d2d0368090ea1a4a351b6feb7f8a326a264a5918ab|https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF/resolve/main/mmproj-LFM3-VL-2B-Q8_0.gguf|2048||se usa solo con un modelo LFM3-VL
 qwen3.5-0.8b-q4_0|Qwen3.5 0.8B Q4_0 (texto, pequeño y rápido)|Qwen3.5-0.8B-Q4_0.gguf|563036064|57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf|https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_0.gguf|2048||563 MB, ~0,7 GB con 12k; con herramientas; para equipos lentos (HP 745 G3); Apache-2.0|Apache-2.0|
 gemma-3-270m-it-q8_0|Gemma 3 270M Q8_0 (texto, el más pequeño)|gemma-3-270m-it-Q8_0.gguf|291545600|0ef57d2c838458a1952664260dcba38e5bdda37494f3af732f06e4add24068e3|https://huggingface.co/ggml-org/gemma-3-270m-it-GGUF/resolve/main/gemma-3-270m-it-Q8_0.gguf|2048||292 MB, ~0,35 GB con 12k; sin herramientas; el más rápido; licencia no libre (Gemma)|Gemma Terms of Use|https://ai.google.dev/gemma/terms
+gemma-4-e2b-q4ks|Gemma 4 E2B Q4_K_S (texto, contexto largo)|gemma-4-E2B-it-Q4_K_S.gguf|3043934304|96ee1ee1d562be52dbbc4c12694ed67de8c6ae09451d420fed7d067e552c25cb|https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_K_S.gguf|3072||3 GB en el disco, ~1,4 GB en memoria: lee del disco lo que no cabe; hasta 40k de contexto (llm --contexto 40k); sin herramientas aún|Apache-2.0|

@@ -105,3 +105,17 @@ Windows_*.wav
 /entrega/**/*.xz
 /userland/terceros/galeria/datos/
 /userland/terceros/vim/fuentes
+
+# Fuentes de la libstdc++ de GCC (D671): las baja tools/libstdcxx_fuentes.sh
+/userland/terceros/libstdcxx/fuentes
+/userland/terceros/openrct2/fuentes
+/userland/terceros/openrct2/fuentes.nuevas
+/userland/terceros/openrct2/datos-libres
+# Fuentes del GCC de dentro (D647): las baja tools/gcc_fuentes.sh
+/userland/terceros/gcc/fuentes
+# Fuentes de Luanti (D675): las baja tools/luanti_fuentes.sh; no van en git
+/userland/terceros/luanti/fuentes
+/userland/terceros/luanti/fuentes.nuevas
+# VoxeLibre (D675): lo baja tools/voxelibre_fuentes.sh
+/userland/terceros/luanti/voxelibre
+/userland/terceros/luanti/voxelibre.nuevo

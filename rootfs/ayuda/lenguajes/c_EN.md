@@ -5,12 +5,13 @@
 It is a small and fast language. Learning it here helps you understand the system from the inside, and lets you
 write console programs, games and windowed programs without installing anything else.
 
-SaguiOS has **two C compilers**:
+SaguiOS has **three C compilers**:
 
 | Command | What it is | When to use it |
 |---------|------------|----------------|
 | `cc` | SaguiOS's own compiler: one pass, no assembler | to start, console programs |
 | `tcc` | the Tiny C Compiler: almost all of C, plus the **libsagui** (windows), SDL 2 and OpenGL ES | windows, games, memory error checks (`-b`) |
+| `gcc` | the full GNU GCC, with C++ (`g++`): bigger and slower | big programs, C++, and the other GNU tools; see [GCC](gcc_EN.md) |
 
 Both commands produce an **executable** program that runs by itself, with no extra pieces. For windows, use `tcc`
 (`cc` does not have them). Guide to each compiler: [TCC](../tcc.md). Other languages: [Programming on SaguiOS](indice_EN.md).

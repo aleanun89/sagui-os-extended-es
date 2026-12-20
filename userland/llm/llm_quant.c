@@ -10,6 +10,7 @@
  *   Q4_K  256 valores en 8 subbloques de 32: d, dmin, 12 bytes con la escala y el mínimo
  *         de cada subbloque (6 bits cada uno) y 128 bytes de valores de 4 bits;
  *         v = d * esc * q - dmin * min.
+ *   Q5_K  (D659) como Q4_K con un quinto bit por valor (32 bytes «qh»): v = d * esc * (q + 16 * h) - dmin * min.
  *   Q6_K  256 valores en 16 subbloques de 16: 128 bytes con los 4 bits bajos, 64 con
  *         los 2 altos, 16 escalas de 8 bits con signo y d; v = d * esc * (q - 32).
  * La entrada se cuantiza a Q8_K (bloques de 256: d en float, 256 valores con signo y la
@@ -153,6 +154,26 @@ void llm_decuant_linha(uint32_t tipo, const void *src, float *y, int n)
         }
         return;
     }
+    case T_Q5_K: {   /* D659 */
+        const bloco_q5_K *b = src;
+        for (int i = 0; i < n / QK_K; i++, b++) {
+            const float d = llm_f16_f32(b->d), dmin = llm_f16_f32(b->dmin);
+            const uint8_t *q = b->qs;
+            uint8_t u1 = 1, u2 = 2;
+            for (int j = 0; j < QK_K; j += 64) {
+                int sc, m;
+                escala_min_k4(j / 32, b->scales, &sc, &m);
+                const float d1 = d * sc, m1 = dmin * m;
+                escala_min_k4(j / 32 + 1, b->scales, &sc, &m);
+                const float d2 = d * sc, m2 = dmin * m;
+                for (int l = 0; l < 32; l++) *y++ = d1 * ((q[l] & 0xF) + (b->qh[l] & u1 ? 16 : 0)) - m1;
+                for (int l = 0; l < 32; l++) *y++ = d2 * ((q[l] >> 4) + (b->qh[l] & u2 ? 16 : 0)) - m2;
+                q += 32; u1 = (uint8_t)(u1 << 2); u2 = (uint8_t)(u2 << 2);
+            }
+        }
+        return;
+    }
+    case T_BF16: { const uint16_t *h = src; for (int i = 0; i < n; i++) y[i] = llm_bf16_f32(h[i]); return; }
     case T_Q6_K: {
         const bloco_q6_K *b = src;
         for (int i = 0; i < n / QK_K; i++, b++) {
@@ -230,6 +251,44 @@ float llm_dot_q4_K_c(const void *w, const void *x, int n)
         s += b->d * (llm_f16_f32(a->d) * (float)sumi - llm_f16_f32(a->dmin) * (float)summs);
     }
     return s;
+}
+
+/* D659: Q5_K con la entrada en Q8_K. Solo en C: en Gemma 4 E2B son unas pocas matrices (27 MB de
+ * 1,3 GB); las rutas SIMD llaman a esta (los mismos enteros en todas). */
+float llm_dot_q5_K_c(const void *w, const void *x, int n)
+{
+    const bloco_q5_K *a = w;
+    const bloco_q8_K *b = x;
+    float s = 0;
+    for (int i = 0; i < n / QK_K; i++, a++, b++) {
+        const uint8_t *q5 = a->qs, *qh = a->qh;
+        const int8_t *q8 = b->qs;
+        int sumi = 0, summs = 0;
+        for (int j = 0; j < 4; j++) {
+            int sc1, m1, sc2, m2, s1 = 0, s2 = 0;
+            const uint8_t u1 = (uint8_t)(1u << (2 * j)), u2 = (uint8_t)(2u << (2 * j));
+            escala_min_k4(2 * j, a->scales, &sc1, &m1);
+            escala_min_k4(2 * j + 1, a->scales, &sc2, &m2);
+            for (int l = 0; l < 32; l++) {
+                s1 += ((q5[l] & 0xF) + (qh[l] & u1 ? 16 : 0)) * q8[l];
+                s2 += ((q5[l] >> 4) + (qh[l] & u2 ? 16 : 0)) * q8[l + 32];
+            }
+            sumi += sc1 * s1 + sc2 * s2;
+            summs += m1 * (b->bsums[4 * j] + b->bsums[4 * j + 1]) + m2 * (b->bsums[4 * j + 2] + b->bsums[4 * j + 3]);
+            q5 += 32; q8 += 64;
+        }
+        s += b->d * (llm_f16_f32(a->d) * (float)sumi - llm_f16_f32(a->dmin) * (float)summs);
+    }
+    return s;
+}
+
+/* D659: bf16 -> f32 (exacto) y f32 -> bf16 al par más cercano, como ggml_compute_fp32_to_bf16. */
+uint16_t llm_f32_bf16(float f)
+{
+    uint32_t u;
+    llm_memcpy(&u, &f, 4);
+    if ((u & 0x7FFFFFFFu) > 0x7F800000u) return (uint16_t)((u >> 16) | 64);   /* NaN silencioso */
+    return (uint16_t)((u + (0x7FFFu + ((u >> 16) & 1))) >> 16);
 }
 
 float llm_dot_q6_K_c(const void *w, const void *x, int n)

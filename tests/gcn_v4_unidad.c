@@ -178,6 +178,138 @@ static void comprobador(void)
     base(&p, 1); p.c.namost = 1; trocar(&p, 3, 0, UMA, 2); p.w[4] = 0x00410000u; OK(!vale(&p, 1, m), "una textura con otro T#");
 }
 
+/* D685: la tabla de atributos (G4V4_F_ATAB): el prólogo que emite el traductor vale; cada forma de salirse, no. */
+static const uint32_t VS_AT[] = {
+    0xC00A0600u, 0x00000000u,      /* s_load_dwordx4 s[24:27], s[0:1], 0 */
+    0xC00A0700u, 0x00000010u,      /* s_load_dwordx4 s[28:31], s[0:1], 16 */
+    0xBF8CC07Fu,                   /* s_waitcnt lgkmcnt(0) */
+    0xE00C2000u, 0x80060100u,      /* buffer_load_format_xyzw v[1:4], v0, s[24:27], 0 idxen */
+    0xE00C2000u, 0x80070500u,      /* buffer_load_format_xyzw v[5:8], v0, s[28:31], 0 idxen */
+    0xBF8C0F70u,                   /* s_waitcnt vmcnt(0) */
+    0xC40008CFu, 0x04030201u,      /* exp pos0 v1, v2, v3, v4 done */
+    0xC400020Fu, 0x08070605u,      /* exp param0 v5, v6, v7, v8 */
+    0xBF810000u,                   /* s_endpgm */
+};
+static void base_at(prog_t *p)
+{
+    memset(p, 0, sizeof *p);
+    p->c.magia = G4V4_MAGIA; p->c.versao = G4V4_VERSAO; p->c.tipo = 0;
+    p->c.ndw = sizeof VS_AT / 4; p->c.nvgpr = 9; p->c.nparam = 1; p->c.natrib = 2; p->c.flags = G4V4_F_ATAB;
+    memcpy(p->w, VS_AT, sizeof VS_AT);
+}
+/* D685: la lista de huecos libres de los búferes residentes, contra un mapa de bytes (en unidades de 256), con altas y bajas
+ * al azar: nunca se da un trozo ocupado, lo libre y lo ocupado suman el total, la lista va ordenada y sin vecinos juntables. */
+static void huecos_libres(void)
+{
+    enum { U = 256, N = 4096, MAXL = 24 };
+    static g4v4_faixa_t f[MAXL];
+    static uint8_t mapa[N];
+    static struct { uint32_t off, tam; } vivos[600];
+    uint32_t nv = 0, semente = 12345u, perdidos = 0, recusas = 0;
+    g4v4_livres_t L;
+    g4v4_livres_iniciar(&L, f, MAXL, N * U);
+    memset(mapa, 0, sizeof mapa);
+    bool bien = true;
+    for (int it = 0; it < 20000 && bien; it++) {
+        semente = semente * 1103515245u + 12345u;
+        uint32_t r = semente >> 8;
+        if (nv && (r % 3u == 0u || nv == 600)) {
+            uint32_t k = (r >> 4) % nv;
+            for (uint32_t b = vivos[k].off / U; b < (vivos[k].off + vivos[k].tam) / U; b++) mapa[b] = 0;
+            if (!g4v4_livres_por(&L, vivos[k].off, vivos[k].tam)) {
+                perdidos++;
+                for (uint32_t b = vivos[k].off / U; b < (vivos[k].off + vivos[k].tam) / U; b++) mapa[b] = 2;   /* perdido */
+            }
+            vivos[k] = vivos[--nv];
+        } else {
+            uint32_t tam = (1u + (r >> 5) % 40u) * U, off;
+            if (!g4v4_livres_tomar(&L, tam, &off)) { recusas++; continue; }
+            if (off % U || off + tam > N * U) { bien = false; break; }
+            for (uint32_t b = off / U; b < (off + tam) / U; b++) { if (mapa[b]) bien = false; mapa[b] = 1; }
+            vivos[nv].off = off; vivos[nv].tam = tam; nv++;
+        }
+        /* la lista: ordenada, sin solapes ni vecinos que se toquen, y lo libre es justo lo que el mapa tiene a 0 */
+        uint32_t libre = 0, cero = 0;
+        for (uint32_t i = 0; i < L.n; i++) {
+            if (!L.l[i].tam || (i && L.l[i - 1u].off + L.l[i - 1u].tam >= L.l[i].off)) bien = false;
+            for (uint32_t b = L.l[i].off / U; b < (L.l[i].off + L.l[i].tam) / U; b++) if (mapa[b]) bien = false;
+            libre += L.l[i].tam / U;
+        }
+        for (uint32_t b = 0; b < N; b++) cero += !mapa[b];
+        if (libre != cero || L.n > MAXL) bien = false;
+    }
+    OK(bien, "huecos libres: 20000 altas y bajas al azar coherentes con el mapa (%u perdidos por lista llena, %u sin sitio)", perdidos, recusas);
+    OK(recusas > 0 && perdidos > 0, "huecos libres: la prueba llega a llenar la memoria y la lista (%u, %u)", recusas, perdidos);
+    /* juntar: soltar todo en orden inverso deja un solo hueco */
+    g4v4_livres_iniciar(&L, f, MAXL, 1024);
+    uint32_t o[4];
+    for (int i = 0; i < 4; i++) OK(g4v4_livres_tomar(&L, 256, &o[i]) && o[i] == (uint32_t)i * 256u, "huecos: el primero que cabe (%d)", i);
+    OK(L.n == 0 && !g4v4_livres_tomar(&L, 1, &o[0]), "huecos: lleno");
+    OK(g4v4_livres_por(&L, 512, 256) && g4v4_livres_por(&L, 0, 256) && L.n == 2, "huecos: dos sueltos");
+    OK(g4v4_livres_por(&L, 256, 256) && L.n == 1 && L.l[0].off == 0 && L.l[0].tam == 768, "huecos: el del medio junta los dos");
+    OK(g4v4_livres_por(&L, 768, 256) && L.n == 1 && L.l[0].tam == 1024, "huecos: todo junto otra vez");
+    OK(!g4v4_livres_tomar(&L, 0, &o[0]) && !g4v4_livres_tomar(&L, 1025, &o[0]), "huecos: 0 bytes o mas que el total, no");
+}
+
+static void tabla_atributos(void)
+{
+    prog_t p;
+    char m[96];
+    base_at(&p); OK(vale(&p, 0, m), "el VS con la tabla de atributos vale: %s", m);
+    base_at(&p); p.c.flags = 0; OK(!vale(&p, 0, m), "cargar V# de la tabla sin la bandera");
+    base_at(&p); p.c.natrib = 0; OK(!vale(&p, 0, m), "tabla de atributos sin atributos");
+    base_at(&p); p.c.natrib = 1; OK(!vale(&p, 0, m), "un atributo de mas (s[28:31] sin declarar)");
+    base_at(&p); p.c.natrib = 3; OK(!vale(&p, 0, m), "un atributo declarado sin cargar");
+    base_at(&p); p.w[1] = 0x10; OK(!vale(&p, 0, m), "un V# de otra entrada de la tabla");
+    base_at(&p); p.w[0] = 0xC00A0D00u; OK(!vale(&p, 0, m), "el V# a los SGPR de las texturas (s52)");
+    base_at(&p); p.w[0] = 0xC00E0600u; OK(!vale(&p, 0, m), "s_load_dwordx8 en vez de x4");
+    base_at(&p); p.w[0] = 0xC00A0602u; OK(!vale(&p, 0, m), "otra base (s[4:5], los uniformes)");
+    base_at(&p); p.w[4] = 0xBF8C0F70u; OK(!vale(&p, 0, m), "leer los atributos sin esperar a sus V# (lgkmcnt)");
+    base_at(&p); p.w[6] = 0x80000100u; OK(!vale(&p, 0, m), "con tabla, leer del V# de s[0:3] (es la direccion de la tabla)");
+    base_at(&p); p.w[6] = 0x80080100u; OK(!vale(&p, 0, m), "leer un atributo de s[32:35] (sin declarar)");
+    base_at(&p); p.w[5] = 0xE00C2010u; OK(!vale(&p, 0, m), "leer un atributo con desplazamiento");
+    base_at(&p); p.w[6] = 0x80060101u; OK(!vale(&p, 0, m), "leer un atributo con otro indice (v1)");
+    /* algo escalar (que escribe SGPR) o un salto antes de esperar la lectura: el V# podría pisarse con la carga en vuelo */
+    { static const uint32_t SM[] = { 0xBE9C017Eu }; base_at(&p); trocar(&p, 9, 0, SM, 1); }
+    OK(!vale(&p, 0, m), "s_mov_b64 s[28:29] antes de vmcnt(0)");
+    { static const uint32_t SM[] = { 0xBE9C017Eu }; base_at(&p); trocar(&p, 7, 0, SM, 1); }
+    OK(!vale(&p, 0, m), "leer un atributo despues de cerrar el prologo");
+    { static const uint32_t SM[] = { 0xBE9C017Eu }; base_at(&p); trocar(&p, 10, 0, SM, 1); }
+    OK(vale(&p, 0, m), "las mascaras despues de esperar valen: %s", m);
+    { static const uint32_t SM[] = { 0xC00A0800u, 0x00000020u }; base_at(&p); trocar(&p, 10, 0, SM, 2); }
+    OK(!vale(&p, 0, m), "cargar un V# de atributo despues del prologo");
+    { static const uint32_t SM[] = { 0xBF8C0F70u }; base_at(&p); trocar(&p, 9, 1, SM, 0); }
+    OK(!vale(&p, 0, m), "acabar sin esperar las lecturas");
+    /* un salto hacia atrás que vuelve a leer un atributo con los SGPR ya del control de flujo */
+    { static const uint32_t SALTO[] = { 0xBE9C017Eu, 0xBF89FFF8u }; base_at(&p); trocar(&p, 10, 0, SALTO, 2); }
+    OK(!vale(&p, 0, m), "salto que vuelve dentro del prologo");
+    { static const uint32_t SALTO[] = { 0xBE9C017Eu, 0xBF89FFFEu }; base_at(&p); trocar(&p, 10, 0, SALTO, 2); }
+    OK(vale(&p, 0, m), "salto que se queda fuera del prologo: %s", m);
+    { static const uint32_t SALTO[] = { 0xBF840000u }; base_at(&p); trocar(&p, 9, 0, SALTO, 1); }
+    OK(!vale(&p, 0, m), "salto antes de esperar las lecturas");
+    base_at(&p); OK(!vale(&p, 1, m), "la tabla de atributos no pasa por fragmentos");
+    { prog_t f; base(&f, 1); f.c.flags |= G4V4_F_ATAB; OK(!vale(&f, 1, m), "bandera de atributos en fragmentos"); }
+
+    /* los V# de los atributos */
+    uint32_t d[4];
+    OK(g4v4_vdesc_atrib(d, 0xF403A00010ull, 1000, 36, 3, G4V4_AT_FLOAT) && d[0] == 0x03A00010u && (d[1] & 0xFFFF) == 0xF4 && (d[1] >> 16) == 36 && d[2] == 1000 &&
+       d[3] == (4u | 5u << 3 | 6u << 6 | 1u << 9 | 7u << 12 | 13u << 15), "float3 con paso 36: 32_32_32, FLOAT, w = 1 (%x)", d[3]);
+    OK(g4v4_vdesc_atrib(d, 0x1000ull, 64, 16, 4, G4V4_AT_FLOAT) && d[3] == (4u | 5u << 3 | 6u << 6 | 7u << 9 | 7u << 12 | 14u << 15), "float4: como gcn3d_vdesc");
+    { uint32_t e[4]; gcn3d_vdesc(e, 0x1000ull, 64, 16, GCN3D_FMT_FLOAT4); OK(!memcmp(d, e, 16), "float4 igual que el V# de siempre (probado en el 745 G3)"); }
+    { uint32_t e[4]; gcn3d_vdesc(e, 0x1000ull, 64, 8, GCN3D_FMT_FLOAT2); g4v4_vdesc_atrib(d, 0x1000ull, 64, 8, 2, G4V4_AT_FLOAT); OK(!memcmp(d, e, 16), "float2 igual que el de v3"); }
+    { uint32_t e[4]; gcn3d_vdesc(e, 0x1004ull, 64, 8, GCN3D_FMT_RGBA8); g4v4_vdesc_atrib(d, 0x1004ull, 64, 8, 4, G4V4_AT_UNORM8); OK(!memcmp(d, e, 16), "bytes RGBA igual que el de v3 (D640)"); }
+    OK(!g4v4_vdesc_atrib(d, 0x1001ull, 64, 8, 4, G4V4_AT_UNORM8) && !g4v4_vdesc_atrib(d, 0x1000ull, 64, 7, 3, G4V4_AT_UNORM8) &&
+       !g4v4_vdesc_atrib(d, 0x1001ull, 64, 4, 2, G4V4_AT_UNORM8) && g4v4_vdesc_atrib(d, 0x1002ull, 64, 6, 2, G4V4_AT_UNORM8), "bytes: alineados al formato (4, 4, 2)");
+    OK(g4v4_vdesc_atrib(d, 0x1000ull, 64, 4, 3, G4V4_AT_UNORM8) && ((d[3] >> 15) & 0xF) == 10 && ((d[3] >> 9) & 7) == 1 && ((d[3] >> 12) & 7) == 0, "bytes x3: 8_8_8_8 con w = 1");
+    OK(g4v4_vdesc_atrib(d, 0x1001ull, 64, 2, 1, G4V4_AT_UNORM8) && ((d[3] >> 15) & 0xF) == 1 && (d[3] & 0xFFF) == (4u | 0u << 3 | 0u << 6 | 1u << 9), "un byte: 8, (x, 0, 0, 1)");
+    OK(g4v4_vdesc_atrib(d, 0x1000ull, 8, 0, 2, G4V4_AT_FLOAT) && (d[1] >> 16) == 0, "una constante: paso 0");
+    OK(!g4v4_vdesc_atrib(d, 0x1002ull, 64, 16, 4, G4V4_AT_FLOAT) && !g4v4_vdesc_atrib(d, 0x1000ull, 64, 18, 4, G4V4_AT_FLOAT), "floats sin alinear a 4: no");
+    OK(!g4v4_vdesc_atrib(d, 0x1000ull, 64, 16, 0, G4V4_AT_FLOAT) && !g4v4_vdesc_atrib(d, 0x1000ull, 64, 16, 5, G4V4_AT_FLOAT) &&
+       !g4v4_vdesc_atrib(d, 0x1000ull, 64, 16, 4, 2) && !g4v4_vdesc_atrib(d, 0, 64, 16, 4, 0) && !g4v4_vdesc_atrib(d, 1ull << 48, 64, 16, 4, 0) &&
+       !g4v4_vdesc_atrib(d, 0x1000ull, 64, 0x4000, 4, G4V4_AT_FLOAT), "lo que no vale");
+    OK(g4v4_atrib_bytes(3, G4V4_AT_UNORM8) == 4 && g4v4_atrib_bytes(2, G4V4_AT_UNORM8) == 2 && g4v4_atrib_bytes(3, G4V4_AT_FLOAT) == 12 && !g4v4_atrib_bytes(5, 0), "bytes por vertice");
+}
+
 static void conversoes(void)
 {
     static const double zs[] = { 0.0, 1.0, 0.5, 0.25, 0.123456789, 1e-30, 3.0e38, -1.5, 1e-50, 1e300 };
@@ -316,6 +448,16 @@ static void desenho(void)
     r = q; r.n = 2; gcn_pm4_iniciar(&b, w, 512); OK(!g4v4_desenho(&b, &r, true), "menos de 3 vertices");
     r = q; r.tab_mc[1] = 0; gcn_pm4_iniciar(&b, w, 512); OK(!g4v4_desenho(&b, &r, true), "tabla sin direccion");
     gcn_pm4_iniciar(&b, w, 100); OK(!g4v4_desenho(&b, &q, true) && b.erro, "sin sitio en el lote: error, no desborda");
+    /* D685: con la tabla de atributos, s[0:1] del VS = la dirección de la tabla (s[2:3] = 0) */
+    {
+        prog_t va; base_at(&va); va.c.nvgpr = 37; va.c.nuni = 4; va.c.nparam = 2;
+        g4v4_des_t t = q; t.vs = &va.c; t.vert_mc = 0xF403A00040ull; t.vert_bytes = 32;
+        gcn_pm4_iniciar(&b, w, 512);
+        OK(g4v4_desenho(&b, &t, true) && !b.erro, "con la tabla de atributos");
+        OK(reg_em(w, b.n, 0x2C4C) == 0x03A00040 && reg_em(w, b.n, 0x2C4D) == 0xF4 && reg_em(w, b.n, 0x2C4E) == 0 && reg_em(w, b.n, 0x2C4F) == 0, "la direccion de la tabla en s[0:1] del VS");
+        t.vert_mc = 0xF403A00048ull; gcn_pm4_iniciar(&b, w, 512); OK(!g4v4_desenho(&b, &t, true), "tabla sin alinear a 16");
+        t.vert_mc = 0xF403A00040ull; t.vert_bytes = 16; gcn_pm4_iniciar(&b, w, 512); OK(!g4v4_desenho(&b, &t, true), "tabla mas corta que los atributos");
+    }
     /* la vuelta a v1-v3 */
     gcn3d_alvo_t a = { 0x4100000ull, 64, 64, 64, 64, 0x4200000ull, 24, false };
     gcn_pm4_iniciar(&b, w, 512);
@@ -327,6 +469,8 @@ static void desenho(void)
 int main(void)
 {
     comprobador();
+    tabla_atributos();
+    huecos_libres();
     conversoes();
     texturas();
     desenho();

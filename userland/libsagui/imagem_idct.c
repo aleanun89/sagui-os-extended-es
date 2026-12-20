@@ -10,7 +10,7 @@
 
 /* Coseno de la IDCT: idct_cos[u][x] = 2048 * c(u) * cos((2x+1)*u*pi/16),
  * con c(0) = 1/sqrt(2) y c(u) = 1 para u > 0. */
-static const int16_t idct_cos[8][8] = {
+const int16_t imagem_idct_cos[8][8] = {   /* también la usa imagem_sse2.c */
     {  1448,  1448,  1448,  1448,  1448,  1448,  1448,  1448 },
     {  2009,  1703,  1138,   400,  -400, -1138, -1703, -2009 },
     {  1892,   784,  -784, -1892, -1892,  -784,   784,  1892 },
@@ -52,7 +52,7 @@ void imagem_idct(const int32_t *coef, int32_t *saida, int passo)
     for (int u = 0; u < 8; u++) {
         for (int y = 0; y < 8; y++) {
             int32_t s = 0;
-            for (int v = 0; v < 8; v++) s += coef[v * 8 + u] * idct_cos[v][y];
+            for (int v = 0; v < 8; v++) s += coef[v * 8 + u] * imagem_idct_cos[v][y];
             p[y * 8 + u] = s >> 12;
         }
     }
@@ -63,7 +63,7 @@ void imagem_idct(const int32_t *coef, int32_t *saida, int passo)
         for (int x = 0; x < 8; x++) {
             int32_t s = 0;
             for (int u = 0; u < 8; u++)
-                s += (p[y * 8 + u] * idct_cos[u][x]) >> 2;
+                s += (p[y * 8 + u] * imagem_idct_cos[u][x]) >> 2;
             t[y * 8 + x] = s;
         }
     }
@@ -85,3 +85,9 @@ uint32_t imagem_ycbcr(int32_t y, int32_t cb, int32_t cr)
     if (b < 0) b = 0; else if (b > 255) b = 255;
     return (uint32_t)r << 16 | (uint32_t)g << 8 | (uint32_t)b;
 }
+
+/* D684: ¿se usan las rutas SSE2 de los decodificadores (imagem_sse2.c)? Sí si la CPU las tiene, salvo
+ * que imagem_simd_forcar(0) las apague (la prueba h682 y «imgbench --escalar» comparan los dos caminos). */
+static int simd_modo = 1;
+void imagem_simd_forcar(int ligado) { simd_modo = ligado; }
+bool imagem_simd_ativo(void) { return simd_modo && cpu_tem_sse2(); }

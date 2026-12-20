@@ -11,7 +11,7 @@
 #include "ui.h"
 
 /* ---------- aplicación ---------- */
-typedef enum { SC_MENU, SC_SETUP, SC_OPTIONS, SC_GAME, SC_SAVES, SC_MP, SC_SALA } Screen;   /* SC_MP y SC_SALA: multijugador (D461) */
+typedef enum { SC_MENU, SC_SETUP, SC_OPTIONS, SC_GAME, SC_SAVES, SC_MP, SC_SALA, SC_EDITOR } Screen;   /* SC_MP y SC_SALA: multijugador (D461); SC_EDITOR: editor de mapas (D644) */
 
 typedef struct {
 	Screen screen, options_back, saves_back;
@@ -40,6 +40,16 @@ typedef struct {
 	int foco;               /* el ratón está en la ventana (desplazamiento por los bordes) */
 } Entrada;
 extern Entrada in;
+#ifdef __ANDROID__
+/* tactil.c (D665): 1 si el evento era del táctil (no sigue); tactil_cuadro, una vez por cuadro tras los eventos */
+int tactil_evento(const SDL_Event *ev, SDL_Window *win);
+void tactil_cuadro(void);
+/* tactil.c (D665): copia a la carpeta de la app los datos que trae el APK completo (assets/privado) */
+void android_datos_privados(void);
+/* tactil.c (D665): la pulsación larga en curso; los botones de la barra táctil (hud_tactil en ui_hud.c) */
+void tactil_dibujar(void);
+extern int tactil_orden, tactil_mayus;
+#endif
 
 int tecla(int scancode);           /* pulsada en este cuadro (sin repetición) */
 int mayus(void);                   /* Mayús pulsada */
@@ -135,6 +145,7 @@ typedef struct {
 	int diff[MAX_PLAYERS], civ[MAX_PLAYERS], team[MAX_PLAYERS];   /* team 0: sin equipo */
 	int color[MAX_PLAYERS];                                       /* 1..12 */
 	int res[RES_COUNT];                                           /* recursos personalizados: índice en la tabla */
+	int mapa;                                                     /* D644: ranura del mapa del editor (1..12), 0: mapa generado */
 } ConfPartida;
 extern ConfPartida su;
 void new_seed(void);
@@ -149,6 +160,19 @@ void opciones_pagina(int p);                             /* 0 gráficos, 1 inter
 void draw_saves(void);
 void setup_tecla_texto(const char *t);                  /* texto escrito (semilla) */
 int setup_tecla(int sym);                               /* teclas especiales en la configuración; 1 si la usó */
+
+/* editor de mapas (ui_editor.c, D644) */
+#define ED_TOP 38
+#define ED_BOT 124
+void editor_abrir(void);                                 /* desde el menú principal */
+void editor_entrada(float dt);                           /* cámara y pintura, antes de dibujar el mundo */
+void editor_mundo(void);                                 /* inicios y pincel sobre el mundo (coordenadas reales) */
+void draw_editor(void);
+void editor_texto(const char *t);                       /* texto escrito: el nombre del mapa */
+int editor_tecla(int sym);                               /* teclas del campo del nombre; 1 si las usó */
+int editor_campo_activo(void);                           /* el nombre se está escribiendo (teclado en pantalla en Android) */
+void editor_prueba(int accion, int a, int b);              /* guion AOEN_PRUEBA=editor */
+int mapa_elegido(void);                                  /* pone mapa_propio según su.mapa; 1 si hay mapa del editor */
 
 /* partida (ui_hud.c) */
 extern int top_h, bottom_h;
@@ -205,6 +229,7 @@ void ui_red_hud(void);                                  /* pausa común, esperas
 void ui_red_texto(const char *t);
 int ui_red_tecla(int sym);
 int ui_red_chat_activo(void);
+int ui_red_campo_activo(void);   /* D665 */
 void ui_red_abrir_chat(void);
 void ui_red_auto(int frame);                            /* guion de pruebas AOEN_RED_AUTO */
 

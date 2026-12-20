@@ -154,8 +154,8 @@ def abrir_pelo_menu(m, capturar=None):
     m.clique(40, 12)
     p = painel(m, marca)
     sub = submenu_pelo_mouse(m, p, "Juegos", "Game Boy (GNUBoy)")
-    verificar("Game Boy (GNUBoy)" in sub["linhas"] and "OpenJazz" in sub["linhas"],
-              "Inicio > Juegos tiene «Game Boy (GNUBoy)» junto a OpenJazz (%s)" % ", ".join(sub["linhas"]))
+    verificar("Game Boy (GNUBoy)" in sub["linhas"],
+              "Inicio > Juegos > Emuladores y consolas tiene «Game Boy (GNUBoy)» (%s)" % ", ".join(sub["linhas"]))
     time.sleep(0.4)
     if capturar:
         m.captura(capturar)

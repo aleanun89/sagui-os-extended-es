@@ -25,7 +25,8 @@ struct sgl_ctx;
 
 /* D480: el recurso de la GPU (gpu3d v4) que lleva el contenido de un objeto. «ver» es la versión del contenido de la CPU que
  * ya está en la GPU; «sujo»: la GPU tiene un contenido más nuevo que la CPU (hay que leerlo antes de usarlo en la CPU). */
-typedef struct { uint32_t id, epoca, ver; int l, a, niv; uint8_t tipo, sujo, zest, zbits; } s2_gres_t;
+/* troca (D677, revisión): el cuadro (sgl2_trocas) del último dibujo o limpieza de la GPU en él. */
+typedef struct { uint32_t id, epoca, ver; int l, a, niv; uint8_t tipo, sujo, zest, zbits; uint32_t troca; } s2_gres_t;
 
 /* px en 0xAARRGGBB, fila 0 = t 0. D486: una textura de profundidad (GL_OES_depth_texture, GL_OES_packed_depth_stencil) no tiene px:
  * guarda la profundidad en «z» (floats de 0 a 1, para que sea también el Z de un FBO) y, si es DEPTH24_STENCIL8, el esténcil en «est»;
@@ -41,9 +42,15 @@ typedef struct {
     int        nniv;                     /* niveles que usa el muestreo (1 sin mipmaps) */
     uint32_t   ver;                      /* D480: versión de los píxeles de la CPU (sube con cada escritura) */
     s2_gres_t  g;
+    int        z_amostrada;              /* D677: textura de profundidad que algún dibujo muestreó: como destino, siempre por la CPU */
+    int        z_gpu;                    /* D677: su Z (y esténcil) como destino viven en la GPU, como los de un renderbuffer */
+    unsigned   z_visto;                  /* D677: cuadro (sgl2_trocas + 1) de la primera limpieza entera de su Z; 0: ninguna */
 } s2_tex_t;
 
-typedef struct { GLuint nome; uint8_t *dados; int tam; GLenum uso; int mapeado; } s2_buf_t;   /* D486: mapeado = glMapBufferOES activo */
+typedef struct {
+    GLuint nome; uint8_t *dados; int tam; GLenum uso; int mapeado;   /* D486: mapeado = glMapBufferOES activo */
+    uint32_t gid, gepoca; int gtam, sujo_ini, sujo_fim;            /* D675: su copia en la GPU (gid 0: no hay) y lo que cambió */
+} s2_buf_t;
 
 typedef struct { GLuint nome; GLenum fmt; int larg, alt; uint32_t *cor; float *z; uint8_t *est; uint32_t ver; s2_gres_t g; } s2_rb_t;
 
@@ -96,7 +103,7 @@ typedef struct { int ativo, tam, norm, passo; GLenum tipo; const void *ptr; GLui
 /* D639: GL_OES_vertex_array_object: lo que guarda un VAO (los atributos y el búfer de índices). El VAO ligado vive en el contexto (at, buf_elem). */
 typedef struct { GLuint nome; s2_atrib_t at[S2_MAX_ATRIB]; GLuint elem; } s2_vao_t;
 /* un atributo ya resuelto para un dibujo (sgl2_desenho.c): ptr NULL = el valor constante «atual» */
-typedef struct { const uint8_t *ptr, *lim; int passo, tam, norm; GLenum tipo; const float *atual; int div, inst; } at_fonte_t;   /* div > 0: el índice es inst / div (D639) */
+typedef struct { const uint8_t *ptr, *lim; int passo, tam, norm; GLenum tipo; const float *atual; int div, inst; s2_buf_t *buf; } at_fonte_t;   /* div > 0: el índice es inst / div (D639) */
 
 /* un destino de dibujo ya resuelto */
 typedef struct {
@@ -178,13 +185,21 @@ void        sgl2_at_ler(const at_fonte_t *f, int i, float *o);
 
 /* sgl2_gpu.c (D480): el backend de gpu3d v4. */
 int         sgl2_gpu_desenhar(sgl2_ctx_t *c, GLenum modo, GLint primeiro, GLsizei n, GLenum tipo_idx, const void *idx);   /* 1: lo hizo la GPU */
+extern int  sgl2_gpu_grande;                           /* D677: el último no se hizo solo por grande: partirlo */
 extern int  sgl2_inst_gpu;                 /* D639b: 1 = el instanciado (GL_EXT_instanced_arrays) va por la GPU, instancia a instancia (apagado de serie: es más lento) */
 void        sgl2_gpu_inst_modo(int on);
 int         sgl2_gpu_limpar(sgl2_ctx_t *c, GLbitfield m);                                                                  /* 1: lo hizo la GPU */
 void        sgl2_gpu_sincronizar(sgl2_ctx_t *c);       /* trae lo que la GPU dibujó a los píxeles de la CPU */
+void        sgl2_gpu_sincronizar_tela(sgl2_ctx_t *c);  /* D677: solo el framebuffer por defecto (eglSwapBuffers) */
+void        sgl2_gpu_sincronizar_resto(sgl2_ctx_t *c); /* D685: lo mismo sin la pantalla (presentada directa) */
+int         sgl2_gpu_apresentar(sgl2_ctx_t *c, unsigned janela, int jl, int ja);   /* D685: directo a la pantalla; 1 = hecho */
+int         sgl2_gpu_ztex(void);                       /* D677: ¿texturas de profundidad como Z de un FBO en la GPU? (SGL2_ZTEX_CPU=1: no) */
+extern unsigned sgl2_trocas;                           /* D677: eglSwapBuffers hechos (sgl2_gpu_perfil_troca) */
+void        sgl2_ztex_limpeza(sgl2_ctx_t *c, GLbitfield m);   /* D677: glClear: ¿pasa ya el Z en textura del FBO a la GPU? */
 void        sgl2_gpu_ctx_novo(sgl2_ctx_t *c);
 void        sgl2_gpu_ctx_livre(sgl2_ctx_t *c);
 void        sgl2_gpu_soltar(s2_gres_t *g);              /* suelta el recurso de la GPU de un objeto */
+void        sgl2_gpu_bufer_soltar(s2_buf_t *b);         /* D675: suelta la copia de un búfer en la GPU */
 void        sgl2_gpu_prog_solto(s2_prog_t *p);
 void        sgl2_gpu_prog_ligado(s2_prog_t *p);         /* en el anfitrión, con SGL2_TGSI en el entorno, vuelca el TGSI */
 void        sgl2_gpu_modo(int modo);                    /* 0 solo CPU, 1 la GPU si hay gpu3d v4 (por defecto), 2 como 1 sin autoprueba */

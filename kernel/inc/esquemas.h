@@ -53,7 +53,7 @@
 enum {
     ESQ_SAGUIOS, ESQ_CLASICO, ESQ_DESIERTO, ESQ_BERENJENA, ESQ_PIZARRA, ESQ_MARINO, ESQ_LADRILLO, ESQ_LLUVIA,
     ESQ_BOSQUE, ESQ_HC_NEGRO, ESQ_HC_BLANCO, ESQ_OSCURO, ESQ_ARCE, ESQ_LAVANDA, ESQ_OCEANO, ESQ_CEREZA, ESQ_GRAFITO,
-    ESQ_NORDICO, ESQ_TERMINAL, ESQ_SOLAR_CLARO, ESQ_SOLAR_OSCURO, ESQ_HC_AMARILLO, ESQ_QTD,
+    ESQ_NORDICO, ESQ_TERMINAL, ESQ_SOLAR_CLARO, ESQ_SOLAR_OSCURO, ESQ_HC_AMARILLO, ESQ_CRISTAL, ESQ_QTD,
     ESQ_PERSONAL = 100
 };
 
@@ -66,6 +66,12 @@ typedef struct {
     uint32_t escritorio_liso; /* 1 = degradado de dos colores en vez del tricolor de SaguiOS */
     uint32_t fonte;           /* fuente del sistema: 0 SaguiOS, 1 Terminus, 2 Terminus negrita, 3 Fixed (D428; no cambia con el esquema) */
     uint32_t versao;          /* sube en cada cambio (lo pone el kernel) */
+    /* D662: el marco de las ventanas. marco 0 = el de siempre (plano o degradado); 1 = «cristal» (título y bordes
+     * translúcidos con el fondo desenfocado y teñido, esquinas redondeadas). transparencia 0 = cristal opaco (degradado,
+     * para equipos lentos); desenfoque 1-3 = suave, medio, fuerte. Ninguno es un color: no entran en v[]. */
+    uint32_t marco;
+    uint32_t transparencia;
+    uint32_t desenfoque;
     union {
         struct { ESQ_CAMPOS(ESQ_DECL) };
         uint32_t v[ESQ_NC];
@@ -77,6 +83,10 @@ typedef struct {
 #define ESQ_OP_VERSAO      1   /* solo la versión (barata: la libsagui la mira para saber si recargar) */
 #define ESQ_OP_FIJAR       2   /* (ptr, n): lo pone, redibuja todo y avisa a las ventanas (EV_TEMA) */
 #define ESQ_OP_FIJAR_LOGIN 3   /* (ptr, n): como FIJAR y además es el de la pantalla de inicio de sesión (solo root) */
+
+#define ESQ_MARCO_CLASICO  0
+#define ESQ_MARCO_CRISTAL  1   /* D662 */
+#define ESQ_DESENFOQUE_DEF 2
 
 /* ------------------------------------------------------------ mezclas */
 
@@ -94,6 +104,16 @@ static inline uint32_t esq_mix(uint32_t a, uint32_t b, int pct)   /* a + (b - a)
 static inline int esq_lum(uint32_t c)
 {
     return (int)((((c >> 16) & 255) * 299 + ((c >> 8) & 255) * 587 + (c & 255) * 114) / 1000);
+}
+
+/* Luminancia relativa aproximada (canales al cuadrado en vez de la curva sRGB; nunca la subestima), de 0 a 65025.
+ * Con ESQ_LUM2_BLANCO o menos el texto blanco da 4,5:1; con ESQ_LUM2_NEGRO o más, el casi negro (D662). */
+#define ESQ_LUM2_BLANCO 11054   /* 0,17 */
+#define ESQ_LUM2_NEGRO  16907   /* 0,26 */
+static inline uint32_t esq_lum2(uint32_t c)
+{
+    uint32_t r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+    return (2126 * r * r + 7152 * g * g + 722 * b * b) / 10000;
 }
 
 /* ------------------------------------------------------------ SaguiOS: el aspecto de siempre, valor por valor */
@@ -127,6 +147,39 @@ static inline void esq_saguios(esquema_t *e, uint32_t acento)
     e->m_desab_texto = 0x98A2A9; e->m_peligro = 0xB3261E; e->m_peligro_suave = 0xF7DEDC; e->m_aviso = 0xD98A00; e->m_ok = 0x0B7A3E;
     e->m_dica_fundo = 0x263238; e->m_dica_texto = 0xFFFFFF;
 }
+
+/* ------------------------------------------------------------ Cristal (D662): el de SaguiOS con marcos de cristal */
+
+/* Los controles son los de «SaguiOS»; el título se tiñe con el acento (como en «SaguiOS», el acento elegido manda), el
+ * título inactivo es gris azulado y la barra de tareas es un cristal oscuro del mismo tono. Con un acento claro el texto
+ * del título pasa a oscuro. */
+static inline void esq_cristal(esquema_t *e, uint32_t acento)
+{
+    esq_saguios(e, acento);
+    const char *n = "Cristal";
+    for (int i = 0; i < ESQ_NOME_MAX; i++) { e->nome[i] = n[i]; if (!n[i]) break; }
+    e->id = e->base = ESQ_CRISTAL;
+    e->marco = ESQ_MARCO_CRISTAL; e->transparencia = 1; e->desenfoque = ESQ_DESENFOQUE_DEF;
+    /* El texto del título: blanco si el tinte es oscuro, casi negro si es claro; los tonos medios (con ninguno de los
+     * dos se llega a 4,5:1) se oscurecen hasta que el blanco se lea. */
+    uint32_t t = esq_mix(acento, 0, 15);
+    while (esq_lum2(t) > ESQ_LUM2_BLANCO && esq_lum2(t) < ESQ_LUM2_NEGRO) t = esq_mix(t, 0, 10);
+    e->titulo_a1 = e->titulo_a2 = e->marco_a = t;
+    e->titulo_a_texto = esq_lum2(t) >= ESQ_LUM2_NEGRO ? 0x101010 : 0xFFFFFF;
+    e->titulo_i1 = e->marco_i = 0x58626E; e->titulo_i2 = 0x6A7480; e->titulo_i_texto = 0xF0F2F4;
+    e->contorno = 0x0C1014;
+    e->boton_a = esq_mix(e->titulo_a1, 0xFFFFFF, 30); e->boton_i = esq_mix(e->titulo_i1, 0xFFFFFF, 25);
+    e->cerrar_a = 0xC8352B; e->cerrar_i = 0x7A5C5A;
+    e->barra_propia = 1;
+    e->barra = esq_mix(e->titulo_a1, 0x101820, 70); e->barra_texto = 0xE8EEF4;
+    e->painel_fundo = e->barra; e->painel_texto = 0xFFFFFF;
+    e->inicio_a = e->titulo_a2; e->inicio_b = e->titulo_a1;
+    e->texto_fraco = e->m_texto_fraco = e->menu_atalho = 0x5C656E;   /* algo más oscuros que en «SaguiOS»: 4,5:1 */
+    e->texto_dis = 0x8E97A0;
+}
+
+/* Los esquemas cuyo título sale del acento elegido en Configuración (y que no pasan a «personal» al cambiarlo). */
+static inline int esq_usa_acento(uint32_t id) { return id == ESQ_SAGUIOS || id == ESQ_CRISTAL; }
 
 /* ------------------------------------------------------------ los demás: de una paleta corta al esquema entero */
 
@@ -288,13 +341,14 @@ static const esq_prim_t esq_prims[ESQ_QTD] = {
         0xFFFF00, 0xFFFF00, 0x000000, 0x303030, 0x303030, 0xFFFF80,
         0x000000, 0xFFFF00, 0xFFFF00, 0x000000, 0xFFFF00, 0x00FFFF, 0x000000,
         0x000000, 0xFFFF00, 0xFFFF00, 0x000000, 0x000000, 0xFFFF00, 0xFFFF00, 0xFFFF00, 0x000000 },
+    [ESQ_CRISTAL] = { "Cristal", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },   /* D662: solo el nombre; lo construye esq_cristal() */
 };
 
 /* Nombre corto para los ficheros de configuración (en minúsculas, sin espacios). */
 static const char *const esq_claves[ESQ_QTD] = {
     "saguios", "clasico", "desierto", "berenjena", "pizarra", "marino", "ladrillo", "lluvia", "bosque",
     "alto-contraste-negro", "alto-contraste-blanco", "oscuro", "arce", "lavanda", "oceano", "cereza", "grafito", "nordico",
-    "terminal", "solarizado-claro", "solarizado-oscuro", "alto-contraste-amarillo",
+    "terminal", "solarizado-claro", "solarizado-oscuro", "alto-contraste-amarillo", "cristal",
 };
 
 /* Construye el esquema incluido `id` (fuera de rango: SaguiOS). El acento solo cuenta en «SaguiOS»; en los demás
@@ -302,6 +356,7 @@ static const char *const esq_claves[ESQ_QTD] = {
 static inline void esq_incluido(esquema_t *e, int id, uint32_t acento)
 {
     if (id <= 0 || id >= ESQ_QTD) { esq_saguios(e, (acento & 0xFF000000u) ? 0x0B7A3E : acento); return; }
+    if (id == ESQ_CRISTAL) { esq_cristal(e, (acento & 0xFF000000u) ? 0x0B7A3E : acento); return; }   /* D662 */
     esq_de_prim(e, &esq_prims[id], id);
     if (!(acento & 0xFF000000u)) {
         e->acento = e->destaque = acento;

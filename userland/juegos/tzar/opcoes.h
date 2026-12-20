@@ -24,6 +24,7 @@ typedef struct {
 	int interface;           /* con la resolución de la pantalla: 0 automática, 1-3 la interfaz x n */
 	int painel_direita;      /* el panel de la partida a la derecha (LAYOUT800R) */
 	int cursor_jogo;         /* 1 = los cursores del juego (por defecto) */
+	int trucos;              /* D667: 1 = se puede abrir el panel de trucos (Ctrl+T) */
 	int volume_som, volume_musica;   /* 0-100 */
 	char aleat[640];         /* últimas opciones de la pantalla del mapa aleatorio (línea «ALEAT2 ...» de ui_menu.c), vacía si no hay */
 } TzOpcoes;

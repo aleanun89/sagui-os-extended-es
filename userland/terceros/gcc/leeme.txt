@@ -1,0 +1,45 @@
+GCC dentro de SaguiOS
+=====================
+
+Compilar C y C++ con GCC desde el propio SaguiOS (D647). Está en la partición de aplicaciones:
+
+  /apps/bin/gcc, g++          GCC 13.3.0 (C y C++20, con la libstdc++ de GCC)
+  /apps/bin/as, ld            las binutils 2.42: ensamblador y enlazador
+  /apps/bin/ar, ranlib, nm, objdump, objcopy, readelf, strip, size, addr2line, strings, c++filt
+  /apps/bin/patch             GNU patch 2.7.6
+  /apps/bin/pkg-config        pkgconf 2.1.1
+  /apps/bin/cmake             CMake 3.28.3, con GNU make (D648)
+
+Primeros pasos:
+
+  cp -r /apps/gcc/ejemplos /tmp/ej && cd /tmp/ej
+  gcc -O2 -o hola hola.c && ./hola uno dos
+  g++ -O2 -o holacpp hola.cpp && ./holacpp
+  as -o h.o hola.s && gcc -o h h.o && ./h
+  gcc -O2 -o medir medir.c && ./medir g++ -O2 -o holacpp hola.cpp      (tiempo y memoria de una orden)
+
+Con CMake (ejemplos cmake-c y cmake-cpp):
+
+  cp -r /apps/gcc/ejemplos/cmake-cpp /tmp/pp && cd /tmp/pp
+  cmake -B o && cmake --build o && o/lista
+
+  - La carpeta de compilación, con una ruta corta (unos 30 caracteres): el SaguiOS admite rutas de 127 como mucho y
+    CMake crea carpetas muy hondas dentro de ella.
+  - Sin curl: file(DOWNLOAD) y FetchContent por URL fallan y lo dicen; baje los ficheros con el programa curl.
+  - Sin ctest, cpack ni ccmake, y sin bibliotecas compartidas. «make install» va a /apps si no se dice otra cosa.
+
+Los programas salen estáticos (todo dentro del ejecutable), con la libc del SaguiOS: <stdio.h>, <stdlib.h>,
+<string.h>, <math.h>, <pthread.h>, sockets... y la API propia del SaguiOS (#include <sagui.h>, <gui.h>).
+En C++, la biblioteca estándar completa de C++20 (iostream, string, vector, map, thread, filesystem...).
+
+Límites: cc1plus necesita bastante memoria (de 256 a 512 MB para programas medianos); para programas
+grandes, mejor compilar en el PC. No hay depurador (gdb) ni bibliotecas compartidas. thread_local funciona, pero
+emulado (el SaguiOS no tiene TLS): es más lento que una variable normal. Ejemplo con hilos: hilos.cpp.
+Ojo con printf en el shell: «printf '%d'» lo interpreta el propio shell; para escribir un fichero con %, «%%».
+Dónde está cada cosa: /apps/libexec/gcc (cc1, cc1plus, collect2), /apps/lib/gcc (crt1.o, libc.a, libgcc.a,
+libstdc++.a, specs), /apps/include/c++ (la biblioteca de C++), /apps/gcc/sagui/include (la libc).
+
+Licencias: GCC y las binutils son GPL-3.0-or-later (licencias/COPYING3); la libgcc y la libstdc++ llevan la
+excepción de GCC (licencias/COPYING.RUNTIME), así que lo que compile es suyo, con la licencia que quiera.
+GMP, MPFR y MPC (dentro de cc1) son LGPL-3.0-or-later. CMake es BSD de 3 cláusulas (textos en
+/apps/share/cmake-3.28/licencias). Las fuentes: tools/gcc_fuentes.sh del repositorio.

@@ -132,6 +132,8 @@ TzIaContas tz_ia_contas(const TzIa *ia);
 /* D470: lo que hizo con el agua, la magia, los muros y las metas propias */
 typedef struct { uint32_t transportes, desembarques, navios, hechizos, invocacoes, curas, jihad, cruzadas, trocas, brechas, capturas; } TzIaContasD470;
 TzIaContasD470 tz_ia_contas_d470(const TzIa *ia);
+/* D667: el programa Approach de los grupos de guerra: marchas empezadas, esperas, avances al punto y desistidas (no se guarda: pruebas) */
+void tz_ia_contas_marcha(const TzIa *ia, uint32_t out[4]);
 
 /* EXTERN: el evaluador de expresiones de los guiones de misión (fase 7) puede sustituir al pequeño de la IA. */
 typedef int32_t (*TzIaExterno)(TzMundo *m, int k, const char *expr);

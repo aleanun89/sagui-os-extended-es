@@ -28,9 +28,9 @@
 #define CXL (AJ_L - CX0 - 16)
 #define BOT_Y (AJ_A - 40)
 
-enum { P_BIENVENIDA, P_DISCO, P_TIPO, P_TAMANOS, P_OPCIONES, P_CONFIG, P_RESUMEN, P_PROGRESSO, P_FIM, N_PAGINAS };
+enum { P_BIENVENIDA, P_DISCO, P_TIPO, P_TAMANOS, P_OPCIONES, P_CONFIG, P_APPS, P_RESUMEN, P_PROGRESSO, P_FIM, N_PAGINAS };
 static const char *const nome_pagina[N_PAGINAS] = { "Bienvenida", "Disco", "Tipo de instalación", "Tamaños", "Opciones",
-                                                    "Configuración", "Resumen", "Instalando", "Terminado" };
+                                                    "Configuración", "Aplicaciones", "Resumen", "Instalando", "Terminado" };
 enum { TI_ENTERO, TI_JUNTO, TI_AVANZADO };
 enum { ES_NADA, ES_HUECO, ES_REDUCIR, ES_SUSTITUIR };   /* lo elegido en «junto» o «avanzado» */
 enum { AR_BIOS, AR_UEFI, AR_AMBOS };
@@ -89,6 +89,10 @@ static const unsigned cc_bit[7] = { CC_PREFS, CC_WIFI, CC_SSH, CC_CORREO, CC_IA,
 static const char *const cc_id[7] = { "cc-prefs", "cc-wifi", "cc-ssh", "cc-correo", "cc-ia", "cc-ia-clave", "cc-docs" };
 static casilla_t cs_cc[7];
 /* progreso */
+static int cat_sel, cat_pag;               /* D683: la pestaña y la hoja de la lista de aplicaciones */
+static casilla_t cs_app[CAT_MAX];
+static uint32_t kb_app_cache[CAT_MAX];
+static bool kb_app_pronto;
 static int prog_fase, prog_pc;
 static char prog_log[3000];
 
@@ -158,6 +162,10 @@ static void marcar98(const char *id, casilla_t *c, int x, int y, const char *t, 
     else {
         g_retangulo(j, x, y + 1, 13, 13, W98_FACE);
         g_bisel(j, x, y + 1, 13, 13, true);
+        if (c->marcada) {   /* D683: una casilla fija (las aplicaciones básicas) lleva la marca en gris */
+            g_linha(j, x + 3, y + 7, x + 5, y + 9, W98_SOMBRA); g_linha(j, x + 3, y + 8, x + 5, y + 10, W98_SOMBRA);
+            g_linha(j, x + 5, y + 9, x + 9, y + 4, W98_SOMBRA); g_linha(j, x + 5, y + 10, x + 9, y + 5, W98_SOMBRA);
+        }
         g_texto(j, x + 20, y, t, W98_SOMBRA);
     }
     if (ativo) zona(id, x, y, 20 + g_largura_texto(t), 16);
@@ -537,7 +545,7 @@ static void franja(void)
         bool at = i == pagina || (pagina >= P_PROGRESSO && i == P_RESUMEN);
         uint32_t c = i < pagina ? 0xB8D0F0 : at ? W98_LUZ : 0x8FA6C8;
         char t[40];
-        static const char *const curto[P_PROGRESSO] = { "Bienvenida", "Disco", "Tipo", "Tamaños", "Opciones", "Configuración", "Resumen" };
+        static const char *const curto[P_PROGRESSO] = { "Bienvenida", "Disco", "Tipo", "Tamaños", "Opciones", "Configuración", "Aplicaciones", "Resumen" };
         txt(t, sizeof t, "%d %s", i + 1, curto[i]);
         if (at) negrito(14, 84 + i * 24, t, c);
         else g_texto(j, 14, 84 + i * 24, t, c);
@@ -844,6 +852,95 @@ static void pagina_config(void)
     negrito(CX0, y + 10, t, W98_NEGRO);
 }
 
+
+/* ---- D683: qué aplicaciones de /apps se instalan ---- */
+#define APPS_POR_HOJA 26
+static void ler_tamanhos_apps(void)
+{
+    if (kb_app_pronto) return;
+    for (int i = 0; i < ncat; i++) kb_app_cache[i] = catalogo[i].local ? kb_app(&catalogo[i], APPS_ORIGEM) : 0;
+    kb_app_pronto = true;
+}
+
+static int apps_da_aba(int cat, int *ix, int max)
+{
+    int n = 0;
+    for (int i = 0; i < ncat && n < max; i++)
+        if (kb_app_cache[i] > 0 && compara_texto(catalogo[i].cat, CAT_ID[cat]) == 0) ix[n++] = i;
+    return n;
+}
+
+static void pagina_apps(void)
+{
+    cabecera("Aplicaciones", "Elige qué aplicaciones de /apps se instalan. Las básicas (en gris) van siempre y la base del sistema ya está incluida.");
+    cat_carregar();
+    ler_tamanhos_apps();
+    if (!ha_apps() || ncat == 0 || !cs_apps.marcada) {
+        g_texto(j, CX0, 100, !cs_apps.marcada ? "Has quitado las aplicaciones en «Opciones»: se instala solo la base del sistema."
+                                              : "Este medio no lleva aplicaciones aparte: nada que elegir.", W98_NEGRO);
+        return;
+    }
+    int y = 78;
+    for (int c = 0; c < N_CAT; c++) {
+        char id[12];
+        txt(id, sizeof id, "cat-%d", c);
+        int ix[CAT_MAX], n = apps_da_aba(c, ix, CAT_MAX);
+        char t[24];
+        txt(t, sizeof t, "%s", CAT_NOME[c]);
+        bool ativo = n > 0;
+        botao98(id, CX0 + c * 77, y, 74, t, ativo);
+        if (c == cat_sel) g_retangulo(j, CX0 + c * 77 + 4, y + 22, 66, 2, 0x000080);
+    }
+    y += 34;
+    botao98("ap-todo", CX0, y, 90, "Todo", true);
+    botao98("ap-basicas", CX0 + 98, y, 130, "Solo básicas", true);
+    int ix[CAT_MAX], n = apps_da_aba(cat_sel, ix, CAT_MAX);
+    int hojas = (n + APPS_POR_HOJA - 1) / APPS_POR_HOJA;
+    if (cat_pag >= hojas) cat_pag = hojas > 0 ? hojas - 1 : 0;
+    if (hojas > 1) {
+        char t[24];
+        txt(t, sizeof t, "%d/%d", cat_pag + 1, hojas);
+        botao98("ap-ant", CX0 + 330, y, 30, "<", cat_pag > 0);
+        g_texto(j, CX0 + 368, y + 5, t, W98_NEGRO);
+        botao98("ap-sig", CX0 + 410, y, 30, ">", cat_pag + 1 < hojas);
+    }
+    y += 34;
+    int col_l = CXL / 2;
+    for (int k = 0; k < APPS_POR_HOJA; k++) {
+        int q = cat_pag * APPS_POR_HOJA + k;
+        if (q >= n) break;
+        int i = ix[q];
+        app_cat_t *a = &catalogo[i];
+        int x = CX0 + (k % 2) * col_l, yy = y + (k / 2) * 21;
+        char t[40], id[12], tm[16];
+        copia_texto(t, a->nome, 22);
+        if (a->instalar && !a->elegida && !a->basica) junta_texto(t, "*", sizeof t);
+        txt(id, sizeof id, "app-%d", i);
+        cs_app[i].marcada = a->instalar;
+        marcar98(id, &cs_app[i], x, yy, t, !a->basica);
+        uint32_t kb = kb_app_cache[i];
+        txt(tm, sizeof tm, kb >= 1024 ? "%u MB" : "%u KB", kb >= 1024 ? kb / 1024 : kb);
+        g_texto(j, x + col_l - 12 - g_largura_texto(tm), yy, tm, W98_SOMBRA);
+    }
+    /* Resumen de lo elegido y lo que pide el destino */
+    int n_inst = 0, n_tot = 0;
+    for (int i = 0; i < ncat; i++) if (kb_app_cache[i] > 0) { n_tot++; if (catalogo[i].instalar) n_inst++; }
+    char t[200];
+    uint32_t mb = (kb_apps() + kb_jogos(false) - kb_jogos_base()) / 1024 + 1;   /* aplicaciones y datos de los juegos elegidos */
+    uint32_t cab = modo_raiz() ? pl.conf_set / MB : pl.apps ? pl.apps_set / MB : 0;
+    int by = BOT_Y - 66;
+    g_linha(j, CX0, by - 6, AJ_L - 16, by - 6, W98_SOMBRA);
+    txt(t, sizeof t, "Elegidas: %d de %d   |   Ocupan: %u MB", n_inst, n_tot, mb);
+    negrito(CX0, by, t, W98_NEGRO);
+    if (plano_erro[0]) texto_linhas(CX0, by + 18, plano_erro, CXL / 8, 0xC00000);
+    else {
+        if (cab) txt(t, sizeof t, "Cabe en el destino (partición del sistema: %u MB).", cab);
+        else txt(t, sizeof t, "Cabe en el destino.");
+        g_texto(j, CX0, by + 18, t, W98_NEGRO);
+        g_texto(j, CX0, by + 36, "* = la necesita otra aplicación elegida", W98_SOMBRA);
+    }
+}
+
 static void resumo(char *s, int max)
 {
     char x[400], tm[16];
@@ -862,7 +959,7 @@ static void resumo(char *s, int max)
     txt(x, sizeof x, "\nSE CREA: %s%s.\n", d2, pl.tabela == T_GPT ? "" : "  |  tabla MBR");
     junta_texto(s, x, (size_t)max);
     if (pl.aviso[0]) { txt(x, sizeof x, "AVISO: %s.\n", pl.aviso); junta_texto(s, x, (size_t)max); }
-    txt(x, sizeof x, "\nSE COPIA: el sistema que está funcionando (de %s)%s%s", pl.origem, pl.apps && !pl.sem_copiar_apps ? ", las aplicaciones de /apps" : "",
+    txt(x, sizeof x, "\nSE COPIA: el sistema que está funcionando (de %s)%s%s", pl.origem, pl.apps && !pl.sem_copiar_apps ? (filtro_apps ? ", las aplicaciones de /apps elegidas" : ", las aplicaciones de /apps") : "",
         pl.copiar_jogos ? ", los datos de juegos" : "");
     junta_texto(s, x, (size_t)max);
     if (pl.copiar_conf) {
@@ -942,6 +1039,7 @@ static void desenhar(void)
     case P_TAMANOS: pagina_tamanos(); break;
     case P_OPCIONES: pagina_opcoes(); break;
     case P_CONFIG: pagina_config(); break;
+    case P_APPS: pagina_apps(); break;
     case P_RESUMEN: pagina_resumo(); break;
     default: pagina_progresso(); break;
     }
@@ -950,7 +1048,7 @@ static void desenhar(void)
         if (pagina == P_BIENVENIDA) pode = origem_txt[0] != 0;
         if (pagina == P_DISCO) pode = sel_dest >= 0;
         if (pagina == P_TIPO) pode = tipo == TI_ENTERO ? compara_texto(cx_confirma.texto, destinos[sel_dest]) == 0 : esc != ES_NADA;
-        if (pagina == P_TAMANOS || pagina == P_RESUMEN) pode = !plano_erro[0];
+        if (pagina == P_TAMANOS || pagina == P_APPS || pagina == P_RESUMEN) pode = !plano_erro[0];
         botao98("atras", AJ_L - 330, BOT_Y, 96, "< Atrás", pagina > P_BIENVENIDA);
         botao98("siguiente", AJ_L - 230, BOT_Y, 96, pagina == P_RESUMEN ? "Instalar" : "Siguiente >", pode);
         botao98("cancelar", AJ_L - 112, BOT_Y, 96, "Cancelar", true);
@@ -971,7 +1069,7 @@ static void desenhar(void)
         registrar("instalar: pagina %d %s", pagina, nome_pagina[pagina]);
         for (int i = 0; i < nzonas_ui; i++)
             registrar("instalar: zona %s %d %d %d %d", zonas_ui[i].id, zonas_ui[i].x, zonas_ui[i].y, zonas_ui[i].l, zonas_ui[i].a);
-        if (pagina == P_TAMANOS || pagina == P_RESUMEN) registrar("instalar: plan %s | erro=%s", plano_erro[0] ? "-" : "ok", plano_erro);
+        if (pagina == P_TAMANOS || pagina == P_APPS || pagina == P_RESUMEN) registrar("instalar: plan %s | erro=%s", plano_erro[0] ? "-" : "ok", plano_erro);
         registrar("instalar: fin de zonas %d", pagina);
         pagina_logada = pagina;
         layout_mudou = false;
@@ -1161,7 +1259,8 @@ static void seguinte(void)
     }
     else if (pagina == P_TAMANOS) { if (!montar_plano(true)) return; pagina = P_OPCIONES; }
     else if (pagina == P_OPCIONES) { if (!validar_pagina()) { layout_mudou = true; return; } pagina = P_CONFIG; }
-    else if (pagina == P_CONFIG) { montar_plano(true); pagina = P_RESUMEN; }
+    else if (pagina == P_CONFIG) { montar_plano(true); pagina = P_APPS; plano_erro[0] = 0; montar_plano(true); }
+    else if (pagina == P_APPS) { if (!montar_plano(true)) return; pagina = P_RESUMEN; }
     else if (pagina == P_RESUMEN) { if (montar_plano(true)) comecar(); return; }
     layout_mudou = true;
 }
@@ -1192,6 +1291,11 @@ static int janela(void)
     caixa_definir(&cx_conta, "sagui");   /* D371 */
     cx_r1.oculta = cx_r2.oculta = cx_u1.oculta = cx_u2.oculta = true;
     cs_apps.marcada = ha_apps();
+    if (cat_carregar() > 0) {   /* D683: de entrada todas las aplicaciones elegidas (lo de antes); la persona puede dejar solo las básicas */
+        for (int i = 0; i < ncat; i++) catalogo[i].elegida = true;
+        filtro_apps = true;
+        cat_cambiou();
+    }
     cs_jogos.marcada = false;
     cs_cambios.marcada = false;
     cs_cc[0].marcada = true;   /* las preferencias, sí por defecto; lo demás lo elige la persona */
@@ -1318,6 +1422,15 @@ static int janela(void)
             else if (e_zona(z, "copiar-jogos")) cs_jogos.marcada = !cs_jogos.marcada;
             else if (e_zona(z, "con-cambios")) cs_cambios.marcada = !cs_cambios.marcada;
             layout_mudou = true;
+        } else if (pagina == P_APPS) {   /* D683 */
+            bool mudou = false;
+            if (comeca_com(z, "cat-")) { int k = 0; texto_para_numero(z + 4, &k); if (k >= 0 && k < N_CAT) { cat_sel = k; cat_pag = 0; } layout_mudou = true; }
+            else if (e_zona(z, "ap-todo")) { for (int i = 0; i < ncat; i++) catalogo[i].elegida = true; mudou = true; }
+            else if (e_zona(z, "ap-basicas")) { for (int i = 0; i < ncat; i++) catalogo[i].elegida = false; mudou = true; }
+            else if (e_zona(z, "ap-ant")) { if (cat_pag > 0) cat_pag--; layout_mudou = true; }
+            else if (e_zona(z, "ap-sig")) { cat_pag++; layout_mudou = true; }
+            else if (comeca_com(z, "app-")) { int k = 0; texto_para_numero(z + 4, &k); if (k >= 0 && k < ncat && !catalogo[k].basica) { catalogo[k].elegida = !catalogo[k].instalar || (!catalogo[k].elegida); mudou = true; } }
+            if (mudou) { cat_cambiou(); montar_plano(true); layout_mudou = true; }
         } else if (pagina == P_CONFIG) {
             for (int i = 0; i < 7; i++) if (e_zona(z, cc_id[i])) { cs_cc[i].marcada = !cs_cc[i].marcada; layout_mudou = true; }
         }

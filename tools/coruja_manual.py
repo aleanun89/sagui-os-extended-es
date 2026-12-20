@@ -107,7 +107,7 @@ def generar():
     exe = compilar()
     out = ["<!-- categoria: Juegos y aplicaciones; orden: 35; titulo: Coruja: todas las funciones -->",
            "# Coruja: todas las funciones", "",
-           "Este manual lo genera `tools/coruja_manual.py` a partir de la propia tabla de funciones de Coruja: lo que lees aquí es lo que `help nombre` da en la consola,",
+           "Este manual se genera a partir de la propia tabla de funciones de Coruja: lo que lees aquí es lo que `help nombre` da en la consola,",
            "con un ejemplo y su resultado real. Vuelve al [índice de Coruja](coruja.md). Cada función admite matrices donde tiene sentido; `ans` guarda el último resultado.", ""]
     usados = set()
     for titulo, intro, nombres in GRUPOS:

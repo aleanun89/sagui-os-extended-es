@@ -17,6 +17,7 @@
 #define O_APPEND    0x0400
 #define O_NONBLOCK  0x0800
 #define O_CLOEXEC   0x80000
+#define O_DIRECTORY 0x10000   /* D648: ENOTDIR si no es una carpeta */
 #define O_BINARY    0
 #define F_GETFL 3
 #define F_SETFL 4
@@ -25,9 +26,18 @@
 #define FD_CLOEXEC 1
 #define F_DUPFD 0
 #define F_DUPFD_CLOEXEC 1030
+/* D648: bloqueos de partes de un fichero. El SaguiOS no los tiene: fcntl contesta ENOSYS, no finge que bloquea. */
+#define F_GETLK 5
+#define F_SETLK 6
+#define F_SETLKW 7
+#define F_RDLCK 0
+#define F_WRLCK 1
+#define F_UNLCK 2
+struct flock { short l_type, l_whence; off_t l_start, l_len; pid_t l_pid; };
 #define AT_FDCWD (-100)
 #define AT_SYMLINK_NOFOLLOW 0x100
 #define AT_REMOVEDIR 0x200
+/* D648: open() de una carpeta con O_RDONLY da un descriptor de carpeta (fchdir, openat, fstat); read() en él, EISDIR. */
 int open(const char *caminho, int flags, ...);
 int openat(int pasta, const char *caminho, int flags, ...);
 int creat(const char *caminho, mode_t modo);

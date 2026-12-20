@@ -76,6 +76,7 @@ static const chamada_t tabela[SIS_MAX] = {
     [SIS_PONTE] = sis_ponte,       /* D485: unidades de red */
     [SIS_CHAVEIRO] = sis_chaveiro, /* D485: el llavero de la cuenta */
     [SIS_TV_TAMANHO] = sis_tv_tamanho,   /* D627 */
+    [SIS_PAR] = sis_par,           [SIS_USO] = sis_uso,   /* D648 */
     [SIS_ARRASTRE] = sis_arrastre, /* D590: arrastrar y soltar entre ventanas */
     [SIS_MENU_CONTEXTUAL] = sis_menu_contextual,
     [SIS_MODOS_VIDEO] = sis_modos_video, [SIS_MUDAR_MODO] = sis_mudar_modo,
@@ -206,7 +207,10 @@ static quadro_t *tratar_sistema(quadro_t *q)
     processo_atual()->em_chamada = true;
     eu->quadro_chamada = q;   /* D401: fork y exec lo necesitan */
     uint32_t cpu_ent = cpu_atual();
+    eu->volta_eip = q->eip;
+    uso_chamada_inicio(eu);   /* D648: el tiempo de kernel de getrusage */
     r = tabela[n](q->ebx, q->ecx, q->edx, q->esi, q->edi);
+    uso_chamada_fim(eu);
     if (cpu_atual() != cpu_ent) {
         /* D493: no debe pasar nunca (un proceso parado en el kernel sigue en su CPU): se dice siempre en el registro */
         static uint32_t vistas;

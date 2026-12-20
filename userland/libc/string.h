@@ -41,4 +41,8 @@ char  *strndup(const char *s, size_t n);
 char  *strerror(int erro);
 int    strerror_r(int erro, char *buf, size_t n);   /* D477: versión XSI (servidores.c) */
 #include <strings.h>
+/* D671: con SAGUI_LIBC_COMPLETA (completa/complementos_c99.c). */
+#ifdef SAGUI_LIBC_COMPLETA
+size_t strxfrm(char *dst, const char *src, size_t n);
+#endif
 #endif

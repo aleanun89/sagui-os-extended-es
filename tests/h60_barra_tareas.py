@@ -129,15 +129,38 @@ def clicar_aqui(m, botao_mouse=1):
     time.sleep(0.4)
 
 
-def submenu_pelo_mouse(m, p, cabecalho, item):
-    """Passa o mouse no cabeçalho, entra no submenu na horizontal e desce até o item."""
-    marca = len(m.serial())
+# D672: Inicio > Juegos se divide en categorías (kernel/gui/barra.c, cat_juegos).
+CATEGORIA_JUEGO = {}
+for _cat, _juegos in (
+        ("Estrategia y simulación", ("AoEN", "Tzar", "Command & Conquer", "Freeciv", "OpenTTD", "Micropolis", "OpenRCT2")),
+        ("Acción y aventura", ("Quake", "Quake (pantalla completa)", "DOOM", "Freedoom", "Cube", "Cube (pantalla completa)",
+                               "Cube: descargar los datos originales", "OpenTyrian", "OpenTyrian (pantalla completa)",
+                               "OpenJazz", "OpenJazz (pantalla completa)", "Brumacanto", "Sagui 3D",
+                               "Capibara: plataformas", "Capibara: escuadrón", "Luanti")),
+        ("Clásicos y puzles", ("Sagui Atrapa Bananas", "Solitario Spider", "Buscaminas", "Snake")),
+        ("Emuladores y consolas", ("Game Boy (GNUBoy)", "Recreativa (juegos y consolas)", "DOSBox",
+                                   "DOSBox (pantalla completa)", "CHIP-8", "ROM de CHIP-8 (bajar)"))):
+    for _j in _juegos:
+        CATEGORIA_JUEGO[_j] = _cat
+
+
+def submenu_pelo_mouse(m, p, cabecalho, item, marca=None):
+    """Passa o mouse no cabeçalho, entra no submenu na horizontal e desce até o item.
+    D672: se o item é um jogo que está numa categoria de Juegos, entra também na categoria
+    e devolve o submenu dela."""
+    if marca is None:
+        marca = len(m.serial())
     yc = y_linha(p, ">" + cabecalho)
     m.mouse_mover(p["x"] + 30, yc)
     s = painel(m, marca, sub=cabecalho)
     # Na horizontal pela linha do cabeçalho (o submenu abre ao lado, com a
     # primeira linha na altura dele) e depois na vertical, dentro do submenu.
+    # A marca vai antes: se a primeira linha do submenu é outro submenu, abre-se já aqui.
+    marca2 = len(m.serial())
     m.mouse_mover(s["x"] + 30, yc)
+    cat = CATEGORIA_JUEGO.get(item) if cabecalho == "Juegos" else None
+    if item not in s["linhas"] and cat and ">" + cat in s["linhas"]:
+        return submenu_pelo_mouse(m, s, cat, item, marca2)
     m.mouse_mover(s["x"] + 30, y_linha(s, item))
     return s
 

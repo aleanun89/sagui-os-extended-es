@@ -536,6 +536,10 @@ static uint32_t anticipo(disco_t *r, uint32_t lba, uint32_t n, uint32_t ra_max)
     return seqs[k].ra;
 }
 
+/* D648: lo leído del disco (no de la caché) y lo escrito, en la cuenta de quien lo pide (getrusage). */
+static void contar_lidos(uint32_t setores)    { processo_t *p = processo_atual(); if (p) p->uso.setores_lidos += setores; }
+static void contar_escritos(uint32_t setores) { processo_t *p = processo_atual(); if (p) p->uso.setores_escritos += setores; }
+
 int cache_disco_ler(disco_t *r, uint32_t lba, uint32_t n, void *buf)
 {
     uint8_t *dest = buf;
@@ -546,6 +550,7 @@ int cache_disco_ler(disco_t *r, uint32_t lba, uint32_t n, void *buf)
     if (n >= direto_de(r)) {
         est.diretos++;
         vaciar(r, lba, n);
+        contar_lidos(n);
         res = r->ler(r, lba, n, buf) < 0 ? ERRO_ACESSO : 0;
         goto fim;
     }
@@ -557,6 +562,7 @@ int cache_disco_ler(disco_t *r, uint32_t lba, uint32_t n, void *buf)
         uint32_t ini = lba > s0 ? lba : s0;
         uint32_t fim = lba + n < s0 + BL_SETORES ? lba + n : s0 + BL_SETORES;
         if (b >= completos) {                               /* el bloque final incompleto no se cachea */
+            contar_lidos(fim - ini);
             res = r->ler(r, ini, fim - ini, dest + (ini - lba) * 512u) < 0 ? ERRO_ACESSO : 0;
             b++;
             continue;
@@ -575,6 +581,7 @@ int cache_disco_ler(disco_t *r, uint32_t lba, uint32_t n, void *buf)
         uint32_t extra = (b + c > b1) ? ra : 0;
         while (extra && b + c < completos && c < lmax && !achar(r, b + c)) { c++; extra--; est.anticipados++; }
         est.falhas++;
+        contar_lidos(c * BL_SETORES);
         if (r->ler(r, b * BL_SETORES, c * BL_SETORES, lote) < 0) { res = ERRO_ACESSO; break; }
         for (uint32_t j = 0; j < c; j++) {
             bloco_t *nb = novo_bloco(r, b + j);
@@ -602,6 +609,7 @@ int cache_disco_escrever(disco_t *r, uint32_t lba, uint32_t n, const void *buf, 
     const uint8_t *orig = buf;
     int res = 0;
     if (!n) return 0;
+    contar_escritos(n);
     trava_pegar(&trava_cache);
     uint32_t completos = r->setores / BL_SETORES;
     uint32_t b0 = lba / BL_SETORES, b1 = (lba + n - 1) / BL_SETORES;

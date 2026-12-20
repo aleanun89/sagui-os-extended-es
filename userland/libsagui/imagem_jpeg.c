@@ -3,8 +3,10 @@
  *
  * Lee el JPEG *baseline* secuencial (Huffman), que es lo que hacen casi todas
  * las fotos y lo que guardan los moviles: YCbCr 4:4:4, 4:2:2 y 4:2:0, y en
- * escala de grises. El JPEG progresivo (SOF2) y el de 12 bits no se leen: se
- * avisa con IMG_ERRO_NAO_SUPORTA en vez de dar una imagen mal.
+ * escala de grises. El JPEG progresivo (SOF2, Huffman) también se lee (cipo-web-real.md:
+ * la mayoría de las fotos de prensa y tiendas lo son): se acumulan los coeficientes de todos los
+ * escaneos y se hace la IDCT al final. El de 12 bits, el aritmético y el sin pérdida no se leen:
+ * se avisa con IMG_ERRO_NAO_SUPORTA en vez de dar una imagen mal.
  *
  * Como esta hecho:
  *
@@ -147,6 +149,13 @@ typedef struct {
     int mcus_linha, mcus_col;
     int restart;      /* intervalo de reinicio em MCUs (0 = nenhum) */
     int adobe;        /* -1 = sin marcador APP14 de Adobe; si no, su "transform" */
+    /* progresivo: los coeficientes de cada componente (en orden zigzag, sin desquantizar), con el
+     * bloque (by, bx) en coefs[c][(by * bw[c] + bx) * 64]; bw/bh incluyen el relleno hasta el MCU. */
+    int progressivo;
+    int16_t *coefs[JPG_MAX_COMP];
+    int bw[JPG_MAX_COMP], bh[JPG_MAX_COMP];
+    int escaneos;
+    int eobrun;
 } jpg_dec_t;
 
 /* Um bloco: coeficientes en zigzag, desquantizados, en ordem natural. */
@@ -200,6 +209,102 @@ static bool jpg_esperar_restart(jpg_dec_t *dec)
 }
 
 
+/* IDCT de un bloque ya desquantizado + DC, con el nivel 128 y el recorte a 0..255, en `dst` (paso = ancho del MCU
+ * de ese componente en muestras). */
+static void jpg_amostra_bloco(const int32_t *coef, int32_t dc, int32_t *dst, int passo)
+{
+    /* O DC pesa o mesmo em todo o bloco, e o JPEG guarda as amostras com o nivel deslocado 128
+     * (o que sobra para desfazer e somar 128 aqui). */
+    int32_t meio = dc / 8 + 128;
+    if (imagem_simd_ativo() && imagem_idct_amostra_sse2(coef, meio, dst, passo)) return;   /* D684 */
+    imagem_idct(coef, dst, passo);
+    for (int y = 0; y < 8; y++) {
+        for (int x = 0; x < 8; x++) {
+            int32_t v = dst[y * passo + x] + meio;
+            if (v < 0) v = 0; else if (v > 255) v = 255;
+            dst[y * passo + x] = v;
+        }
+    }
+}
+
+/* D684: el MCU de un JPEG YCbCr de tres componentes con SSE2: una fila de píxeles por vuelta (maxh*8
+ * píxeles de ancho). Los componentes con menos muestras que el mayor se repiten (la muestra más próxima,
+ * como en la ruta escalar). */
+static void jpg_escrever_mcu_ycc_sse2(const jpg_dec_t *dec, imagem_t *img, int mx, int my,
+                                      int32_t amostras[JPG_MAX_COMP][16 * 16])
+{
+    int ancho = dec->maxh * 8, x0 = mx * ancho;
+    int validos = dec->larg - x0 < ancho ? dec->larg - x0 : ancho;
+    int32_t fila[3][16];
+    uint32_t px[16];
+    for (int py = 0; py < dec->maxv * 8; py++) {
+        int y = my * dec->maxv * 8 + py;
+        if (y >= dec->alt) break;
+        const int32_t *src[3];
+        for (int oi = 0; oi < 3; oi++) {
+            const jpg_comp_t *c = &dec->comp[dec->ordem[oi]];
+            const int32_t *lin = amostras[oi] + (py * c->v / dec->maxv) * (c->h * 8);
+            if (c->h == dec->maxh) { src[oi] = lin; continue; }
+            for (int i = 0; i < ancho; i++) fila[oi][i] = lin[i * c->h / dec->maxh];
+            src[oi] = fila[oi];
+        }
+        uint32_t *dst = img->px + (size_t)y * img->larg + x0;
+        if (validos == ancho) { imagem_ycbcr_sse2(src[0], src[1], src[2], dst, ancho); continue; }
+        imagem_ycbcr_sse2(src[0], src[1], src[2], px, ancho);
+        for (int i = 0; i < validos; i++) dst[i] = px[i];
+    }
+}
+
+/* Escribe los pixeles de un MCU a partir de sus muestras por componente. */
+static void jpg_escrever_mcu(const jpg_dec_t *dec, imagem_t *img, int mx, int my,
+                             int32_t amostras[JPG_MAX_COMP][16 * 16])
+{
+    if (dec->nordem == 3 && dec->adobe != 0 && imagem_simd_ativo()) {
+        jpg_escrever_mcu_ycc_sse2(dec, img, mx, my, amostras);
+        return;
+    }
+    for (int py = 0; py < dec->maxv * 8; py++) {
+        int y = my * dec->maxv * 8 + py;
+        if (y >= dec->alt) break;
+        for (int px = 0; px < dec->maxh * 8; px++) {
+            int x = mx * dec->maxh * 8 + px;
+            if (x >= dec->larg) break;
+            int32_t v[JPG_MAX_COMP] = { 0, 0, 0, 0 };
+            for (int oi = 0; oi < dec->nordem; oi++) {
+                const jpg_comp_t *c = &dec->comp[dec->ordem[oi]];
+                /* O componente tem c->h x c->v amostras por bloco e o MCU sai em maxh*8 x maxv*8
+                 * pixels, entao se pega a amostra mais proxima. */
+                int sx = px * c->h / dec->maxh;
+                int sy = py * c->v / dec->maxv;
+                v[oi] = amostras[oi][sy * (c->h * 8) + sx];
+            }
+            uint32_t cor;
+            if (dec->nordem == 1) {
+                cor = (uint32_t)v[0] << 16 | (uint32_t)v[0] << 8 | (uint32_t)v[0];
+            } else if (dec->nordem == 4) {
+                /* CMYK (o YCCK): los de Adobe guardan los valores invertidos (255 = sin tinta), los demas no. */
+                int32_t c0 = v[0], c1 = v[1], c2 = v[2], k = v[3];
+                if (dec->adobe == 2) {
+                    uint32_t rgb = imagem_ycbcr(c0, c1, c2);
+                    c0 = (int32_t)(rgb >> 16) & 0xFF;
+                    c1 = (int32_t)(rgb >> 8) & 0xFF;
+                    c2 = (int32_t)rgb & 0xFF;
+                }
+                if (dec->adobe < 0) {
+                    c0 = 255 - c0; c1 = 255 - c1; c2 = 255 - c2; k = 255 - k;
+                }
+                cor = (uint32_t)(c0 * k / 255) << 16 | (uint32_t)(c1 * k / 255) << 8 | (uint32_t)(c2 * k / 255);
+            } else if (dec->adobe == 0) {
+                /* Adobe con transform 0: RGB tal cual. */
+                cor = (uint32_t)v[0] << 16 | (uint32_t)v[1] << 8 | (uint32_t)v[2];
+            } else {
+                cor = imagem_ycbcr(v[0], v[1], v[2]);
+            }
+            img->px[y * img->larg + x] = cor;
+        }
+    }
+}
+
 /* Decodifica a parte comprimida e monta a imagen. */
 static int jpg_decodificar(jpg_dec_t *dec, imagem_t *img)
 {
@@ -229,67 +334,11 @@ static int jpg_decodificar(jpg_dec_t *dec, imagem_t *img)
                                 img->px[i] = 0x808080;
                             return 0;
                         }
-                        int32_t *dst = amostras[oi] + (by * 8) * (c->h * 8) + bx * 8;
-                        imagem_idct(coef, dst, c->h * 8);
-                        /* O DC pesa o mesmo em todo o bloco, e o JPEG
-                         * guarda as amostras com o nivel deslocado 128 (o
-                         * que sobra para desfazer e somar 128 aqui). */
-                        int32_t meio = dc / 8 + 128;
-                        for (int y = 0; y < 8; y++) {
-                            for (int x = 0; x < 8; x++) {
-                                int32_t v = dst[y * (c->h * 8) + x] + meio;
-                                if (v < 0) v = 0; else if (v > 255) v = 255;
-                                dst[y * (c->h * 8) + x] = v;
-                            }
-                        }
+                        jpg_amostra_bloco(coef, dc, amostras[oi] + (by * 8) * (c->h * 8) + bx * 8, c->h * 8);
                     }
                 }
             }
-
-            /* Escreve os pixels do MCU. */
-            for (int py = 0; py < dec->maxv * 8; py++) {
-                int y = my * dec->maxv * 8 + py;
-                if (y >= dec->alt) break;
-                for (int px = 0; px < dec->maxh * 8; px++) {
-                    int x = mx * dec->maxh * 8 + px;
-                    if (x >= dec->larg) break;
-                    int32_t v[JPG_MAX_COMP] = { 0, 0, 0, 0 };
-                    for (int oi = 0; oi < dec->nordem; oi++) {
-                        jpg_comp_t *c = &dec->comp[dec->ordem[oi]];
-                        /* O componente tem c->h x c->v amostras por bloco e o
-                         * MCU sai em maxh*8 x maxv*8 pixels, entao se pega a
-                         * amostra mais proxima. */
-                        int sx = px * c->h / dec->maxh;
-                        int sy = py * c->v / dec->maxv;
-                        v[oi] = amostras[oi][sy * (c->h * 8) + sx];
-                    }
-                    uint32_t cor;
-                    if (dec->nordem == 1) {
-                        cor = (uint32_t)v[0] << 16 | (uint32_t)v[0] << 8 | (uint32_t)v[0];
-                    } else if (dec->nordem == 4) {
-                        /* CMYK (o YCCK): los de Adobe guardan los valores
-                         * invertidos (255 = sin tinta), los demas no. */
-                        int32_t c0 = v[0], c1 = v[1], c2 = v[2], k = v[3];
-                        if (dec->adobe == 2) {
-                            uint32_t rgb = imagem_ycbcr(c0, c1, c2);
-                            c0 = (int32_t)(rgb >> 16) & 0xFF;
-                            c1 = (int32_t)(rgb >> 8) & 0xFF;
-                            c2 = (int32_t)rgb & 0xFF;
-                        }
-                        if (dec->adobe < 0) {
-                            c0 = 255 - c0; c1 = 255 - c1; c2 = 255 - c2; k = 255 - k;
-                        }
-                        cor = (uint32_t)(c0 * k / 255) << 16 | (uint32_t)(c1 * k / 255) << 8 |
-                              (uint32_t)(c2 * k / 255);
-                    } else if (dec->adobe == 0) {
-                        /* Adobe con transform 0: RGB tal cual. */
-                        cor = (uint32_t)v[0] << 16 | (uint32_t)v[1] << 8 | (uint32_t)v[2];
-                    } else {
-                        cor = imagem_ycbcr(v[0], v[1], v[2]);
-                    }
-                    img->px[y * img->larg + x] = cor;
-                }
-            }
+            jpg_escrever_mcu(dec, img, mx, my, amostras);
 
             n++;
             /* Tras el ultimo MCU no hay marcador de reinicio (viene el EOI). */
@@ -306,11 +355,182 @@ static int jpg_decodificar(jpg_dec_t *dec, imagem_t *img)
     return 0;
 }
 
+/* ------------------------------------------------------------ progresivo */
+
+static void jpg_liberar_coefs(jpg_dec_t *dec)
+{
+    for (int i = 0; i < JPG_MAX_COMP; i++) { libera(dec->coefs[i]); dec->coefs[i] = NULL; }
+}
+
+/* Reserva (a cero) los coeficientes de cada componente, con el relleno hasta el MCU. */
+static bool jpg_reservar_coefs(jpg_dec_t *dec)
+{
+    for (int i = 0; i < dec->ncomp; i++) {
+        dec->bw[i] = dec->mcus_linha * dec->comp[i].h;
+        dec->bh[i] = dec->mcus_col * dec->comp[i].v;
+        size_t n = (size_t)dec->bw[i] * (size_t)dec->bh[i] * 64;
+        dec->coefs[i] = aloca(n * sizeof(int16_t));
+        if (!dec->coefs[i]) { jpg_liberar_coefs(dec); return false; }
+        memset(dec->coefs[i], 0, n * sizeof(int16_t));
+    }
+    return true;
+}
+
+/* Un bloque de un escaneo progresivo. blk = sus 64 coeficientes (zigzag). false = datos rotos o fin. */
+static bool jpg_bloco_prog(jpg_dec_t *dec, jpg_comp_t *c, int16_t *blk, int ss, int se, int ah, int al)
+{
+    jpg_bits_t *b = &dec->bits;
+    if (ss == 0) {                                   /* DC */
+        if (ah == 0) {
+            int s = jpg_huff_simbolo(b, &dec->hdc[c->tdc]);
+            if (s < 0 || s > 16) return false;
+            c->pred += jpg_extender(b, s);
+            blk[0] = (int16_t)(c->pred * (1 << al));
+        } else if (jpg_bit(b)) {
+            blk[0] |= (int16_t)(1 << al);
+        }
+        return !b->fim;
+    }
+    const jpg_huff_t *h = &dec->hac[c->tac];
+    if (ah == 0) {                                   /* AC, primera pasada */
+        if (dec->eobrun > 0) { dec->eobrun--; return true; }
+        for (int k = ss; k <= se;) {
+            int rs = jpg_huff_simbolo(b, h);
+            if (rs < 0) return false;
+            int r = rs >> 4, s = rs & 15;
+            if (s == 0) {
+                if (r < 15) {
+                    dec->eobrun = (1 << r) - 1;
+                    if (r) dec->eobrun += jpg_bits(b, r);
+                    break;
+                }
+                k += 16;
+                continue;
+            }
+            k += r;
+            if (k > 63) return false;
+            blk[k] = (int16_t)(jpg_extender(b, s) * (1 << al));
+            k++;
+        }
+        return !b->fim;
+    }
+    /* AC, refinamiento: un bit más para los coeficientes ya conocidos y los nuevos de valor +-1 */
+    int p1 = 1 << al, m1 = -(1 << al);
+    int k = ss;
+    if (dec->eobrun == 0) {
+        for (; k <= se; k++) {
+            int rs = jpg_huff_simbolo(b, h);
+            if (rs < 0) return false;
+            int r = rs >> 4, s = rs & 15;
+            if (s) {
+                s = jpg_bit(b) ? p1 : m1;
+            } else if (r != 15) {
+                dec->eobrun = 1 << r;
+                if (r) dec->eobrun += jpg_bits(b, r);
+                break;
+            }
+            do {
+                if (blk[k] != 0) {
+                    if (jpg_bit(b) && (blk[k] & p1) == 0) blk[k] = (int16_t)(blk[k] >= 0 ? blk[k] + p1 : blk[k] + m1);
+                } else if (--r < 0) {
+                    break;
+                }
+                k++;
+            } while (k <= se);
+            if (s && k < 64) blk[k] = (int16_t)s;
+        }
+    }
+    if (dec->eobrun > 0) {
+        for (; k <= se; k++)
+            if (blk[k] != 0 && jpg_bit(b) && (blk[k] & p1) == 0) blk[k] = (int16_t)(blk[k] >= 0 ? blk[k] + p1 : blk[k] + m1);
+        dec->eobrun--;
+    }
+    return !b->fim;
+}
+
+/* Un escaneo progresivo (SOS ya leído en `idx[0..ns)`), entrelazado (DC) o de un solo componente. */
+static void jpg_escaneo_prog(jpg_dec_t *dec, const int *idx, int ns, int ss, int se, int ah, int al)
+{
+    int mcus = 0, n = 0;
+    int cols, filas;
+    if (ns == 1) {          /* sin entrelazar: los bloques propios del componente, sin el relleno */
+        jpg_comp_t *c = &dec->comp[idx[0]];
+        int w = (dec->larg * c->h + dec->maxh - 1) / dec->maxh, hh = (dec->alt * c->v + dec->maxv - 1) / dec->maxv;
+        cols = (w + 7) / 8; filas = (hh + 7) / 8;
+    } else {
+        cols = dec->mcus_linha; filas = dec->mcus_col;
+    }
+    for (int i = 0; i < dec->ncomp; i++) dec->comp[i].pred = 0;
+    dec->eobrun = 0;
+    dec->bits.nbits = 0;
+    dec->bits.fim = false;
+    for (int y = 0; y < filas; y++) {
+        for (int x = 0; x < cols; x++) {
+            if (ns == 1) {
+                jpg_comp_t *c = &dec->comp[idx[0]];
+                if (!jpg_bloco_prog(dec, c, dec->coefs[idx[0]] + ((size_t)y * dec->bw[idx[0]] + x) * 64, ss, se, ah, al)) return;
+            } else {
+                for (int oi = 0; oi < ns; oi++) {
+                    jpg_comp_t *c = &dec->comp[idx[oi]];
+                    for (int by = 0; by < c->v; by++)
+                        for (int bx = 0; bx < c->h; bx++)
+                            if (!jpg_bloco_prog(dec, c, dec->coefs[idx[oi]] +
+                                                ((size_t)(y * c->v + by) * dec->bw[idx[oi]] + x * c->h + bx) * 64, ss, se, ah, al)) return;
+                }
+            }
+            mcus++; n++;
+            if (dec->restart && n % dec->restart == 0 && n < cols * filas) {
+                if (!jpg_esperar_restart(dec)) return;
+                for (int i = 0; i < dec->ncomp; i++) dec->comp[i].pred = 0;
+                dec->eobrun = 0;
+            }
+        }
+    }
+}
+
+/* Tras el último escaneo: desquantiza, IDCT y escribe los pixeles. */
+static int jpg_finalizar_prog(jpg_dec_t *dec, imagem_t *img)
+{
+    int32_t amostras[JPG_MAX_COMP][16 * 16];
+    int32_t coef[64];
+    if (!imagem_criar(img, dec->larg, dec->alt, 0)) return IMG_ERRO_MEMORIA;
+    for (int my = 0; my < dec->mcus_col; my++) {
+        for (int mx = 0; mx < dec->mcus_linha; mx++) {
+            for (int oi = 0; oi < dec->nordem; oi++) {
+                jpg_comp_t *c = &dec->comp[dec->ordem[oi]];
+                const uint16_t *q = dec->qt[c->tq];
+                for (int by = 0; by < c->v; by++) {
+                    for (int bx = 0; bx < c->h; bx++) {
+                        const int16_t *blk = dec->coefs[dec->ordem[oi]] +
+                                             ((size_t)(my * c->v + by) * dec->bw[dec->ordem[oi]] + mx * c->h + bx) * 64;
+                        for (int i = 0; i < 64; i++) coef[i] = 0;
+                        for (int k = 1; k < 64; k++) {
+                            int32_t v = (int32_t)blk[k] * (int32_t)q[k];
+                            if (v > 32767) v = 32767; else if (v < -32767) v = -32767;
+                            coef[imagem_zigzag[k]] = v;
+                        }
+                        jpg_amostra_bloco(coef, (int32_t)blk[0] * (int32_t)q[0], amostras[oi] + (by * 8) * (c->h * 8) + bx * 8, c->h * 8);
+                    }
+                }
+            }
+            jpg_escrever_mcu(dec, img, mx, my, amostras);
+        }
+    }
+    return 0;
+}
+
+/* Después de los datos de un escaneo: la posición del siguiente marcador (no RSTn ni 0xFF00). */
+static int jpg_siguiente_marcador(const uint8_t *d, int n, int pos)
+{
+    for (; pos + 1 < n; pos++)
+        if (d[pos] == 0xFF && d[pos + 1] != 0 && d[pos + 1] != 0xFF && !(d[pos + 1] >= 0xD0 && d[pos + 1] <= 0xD7)) return pos;
+    return n;
+}
+
 /* ------------------------------------------------------------ entrada */
 
-int imagem_ler_jpeg(const uint8_t *d, int n, imagem_t *img)
+static int jpg_ler(jpg_dec_t *dec, const uint8_t *d, int n, imagem_t *img)
 {
-    jpg_dec_t dec;
     int pos = 2;
 
     img->px = NULL;
@@ -319,15 +539,16 @@ int imagem_ler_jpeg(const uint8_t *d, int n, imagem_t *img)
 
     if (n < 4 || d[0] != 0xFF || d[1] != 0xD8) return IMG_ERRO_FORMATO;
 
-    memset(&dec, 0, sizeof dec);
-    dec.adobe = -1;
-    dec.bits.d = d;
-    dec.bits.n = n;
+    memset(dec, 0, sizeof *dec);
+    dec->adobe = -1;
+    dec->bits.d = d;
+    dec->bits.n = n;
 
     while (pos + 1 < n) {
         if (d[pos] != 0xFF) { pos++; continue; }
         uint8_t marcador = d[pos + 1];
         pos += 2;
+        if (marcador == 0xD9 && dec->progressivo && dec->escaneos) break;   /* EOI: se pinta lo acumulado */
         if (marcador == 0xD8 || marcador == 0xD9) continue;   /* SOI, EOI */
         if (marcador >= 0xD0 && marcador <= 0xD7) continue;   /* RSTn */
         if (marcador == 0x01) continue;                       /* TEM */
@@ -339,36 +560,42 @@ int imagem_ler_jpeg(const uint8_t *d, int n, imagem_t *img)
 
         switch (marcador) {
         case 0xC0:      /* SOF0: baseline sequencial */
-        case 0xC1: {    /* SOF1: sequencial extendido (tambem e Huffman) */
-            if (dec.ncomp) return IMG_ERRO_CORROMPIDO;
+        case 0xC1:      /* SOF1: sequencial extendido (tambem e Huffman) */
+        case 0xC2: {    /* SOF2: progresivo (Huffman) */
+            if (dec->ncomp) return IMG_ERRO_CORROMPIDO;
+            dec->progressivo = marcador == 0xC2;
             if (tamseg < 6) return IMG_ERRO_CORROMPIDO;
             if (seg[0] != 8) return IMG_ERRO_NAO_SUPORTA;   /* so 8 bits */
-            dec.alt = (seg[1] << 8) | seg[2];
-            dec.larg = (seg[3] << 8) | seg[4];
+            dec->alt = (seg[1] << 8) | seg[2];
+            dec->larg = (seg[3] << 8) | seg[4];
             int nc = seg[5];
             if (nc < 1 || nc > JPG_MAX_COMP) return IMG_ERRO_NAO_SUPORTA;
             if (tamseg < 6 + nc * 3) return IMG_ERRO_CORROMPIDO;
-            dec.ncomp = nc;
-            dec.maxh = dec.maxv = 1;
+            dec->ncomp = nc;
+            dec->maxh = dec->maxv = 1;
             for (int i = 0; i < nc; i++) {
-                dec.comp[i].id = seg[6 + i * 3];
-                dec.comp[i].h = seg[7 + i * 3] >> 4;
-                dec.comp[i].v = seg[7 + i * 3] & 15;
-                dec.comp[i].tq = seg[8 + i * 3];
-                if (dec.comp[i].h < 1 || dec.comp[i].h > 4 ||
-                    dec.comp[i].v < 1 || dec.comp[i].v > 4) return IMG_ERRO_CORROMPIDO;
-                if (dec.comp[i].tq >= JPG_MAX_QUANT) return IMG_ERRO_CORROMPIDO;
-                if (dec.comp[i].h > dec.maxh) dec.maxh = dec.comp[i].h;
-                if (dec.comp[i].v > dec.maxv) dec.maxv = dec.comp[i].v;
+                dec->comp[i].id = seg[6 + i * 3];
+                dec->comp[i].h = seg[7 + i * 3] >> 4;
+                dec->comp[i].v = seg[7 + i * 3] & 15;
+                dec->comp[i].tq = seg[8 + i * 3];
+                if (dec->comp[i].h < 1 || dec->comp[i].h > 4 ||
+                    dec->comp[i].v < 1 || dec->comp[i].v > 4) return IMG_ERRO_CORROMPIDO;
+                if (dec->comp[i].tq >= JPG_MAX_QUANT) return IMG_ERRO_CORROMPIDO;
+                if (dec->comp[i].h > dec->maxh) dec->maxh = dec->comp[i].h;
+                if (dec->comp[i].v > dec->maxv) dec->maxv = dec->comp[i].v;
             }
-            if (dec.larg <= 0 || dec.alt <= 0) return IMG_ERRO_CORROMPIDO;
-            if (dec.larg > IMAGEM_LADO_MAX || dec.alt > IMAGEM_LADO_MAX) return IMG_ERRO_GRANDE;
-            if (dec.larg * dec.alt > IMAGEM_PIXELS_MAX) return IMG_ERRO_GRANDE;
-            dec.mcus_linha = (dec.larg + dec.maxh * 8 - 1) / (dec.maxh * 8);
-            dec.mcus_col = (dec.alt + dec.maxv * 8 - 1) / (dec.maxv * 8);
+            if (dec->larg <= 0 || dec->alt <= 0) return IMG_ERRO_CORROMPIDO;
+            if (dec->larg > IMAGEM_LADO_MAX || dec->alt > IMAGEM_LADO_MAX) return IMG_ERRO_GRANDE;
+            if (dec->larg * dec->alt > IMAGEM_PIXELS_MAX) return IMG_ERRO_GRANDE;
+            dec->mcus_linha = (dec->larg + dec->maxh * 8 - 1) / (dec->maxh * 8);
+            dec->mcus_col = (dec->alt + dec->maxv * 8 - 1) / (dec->maxv * 8);
+            if (dec->progressivo) {
+                for (int i = 0; i < nc; i++) dec->ordem[i] = i;
+                dec->nordem = nc;
+                if (!jpg_reservar_coefs(dec)) return IMG_ERRO_MEMORIA;
+            }
             break;
         }
-        case 0xC2:      /* SOF2: progresivo */
         case 0xC3: case 0xC5: case 0xC6: case 0xC7:
         case 0xC9: case 0xCA: case 0xCB:
         case 0xCD: case 0xCE: case 0xCF:
@@ -379,7 +606,7 @@ int imagem_ler_jpeg(const uint8_t *d, int n, imagem_t *img)
                 int tc = seg[p] >> 4, th = seg[p] & 15;
                 p++;
                 if (th >= JPG_MAX_QUANT) return IMG_ERRO_CORROMPIDO;
-                jpg_huff_t *h = tc ? &dec.hac[th] : &dec.hdc[th];
+                jpg_huff_t *h = tc ? &dec->hac[th] : &dec->hdc[th];
                 int total = 0;
                 for (int i = 1; i <= 16; i++) {
                     h->bits[i] = seg[p + i - 1];
@@ -402,11 +629,11 @@ int imagem_ler_jpeg(const uint8_t *d, int n, imagem_t *img)
                 if (pq) {    /* 16 bits por coeficiente */
                     if (p + 128 > tamseg) return IMG_ERRO_CORROMPIDO;
                     for (int i = 0; i < 64; i++)
-                        dec.qt[tq][i] = (uint16_t)((seg[p + i * 2] << 8) | seg[p + i * 2 + 1]);
+                        dec->qt[tq][i] = (uint16_t)((seg[p + i * 2] << 8) | seg[p + i * 2 + 1]);
                     p += 128;
                 } else {
                     if (p + 64 > tamseg) return IMG_ERRO_CORROMPIDO;
-                    for (int i = 0; i < 64; i++) dec.qt[tq][i] = seg[p + i];
+                    for (int i = 0; i < 64; i++) dec->qt[tq][i] = seg[p + i];
                     p += 64;
                 }
             }
@@ -414,34 +641,51 @@ int imagem_ler_jpeg(const uint8_t *d, int n, imagem_t *img)
         }
         case 0xDD:      /* DRI: intervalo de reinicio */
             if (tamseg < 2) return IMG_ERRO_CORROMPIDO;
-            dec.restart = (seg[0] << 8) | seg[1];
+            dec->restart = (seg[0] << 8) | seg[1];
             break;
         case 0xDA: {    /* SOS: comeca os dados comprimidos */
-            if (!dec.ncomp) return IMG_ERRO_CORROMPIDO;
+            if (!dec->ncomp) return IMG_ERRO_CORROMPIDO;
             if (tamseg < 1) return IMG_ERRO_CORROMPIDO;
             int ns = seg[0];
             if (ns < 1 || ns > JPG_MAX_COMP) return IMG_ERRO_NAO_SUPORTA;
             if (tamseg < 1 + ns * 2 + 3) return IMG_ERRO_CORROMPIDO;
-            dec.nordem = 0;
+            int ord_scan[JPG_MAX_COMP], n_scan = 0;
             for (int i = 0; i < ns; i++) {
                 int cs = seg[1 + i * 2], td = seg[2 + i * 2] >> 4, ta = seg[2 + i * 2] & 15;
                 int achou = -1;
-                for (int c = 0; c < dec.ncomp; c++)
-                    if (dec.comp[c].id == cs) achou = c;
+                for (int c = 0; c < dec->ncomp; c++)
+                    if (dec->comp[c].id == cs) achou = c;
                 if (achou < 0) return IMG_ERRO_CORROMPIDO;
-                dec.comp[achou].tdc = td;
-                dec.comp[achou].tac = ta;
+                dec->comp[achou].tdc = td;
+                dec->comp[achou].tac = ta;
                 if (td >= JPG_MAX_QUANT || ta >= JPG_MAX_QUANT) return IMG_ERRO_CORROMPIDO;
-                dec.ordem[dec.nordem++] = achou;
+                ord_scan[n_scan++] = achou;
             }
-            if (dec.nordem != dec.ncomp) return IMG_ERRO_NAO_SUPORTA;  /* scans separados */
-            dec.bits.pos = pos + tam;
-            int r = jpg_decodificar(&dec, img);
+            if (dec->progressivo) {
+                /* los parámetros del escaneo: Ss, Se, Ah/Al tras la lista de componentes */
+                int ss = seg[1 + ns * 2], se = seg[2 + ns * 2], ah = seg[3 + ns * 2] >> 4, al = seg[3 + ns * 2] & 15;
+                int idx[JPG_MAX_COMP];
+                for (int i = 0; i < ns; i++) {
+                    for (int c = 0; c < dec->ncomp; c++)
+                        if (dec->comp[c].id == seg[1 + i * 2]) idx[i] = c;
+                }
+                if (ss > se || se > 63 || al > 13 || (ss == 0 && se != 0) || (ss > 0 && ns != 1)) return IMG_ERRO_CORROMPIDO;
+                dec->bits.pos = pos + tam;
+                jpg_escaneo_prog(dec, idx, ns, ss, se, ah, al);
+                dec->escaneos++;
+                pos = jpg_siguiente_marcador(d, n, pos + tam);
+                continue;
+            }
+            if (n_scan != dec->ncomp) return IMG_ERRO_NAO_SUPORTA;  /* scans separados */
+            dec->nordem = n_scan;
+            for (int i = 0; i < n_scan; i++) dec->ordem[i] = ord_scan[i];
+            dec->bits.pos = pos + tam;
+            int r = jpg_decodificar(dec, img);
             if (r < 0) return r;
             /* O formato, para mostrar na janela do visor. */
-            const char *sub = (dec.ncomp == 1) ? "grises"
-                         : (dec.maxh * dec.maxv == 4) ? "4:4:4"
-                         : (dec.maxh == 2 && dec.maxv == 1) ? "4:2:2" : "4:2:0";
+            const char *sub = (dec->ncomp == 1) ? "grises"
+                         : (dec->maxh * dec->maxv == 4) ? "4:4:4"
+                         : (dec->maxh == 2 && dec->maxv == 1) ? "4:2:2" : "4:2:0";
             const char *partes[3] = { "JPEG ", sub, "" };
             int k = 0;
             for (int p = 0; p < 3; p++)
@@ -450,12 +694,34 @@ int imagem_ler_jpeg(const uint8_t *d, int n, imagem_t *img)
             return 0;
         }
         case 0xEE:      /* APP14 de Adobe: dice como van los colores */
-            if (tamseg >= 12 && memcmp(seg, "Adobe", 5) == 0) dec.adobe = seg[11];
+            if (tamseg >= 12 && memcmp(seg, "Adobe", 5) == 0) dec->adobe = seg[11];
             break;
         default:
             break;      /* APPn, COM, etc.: se ignoran */
         }
         pos += tam;
     }
+    if (dec->progressivo && dec->escaneos) {
+        int r = jpg_finalizar_prog(dec, img);
+        if (r < 0) return r;
+        const char *sub = (dec->ncomp == 1) ? "grises" : (dec->maxh * dec->maxv == 4) ? "4:4:4"
+                     : (dec->maxh == 2 && dec->maxv == 1) ? "4:2:2" : "4:2:0";
+        const char *partes[3] = { "JPEG prog ", sub, "" };
+        int k = 0;
+        for (int p = 0; p < 3; p++)
+            for (const char *q = partes[p]; *q && k < 15; q++) img->formato[k++] = *q;
+        img->formato[k] = 0;
+        return 0;
+    }
     return IMG_ERRO_CORROMPIDO;
+}
+
+int imagem_ler_jpeg(const uint8_t *d, int n, imagem_t *img)
+{
+    jpg_dec_t *dec = aloca(sizeof *dec);
+    if (!dec) return IMG_ERRO_MEMORIA;
+    int r = jpg_ler(dec, d, n, img);
+    jpg_liberar_coefs(dec);
+    libera(dec);
+    return r;
 }

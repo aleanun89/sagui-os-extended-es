@@ -78,6 +78,9 @@ static void sanear(esquema_t *e)
     e->escuro = e->escuro != 0; e->barra_propia = e->barra_propia != 0; e->escritorio_liso = e->escritorio_liso != 0;
     if (e->base >= ESQ_QTD) e->base = ESQ_SAGUIOS;
     if (e->fonte > 3) e->fonte = 0;
+    if (e->marco > ESQ_MARCO_CRISTAL) e->marco = ESQ_MARCO_CLASICO;   /* D662 */
+    e->transparencia = e->transparencia != 0;
+    if (e->desenfoque < 1 || e->desenfoque > 3) e->desenfoque = ESQ_DESENFOQUE_DEF;
     if (e->id >= ESQ_QTD && e->id != ESQ_PERSONAL) e->id = ESQ_PERSONAL;
 }
 
@@ -102,7 +105,8 @@ int32_t sis_esquema(uint32_t op, uint32_t ptr, uint32_t n, uint32_t d, uint32_t 
     sanear(&nuevo);
     nuevo.versao = esq.versao + 1;
     bool igual = memcmp(nuevo.nome, esq.nome, sizeof esq.nome) == 0 && memcmp(nuevo.v, esq.v, sizeof esq.v) == 0 &&
-                 nuevo.id == esq.id && nuevo.fonte == esq.fonte && nuevo.barra_propia == esq.barra_propia && nuevo.escritorio_liso == esq.escritorio_liso;
+                 nuevo.id == esq.id && nuevo.fonte == esq.fonte && nuevo.barra_propia == esq.barra_propia && nuevo.escritorio_liso == esq.escritorio_liso &&
+                 nuevo.marco == esq.marco && nuevo.transparencia == esq.transparencia && nuevo.desenfoque == esq.desenfoque;
     esq = nuevo;
     fonte_aplicar(esq.fonte);
     if (op == ESQ_OP_FIJAR_LOGIN) login = nuevo;
@@ -131,6 +135,11 @@ int32_t sis_acento(uint32_t rgb, uint32_t b, uint32_t c, uint32_t d, uint32_t e)
     if (rgb != 0xFFFFFFFFu && (rgb & 0xFF000000u) == 0 && rgb != esq.acento) {
         esq.acento = rgb;
         if (esq.id == ESQ_SAGUIOS) { esq.titulo_a1 = esq.titulo_a2 = esq.marco_a = rgb; esq.boton_a = esq_mix(esq_mix(rgb, 0, 25), 0xFFFFFF, 25); }
+        else if (esq.id == ESQ_CRISTAL) {   /* D662: el cristal se tiñe con el acento; se conservan la fuente y el desenfoque */
+            uint32_t f = esq.fonte, t = esq.transparencia, d = esq.desenfoque, v = esq.versao;
+            esq_cristal(&esq, rgb);
+            esq.fonte = f; esq.transparencia = t; esq.desenfoque = d; esq.versao = v;
+        }
         else {   /* en los demás esquemas, elegir otro acento recolorea también los títulos: pasa a ser personalizado */
             esq.destaque = rgb;
             esq.titulo_a1 = esq.marco_a = esq.inicio_b = esq_mix(rgb, 0, 15);

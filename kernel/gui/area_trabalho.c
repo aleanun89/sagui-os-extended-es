@@ -28,6 +28,7 @@
 #include "montagem.h"
 #include "teclado.h"
 #include "mouse.h"
+#include "cristal.h"
 
 static uint32_t *fundo;
 static uint32_t *base;   /* la imagen de fondo elegida (v5.2), del tamaño de la pantalla; NULL = degradado */
@@ -605,8 +606,11 @@ void area_marca_ia(bool ativa)
 
 /* Redibuja en la superficie del fondo solo el rectángulo dado (D268: así mover un icono no
  * repinta todo el escritorio). Con la imagen elegida se copian solo esas líneas. */
+static uint32_t fundo_versao;   /* D662: sube en cada repintado del fondo (el cristal desenfoca lo que hay en él) */
+
 static void desenhar_fundo_em(int rx, int ry, int rl, int ra)
 {
+    fundo_versao++;
     superficie_t s;
     sup_iniciar(&s, fundo, larg, alt);
     sup_recorte(&s, rx, ry, rl, ra);
@@ -805,6 +809,14 @@ void area_fundo(superficie_t *s)
 {
     sup_copiar(s, 0, 0, fundo, larg, alt, larg);
 }
+
+/* D662: el fondo ya compuesto, para el cristal, y su versión. */
+const uint32_t *area_fundo_px(int *l, int *a)
+{
+    *l = larg; *a = alt;
+    return fundo;
+}
+uint32_t area_fundo_versao(void) { return fundo_versao; }
 
 int area_icone_em(int x, int y)
 {

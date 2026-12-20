@@ -1,0 +1,8 @@
+# Música de fondo de Micropolis (D669): un fichero MIDI por línea; suenan en orden aleatorio.
+# Autores y licencias en CREDITOS.txt.
+satie_gymnopedie_1.mid
+satie_gymnopedie_3.mid
+joplin_bethena.mid
+joplin_wall_street_rag.mid
+joplin_elite_syncopations.mid
+joplin_pineapple_rag.mid

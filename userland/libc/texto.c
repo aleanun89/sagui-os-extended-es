@@ -275,6 +275,7 @@ char *strerror(int erro)
     case ENOSPC: return "No queda espacio";
     case EROFS: return "Sistema de ficheros de solo lectura";
     case EPIPE: return "Tubería rota";
+    case ESPIPE: return "No se puede mover la posición (tubería o terminal)";
     case ERANGE: return "Fuera de rango";
     case ENOSYS: return "No existe en el SaguiOS";
     case ENOTEMPTY: return "La carpeta no está vacía";

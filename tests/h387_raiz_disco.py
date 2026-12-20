@@ -226,7 +226,7 @@ def parte_c():
 def parte_e(img):
     dest = os.path.join(SAIDA, "h387-dest.img")
     with open(dest, "wb") as f:
-        f.truncate(1024 * 1024 * 1024)   # la raíz de la imagen ya pasa de 300 MB (SAGUI-RAIZ 554 MB): 512 MB no cabía
+        f.truncate(2048 * 1024 * 1024)   # disperso; la raíz con GCC y OpenRCT2 pide 1050 MB (D647): 1024 MB no cabía
     extras = ["-drive", f"file={dest},if=ide,index=1,format=raw"]
     with Maquina("h387-e1", "ide", imagem=img, extras=extras, memoria="256M") as m:
         m.esperar_serial("sagui:", 180)
@@ -388,7 +388,7 @@ def parte_h():
     iso = os.path.join(SAIDA, "h387-cd.iso")
     subprocess.run(["python3", os.path.join(RAIZ, "tools", "mkiso.py"), "--imagem", img, "--saida", iso],
                    check=True, stdout=subprocess.DEVNULL)
-    with Maquina("h387-h", "cd", imagem=iso, memoria="512M") as m:
+    with Maquina("h387-h", "cd", imagem=iso, memoria="1536M") as m:   # la raíz con GCC y OpenRCT2 (D647) ya no cabe con 512
         m.esperar_serial("sagui:", 240)
         s = m.serial()
         verificar(re.search(r"\[RAM0\] \S+ copiado a la RAM: \d+ MB", s), "H: la raíz del CD se copia a la RAM")
@@ -511,7 +511,7 @@ def parte_i():
     img, _ = gerar_imagem("h387-i", modo="live")
     dest = os.path.join(SAIDA, "h387-i-dest.img")
     with open(dest, "wb") as f:
-        f.truncate(1024 * 1024 * 1024)   # la raíz de la imagen ya pasa de 300 MB (SAGUI-RAIZ 554 MB): 512 MB no cabía
+        f.truncate(2048 * 1024 * 1024)   # disperso; la raíz con GCC y OpenRCT2 pide 1050 MB (D647): 1024 MB no cabía
     instalar_em(img, dest, "h387-i1", f"--clasico --clave-root {PW_I} -s")   # D617: el reparto de antes, con SAGUI-DATOS
     rot1 = rotulos_de(dest)
     verificar("SAGUI-RAIZ" in rot1 and "SAGUI-DATOS" in rot1, f"I: primera instalación con SAGUI-RAIZ y SAGUI-DATOS ({sorted(rot1)})")
@@ -603,7 +603,7 @@ def parte_k():
     clasica = imagem_de_teste("", ["--vesa", "--console", *opcoes_apps()], clasica=True)
     dest = os.path.join(SAIDA, "h387-k-dest.img")
     with open(dest, "wb") as f:
-        f.truncate(1024 * 1024 * 1024)   # la raíz de la imagen ya pasa de 300 MB (SAGUI-RAIZ 554 MB): 512 MB no cabía
+        f.truncate(2048 * 1024 * 1024)   # disperso; la raíz con GCC y OpenRCT2 pide 1050 MB (D647): 1024 MB no cabía
     instalar_em(clasica, dest, "h387-k1", f"--clave-root {PW_K} -s")
     rot1 = rotulos_de(dest)
     verificar("SAGUI-CONF" in rot1 and "SAGUI-APPS" in rot1 and "SAGUI-RAIZ" not in rot1,
@@ -655,7 +655,7 @@ def parte_l():
     img, _ = gerar_imagem("h387-l", modo="live")
     dest = os.path.join(SAIDA, "h387-l-dest.img")
     with open(dest, "wb") as f:
-        f.truncate(1024 * 1024 * 1024)   # la raíz de la imagen ya pasa de 300 MB (SAGUI-RAIZ 554 MB): 512 MB no cabía
+        f.truncate(2048 * 1024 * 1024)   # disperso; la raíz con GCC y OpenRCT2 pide 1050 MB (D647): 1024 MB no cabía
     sesion = ["echo de-la-sesion > /etc/sesion387.txt", "echo '# sesion-387' >> /etc/sagshrc"]
     out, serie = instalar_em(img, dest, "h387-l1", antes=sesion)
     verificar("Se copia el sistema de serie, sin lo cambiado en esta sesi" in out, "L: el instalador dice que copia el sistema de serie")

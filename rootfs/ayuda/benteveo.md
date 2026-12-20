@@ -58,5 +58,5 @@ Benteveo dice qué pasó: **sin conexión**, **certificado no válido** (en HTTP
 
 - Formatos de fecha: RFC 822 (`Tue, 10 Jun 2025 04:00:00 +0200`) e ISO 8601 (`2025-06-10T04:00:00Z`).
 - Admite respuestas comprimidas con gzip, por trozos y con redirecciones (hasta 8); tope de 4 MB por feed.
-- Los textos se muestran en Latin-1: lo que no existe en él (comillas curvas, rayas, «€») se cambia por un parecido y los emoticonos se omiten.
+- Los textos se muestran en Latin-1: lo que no existe en él (comillas curvas, rayas, el signo del euro) se cambia por un parecido y los emoticonos se omiten.
 - Lo guardado: `fuentes`, `ajustes` y `fNN.cache` en `/home/.config/benteveo`. Con un `/home` que no persiste, se pierden al apagar.

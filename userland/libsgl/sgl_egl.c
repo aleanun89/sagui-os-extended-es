@@ -429,6 +429,7 @@ static void soltar_atual(void)
 }
 
 #ifdef SGL_ES2
+void sgl2_gpu_perfil_troca(void);   /* D675: SGL2_PERFIL (sgl2_gpu.c) */
 static void sincronizar_gpu2(void) { if (atual && atual->c2) sgl2_gpu_sincronizar(atual->c2); }   /* D480 */
 #else
 static void sincronizar_gpu2(void) {}
@@ -522,7 +523,23 @@ EGLBoolean eglSwapBuffers(EGLDisplay d, EGLSurface s)
     surf_t *x = surf_de(s);
     if (!x) return falha(EGL_BAD_SURFACE);
     if (!atual || atual_d != x) return falha(EGL_BAD_SURFACE);
+#ifdef SGL_ES2
+    sgl2_gpu_perfil_troca();
+    if (atual && atual->c2) {
+        /* D685: a pantalla completa, el cuadro de la GPU va directo a la pantalla (sin volver a la RAM ni a la ventana) */
+#ifdef SGL_EGL_JANELAS
+        jan_t *j = (jan_t *)x->janela;
+        if (j && sgl2_gpu_apresentar(atual->c2, (unsigned)j->id, j->larg, j->alt)) {
+            sgl2_gpu_sincronizar_resto(atual->c2);   /* las texturas que ya no cambian se traen, como siempre */
+            surf_atualizar(x, atual);
+            return EGL_TRUE;
+        }
+#endif
+        sgl2_gpu_sincronizar_tela(atual->c2);   /* D677: solo la pantalla; lo demás, cuando la CPU lo use */
+    }
+#else
     sincronizar_gpu2();
+#endif
     if (x->janela) sgl_trocar();     /* trae el cuadro de la GPU y muestra la ventana */
     else glFinish();
     surf_atualizar(x, atual);

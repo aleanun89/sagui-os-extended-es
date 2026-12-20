@@ -479,7 +479,8 @@ static void criar_pastas(const char *c)
 int ia_modelo_baixar(const ia_modelo_cat_t *m, const char *pasta, const ia_desc_cb_t *cb, char *erro, int max)
 {
     if (!pasta) pasta = IA_PASTA_MODELOS;
-    if (m->bytes >= 0x7FFFFFFFull) { formatar_texto(erro, (size_t)max, "el fichero mide más de 2 GB: este sistema aún no los guarda"); return -1; }
+    /* D659: hasta 4 GB-64K (Gemma 4 E2B mide 3 GB): las posiciones largas de la libsagui */
+    if (m->bytes > 0xFFFEFFFFull) { formatar_texto(erro, (size_t)max, "el fichero mide 4 GB o más: este sistema aún no los guarda"); return -1; }
     char final_[300], parte[300];
     caminho_de(final_, sizeof final_, pasta, m->ficheiro, "");
     caminho_de(parte, sizeof parte, pasta, m->ficheiro, ".parte");
@@ -511,7 +512,7 @@ int ia_modelo_baixar(const ia_modelo_cat_t *m, const char *pasta, const ia_desc_
     }
     int saida = abrir(parte, ABRIR_ESCREVER | ABRIR_CRIAR);
     if (saida < 0) { formatar_texto(erro, (size_t)max, "no se puede escribir en %s: %s", pasta, nome_erro(saida)); return -1; }
-    if (posicionar(saida, (int)ja, POS_INICIO) < 0) { fechar(saida); formatar_texto(erro, (size_t)max, "no se puede seguir el fichero a medias"); return -1; }
+    if (posicionar_longo(saida, (unsigned)ja) < 0) { fechar(saida); formatar_texto(erro, (size_t)max, "no se puede seguir el fichero a medias"); return -1; }
     if (ja) { char t[120]; formatar_texto(t, sizeof t, "se sigue la descarga a medias (%u MB ya bajados)", (unsigned)(ja >> 20)); avisar(cb, t); }
     static char url[URL_MAX];
     copia_texto(url, m->url, sizeof url);
@@ -541,7 +542,7 @@ int ia_modelo_baixar(const ia_modelo_cat_t *m, const char *pasta, const ia_desc_
             formatar_texto(t, sizeof t, "%s; se reintenta (%d de %d)", erro, fallos, INTENTOS - 1);
             avisar(cb, t);
             dormir(1000u * (unsigned)fallos);
-            if (posicionar(saida, (int)p.feito, POS_INICIO) < 0) { fechar(saida); return -1; }
+            if (posicionar_longo(saida, (unsigned)p.feito) < 0) { fechar(saida); return -1; }
             copia_texto(url, m->url, sizeof url);
             continue;
         }

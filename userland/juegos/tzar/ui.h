@@ -152,6 +152,8 @@ typedef struct {
 	int scroll_bordes;                   /* 1 = el ratón en el borde de la ventana mueve la cámara */
 	uint32_t ultimo_ms;
 	int pedir_menu, pedir_sair;          /* el jugador pidió el menú de partida / salir */
+	int pedir_ajuda;                     /* D667: el botón «?» pide la ayuda */
+	int trucos_on;                       /* D667: el panel de trucos está permitido (opción «trucos» de tzar.cfg o TZAR_TRUCOS=1) */
 	/* ventanas de la partida (ui_janelas.c): 0 ninguna, TZ_UJ_DIPLOMACIA o TZ_UJ_CHAT */
 	int janela;
 	char chat[72]; int chat_dest;        /* la línea que se escribe y a quién va (0 todos, 1 aliados, 2 enemigos) */
@@ -186,6 +188,7 @@ typedef struct {
 	 * el texto y el retrato (o NULL) del objetivo i. Sin función, el botón del menú del reino queda apagado. */
 	int (*missoes_fn)(void *dados, int i, const char **texto, const char **retrato);
 	void *missoes_dados;
+	const TzImg *(*retrato_heroi_fn)(void *dados, const TzObj *o);   /* D667: el retrato 48x48 del héroe (.objext) que sale en la vista de selección, o NULL */
 	const TzImg *(*retrato_fn)(void *dados, const char *caminho);   /* el retrato (USER\G...bmp del mapa) de un objetivo, o NULL */
 	/* estadística para la prueba */
 	uint32_t n_comandos;
@@ -196,7 +199,8 @@ void tz_ui_liberar(TzUi *u);
 void tz_ui_redimensionar(TzUi *u, int w, int h);
 void tz_ui_lado(TzUi *u, int direita);                               /* panel a la izquierda (0) o a la derecha (1) */
 /* rectángulos del marco según el lado del panel (hud.rs Layout) */
-enum { TZ_UR_MENU = 0, TZ_UR_DIPLOMACIA, TZ_UR_CHAT, TZ_UR_PAINEL, TZ_UR_RELOGIO, TZ_UR_SETA0, TZ_UR_RECURSO0 = TZ_UR_SETA0 + 3 };
+enum { TZ_UR_MENU = 0, TZ_UR_DIPLOMACIA, TZ_UR_CHAT, TZ_UR_PAINEL, TZ_UR_RELOGIO, TZ_UR_SETA0, TZ_UR_RECURSO0 = TZ_UR_SETA0 + 3,
+       TZ_UR_PAUSA = TZ_UR_RECURSO0 + 5, TZ_UR_AJUDA /* D667: botones de pausa y ayuda de la barra de arriba */ };
 TzRect tz_ui_rect(const TzUi *u, int qual);
 void tz_ui_mover_camara(TzUi *u, int dx, int dy);                    /* en píxeles, con límites */
 void tz_ui_centrar(TzUi *u, int cx, int cy);                         /* cámara sobre una casilla */
@@ -248,7 +252,7 @@ enum { TZ_UJ_DIPLOMACIA = 1, TZ_UJ_CHAT = 2,
        TZ_UJ_TABERNA, TZ_UJ_DADOS, TZ_UJ_PRESTAMOS, TZ_UJ_INTERCAMBIO, TZ_UJ_COMERCIO, TZ_UJ_OBJETOS, TZ_UJ_CRUZADA, TZ_UJ_TRIBUTO,
        TZ_UJ_RENDICION, TZ_UJ_FABRICA, TZ_UJ_MERCADO,
        /* v8.5.8 */
-       TZ_UJ_MISSOES /* «Misión actual»: los objetivos del guion (view_quests) */ };
+       TZ_UJ_TRUCOS /* D667: panel de trucos (cheat_panel.rs) */, TZ_UJ_MISSOES /* «Misión actual»: los objetivos del guion (view_quests) */ };
 /* identificadores de botón de las ventanas de negocio (u->jw[].id) */
 enum {
 	TZ_W_FECHAR = 1, TZ_W_ABA0 = 10 /* 10..16: pestañas de la taberna */, TZ_W_REC_A = 20, TZ_W_REC_B, TZ_W_Q_MENOS, TZ_W_Q_MAIS, TZ_W_PROP, TZ_W_ACEITAR,
@@ -304,6 +308,7 @@ typedef struct {
 
 typedef struct {                          /* opciones de la escaramuza (sp_setupmap) */
 	int jogadores, populacao, dificuldade, recursos, vitoria, tipo;
+	int vitoria_limite;                   /* D667: minutos (victoria por tiempo: 30 a 180 de 30 en 30) o puntos (por puntos: 200 a 2000 de 200 en 200) */
 	int sem_nevoa, explorado;
 	int raca[8];                          /* civilización del reino i (0 al azar, 1 europeo, 2 árabe, 3 asiático) */
 	int equipe[8];                        /* 0 solo, 1..4 equipo (en el mapa aleatorio) */

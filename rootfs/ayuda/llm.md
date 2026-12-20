@@ -1,9 +1,10 @@
 # IA local: `llm`
 
 `llm` ejecuta **modelos de lenguaje en este equipo**, sin red ni servidores: el motor es
-propio de SaguiOS (D380, desde la v8.5.4.4) y lee modelos GGUF. Sabe ejecutar **LFM3 1.7B** de Liquid AI
-(Q4_K_M, ~1 GB) y, para equipos lentos, dos más pequeños (D616): **Qwen3.5 0.8B** (Q4_0, 563 MB, con
-herramientas) y **Gemma 3 270M** (Q8_0, 292 MB, el más rápido; solo texto).
+propio de SaguiOS y lee modelos GGUF. Sabe ejecutar **LFM3 1.7B** de Liquid AI
+(Q4_K_M, ~1 GB) y, para equipos lentos, dos más pequeños: **Qwen3.5 0.8B** (Q4_0, 563 MB, con
+herramientas) y **Gemma 3 270M** (Q8_0, 292 MB, el más rápido; solo texto). Con contexto largo,
+**Gemma 4 E2B** (Q4_K_S, 3 GB en el disco): hasta **40k** de contexto, solo texto y sin herramientas aún.
 
 ## Qué hace falta
 
@@ -27,7 +28,7 @@ Cuando las dos cosas se cumplen, el escritorio muestra el logo **IA Powered** ab
 
 En **Configuración > IA > IA local: modelos** está la lista de modelos que se pueden bajar
 (LFM3 1.7B y LFM3-VL 2B en Q4_K_M, Q4_0 y Q8_0, el proyector de imágenes del VL, Qwen3.5 0.8B y
-Gemma 3 270M): elige uno y
+Gemma 3 270M y Gemma 4 E2B): elige uno y
 pulsa **Descargar**; la barra enseña el avance. **Usar este modelo** lo deja como el activo. Lo
 mismo en el terminal:
 
@@ -40,7 +41,7 @@ final la **suma SHA-256** (si no coincide, borra lo bajado). Si se corta (o la c
 se queda en `NOMBRE.gguf.parte` y la próxima vez **sigue desde ahí**. Los Q8_0 aún no caben en la
 memoria de `llm` (hará falta otra fase). La lista está en `/etc/ia/modelos.lista`.
 
-**Licencias.** LFM3 usa la LFM Open License y Qwen3.5 la Apache-2.0. **Gemma 3** usa los *Gemma Terms
+**Licencias.** LFM3 usa la LFM Open License; Qwen3.5 y Gemma 4, la Apache-2.0. **Gemma 3** usa los *Gemma Terms
 of Use* de Google, que no son una licencia libre: antes de bajarlo, Configuración enseña el aviso con
 el enlace (https://ai.google.dev/gemma/terms) y hay que pulsar **Descargar** otra vez para aceptarlos;
 en el terminal, `ia descargar gemma-3-270m-it-q8_0 --acepto-licencia`. Ningún modelo viene con SaguiOS.
@@ -67,6 +68,15 @@ El contexto es cuánto texto recuerda el modelo (pregunta, respuestas y lo anter
 
 Más contexto necesita más memoria (`llm --info` lo calcula: con LFM3 1.7B, 1,1 GB a 12k y
 1,3 GB a 48k) y tarda más en leer textos largos.
+
+**Gemma 4 E2B** mide 3 GB, más de lo que cabe en la memoria de un programa (~1,4 GB): `llm` deja en el
+disco la tabla de embeddings por capa (1,6 GB; lee una fila por token) y, si hace falta, algunas matrices, y
+se pide así:
+
+    llm -m /home/compartido/modelos/gemma-4-E2B-it-Q4_K_S.gguf --contexto 40k
+
+El fichero pasa de 2 GB: está probado en FAT32 (pendrives y discos de Windows). Se recomiendan **3 GB de RAM o más**: lo que se
+lee del disco se queda en la caché del sistema.
 
 ## Otras opciones
 

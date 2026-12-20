@@ -66,9 +66,9 @@ This is the producer and consumer of chapter 7 (section 1.8), but **without sema
 consumer, and each pointer with a single writer, there is no race condition. The CPU sees an `rptr` that may be **stale** (the GPU has
 already moved on, but the CPU has not read it again), and that only makes it cautious: it believes there is less room than there is. Since the
 pointer only grows, an old value is always a **lower bound** and is safe. SaguiOS takes advantage of this to avoid paying for an expensive
-read on every packet (`kernel/dispositivos/acel_gcn_sdma.c:212-215`).
+read on every packet (`kernel/dispositivos/acel_gcn_sdma.c:218-221`).
 
-The real code, without comments (`kernel/dispositivos/acel_gcn_sdma.c:269-289`):
+The real code, without comments (`kernel/dispositivos/acel_gcn_sdma.c:275-295`):
 
 ```
 static uint32_t rptr_lido(void)
@@ -101,13 +101,13 @@ Three details that are pure operating systems:
   if it did not flush the pending writes before touching `wptr`, the GPU could see the new pointer and read an old ring. It is the same
   memory-ordering problem as in chapter 7, between two different processors.
 - **`rptr` through memory.** The engine writes its read pointer in a control page of ours (`RPTR_WRITEBACK`, D608) because reading the
-  register over the bus costs a flush and an uncached read, 1 to 2 us (comment in `kernel/dispositivos/acel_gcn_sdma.c:212-214`).
+  register over the bus costs a flush and an uncached read, 1 to 2 us (comment in `kernel/dispositivos/acel_gcn_sdma.c:218-220`).
 
 ### 2.1 The fence
 
 How does the CPU know the GPU has finished? **It does not:** it puts a **fence** in the ring, a packet that, when executed, writes a
 number at a memory address. When that number appears, everything before it has finished. It is a semaphore raised by the hardware
-(`kernel/dispositivos/gcn_sdma.c:199-207` is the packet; the wait, `kernel/dispositivos/acel_gcn_sdma.c:325-337`):
+(`kernel/dispositivos/gcn_sdma.c:199-207` is the packet; the wait, `kernel/dispositivos/acel_gcn_sdma.c:334-346`):
 
 ```
 static bool esperar_valla(uint32_t ms)
@@ -131,7 +131,7 @@ confusing the fence of now with the one of before, like a timestamp.
 
 **The graphics engine fence is subtler.** In the 3D pipeline there is half-done work in many stages and write caches. The PM4 packet
 `EVENT_WRITE_EOP` with `CACHE_FLUSH_AND_INV_TS` writes the number only when everything before it **has finished and its caches have been flushed to memory**
-(`kernel/dispositivos/gcn_pm4.c:98-108`): if the CPU read the image right after a fence that did not flush caches, it would see old pixels.
+(`kernel/dispositivos/gcn_pm4.c:116-126`): if the CPU read the image right after a fence that did not flush caches, it would see old pixels.
 
 **The packets** are words with a header that says which command it is and how long it is. In the SDMA, the operation code is in the low
 8 bits, a sub-code in the next ones and extra data in the high 16 (`SDMA_CABECA`, `kernel/inc/gcn_sdma.h:91`); a linear `COPY` takes 7
@@ -144,7 +144,7 @@ is why there is one driver per family (chapter 11).
 The engines are not fixed circuits: the SDMA and the CP are **microcontrollers** (in AMD, "F32") that run an internal program, the
 **microcode**, which interprets the packets of the ring. That program is loaded **by the driver** at boot, so that an engine bug can be
 fixed or extended by shipping a new file, without changing the board. Without it, the ring stays unread: the engine "does not read the
-ring" (message of the test, `kernel/dispositivos/acel_gcn_sdma.c:653-657`).
+ring" (message of the test, `kernel/dispositivos/acel_gcn_sdma.c:662-666`).
 
 SaguiOS's direct load (D608, point 3) is: halt the engine (`HALT`), write 0 in `SDMA0_UCODE_ADDR`, dump the program word by word through
 `SDMA0_UCODE_DATA`, write the version in `ADDR` and start. As at boot (chapter 2), it has to be brought from somewhere before everything is
@@ -275,14 +275,14 @@ starting point), even though the engine copies at ~4.5 GB/s. A modern CPU writes
 It is a rough criterion: as long as the copy does not exceed about 48 KB, the fixed cost dominates the total time and the CPU, which does not
 have it, usually wins (exercise 5 does the exact calculation). Desktop copies (a button, a cursor, a line of text) usually fall below that.
 
-**The common autotest** does two things **before accepting the accelerator** (`kernel/gui/acel2d.c:1174-1182`): first, that the GPU gives
+**The common autotest** does two things **before accepting the accelerator** (`kernel/gui/acel2d.c:1232-1242`): first, that the GPU gives
 **the same pixels** as the CPU in many commands (D195; the complete one launches 160 at random); second, that it **pays off**:
 
 ```
 lenta = us_gpu_boot > us_cpu_boot + us_cpu_boot / 2;
 ```
 
-`comparar_velocidade` (`kernel/gui/acel2d.c:817-852`) does 8 copies with the GPU and the same ones with the CPU (writing the rectangle with the
+`comparar_velocidade` (`kernel/gui/acel2d.c:829-909`) does 8 copies with the GPU and the same ones with the CPU (writing the rectangle with the
 fast copy) and compares the times. If the GPU is more than 50 % slower, the CPU stays and the reason is logged (`[ACEL2D] velocidad: ...
 la GPU es mas lenta, se queda la CPU`). It is not a list of cards: it is a **measurement on the real machine**, because the same thing will
 come out different on a virtual machine with KVM, on an APU and on a dedicated card. Decision D244 adds that an *unconfirmed* card passes the
@@ -315,7 +315,7 @@ Other formats (VOP2, VOP3, SMEM, MUBUF, MIMG) are 32 or 64 bits, plus an optiona
 x86 of the assembly appendix, only that here there are no prefixes to decode.
 
 **How do we know the encoder is right with no GPU at hand?** The oracle is an existing compiler: the test
-`tests/gcn3d_unidad.c:438-451` (branch r3) compares the encoder **byte by byte** with 44 cases from the assembler tests of **LLVM 17** (for
+`tests/gcn3d_unidad.c:546-559` (branch r3) compares the encoder **byte by byte** with 44 cases from the assembler tests of **LLVM 17** (for
 `s_endpgm`, `00 00 81 bf`, little-endian). It is a **differential test**: two independent implementations (LLVM and ours) must give the same.
 The two shaders of the test triangle (a 10-word VS and a 12-word PS) end the same way. After that, SaguiGL's autotests (D490, D491, D518)
 compare what the GPU draws with what the CPU draws, for the real shaders.

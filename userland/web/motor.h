@@ -73,6 +73,13 @@ int      motor_imagens(motor_t *m, int max);
 int      motor_urls_pendentes(motor_t *m, const char **urls, int max);   /* lo que motor_imagens bajará luego (D373) */
 /* D522: entrega fuera de orden lo que bajó un hilo (d y px pasan al motor; d NULL = falló) y las data: aparte. */
 int      motor_entregar(motor_t *m, const char *url, uint8_t *d, unsigned n, uint32_t *px, int l, int a);
+/* D681: memoria de las imágenes. y0..y1 = lo visible (coordenadas de la página); orcamento_kb = píxeles
+ * decodificados que pueden quedarse. Reduce cada imagen al tamaño con que se muestra, libera las más lejanas
+ * si se pasa del presupuesto (se vuelven a decodificar al pintarlas) y adelanta las que se acercan.
+ * Devuelve true si cambió algo visible. */
+bool     motor_imagens_memoria(motor_t *m, int y0, int y1, unsigned orcamento_kb);
+typedef struct { int com_px, com_dados, sem_px; unsigned kb_px, kb_dados, reduzidas, liberadas, redecod; } motor_imgs_estat_t;
+void     motor_imagens_estat(motor_t *m, motor_imgs_estat_t *e);
 int      motor_imagens_locais(motor_t *m);
 void     motor_juntar_url(const char *base, const char *rel, char *s, int max);
 /* Faz o layout para a largura dada; devolve a altura da página. */

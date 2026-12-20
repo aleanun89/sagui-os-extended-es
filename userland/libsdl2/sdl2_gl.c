@@ -3,7 +3,9 @@
  *
  * OpenGL ES 1.1 en la ventana de la SDL: el contexto es uno de EGL cuya «ventana nativa» es la
  * ventana del sistema que hay detrás de la SDL_Window (con su tamaño real, ya escalada).
- * SDL_GL_SwapWindow es eglSwapBuffers. Sin OpenGL de escritorio ni ES 2: se dice con SDL_GetError. */
+ * SDL_GL_SwapWindow es eglSwapBuffers. Sin OpenGL de escritorio: se dice con SDL_GetError.
+ * D675: con SDL_GL_CONTEXT_MAJOR_VERSION 2 y el perfil ES, un contexto de OpenGL ES 2.0. El programa enlaza entonces
+ * $(SGL2_OBJ) en vez de $(SGL_OBJ); con la libsgl de ES 1.1, eglChooseConfig no encuentra configuración y falla. */
 #include "SDL.h"
 #include "sagui.h"
 #include "gui.h"
@@ -109,17 +111,19 @@ SDL_GLContext SDL_GL_CreateContext(SDL_Window *w)
     at_iniciar();
     if (!w) { SDL_SetError("SDL_GL_CreateContext sin ventana"); return NULL; }
     if ((at[SDL_GL_CONTEXT_PROFILE_MASK] && at[SDL_GL_CONTEXT_PROFILE_MASK] != SDL_GL_CONTEXT_PROFILE_ES) ||
-        at[SDL_GL_CONTEXT_MAJOR_VERSION] > 1) {
-        SDL_SetError("la SDL del SaguiOS solo tiene OpenGL ES 1.1 (SaguiGL)");
+        at[SDL_GL_CONTEXT_MAJOR_VERSION] > 2) {
+        SDL_SetError("la SDL del SaguiOS solo tiene OpenGL ES 1.1 y 2.0 (SaguiGL)");
         return NULL;
     }
+    const int es2 = at[SDL_GL_CONTEXT_MAJOR_VERSION] == 2;
     if (nativa_atualizar(w) < 0) { SDL_SetError("ventana sin píxeles"); return NULL; }
     if (dpy == EGL_NO_DISPLAY) {
         dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
         if (!eglInitialize(dpy, 0, 0)) { SDL_SetError("eglInitialize: %x", eglGetError()); return NULL; }
     }
     EGLint pede[] = { EGL_DEPTH_SIZE, at[SDL_GL_DEPTH_SIZE] > 16 ? 24 : 16, EGL_STENCIL_SIZE, at[SDL_GL_STENCIL_SIZE] > 0 ? 8 : 0,
-                      EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES_BIT, EGL_NONE };
+                      EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE,
+                      es2 ? EGL_OPENGL_ES2_BIT : EGL_OPENGL_ES_BIT, EGL_NONE };
     EGLConfig cfg;
     EGLint n = 0;
     if (!eglChooseConfig(dpy, pede, &cfg, 1, &n) || n < 1) { SDL_SetError("sin configuración de EGL"); return NULL; }
@@ -127,7 +131,7 @@ SDL_GLContext SDL_GL_CreateContext(SDL_Window *w)
         sup = eglCreateWindowSurface(dpy, cfg, (EGLNativeWindowType)&nativa, NULL);
         if (sup == EGL_NO_SURFACE) { SDL_SetError("eglCreateWindowSurface: %x", eglGetError()); return NULL; }
     }
-    static const EGLint cx[] = { EGL_CONTEXT_CLIENT_VERSION, 1, EGL_NONE };
+    const EGLint cx[] = { EGL_CONTEXT_CLIENT_VERSION, es2 ? 2 : 1, EGL_NONE };
     EGLContext c = eglCreateContext(dpy, cfg, EGL_NO_CONTEXT, cx);
     if (c == EGL_NO_CONTEXT) { SDL_SetError("eglCreateContext: %x", eglGetError()); return NULL; }
     if (!eglMakeCurrent(dpy, sup, sup, c)) { eglDestroyContext(dpy, c); SDL_SetError("eglMakeCurrent: %x", eglGetError()); return NULL; }

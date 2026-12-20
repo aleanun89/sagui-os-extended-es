@@ -69,12 +69,19 @@ int  esperar_pid(int pid, int *estado, int opcoes);
 int  sinal_op(int op, unsigned a, unsigned b, unsigned c);
 int  sondar(sondagem_t *v, unsigned n, int ms);
 int  descritor_op(int fd, int op, unsigned arg);
+/* D648: descritor_caminho = la ruta de una carpeta abierta con ABRIR_PASTA (-> largo); par_op = SIS_PAR (PAR_*,
+ * socketpair y SCM_RIGHTS); uso_recursos = SIS_USO (USO_*, getrusage). */
+int  descritor_caminho(int fd, char *buf, unsigned n);
+int  par_op(int op, unsigned a, unsigned b);
+int  uso_recursos(int quem, uso_recursos_t *u);
 /* ---- archivos ---- */
 int  abrir(const char *caminho, int modo);
 int  ler(int fd, void *buf, unsigned n);
 int  escrever(int fd, const void *buf, unsigned n);
 int  fechar(int fd);
 int  posicionar(int fd, int desloc, int origem);
+int  posicionar_longo(int fd, unsigned pos);   /* D659: posición absoluta hasta 4 GB-64K; 0 = ok */
+long long tamanho_fd(int fd);                  /* D659: tamaño de un fichero abierto (hasta 4 GB-64K); -1 = error */
 int  info_arquivo(const char *caminho, info_arquivo_t *info);
 /* ---- permisos (D282): dueño, grupo y rwx; ver SIS_PERMISOS_ARQ en abi.h ---- */
 int  permisos_arquivo(const char *caminho, info_permisos_t *p);

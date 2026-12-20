@@ -40,6 +40,6 @@ vista previa y más; las ideas vienen de «Files» (el explorador moderno de Win
 | Ctrl+C, Ctrl+X, Ctrl+V | copiar, cortar, pegar |
 | F2, Supr | renombrar, borrar |
 | Ctrl+Mayús+N, Ctrl+N | carpeta nueva, ventana nueva |
-| Alt+←, Alt+→, Alt+↑, Alt+Inicio | atrás, adelante, arriba, Inicio |
+| Alt+Izquierda, Alt+Derecha, Alt+Arriba, Alt+Inicio | atrás, adelante, arriba, Inicio |
 | Ctrl+H | mostrar u ocultar los archivos ocultos |
 | F5 | actualizar |

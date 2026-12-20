@@ -47,8 +47,8 @@ de pixel art con lápiz, borrador y relleno, 31 colores, y botones para importar
 
 ## Guardar y abrir
 
-Los proyectos se guardan como archivos `.jbt` (un ZIP con `proyecto.txt`, un texto legible). El formato está
-descrito en `docs/jabuti.md`. En **Ejemplos** hay siete proyectos listos para abrir y modificar.
+Los proyectos se guardan como archivos `.jbt` (un ZIP con `proyecto.txt`, un texto legible). El formato es
+legible. En **Ejemplos** hay siete proyectos listos para abrir y modificar.
 
 ## Si algo no sale
 

@@ -198,7 +198,8 @@
   ['HTMLDivElement', 'HTMLSpanElement', 'HTMLAnchorElement', 'HTMLInputElement', 'HTMLButtonElement', 'HTMLFormElement', 'HTMLImageElement',
    'HTMLParagraphElement', 'HTMLUListElement', 'HTMLLIElement', 'HTMLTableElement', 'HTMLSelectElement', 'HTMLOptionElement', 'HTMLTextAreaElement',
    'HTMLTemplateElement', 'HTMLCanvasElement', 'HTMLVideoElement', 'HTMLAudioElement', 'HTMLMediaElement', 'HTMLHeadingElement', 'HTMLBodyElement',
-   'HTMLHtmlElement', 'HTMLScriptElement', 'HTMLStyleElement', 'HTMLLinkElement', 'HTMLIFrameElement', 'HTMLLabelElement', 'SVGElement', 'HTMLUnknownElement']
+   'HTMLHtmlElement', 'HTMLScriptElement', 'HTMLStyleElement', 'HTMLLinkElement', 'HTMLIFrameElement', 'HTMLLabelElement', 'SVGElement', 'HTMLUnknownElement',
+   'HTMLDialogElement', 'HTMLDetailsElement']
     .forEach(function (k) { g[k] = HTMLElement; });
 
   function lista(a) { oculto(a, 'item', function (i) { return this[i] || null; }); return a; }
@@ -450,7 +451,13 @@
   EL.toggleAttribute = function (nm, f) { var on = f === undefined ? !this.hasAttribute(nm) : !!f; if (on) { if (!this.hasAttribute(nm)) porAtr(this, nm, ''); } else porAtr(this, nm, null); return on; };
   EL.getAttributeNS = function (ns, nm) { return this.getAttribute(nm); };
   EL.setAttributeNS = function (ns, nm, v) { this.setAttribute(nm, v); };
-  def(EL, 'attributes', function () { var e = this; return lista(e._ordem.map(function (k) { return { name: k, value: e._atr[k], nodeName: k, nodeValue: e._atr[k] }; })); });
+  // attributes: lista con acceso por nombre (el.attributes['onclick'], getNamedItem; jQuery 1.x lo usa) y por posición
+  def(EL, 'attributes', function () {
+    var e = this, a = lista(e._ordem.map(function (k) { return { name: k, value: e._atr[k], nodeName: k, nodeValue: e._atr[k], specified: true, expando: false, ownerElement: e }; }));
+    a.forEach(function (x) { if (!(x.name in a)) oculto(a, x.name, x); });
+    oculto(a, 'getNamedItem', function (nm) { for (var i = 0; i < this.length; i++) if (this[i].name === String(nm).toLowerCase()) return this[i]; return null; });
+    return a;
+  });
   for (var r in REFLEX) (function (p, a) { def(EL, p, function () { var v = this._atr[a]; return p === 'tabIndex' ? (v === undefined ? (/^(a|button|input|select|textarea)$/.test(this._nome) ? 0 : -1) : +v) : v === undefined ? '' : v; }, function (v) { porAtr(this, a, v); }); })(r, REFLEX[r]);
   for (var b in BOOL) (function (p, a) { def(EL, p, function () { return this._atr[a] !== undefined; }, function (v) { if (v) porAtr(this, a, ''); else porAtr(this, a, null); }); })(b, BOOL[b] === 1 || BOOL[b] === 0 ? b.toLowerCase() : BOOL[b]);
   ['href', 'src', 'action'].forEach(function (k) {
@@ -860,6 +867,28 @@
   g.Document = function () {}; g.HTMLDocument = g.Document;
   O.setPrototypeOf(doc, NP);
 
+  /* Piezas pequeñas que las bibliotecas (jQuery, Bootstrap, analíticas) comprueban al arrancar (cipo-web-real.md). */
+  doc.readyState = 'loading';
+  /* document.implementation: documentos sueltos (no se pintan) con su html/head/body; basta para jQuery y DOMPurify sencillos. */
+  function docSuelto(titulo) {
+    var d = O.create(doc), h = doc.createElement('html'), c = doc.createElement('head'), b = doc.createElement('body');
+    h.appendChild(c); h.appendChild(b);
+    if (titulo !== undefined) { var t = doc.createElement('title'); t.textContent = String(titulo); c.appendChild(t); }
+    O.defineProperties(d, { documentElement: { value: h }, head: { value: c }, body: { value: b }, readyState: { value: 'complete' } });
+    d.createElement = function (t) { return doc.createElement(t); };
+    d.createTextNode = doc.createTextNode; d.createDocumentFragment = doc.createDocumentFragment;
+    d.querySelector = function (q) { return h.querySelector(q); };
+    d.querySelectorAll = function (q) { return h.querySelectorAll(q); };
+    d.getElementById = function (i) { return h.querySelector('#' + i); };
+    d.getElementsByTagName = function (t) { return h.getElementsByTagName(t); };
+    return d;
+  }
+  doc.implementation = { createHTMLDocument: docSuelto, createDocument: function () { return docSuelto(); }, hasFeature: function () { return true; } };
+  g.Image = function Image(w, h) { var e = doc.createElement('img'); if (w !== undefined) e.setAttribute('width', w); if (h !== undefined) e.setAttribute('height', h); return e; };
+  g.Option = function Option(t, v, d, s) { var e = doc.createElement('option'); if (t !== undefined) e.textContent = String(t); if (v !== undefined) e.setAttribute('value', v); if (d) e.setAttribute('selected', ''); return e; };
+  g.Audio = function Audio(u) { var e = doc.createElement('audio'); if (u !== undefined) e.setAttribute('src', u); return e; };
+  g.NodeFilter = { FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3, SHOW_ALL: 0xFFFFFFFF, SHOW_ELEMENT: 1, SHOW_ATTRIBUTE: 2, SHOW_TEXT: 4, SHOW_CDATA_SECTION: 8, SHOW_COMMENT: 128, SHOW_DOCUMENT: 256 };
+
   /* ---------------------------------------------------------------- medidas */
   function rect(x, y, l, a) { return { x: x, y: y, left: x, top: y, width: l, height: a, right: x + l, bottom: y + a, toJSON: function () { return this; } }; }
   g.DOMRect = function (x, y, l, a) { return rect(x || 0, y || 0, l || 0, a || 0); };
@@ -938,7 +967,7 @@
   g.requestIdleCallback = function (f) { return g.setTimeout(function () { f({ didTimeout: false, timeRemaining: function () { return 5; } }); }, 1); };
   g.cancelIdleCallback = g.clearTimeout;
   g.queueMicrotask = function (f) { Promise.resolve().then(f); };
-  g.performance = { now: function () { return Date.now() - t0; }, timeOrigin: t0, mark: function () {}, measure: function () {}, getEntriesByName: function () { return []; }, getEntriesByType: function () { return []; } };
+  g.performance = { timing: { navigationStart: t0, fetchStart: t0, requestStart: t0, responseStart: t0, responseEnd: t0, domLoading: t0, domInteractive: t0, domContentLoadedEventStart: t0, domContentLoadedEventEnd: t0, domComplete: t0, loadEventStart: t0, loadEventEnd: t0 }, navigation: { type: 0, redirectCount: 0 }, now: function () { return Date.now() - t0; }, timeOrigin: t0, mark: function () {}, measure: function () {}, getEntriesByName: function () { return []; }, getEntriesByType: function () { return []; } };
   /* Promesas que resuelve el navegador (red: D487): [id, promesa]; el navegador llama a __sagui_resolver(id, ok, valor). */
   var pend = {}, nPend = 0;
   g.__sagui_pendente = function () { var id = ++nPend, r; var p = new Promise(function (a, b) { r = { a: a, b: b }; }); pend[id] = r; return [id, p]; };
@@ -971,7 +1000,39 @@
   }
   HE.focus = function () { if (ligado(this)) focar(this); };
   HE.blur = function () { if (ativo === this) focar(null); };
-  HE.click = function () { var ev = new g.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }); return despachar(this, ev); };
+  HE.click = function () { var ev = new g.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }); var ok = despachar(this, ev); if (ok) acaoClique(this); return ok; };
+  /* Lo que hace el navegador tras un click que nadie canceló: el <summary> abre y cierra su <details> (D680). */
+  function acaoClique(e) {
+    for (var s = e; s && s._tipo === 1; s = s._pai) {
+      if (s._nome === 'a' || s._nome === 'button' || s._nome === 'input' || s._nome === 'select' || s._nome === 'textarea') return;
+      if (s._nome !== 'summary') continue;
+      var d = s._pai;
+      if (!d || d._nome !== 'details') return;
+      var pri = null;
+      for (var i = 0; i < d._filhos.length && !pri; i++) if (d._filhos[i]._tipo === 1 && d._filhos[i]._nome === 'summary') pri = d._filhos[i];
+      if (pri !== s) return;
+      porAtr(d, 'open', d._atr.open === undefined ? '' : null);
+      g.setTimeout(function () { despachar(d, trusted(new Event('toggle'))); }, 0);
+      return;
+    }
+  }
+  /* <dialog>: show(), showModal() y close() (D680). El modal lleva una marca (data-sagui-modal) que la hoja del
+   * motor pone fija y centrada en la ventana; Escape lo cierra (evento cancel y después close). */
+  HE.show = function () { if (this._nome === 'dialog') porAtr(this, 'open', ''); };
+  HE.showModal = function () {
+    if (this._nome !== 'dialog') return;
+    porAtr(this, 'data-sagui-modal', ''); porAtr(this, 'open', '');
+    N.quer('tecla');      /* el navegador tiene que pasar las teclas a la página (Escape) */
+    var f = this.querySelector('[autofocus]') || this.querySelector('button,input,select,textarea,a[href]');
+    if (f) focar(f);
+  };
+  HE.close = function (rv) {
+    if (this._nome !== 'dialog' || this._atr.open === undefined) return;
+    if (rv !== undefined) this.returnValue = rv;
+    porAtr(this, 'open', null); porAtr(this, 'data-sagui-modal', null);
+    despachar(this, trusted(new Event('close')));
+  };
+  def(HE, 'returnValue', function () { return this._rv === undefined ? '' : this._rv; }, function (v) { oculto(this, '_rv', String(v)); });
   function ratoEv(tipo, d, extra) {
     var C = /^pointer/.test(tipo) ? g.PointerEvent : g.MouseEvent;
     var o = { bubbles: !/^(mouseenter|mouseleave|pointerenter|pointerleave)$/.test(tipo), cancelable: !/^(mouseenter|mouseleave|pointerenter|pointerleave)$/.test(tipo),
@@ -1031,6 +1092,7 @@
         if (!e) e = doc.body;
         if (!e) break;
         ok = despachar(e, ratoEv(tipo, d));
+        if (ok && tipo === 'click') acaoClique(e);
         break;
       case 'keydown': case 'keyup': case 'keypress':
         e = ativo && ligado(ativo) ? ativo : doc.body || doc;
@@ -1038,6 +1100,10 @@
         ok = despachar(e, trusted(new g.KeyboardEvent(tipo, { bubbles: true, cancelable: true, key: k, code: codigo(k), keyCode: TECLAS[k] || (k.length === 1 ? k.toUpperCase().charCodeAt(0) : 0),
           which: TECLAS[k] || (k.length === 1 ? k.toUpperCase().charCodeAt(0) : 0), charCode: tipo === 'keypress' && k.length === 1 ? k.charCodeAt(0) : 0,
           shiftKey: !!d.shift, ctrlKey: !!d.ctrl, altKey: !!d.alt, view: g })));
+        if (ok && tipo === 'keydown' && k === 'Escape') {      /* Escape cierra el diálogo modal (D680) */
+          var dm = doc.querySelector('dialog[data-sagui-modal]');
+          if (dm && despachar(dm, trusted(new Event('cancel', { cancelable: true })))) dm.close();
+        }
         break;
       case 'input':
         if (!e) break;

@@ -60,13 +60,15 @@ def parte_fuentes():
               "las Intel experimentales solo se tocan con «iwlwifi 1/2/3» en los ajustes (apagadas por omisión, D516)")
     # D612 (2026-12-08): la 7265, confirmada en el 745 G3, se enciende sola (fase C); «iwlwifi 0» la apaga; las demás, no
     verificar("bool iwl_confirmada(uint16_t modelo) { return iwl_pid_7265(modelo); }" in drv,
-              "solo la 7265 es confirmada (la AX201 y las demás siguen experimentales)")
+              "solo la 7265 es confirmada (MSI y HT de serie)")
+    verificar("bool iwl_de_serie(uint16_t modelo) { return iwl_confirmada(modelo) || modelo == 0xa0f0; }" in drv,
+              "de serie: las confirmadas y la AX201 8086:a0f0 del U7411 (sin MSI ni HT); las demás, experimentales")
     ai = wifi[wifi.index("static void arrancar_iwl(void)"):]
     verificar(ai.index("bool apagada = ler_detalhe_iwl(arq);") < ai.index("if (!W->ajuste_iwlwifi) {") and
               "if (apagada) W->ajuste_iwlwifi = 0;" in ai and
-              "else if (confirmada && !W->ajuste_iwlwifi) W->ajuste_iwlwifi = 3;" in ai and '"iwlwifi 0", 9' in wifi,
-              "la 7265 confirmada: fase C sin «iwlwifi N»; «iwlwifi 0» la apaga")
-    verificar('confirmada ? "" : ", experimental"' in wifi, "la 7265 ya no se llama experimental")
+              "else if (iwl_de_serie(i->pci.modelo) && !W->ajuste_iwlwifi) W->ajuste_iwlwifi = 3;" in ai and '"iwlwifi 0", 9' in wifi,
+              "las de serie: fase C sin «iwlwifi N»; «iwlwifi 0» la apaga")
+    verificar('iwl_de_serie(i->pci.modelo) ? "" : ", experimental"' in wifi, "las de serie ya no se llaman experimentales")
     verificar("iwl_taxas_chip(&W->chip);" in wifi and "iwl_taxas_chip(c); return; }" in wifi and "if (!gen1()) return;" in drv,
               "la tasa real de la 7265 en el chip (wifi estado y registro); la AX201 sin cambios")
     verificar("iwl_iniciar" not in g1 and "pci_escreve32" not in g1, "el .inc no arranca solo ni toca el PCI")

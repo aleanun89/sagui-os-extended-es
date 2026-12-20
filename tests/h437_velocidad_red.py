@@ -10,7 +10,7 @@ Criterio:
   1. Las transferencias llegan enteras (10 MB bajados; el servidor recibe los bytes subidos).
   2. Escala de ventana (RFC 7323): el slirp de QEMU no la tiene (la conexión sigue sin escala, con
      64 KB como mucho); entre dos SaguiOS unidos por un cable de mentira con retardo, el SYN lleva
-     el MSS y la escala 2, el SYN+ACK la contesta y la subida pasa del mínimo.
+     el MSS y la escala (2 o más, D679), el SYN+ACK la contesta y la subida pasa del mínimo.
   3. Velocidades mínimas (con KVM y sin él), muy por debajo de lo medido para no fallar por
      carga del PC, pero por encima de lo que daba la pila antigua con retardo.
   4. El ACK retrasado: en la descarga sale como mucho un ACK por cada ~1,6 segmentos.
@@ -207,8 +207,12 @@ def entre_sagui(srv_nome="h437-dois"):
           "-device", "e1000,netdev=n0,mac=52:54:00:43:70:0b",
           "-object", "filter-buffer,id=f0,netdev=n0,queue=all,interval=10000"]
     res = {}
-    with Maquina(srv_nome + "-a", "ide", imagem=imagem_console(), extras=ea) as a, \
-            Maquina(srv_nome + "-b", "ide", imagem=imagem_console(), extras=eb) as b:
+    # La imagen se monta UNA vez: imagem_console() reescribe el mismo archivo y, llamada para la segunda
+    # máquina, lo pisaba mientras la primera ya lo leía (la «a» veía solo hda1, arrancaba en modo rescate
+    # sin /bin/ifconfig ni /testes y la subida acababa en «sin respuesta»; sin KVM, sin prompt).
+    img = imagem_console()
+    with Maquina(srv_nome + "-a", "ide", imagem=img, extras=ea) as a, \
+            Maquina(srv_nome + "-b", "ide", imagem=img, extras=eb) as b:
         a.esperar_serial("sagui:/$", 180)
         b.esperar_serial("sagui:/$", 180)
         a.comando("ifconfig eth0 10.9.0.1/24")
@@ -257,8 +261,9 @@ def main():
             if not SO_MEDIR and nome == "e1000":
                 verificar("[REDE] TCP 10.0.2.2" in res["serial"] and "sin escala de ventana" in res["serial"],
                           "e1000: con el slirp (que no la ofrece) la conexión queda sin escala de ventana")
-                verificar("[REDE] TCP 127.0.0.1" in res["serial"] and "con escala de ventana (escala 2" in res["serial"],
-                          "e1000: por el bucle local los dos lados negocian la escala 2")
+                # D679: la escala es la del anillo (2 con 128 KB, 4 con 512 KB).
+                verificar(re.search(r"TCP 127\.0\.0\.1:\d+: .*con escala de ventana \(escala [2-9]", res["serial"]) is not None,
+                          "e1000: por el bucle local los dos lados negocian la escala (2 o más)")
         res = entre_sagui()
         d = res.get("subir")
         verificar(d is not None, "entre dos SaguiOS: subir terminó con su línea VAZAO")
@@ -271,8 +276,8 @@ def main():
             syn = [op for f, op in res["syn"] if not (f & 0x10)]
             synack = [op for f, op in res["syn"] if f & 0x10]
             print("    SYN: %s; SYN+ACK: %s" % (syn[:1], synack[:1]))
-            verificar(syn and 3 in syn[0] and syn[0][3] == b"\x02" and 2 in syn[0],
-                      "el SYN lleva el MSS y la escala de ventana 2 (RFC 7323)")
+            verificar(syn and 3 in syn[0] and syn[0][3][0] >= 2 and 2 in syn[0],
+                      "el SYN lleva el MSS y la escala de ventana (2 o más, RFC 7323)")
             verificar(synack and 3 in synack[0], "el SYN+ACK contesta con la escala (los dos lados la tienen)")
     finally:
         srv.fechar()

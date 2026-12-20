@@ -74,4 +74,13 @@ int   vsscanf(const char *s, const char *fmt, va_list ap);
 int   fscanf(FILE *f, const char *fmt, ...);
 int   putchar(int c);
 int   puts(const char *s);
+/* D671: lo de C99 que pide la libstdc++ (completa/complementos_c99.c), con SAGUI_LIBC_COMPLETA. */
+#ifdef SAGUI_LIBC_COMPLETA
+int   vfscanf(FILE *f, const char *fmt, va_list ap);
+int   vscanf(const char *fmt, va_list ap);
+int   scanf(const char *fmt, ...);
+typedef long long fpos_t;
+int   fgetpos(FILE *f, fpos_t *pos);
+int   fsetpos(FILE *f, const fpos_t *pos);
+#endif
 #endif

@@ -11,8 +11,6 @@ manejadores sin parámetros.
   (en el sistema, `/ayuda/visualpythons-manual.md`): primeros pasos, propiedades, eventos, quince ejemplos
   completos, herramientas y errores frecuentes.
 - Ejemplos: `/ejemplos/vps/` (veintiún proyectos y `hola.py`, una aplicación solo con código).
-- Decisiones D297 (el entorno), D299 (la versión avanzada) y D303 (componentes nuevos y autocompletado de
-  sintaxis), mejoras 123 y 124.
 
 ## Tutorial de 5 minutos: una calculadora
 
@@ -57,10 +55,10 @@ manejadores sin parámetros.
 | Propiedades (derecha) | Una fila por propiedad. Las de texto o número se editan en el cuadro de abajo (Intro aplica); las lógicas se alternan con un clic; las de opciones y los colores abren un menú; `elementos` abre un cuadro con una línea por elemento. Con varios controles seleccionados, el cambio vale para todos. |
 | Código (F7, o doble clic en un control) | Editor de Python con resaltado y, encima, los combos **Control** y **Evento**: elegir uno crea `def Control_evento():` si no existe y lleva el cursor allí. El doble clic en un control abre su evento por defecto (`click`, `cambio`, `seleccion`, `tic`...); en el formulario, `Formulario_cargar`. |
 
-**Explorador del proyecto (v8.4.1, D315).** **Ver > Explorador** (o **Ctrl+R**) muestra, encima de las propiedades, un árbol
+**Explorador del proyecto.** **Ver > Explorador** (o **Ctrl+R**) muestra, encima de las propiedades, un árbol
 Proyecto > Formularios > controles (con Marcos, páginas de las Pestanas y controles sin ventana) y, al final, los manejadores de
 `codigo.py`. Clic: selecciona el control en el diseñador (cambia de formulario y de pestaña); doble clic: abre su evento por defecto
-(o salta a la línea del manejador); clic derecho: ver código, renombrar (con la refactorización de D299), eliminar, traer al frente,
+(o salta a la línea del manejador); clic derecho: ver código, renombrar (con la refactorización), eliminar, traer al frente,
 enviar atrás y agregar formulario; **F2** y **Supr** renombran y eliminan; el cuadro **Buscar** filtra por nombre. Se mantiene al
 día al colocar, borrar, renombrar y deshacer.
 
@@ -129,7 +127,7 @@ para filtrar; **Tab** o **Intro** aceptan, **Flechas** eligen y **Esc** cierra. 
 abre a mano. La barra de estado enseña la firma y una ayuda breve de la opción marcada; al abrir un
 paréntesis aparece la firma de la función (`Lista1.agregar(texto) - Añade un elemento al final`).
 
-Desde la v8.3.2 (D303) también ofrece, **tras dos caracteres** (o con Ctrl+Espacio con uno):
+Desde la v8.3.2 también ofrece, **tras dos caracteres** (o con Ctrl+Espacio con uno):
 
 - las **palabras clave** de Python (`k`) y las **funciones integradas** que tiene el MicroPython del
   sistema (`i`: `print`, `len`, `range`...);
@@ -307,7 +305,7 @@ Los constructores admiten por posición `(padre, texto, x, y, ancho, alto)` y el
 | `Notificacion` | `texto`, `tipo` (`info`, `exito`, `aviso`, `error`), `duracion` (ms; 0 = hasta cerrarla), `posicion` (`abajo_derecha`, `arriba_derecha`, `abajo_centro`, `arriba_centro`), `titulo`, `accion` (texto de un botón dentro del aviso); solo lectura: `motivo` | `click`, `accion`, `cerrado` | Sin ventana: `mostrar(texto=None)` enseña un toast con esas propiedades; `cerrar()`. `click` salta al pulsar el aviso, `accion` al pulsar su botón y `cerrado` al irse (`motivo`: `tiempo`, `click`, `boton`, `accion` o `api`) |
 | `Grafico` | `tipo` (`lineas`, `area`, `barras`, `barras_h`, `tarta`, `anillo`, `dispersion`, `histograma`, `velas`), `titulo`, `series` (una línea por serie: `nombre: 1; 2; 3`; en dispersión `x,y[,tamaño]`; en velas cuatro series: apertura, máximo, mínimo, cierre), `categorias`, `leyenda` (`ninguna`, `abajo`, `arriba`, `derecha`, `izquierda`), `rejilla`, `animado`, `apilado`, `suave`, `puntos`, `valores`, `formato` (`auto`, `0.0`, `#,##0`, `0%`, `$0.00`...), `colores`, `eje_x`, `eje_y`, `ventana`, `duracion`, `hueco`, `bins`, `minimo`, `maximo`; datos del evento: `serie`, `indice`, `valor`, `categoria`, `nombre_serie`, `oculta` | `click`, `pasar`, `leyenda` | Gráficos con animación, tooltip y leyenda interactiva. `agregar_serie(nombre, datos=None, color=None, xs=None, tam=None)`, `poner_datos(datos, serie=0)`, `agregar_punto(valor, serie=0)` (en vivo), `limpiar()`, `ocultar_serie(i)`, `serie_oculta(i)`, `reiniciar_animacion()`, `valores_de(i)`, `exportar(ruta, ancho=None, alto=None)` (.png o .bmp), `tooltip()` |
 
-### Eventos comunes (v8.4.1, D315)
+### Eventos comunes
 
 Todo control con ventana tiene además: `doble_click`, `raton_abajo`, `raton_arriba`, `raton_entra`, `raton_sale`, `raton_mueve`,
 `rueda`, `foco_gana`, `foco_pierde`, `tecla_abajo`, `tecla_arriba` y `menu_contextual`. Los datos están en el control
@@ -325,7 +323,7 @@ La tabla completa por control y los ejemplos (guardar al cerrar, botón con el r
 | `salir()` | Cierra todos los formularios |
 | `msgbox(texto, titulo="", botones="aceptar", icono="info")` | Mensaje modal; `botones`: `aceptar`, `aceptar_cancelar`, `si_no`, `si_no_cancelar`, `reintentar_cancelar`; `icono`: `info`, `aviso`, `error`, `pregunta`. Devuelve el botón pulsado: `"aceptar"`, `"cancelar"`, `"si"`, `"no"`, `"reintentar"` |
 | `inputbox(texto, titulo="", defecto="")` | Pide un texto; `None` si se cancela |
-| `dialogo_abrir(titulo, carpeta, tipos)` | El diálogo de abrir del sistema (D272). `tipos=[("Imágenes", "*.bmp *.png"), ("Todo", "*")]`. Devuelve la ruta o `""` |
+| `dialogo_abrir(titulo, carpeta, tipos)` | El diálogo de abrir del sistema. `tipos=[("Imágenes", "*.bmp *.png"), ("Todo", "*")]`. Devuelve la ruta o `""` |
 | `dialogo_guardar(titulo, carpeta, tipos, nombre)` | El de guardar (pregunta al sobrescribir) |
 | `dialogo_carpeta(titulo, carpeta)` | El de elegir carpeta |
 | `pausa(ms)` | Espera sin congelar la ventana |
@@ -336,9 +334,9 @@ La tabla completa por control y los ejemplos (guardar al cerrar, botón con el r
 
 ### Notificaciones (toast)
 
-`notificar()` y el control `Notificacion` (v8.5.6, D466) dan avisos que no bloquean la ventana, a diferencia de `msgbox`. El
+`notificar()` y el control `Notificacion` dan avisos que no bloquean la ventana, a diferencia de `msgbox`. El
 aspecto es el del toast de la libsagui (fondo oscuro del tema y un punto de color por tipo). La libsagui lo tiene en C
-(`toast_*`), pero el módulo `sagui` de MicroPython no lo ofrece y añadir nombres pide regenerar los qstr (D034): por eso se dibuja
+(`toast_*`), pero el módulo `sagui` de MicroPython no lo ofrece y añadir nombres pide regenerar los qstr: por eso se dibuja
 desde Python con un componente de `tkinter` puesto encima del formulario.
 
 ```python
@@ -349,7 +347,7 @@ notificar("Nota borrada", accion="Deshacer", al_accion=deshacer)
 
 ### Gráficos
 
-`Grafico` (v8.5.6, D469) dibuja con el componente de C de la libsagui (`docs/grafico.md`) a través del módulo `sagui_grafico`: el
+`Grafico` dibuja con el componente de C de la libsagui a través del módulo `sagui_grafico`: el
 gráfico pinta en una `Imagen` del tamaño del control y el control la enseña; la animación avanza por tiempo con `after` (no bloquea).
 
 ```python
@@ -360,7 +358,7 @@ Grafico4.agregar_punto(carga)          # en vivo: con ventana=30 conserva los ú
 Grafico1.exportar("/home/ventas.png")
 ```
 
-`tipo` es a la vez la propiedad y el nombre del tipo de control (como en `Notificacion`, D466): vive en el objeto y un cambio por
+`tipo` es a la vez la propiedad y el nombre del tipo de control (como en `Notificacion`): vive en el objeto y un cambio por
 código (`Grafico1.tipo = "tarta"`) se aplica en menos de 150 ms (un vigilante del control). Ejemplo en Nuevo > «Gráficos».
 
 ### Sobre tkinter
@@ -375,7 +373,7 @@ trozos de texto, tipos de letra vectoriales) tampoco está en `vps`.
   cambia el **tamaño** (escalado suave), la **negrita** y el **subrayado**, pero no la familia
   (se guarda y se ve en el diseñador, y no cambia el dibujo), y no hay cursiva. Las fuentes
   vectoriales de la libfontes (las del WordArt de Pluma) son de C y no llegan a `sagui`: enseñarlas
-  pide un nombre nuevo en el módulo y regenerar los qstr de MicroPython (D034), que no se puede sin
+  pide un nombre nuevo en el módulo y regenerar los qstr de MicroPython, que no se puede sin
   su repositorio. Solo **Etiqueta** y **Boton** aceptan tamaño; el texto de un cuadro de texto, una
   lista o un combo es siempre 8x16.
 - **Depurador:** instrumenta `codigo.py`, así que solo para en el código del proyecto (no entra
@@ -388,7 +386,7 @@ trozos de texto, tipos de letra vectoriales) tampoco está en `vps`.
   `tkinter`).
 - La `Tabla` (v8.3.2) es una rejilla sencilla de texto: sin columnas redimensionables, sin tipos de dato
   por columna y sin enlace a una base de datos (para eso está la `RejillaDatos`, ver «Bases de datos» al final; BaseDatos, Descarga
-  y AgenteIA son de la fase 2, mejora 124). Todavía no hay `Pestanas` anidadas dentro de un `Marco` que
+  y AgenteIA son de la fase 2). Todavía no hay `Pestanas` anidadas dentro de un `Marco` que
   esté en otra página (los controles de una página oculta se esconden con ella, pero el diseñador solo
   deja elegir la página de las Pestanas de primer nivel).
 - Las **Pestanas** y la **Tabla** no están hechas con ventanas del sistema sino con componentes de
@@ -397,8 +395,8 @@ trozos de texto, tipos de letra vectoriales) tampoco está en `vps`.
 
 ## Bases de datos (SQLite y lite-monkey)
 
-Tres componentes de datos (mejora 127, D304): **`ConectorBD`** (sin ventana: `origen`, `tabla`, `filtro`; métodos `abrir`,
+Tres componentes de datos: **`ConectorBD`** (sin ventana: `origen`, `tabla`, `filtro`; métodos `abrir`,
 `cerrar`, `recargar`, `guardar`; eventos `conectado` y `error`), **`RejillaDatos`** (`fuente=ConectorBD1`: paginación, orden por
 columna, edición de celdas y barra de navegación) y los controles enlazados **`CuadroTexto`**, **`Casilla`**, **`Numerico`** y
-**`Combo`** con `fuente` y `campo` (fichas «maestro»). Guía con una agenda de contactos paso a paso: [`docs/bases-de-datos.md`](bases-de-datos.md);
+**`Combo`** con `fuente` y `campo` (fichas «maestro»). Guía con una agenda de contactos paso a paso: [la guía de bases de datos](bases-de-datos.md);
 el proyecto terminado está en `/ejemplos/vps/agenda-bd`.

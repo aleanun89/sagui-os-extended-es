@@ -691,3 +691,58 @@ distintas por los bits de los float de la x87 frente a SSE; ver D461), probarlo 
   tramos de M ...` y, al acabar el último, `muro terminado: N piezas (aisladas, extremos, rectas, esquinas, T, cruces)`.
 - **Pruebas:** `python3 tests/h530_aoen_muros_12.py [pc] [fuentes] [qemu]` (`tests/aoen_muros.c` en el PC; la parte QEMU usa
   `AOEN_PRUEBA=muro`, `AOEN_PLAYERS=12` y `AOEN_DIBUJO=768` en un escritorio de 1920x1080; capturas `H530-1..3`).
+
+## Editor de mapas (D644)
+
+Menú principal → **Editor de mapas**. Se pinta el terreno (hierba, arena, agua, agua honda) con pinceles de 1x1 a 9x9, se ponen
+árboles, oro, piedra, bayas, peces, perlas, reliquias, caballos y elefantes, y los inicios de los jugadores (hasta 12; clic cerca
+de uno lo quita). **Guardar** deja el mapa en una de 12 ranuras (`mapas/mapaN.aoenmap`, junto a `saves/`). **Jugar** lo guarda y
+abre la configuración con ese mapa; también se elige allí en «Tipo», tras los tipos generados. En la partida cada inicio recibe
+solo su centro urbano y sus aldeanos: los recursos son los que puso el mapa. Los mapas editados no se ofrecen en la red local.
+
+Controles: clic o arrastre pinta, rueda acerca, flechas/WASD o los bordes mueven la cámara, Ctrl+S guarda, Esc sale. En Android
+un dedo pinta y dos mueven y acercan; Atrás sale.
+
+Prueba: `python3 tests/h638_aoen_mapas.py`; guion de interfaz `AOEN_SCENE=editor AOEN_PRUEBA=editor`.
+
+### Editor de escenarios (D644 ampliada)
+
+El editor se acerca al de escenarios de los juegos del género (la idea, no su arte ni sus textos). La barra de abajo tiene cuatro
+pestañas:
+
+- **Terreno:** hierba, arena, agua, agua honda, **Bosque** (árboles con claros y una densidad distinta, del 55 al 90 %, en cada
+  trazo), **Costa** (el agua honda a menos de tres casillas de tierra pasa a poco honda: una orilla de dos casillas para pescar y
+  atracar) y la goma, con pinceles de 1x1 a 9x9.
+- **Recursos:** árbol, oro, piedra, bayas, peces, perlas, reliquia, caballos, elefante y la goma.
+- **Jugadores:** el botón Inicio (uno por jugador; el 1 es el humano) y, por jugador, civilización, **edad inicial** y recursos
+  iniciales (comida, madera, oro, piedra). «La del menú» / «menú» deja que decida la configuración de la partida.
+- **Unidades:** se elige jugador y tipo (todos los edificios, incluida la muralla —que se arrastra—, y todas las unidades; los
+  animales salvajes son de la pestaña Recursos) y se pone con un clic, ya hecho y sin coste. Validación: los edificios en tierra
+  libre (el muelle, en la orilla), los barcos en el agua y el resto en tierra. La goma de esta pestaña quita unidades y edificios
+  de jugadores.
+
+Además: en **Nuevo**, «Partir de» puede ser «Generado»: se elige tipo (los seis del generador), tamaño, número de inicios y semilla,
+y se genera con el mismo generador del juego (`world_new`); se quedan el terreno, los recursos y los animales salvajes, se quitan
+las unidades y edificios de los jugadores y sus posiciones de inicio pasan a ser los inicios del editor (misma semilla, mismo
+mapa). El **nombre** del mapa es un campo de texto arriba a la izquierda (clic, se escribe, Intro termina; en Android sale el
+teclado en pantalla). **Deshacer** (botón y Ctrl+Z): 24 pasos; un trazo de pincel, de pulsar a soltar, es un paso, y también lo
+son los cambios de los selectores de jugador. Quitar un inicio quita las unidades y edificios de ese jugador y los siguientes
+suben un puesto.
+
+**Formato versión 2** (`AOENMAP1`, campo `version` = 2; la versión 1 se sigue leyendo): tras la cabecera va `MapaEsc` (por jugador
+civilización, edad y recursos, con -1 donde manda la configuración, y el número de entidades con dueño) y, al final del fichero,
+las entidades con dueño (`MapaObjD`: tipo, jugador, posición). Orden: cabecera, `MapaEsc`, terreno, variantes, objetos sin dueño,
+entidades con dueño. Los jugadores son tantos como inicios.
+
+**Al jugar el escenario** (`world_new`): el escenario fija la civilización de cada jugador (en la configuración se ve «(mapa)» y no
+se puede cambiar), su edad y sus recursos iniciales (la bonificación de recursos de la civilización se suma como siempre; donde el
+escenario no fija nada, valen los de la configuración). **Un jugador con unidades o edificios en el escenario empieza solo con ellos**
+(no recibe el centro urbano y los aldeanos estándar ni se despeja su inicio): quien hace el mapa decide si le pone centro urbano.
+Un jugador sin entidades fijadas recibe el inicio estándar, como en los mapas de la versión 1. Con ese diseño un jugador sin
+centro urbano ni aldeanos puede perder en seguida; la cámara empieza en su primera entidad. Los edificios del escenario salen
+terminados.
+
+Pruebas: `python3 tests/h638_aoen_mapas.py` cubre en el PC, sin datos del juego, el mapa generado como base, el nombre, deshacer
+(24 pasos), los pinceles de bosque y costa, el formato 2 con las unidades de un jugador que aparecen al empezar la partida y la
+lectura de la versión 1. Guion de interfaz con los datos: `AOEN_SCENE=editor AOEN_PRUEBA=editor2` (genera, nombra, configura al
+jugador 2, pone unidades, un bosque, deshace, guarda y juega).

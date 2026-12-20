@@ -1,3 +1,4 @@
+<!-- categoria: Programación/Capibara; orden: 9; titulo: Capibara -->
 # Capibara
 
 **Capibara** es un motor de juegos 2D sencillo, hecho para SaguiOS: un árbol de nodos, escenas en texto, señales y guiones
@@ -21,9 +22,8 @@ Los gráficos son de Kenney (CC0); los sonidos, sintetizados por el propio proye
     capibara --bench 600 /apps/capibara/plataformas        mide los cuadros por segundo
     capibara --empaquetar mi_juego/ mi_juego.capi          crea un paquete; capibara mi_juego.capi lo abre
 
-A pantalla completa el motor dibuja por la GPU (si el sistema tiene 3D) y presenta sin volver a la RAM (D432); si no hay GPU
+A pantalla completa el motor dibuja por la GPU (si el sistema tiene 3D) y presenta sin volver a la RAM; si no hay GPU
 sigue por software sin cambiar nada. Con `--gpu=no` se fuerza el software. El audio va en un hilo propio, independiente de los
 cuadros por segundo.
 
 Para hacer un juego propio con un editor visual: **Inicio > Programación > Capibara: editor** (ver `capibara-editor.md`). A mano: copia un ejemplo y edita `capibara.cfg`, las escenas `.esc` y los guiones `.lua`. La guía completa
-(formato de escena, todas las funciones de Lua) está en `docs/capibara.md` del repositorio.

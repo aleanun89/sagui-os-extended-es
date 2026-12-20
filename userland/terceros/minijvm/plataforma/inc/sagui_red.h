@@ -25,7 +25,6 @@
 #define IPPROTO_TCP 6
 #define IPPROTO_UDP 17
 #endif
-struct linger { int l_onoff; int l_linger; };
 int setsockopt(int fd, int nivel, int opcion, const void *v, socklen_t n);
 int getsockopt(int fd, int nivel, int opcion, void *v, socklen_t *n);
 int getpeername(int fd, struct sockaddr *a, socklen_t *n);

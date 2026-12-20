@@ -6,6 +6,7 @@
 #include "sagui.h"
 #include "pthread.h"
 #include "sched.h"
+#include "semaphore.h"
 
 /* Todas las funciones son débiles: el port del miniJVM trae su propio pthread_sagui.c (con su cabecera) y gana en el enlace. */
 #define FRACA __attribute__((weak))
@@ -20,22 +21,47 @@ FRACA int pthread_attr_getstacksize(const pthread_attr_t *a, size_t *n) { *n = a
 FRACA int pthread_attr_setdetachstate(pthread_attr_t *a, int d) { a->separado = d; return 0; }
 
 /* ---- hilos ---- */
+/* D675: pthread_t es el número del hilo (thread_id()), el mismo que devuelve pthread_self() dentro de él: antes era el
+ * puntero del thread_t y no coincidían nunca, así que std::this_thread::get_id() no se podía comparar con el get_id() de un
+ * std::thread (Luanti: «Must only be called in a mapgen thread!» con VoxeLibre). pthread_join busca el thread_t en esta
+ * tabla; un hilo separado (pthread_detach o creado así) no entra o sale de ella. */
+#define PT_MAX 1024
+static struct { int tid; thread_t *h; } pt_tab[PT_MAX];
+static mutex_t pt_trava = MUTEX_INICIAL;
+static thread_t *pt_tirar(pthread_t t)     /* lo saca de la tabla; NULL si no estaba */
+{
+    thread_t *h = NULL;
+    mutex_tomar(&pt_trava);
+    for (int i = 0; i < PT_MAX; i++)
+        if (pt_tab[i].h && pt_tab[i].tid == (int)t) { h = pt_tab[i].h; pt_tab[i].h = NULL; break; }
+    mutex_largar(&pt_trava);
+    return h;
+}
 FRACA int pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *arg)
 {
     unsigned pila = (a && a->tam_pila > 960u * 1024u) ? (unsigned)a->tam_pila : 0;   /* hasta 960 KB, la del kernel */
+    int libre = -1;
+    if (!(a && a->separado)) {
+        mutex_tomar(&pt_trava);
+        for (int i = 0; i < PT_MAX && libre < 0; i++) if (!pt_tab[i].h) { libre = i; pt_tab[i].h = (thread_t *)1; pt_tab[i].tid = -1; }
+        mutex_largar(&pt_trava);
+        if (libre < 0) return EAGAIN;      /* demasiados hilos sin recoger */
+    }
     thread_t *h = thread_create(f, arg, pila);
-    if (!h) return EAGAIN;
-    *t = (pthread_t)h;
+    if (!h) { if (libre >= 0) pt_tab[libre].h = NULL; return EAGAIN; }
+    if (libre >= 0) { mutex_tomar(&pt_trava); pt_tab[libre].tid = thread_tid(h); pt_tab[libre].h = h; mutex_largar(&pt_trava); }
+    *t = (pthread_t)thread_tid(h);
     return 0;
 }
 FRACA int pthread_join(pthread_t t, void **ret)
 {
-    if (t < 0x1000) return EINVAL;   /* el principal u otro hilo que no creó pthread_create */
-    int r = thread_join((thread_t *)t);
+    thread_t *h = pt_tirar(t);
+    if (!h) return t == pthread_self() ? EDEADLK : ESRCH;   /* el principal, uno separado o uno ya recogido */
+    int r = thread_join(h);
     if (ret) *ret = (void *)(intptr_t)r;
     return 0;
 }
-FRACA int pthread_detach(pthread_t t) { (void)t; return 0; }   /* la memoria de la estructura queda hasta que acaba el proceso */
+FRACA int pthread_detach(pthread_t t) { (void)pt_tirar(t); return 0; }   /* la memoria del thread_t queda hasta que acaba el proceso */
 FRACA void pthread_exit(void *ret) { (void)ret; thread_sair(); for (;;) {} }
 FRACA pthread_t pthread_self(void) { return (pthread_t)thread_id(); }
 FRACA int pthread_equal(pthread_t a, pthread_t b) { return a == b; }
@@ -199,3 +225,53 @@ FRACA int pthread_kill(pthread_t t, int sinal) { (void)t; (void)sinal; return EN
 FRACA int pthread_setcancelstate(int estado, int *antiguo) { (void)estado; if (antiguo) *antiguo = 0; return 0; }
 FRACA int pthread_setcanceltype(int tipo, int *antiguo) { (void)tipo; if (antiguo) *antiguo = 0; return 0; }
 FRACA int pthread_attr_setguardsize(pthread_attr_t *a, size_t n) { (void)a; (void)n; return 0; }
+
+/* ---- semáforos sin nombre (D648): el valor y el futex ---- */
+FRACA int sem_init(sem_t *s, int compartido, unsigned valor)
+{
+    if (valor > SEM_VALUE_MAX) { errno = EINVAL; return -1; }
+    if (compartido) { errno = ENOSYS; return -1; }   /* no hay memoria compartida entre procesos */
+    s->valor = valor;
+    return 0;
+}
+FRACA int sem_destroy(sem_t *s) { (void)s; return 0; }
+FRACA int sem_getvalue(sem_t *s, int *valor) { *valor = (int)s->valor; return 0; }
+FRACA int sem_post(sem_t *s)
+{
+    uint32_t v;
+    do {
+        v = s->valor;
+        if (v == SEM_VALUE_MAX) { errno = EOVERFLOW; return -1; }
+    } while (!atomico_cas32(&s->valor, v, v + 1));
+    futex_acordar(&s->valor, 1);
+    return 0;
+}
+FRACA int sem_trywait(sem_t *s)
+{
+    for (;;) {
+        uint32_t v = s->valor;
+        if (v == 0) { errno = EAGAIN; return -1; }
+        if (atomico_cas32(&s->valor, v, v - 1)) return 0;
+    }
+}
+FRACA int sem_wait(sem_t *s)
+{
+    int antes = errno;
+    while (sem_trywait(s) < 0) futex_esperar(&s->valor, 0, 0);
+    errno = antes;
+    return 0;
+}
+FRACA int sem_timedwait(sem_t *s, const struct timespec *limite)
+{
+    int antes = errno;
+    while (sem_trywait(s) < 0) {
+        struct timespec ahora;
+        if (limite->tv_nsec < 0 || limite->tv_nsec >= 1000000000l) { errno = EINVAL; return -1; }
+        clock_gettime(CLOCK_REALTIME, &ahora);
+        long long dif = ((long long)limite->tv_sec - ahora.tv_sec) * 1000 + (limite->tv_nsec - ahora.tv_nsec + 999999) / 1000000;
+        if (dif <= 0) { errno = ETIMEDOUT; return -1; }
+        futex_esperar(&s->valor, 0, dif > 0x7fffffff ? 0x7fffffffu : (unsigned)dif);
+    }
+    errno = antes;
+    return 0;
+}

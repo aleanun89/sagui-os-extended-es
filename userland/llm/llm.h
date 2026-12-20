@@ -6,7 +6,8 @@
  * compuertas y atención con GQA, la mitad con ventana deslizante), Gemma 3 (atención
  * con ventana y global alternas, normas anteriores y posteriores, GELU) y Qwen3.5
  * (atención lineal Gated DeltaNet y, una capa de cada cuatro, atención completa con
- * compuerta). Cuantizaciones: Q4_0, Q4_K, Q6_K, Q8_0, F16 y F32. La caché K/V se guarda
+ * compuerta), Gemma 4 (D659: Gemma 3 con embeddings por capa, capas que comparten la caché K/V y
+ * cabezas de 512 en las globales). Cuantizaciones: Q4_0, Q4_K, Q5_K, Q6_K, Q8_0, F16, BF16 y F32. La caché K/V se guarda
  * en Q8_0 y el contexto se elige al arrancar (de serie 12k; 12k-48k).
  *
  * El mismo código compila para SaguiOS (libsagui, x87 y SSE2 elegido por CPUID) y para
@@ -89,7 +90,7 @@ enum {
     GGUF_FLOAT64 = 12
 };
 /* Tipos de tensor de ggml que conocemos. */
-enum { T_F32 = 0, T_F16 = 1, T_Q4_0 = 2, T_Q8_0 = 8, T_Q4_K = 12, T_Q6_K = 14, T_Q8_K = 15 };
+enum { T_F32 = 0, T_F16 = 1, T_Q4_0 = 2, T_Q8_0 = 8, T_Q4_K = 12, T_Q5_K = 13, T_Q6_K = 14, T_Q8_K = 15, T_BF16 = 30 };
 
 typedef struct { const char *s; uint32_t n; } llm_texto_t;   /* texto del GGUF (sin cero final) */
 
@@ -107,8 +108,16 @@ typedef struct {
     uint64_t    ne[4];
     uint32_t    tipo;            /* T_* */
     uint64_t    desloc;          /* desde el inicio de los datos */
-    uint64_t    bytes;
-    const void *dados;           /* ya en memoria */
+    uint64_t    bytes;           /* en memoria */
+    const void *dados;           /* ya en memoria (NULL si se queda en el disco) */
+    /* D659: pesos por ventanas. «no_disco»: no se carga; se lee del fichero cuando hace falta (las
+     * filas de los embeddings por capa, o la matriz entera en un búfer). «compacto»: F32 que solo
+     * tiene valores de bf16 (los pesos pequeños de Gemma 4): en memoria va en bf16 (la mitad) y se
+     * multiplica con la entrada en float, igual que el F32. tipo_fich/bytes_fich: los del fichero. */
+    bool        no_disco, compacto;
+    bool        sem_uso;         /* D659: el fichero lo trae pero el motor no lo usa (no se carga) */
+    uint32_t    tipo_fich;
+    uint64_t    bytes_fich;
 } gguf_tensor_t;
 
 typedef struct {
@@ -122,12 +131,20 @@ typedef struct {
     uint64_t    dados_ini;       /* posición de los datos en el fichero */
     uint64_t    dados_n;
     uint8_t    *dados;           /* los pesos (llm_mapa) */
+    uint64_t    mem_n;           /* D659: bytes de pesos en memoria (sin los que se quedan en el disco) */
     int         fd;
+    int         fd_linhas;       /* D659: otro descriptor para las filas sueltas (así cada uno avanza por su zona) */
+    unsigned    compacto_perdas; /* D659: valores de los F32 compactados que no eran bf16 exactos */
+    char        caminho[256];
     char        erro[160];
 } gguf_t;
 
 int  gguf_abrir(gguf_t *g, const char *caminho);          /* solo la cabecera; 0 = ok */
 int  gguf_carregar(gguf_t *g, void (*progresso)(unsigned pct));   /* los pesos a memoria; 0 = ok */
+/* D659: lee n bytes de un tensor que se quedó en el disco, desde «desloc» dentro de él. canal 0: el
+ * descriptor de las matrices; 1: el de las filas sueltas. 0 = ok. */
+int  gguf_ler_tensor(gguf_t *g, const gguf_tensor_t *t, uint64_t desloc, void *buf, size_t n, int canal);
+void gguf_planear_reiniciar(gguf_t *g);                   /* todo en memoria, nada compactado */
 void gguf_fechar(gguf_t *g);
 const gguf_kv_t *gguf_kv(const gguf_t *g, const char *nome);
 bool gguf_u32(const gguf_t *g, const char *nome, uint32_t *v);
@@ -151,6 +168,7 @@ typedef struct { uint16_t d; uint8_t qs[QK8_0 / 2]; } bloco_q4_0;      /* 18 byt
 typedef struct { float d; int8_t qs[QK_K]; int16_t bsums[QK_K / 16]; } bloco_q8_K;   /* 292 bytes */
 typedef struct { uint16_t d, dmin; uint8_t scales[12]; uint8_t qs[QK_K / 2]; } bloco_q4_K;   /* 144 */
 typedef struct { uint8_t ql[QK_K / 2]; uint8_t qh[QK_K / 4]; int8_t scales[QK_K / 16]; uint16_t d; } bloco_q6_K;   /* 210 */
+typedef struct { uint16_t d, dmin; uint8_t scales[12]; uint8_t qh[QK_K / 8]; uint8_t qs[QK_K / 2]; } bloco_q5_K;   /* 176 (D659) */
 
 float    llm_f16_f32_calc(uint16_t h);
 /* f16 -> f32 por tabla (65536 floats, 256 KB, como llama.cpp): F16C es VEX y no todas las CPU
@@ -159,6 +177,8 @@ float    llm_f16_f32_calc(uint16_t h);
 extern float llm_f16_tab[65536];
 static inline float llm_f16_f32(uint16_t h) { return llm_f16_tab[h]; }
 uint16_t llm_f32_f16(float f);
+static inline float llm_bf16_f32(uint16_t h) { union { uint32_t u; float f; } v; v.u = (uint32_t)h << 16; return v.f; }
+uint16_t llm_f32_bf16(float f);   /* D659: al par más cercano, como ggml */
 void     llm_quant_q8_K(const float *x, bloco_q8_K *y, int n);
 void     llm_quant_q8_0(const float *x, bloco_q8_0 *y, int n);
 void     llm_decuant_linha(uint32_t tipo, const void *src, float *y, int n);
@@ -169,6 +189,7 @@ float llm_dot_q4_0_c(const void *w, const void *x, int n);
 float llm_dot_q4_0_sse2(const void *w, const void *x, int n);
 float llm_dot_q4_K_c(const void *w, const void *x, int n);
 float llm_dot_q6_K_c(const void *w, const void *x, int n);
+float llm_dot_q5_K_c(const void *w, const void *x, int n);   /* D659: solo en C */
 float llm_dot_q8_0_c(const void *w, const void *x, int n);
 float llm_dot_q4_K_sse2(const void *w, const void *x, int n);
 float llm_dot_q6_K_sse2(const void *w, const void *x, int n);
@@ -193,7 +214,7 @@ unsigned long long llm_medir_delta(int Dk, unsigned ms);
 #define LLM_LOTE 16          /* tokens por lote al leer el texto de entrada */
 
 /* Arquitecturas (D616). La familia decide además la plantilla de chat. */
-enum { LLM_ARQ_LFM3 = 0, LLM_ARQ_GEMMA3 = 1, LLM_ARQ_QWEN35 = 2 };
+enum { LLM_ARQ_LFM3 = 0, LLM_ARQ_GEMMA3 = 1, LLM_ARQ_QWEN35 = 2, LLM_ARQ_GEMMA4 = 3 };
 
 typedef struct {
     const gguf_tensor_t *norma_op, *norma_op_pos, *norma_ffn, *norma_ffn_pos;
@@ -211,6 +232,13 @@ typedef struct {
     int  idx_cache;          /* índice en la caché K/V */
     int  idx_conv;           /* índice en el estado de la convolución */
     int  idx_delta;          /* índice en el estado de DeltaNet */
+    /* D659: lo que cambia de una capa a otra en Gemma 4 (en las demás, lo del modelo) */
+    int  dim;                /* dimensión de cada cabeza de esta capa */
+    int  n_rot;              /* dimensiones que gira el RoPE */
+    int  ff;                 /* dimensión de la FFN */
+    int  kv_partilhada;      /* 1 = no tiene K/V: usa la caché de otra capa (idx_cache es el de esa) */
+    const gguf_tensor_t *pc_gate, *pc_proj, *pc_norma;   /* embedding por capa (Gemma 4) */
+    float esc_saida;         /* layer_output_scale (1 si no hay) */
 } llm_camada_t;
 
 typedef struct {
@@ -219,11 +247,21 @@ typedef struct {
     /* hiperparámetros */
     int n_camadas, n_embd, n_ff, n_cab, dim_cab, n_vocab, l_conv, n_janela;
     int n_rot;               /* dimensiones de cada cabeza que gira el RoPE (Qwen3.5: 64 de 256) */
+    int n_rot_janela;        /* D659: las de las capas de ventana (Gemma 4: 256; si no, n_rot) */
+    int dim_janela;          /* D659: la cabeza de las capas de ventana (Gemma 4: 256; las globales, 512) */
     float eps, rope_base, rope_base_janela;
     float esc_emb;           /* el embedding se multiplica por esto (Gemma 3: raíz de n_embd); 0 = nada */
     float softcap;           /* tope suave de los logits (0 = no) */
     bool  porta_q;           /* attn_q trae también la compuerta de cada dimensión (Qwen3.5) */
     bool  gelu;              /* FFN con GELU (Gemma 3) en vez de SiLU */
+    bool  att_esc_um;        /* D659: la atención sin dividir por raíz de la dimensión (Gemma 4) */
+    bool  v_norma;           /* D659: V con norma RMS sin pesos (Gemma 4) */
+    /* D659: embeddings por capa de Gemma 4: una fila de n_embd_pc * n_camadas por token (la tabla, en el
+     * disco), la proyección desde el embedding y su norma; capas con K/V propias (las demás comparten) */
+    int n_embd_pc, n_camadas_kv;
+    const gguf_tensor_t *emb_pc, *proj_pc, *norma_pc;
+    int n_disco;                         /* matrices que se leen del disco en cada paso (pesos por ventanas) */
+    unsigned long long bytes_disco;      /* sus bytes */
     /* DeltaNet: núcleo de la convolución, cabezas y dimensiones de K y de V, canales de la convolución */
     int dn_lconv, dn_hk, dn_dk, dn_hv, dn_dv, dn_canais;
     int ctx_treino;
@@ -260,6 +298,14 @@ typedef struct {
     void  *xq;               /* entrada cuantizada (Q8_K) para las multiplicaciones */
     bloco_q8_0 *qq;          /* una cabeza de Q en Q8_0 */
     float *rope_cos, *rope_sin;          /* tablas por posición del lote */
+    /* D659 */
+    float *pc;               /* entrada por capa de Gemma 4: [lote][n_camadas][n_embd_pc] */
+    float *pc_linha;         /* una fila de la tabla de embeddings por capa, ya en float */
+    uint8_t *pc_bruta;       /* la misma, tal como viene del fichero */
+    float *pc_g;             /* [lote][n_embd_pc] */
+    float *xbf;              /* la entrada redondeada a bf16 (matrices BF16 del fichero, como ggml) */
+    uint8_t *janela;         /* búfer de las matrices que se leen del disco */
+    size_t janela_n;
     float *inv_freq_comp, *inv_freq_jan; /* factores de cada par (con rope_freqs en las completas) */
     int    lote_max;
     unsigned long long bytes;            /* memoria de trabajo */
@@ -272,6 +318,10 @@ void llm_modelo_fechar(llm_modelo_t *m);
 unsigned long long llm_memoria_pesos(const llm_modelo_t *m);
 unsigned long long llm_memoria_cache(const llm_modelo_t *m, int ctx);
 unsigned long long llm_memoria_trabalho(const llm_modelo_t *m, int ctx);
+/* D659: decide qué se queda en el disco para que pesos + caché + trabajo + «resto» quepan en «espaco»
+ * (las filas de los embeddings por capa siempre; después, de mayor a menor, las FFN de las capas que
+ * comparten K/V, que solo se usan una vez por token generado). 0 = cabe. */
+int  llm_modelo_planear(llm_modelo_t *m, int ctx, unsigned long long resto, unsigned long long espaco);
 int  llm_estado_criar(llm_estado_t *e, llm_modelo_t *m, int ctx);
 void llm_estado_libera(llm_estado_t *e);
 void llm_estado_reiniciar(llm_estado_t *e);     /* vacía la caché */
@@ -303,9 +353,10 @@ typedef struct {
 } llm_tokens_t;
 
 enum { LLM_TOK_BPE = 0, LLM_TOK_SPM = 1 };
-enum { LLM_PRE_LLAMA3 = 0, LLM_PRE_QWEN2 = 1, LLM_PRE_QWEN35 = 2 };
+enum { LLM_PRE_LLAMA3 = 0, LLM_PRE_QWEN2 = 1, LLM_PRE_QWEN35 = 2, LLM_PRE_GEMMA4 = 3 };
 
 int  llm_tokens_criar(llm_tokens_t *t, const gguf_t *g, char *erro, size_t max);
+unsigned long long llm_tokens_memoria(const gguf_t *g);   /* D659: lo que ocupará el tokenizador */
 void llm_tokens_libera(llm_tokens_t *t);
 /* Texto UTF-8 -> tokens. especiais: reconoce <|im_start|> y demás en el texto. */
 int  llm_tokenizar(const llm_tokens_t *t, const char *s, size_t n, bool especiais, int *saida, int max);

@@ -47,6 +47,58 @@ void prueba_paso(int f) {
 		if (f == 12) AOEN_LOG("[AOEN] prueba teclado: civilización del jugador 1 = %s, foco %d", civ_def[su.civ[0]].name, foco_actual);
 		return;
 	}
+	if (!strcmp(p, "editor")) {
+		/* D644: editor de mapas: un lago, dos inicios, oro, un bosque, peces y caballos con clics en el mapa; se guarda en la
+		 * ranura 3 y se juega (Jugar -> configuración -> Intro) */
+		static const struct { int f, herr, pincel, x, y; } pasos[] = {
+			{ 6, 2, 3, 50, 50 }, { 8, 2, 3, 56, 50 }, { 10, 3, 1, 53, 50 }, { 12, 13, 0, 22, 22 }, { 14, 13, 0, 78, 78 },
+			{ 16, 5, 0, 26, 30 }, { 18, 5, 0, 27, 30 }, { 20, 4, 2, 32, 18 }, { 22, 8, 1, 50, 50 }, { 24, 11, 0, 30, 70 },
+		};
+		if (app.screen == SC_EDITOR) {
+			for (size_t k = 0; k < sizeof pasos / sizeof pasos[0]; ++k)
+				if (f == pasos[k].f) {
+					editor_prueba(0, pasos[k].herr, pasos[k].pincel);
+					view_center_on(pasos[k].x + 0.5f, pasos[k].y + 0.5f);
+					raton_en_mundo(pasos[k].x + 0.5f, pasos[k].y + 0.5f);
+					in.mclick = 1;
+				}
+			if (f == 28) editor_prueba(3, 0, 0);
+			if (f == 30) editor_prueba(1, 3, 0);
+			if (f == 32) editor_prueba(2, 0, 0);
+		}
+		if (app.screen == SC_SETUP && f == 40) in.key[SDL_SCANCODE_RETURN] = 1;
+		if (app.screen == SC_SETUP && f == 38) AOEN_LOG("[AOEN] prueba editor: configuración con mapa %d, %d jugadores", su.mapa, su.players);
+		return;
+	}
+	if (!strcmp(p, "editor2")) {
+		/* D644 ampliada: mapa generado como base, nombre, pestañas Jugadores y Unidades, un bosque, deshacer, guardar y jugar el escenario */
+		if (app.screen == SC_EDITOR) {
+			if (f == 3) editor_prueba(8, 2, 5);
+			if (f == 4) editor_prueba(9, 0, 0);
+			if (f == 5) { editor_prueba(5, 2, 0); editor_prueba(10, 1, 0); }
+			if (f == 6) editor_prueba(7, 4, 2);
+			if (f == 8) editor_prueba(3, 0, 0);
+			if (f == 9) editor_prueba(5, 3, 0);
+			if (f == 10) { editor_prueba(11, 0, E_TOWN_CENTER); editor_prueba(11, 0, E_VILLAGER); editor_prueba(11, 0, E_VILLAGER); editor_prueba(11, 0, E_BARRACKS); }
+			if (f == 11) { editor_prueba(11, 1, E_VILLAGER); editor_prueba(11, 1, E_VILLAGER); editor_prueba(11, 1, E_HOUSE); editor_prueba(11, 1, E_BARRACKS); }
+			if (f == 12) editor_prueba(3, 0, 0);
+			if (f == 13) { editor_prueba(5, 0, 0); editor_prueba(12, 15, 3); }
+			if (f == 14) editor_prueba(3, 0, 0);
+			if (f == 15) editor_prueba(4, 0, 0);
+			if (f == 16) editor_prueba(3, 0, 0);
+			if (f == 17) editor_prueba(12, 15, 3);
+			if (f == 18) editor_prueba(1, 4, 0);
+			if (f == 19) editor_prueba(2, 0, 0);
+		}
+		if (app.screen == SC_SETUP && f == 24) in.key[SDL_SCANCODE_RETURN] = 1;
+		if (app.screen == SC_GAME && f == 40) {
+			int cuenta[2][2] = { { 0, 0 }, { 0, 0 } };
+			for (int i = 0; i < W.nents; ++i) if (W.ents[i].alive && W.ents[i].owner >= 0 && W.ents[i].owner < 2) ++cuenta[W.ents[i].owner][is_building(W.ents[i].type)];
+			for (int i = 0; i < W.nents; ++i) if (W.ents[i].alive && W.ents[i].owner == 0) AOEN_LOG("[AOEN] prueba editor2: jugador 1 tiene %s en %.1f,%.1f (progreso %.2f); vista %.0f,%.0f", is_building(W.ents[i].type) ? bld_def[W.ents[i].type].name : unit_def[W.ents[i].type - E_VILLAGER].name, W.ents[i].x, W.ents[i].y, W.ents[i].progress, V.cx, V.cy);
+			AOEN_LOG("[AOEN] prueba editor2: partida con %d jugadores; jugador 1 %d unidades %d edificios; jugador 2 %d unidades %d edificios; civ2=%s edad2=%d", W.setup.players, cuenta[0][0], cuenta[0][1], cuenta[1][0], cuenta[1][1], civ_def[W.pl[1].civ].name, W.pl[1].age);
+		}
+		return;
+	}
 	if (!strcmp(p, "fps") && app.screen == SC_OPTIONS) {
 		/* D476: dos clics en la flecha derecha del selector «Límite de FPS»: 60 -> 30 -> ilimitado; queda guardado */
 		if (f == 4 || f == 8) { in.mx = (prueba_fps.x + prueba_fps.w - 10) * app.us; in.my = (prueba_fps.y + 10) * app.us; in.mclick = 1; in.mouse_seen = 1; }

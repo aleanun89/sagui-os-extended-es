@@ -66,6 +66,25 @@ arquitectura sale de `general.architecture`; la familia decide también la plant
   («La capital de Francia es París.»), top-1 en 42 de 46, coseno mínimo 0,975 (llama.cpp con caché f16 o q8 se separa
   de sí mismo lo mismo: Gemma es muy sensible al redondeo). Los sintéticos, top-1 igual en todas las posiciones.
 
+## Gemma 4 E2B (D659)
+
+Referencia: llama.cpp `src/models/gemma4.cpp`. `gemma-4-E2B-it-Q4_K_S.gguf` (3 GB, Apache-2.0): 35 bloques, embedding 1536,
+4 de cada 5 capas con ventana de 512 (cabezas de 256) y la quinta global (cabezas de 512, RoPE parcial por `rope_freqs`),
+las 20 últimas sin K/V propias (usan las de la 13 o la 14), FFN GEGLU de 6144 o 12288 por capa, y **embeddings por
+capa** (una fila de 35 × 256 por token, más una proyección del embedding, una puerta GELU y una proyección por capa).
+
+Para que 3 GB quepan en ~1,44 GB (`llm_modelo_planear`): la tabla de embeddings por capa (1,6 GB) se lee del disco fila a
+fila; `inp_gate`/`proj` (F32 con valores bf16 exactos) se guardan en bf16; las K/V de las capas que comparten no se
+cargan; y, si aún no cabe, las FFN mayores de las capas compartidas se leen del disco en cada token (`--info` lo dice).
+Resultado: 1,4 GB a 40k sin matrices del disco; 48k con 4 matrices (41 MB) del disco. En el PC, `LLM_ESPACO_MB=1448`
+imita el hueco de SaguiOS. Ficheros de más de 2 GB: `posicionar_longo()`/`tamanho_fd()` de la libsagui (hasta 4 GB − 64 KB).
+
+Tokenizador BPE `gemma4` (espacios → «▁», fusiones por rango, bytes de reserva). Plantilla sin pensar ni herramientas
+(las de Gemma 4 son un DSL propio y quedan pendientes). Igual que llama.cpp: tokenización idéntica, misma respuesta.
+
+    python3 tools/llm_comparar.py --sintetico gemma4 -n 24
+    LLM_LLAMACPP=~/SO/llama.cpp python3 tools/llm_comparar.py ~/SO/modelos/gemma-4-E2B-it-Q4_K_S.gguf --q8 -n 24
+
 ## Caché y memoria
 
 K y V se guardan cuantizados en Q8_0 (34 bytes por 32 valores). Las capas completas guardan `contexto` posiciones;
@@ -119,6 +138,9 @@ PC compila el motor con ASan+UBSan y le pasa GGUF mutados, textos largos y petic
 - `tests/h614_llm_qwen_gemma.py` (D616): rutas e hilos iguales, tokenización y logits contra llama.cpp (sintéticos y,
   si están, los reales), plantillas contra la jinja, y en QEMU los tokens del PC, la plantilla y el aviso de licencia
   de `ia descargar` y de Configuración (captura `H614-ia-local-licencia`). `--solo-pc` se salta QEMU.
+- `tools/llm_modelo_prueba.py SALIDA.gguf --arq gemma4` y `tests/h659_llm_gemma4.py` (D659): Gemma 4 sintético (8 bloques, 2
+  sin K/V propias, cabezas de 64 y 32, tabla por capa Q5_K); rutas e hilos, matrices del disco con `LLM_ESPACO_MB`, llama.cpp
+  (y el real si está en `LLM_GEMMA4` o `~/SO/modelos`), plantilla y, en QEMU, los tokens del PC.
 
 ## Modelos
 
@@ -243,6 +265,7 @@ los tok/s y el tiempo de leer el contexto elegido, y avisa si pasa de 5 minutos.
 | PC, Qwen3.5 0.8B Q4_0 | AVX2 | 4 | 33,4 tok/s | 18,7 tok/s | |
 | PC, Gemma 3 270M Q8_0 (D616) | AVX2 / SSSE3 / SSE2 / C | 1 | 71,1 / 64,0 / 56,7 / 52,1 tok/s | 39,6 / 36,8 / 32,1 / 27,8 tok/s | generar pesa más: la salida es de 262144 tokens |
 | PC, Gemma 3 270M Q8_0 | AVX2 | 4 | 92,3 tok/s | 38,7 tok/s | |
+| PC, Gemma 4 E2B Q4_K_S (D659), 40k | AVX2 | 1 / 4 | 10,8 / 25,9 tok/s | 5,0 / 9,7 tok/s | `LLM_ESPACO_MB=1448`; RSS 1,29 GB |
 
 Leer el texto va casi a la misma velocidad que generar: con SSE las multiplicaciones están limitadas por el
 cálculo, no por la memoria, y el lote solo ahorra lecturas de pesos. Leer 12k tokens enteros llevaría unos

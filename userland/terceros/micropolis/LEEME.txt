@@ -1,0 +1,13 @@
+Micropolis para SaguiOS (D660)
+==============================
+
+Micropolis es el simulador de ciudades de Will Wright que Electronic Arts liberó con licencia GPL v3 (Open Source
+City). Este es el port a C puro del motor de MicropolisCore (paridad bit a bit con el C++ original) con un cliente
+nuevo, hecho para SaguiOS con la SDL 2 del sistema, en español.
+
+Licencia: GPL-3.0 con los términos adicionales de la sección 7 de Electronic Arts: no se concede ningún derecho sobre la
+marca SimCity ni sobre otras marcas de EA, y no se puede distribuir una modificación con ese nombre ni afirmar que
+tiene relación con EA. Por eso el juego se llama Micropolis. El texto completo está en COPYING.
+
+Se abre desde Inicio > Juegos > Micropolis. Las partidas se guardan en /home/micropolis/. F1 abre la ayuda.
+Origen y cambios: ORIGEM.md.

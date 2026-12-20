@@ -33,7 +33,12 @@ arquitecturas (los modelos reales tampoco van a git):
     pretokenizador «qwen35» y los especiales de la plantilla (<think>, <tool_call>...).
 
 Sin numpy (solo la biblioteca estándar).
-Uso: python3 tools/llm_modelo_prueba.py SALIDA.gguf [--grande | --mmproj | --arq gemma3|qwen35]"""
+Con --arq gemma4 (D659): Gemma 4 sintético con la forma del E2B en pequeño: 8 bloques (ventana de 8
+con cabezas de 32 y globales con cabezas de 64, RoPE «proporcional» con rope_freqs), las 2 últimas sin
+K/V propias, FFN más ancha en ellas, embeddings por capa (tabla Q5_K, proyección BF16, inp_gate/proj
+F32 con valores de bf16), layer_output_scale, y el BPE «gemma4» (▁, fusiones, tokens de byte).
+
+Uso: python3 tools/llm_modelo_prueba.py SALIDA.gguf [--grande | --mmproj | --arq gemma3|gemma4|qwen35]"""
 import random
 import re
 import struct
@@ -70,8 +75,27 @@ def bloco_q4_0(r, d):
     return struct.pack("<H", f16(d)) + bytes(r.randrange(256) for _ in range(16))
 
 
-TIPOS = {"F32": 0, "F16": 1, "Q4_0": 2, "Q8_0": 8, "Q4_K": 12, "Q6_K": 14}
-BLOCO = {"Q4_K": (256, bloco_q4_K, 1.2e-4), "Q6_K": (256, bloco_q6_K, 2.5e-5),
+def bloco_q5_K(r, d):
+    return struct.pack("<HH", f16(d), f16(d * 12)) + bytes(r.randrange(256) for _ in range(12)) + \
+        bytes(r.randrange(256) for _ in range(32)) + bytes(r.randrange(256) for _ in range(128))
+
+
+def bf16(x):
+    """El bf16 de un float (truncado: el valor se elige ya representable)."""
+    return struct.unpack("<I", struct.pack("<f", x))[0] >> 16
+
+
+def matriz_bf16(r, ne0, ne1, esc):
+    return struct.pack("<%dH" % (ne0 * ne1), *[bf16(r.uniform(-esc, esc)) for _ in range(ne0 * ne1)])
+
+
+def matriz_f32_bf16(r, ne0, ne1, esc):
+    """F32 cuyos valores son bf16 exactos (como los de Gemma 4: el modelo original es bf16)."""
+    return struct.pack("<%dI" % (ne0 * ne1), *[bf16(r.uniform(-esc, esc)) << 16 for _ in range(ne0 * ne1)])
+
+
+TIPOS = {"F32": 0, "F16": 1, "Q4_0": 2, "Q8_0": 8, "Q4_K": 12, "Q5_K": 13, "Q6_K": 14, "BF16": 30}
+BLOCO = {"Q4_K": (256, bloco_q4_K, 1.2e-4), "Q6_K": (256, bloco_q6_K, 2.5e-5), "Q5_K": (256, bloco_q5_K, 6e-5),
          "Q8_0": (32, bloco_q8_0, 4e-4), "Q4_0": (32, bloco_q4_0, 8e-3)}
 
 
@@ -423,6 +447,125 @@ def gerar_gemma3(saida):
     print("%s: gemma3 sintético, %d tensores, vocabulario %d, %d bytes" % (saida, len(tens), V, n))
 
 
+def entrenar_g4(n_fusoes):
+    """Vocabulario BPE «gemma4» entrenado aquí (D659): los especiales de Gemma 4, las tiradas de «\n»,
+    los 256 tokens de byte, los caracteres del corpus (salvo SPM_FORA, que solo sale por bytes) con «▁»
+    por espacio, y las fusiones (texto UTF-8 tal cual, sin la forma de gpt2)."""
+    texto_c = CORPUS.replace(" ", "\u2581")
+    seqs = [list(t) for t in texto_c.split("\n") if t]
+    fusoes = []
+    for _ in range(n_fusoes):
+        pares = {}
+        for sq in seqs:
+            for a, b in zip(sq, sq[1:]):
+                if a not in SPM_FORA and b not in SPM_FORA:
+                    pares[(a, b)] = pares.get((a, b), 0) + 1
+        if not pares:
+            break
+        melhor = max(sorted(pares), key=lambda p: pares[p])
+        if pares[melhor] < 2:
+            break
+        fusoes.append(melhor)
+        novas = []
+        for sq in seqs:
+            o, i = [], 0
+            while i < len(sq):
+                if i + 1 < len(sq) and (sq[i], sq[i + 1]) == melhor:
+                    o.append(sq[i] + sq[i + 1])
+                    i += 2
+                else:
+                    o.append(sq[i])
+                    i += 1
+            novas.append(o)
+        seqs = novas
+    tokens, tipos, ids = [], [], {}
+    for t, tp in [("<pad>", 3), ("<eos>", 3), ("<bos>", 3), ("<unk>", 3), ("<mask>", 3), ("<|tool>", 3), ("<tool|>", 3),
+                  ("<|tool_call>", 4), ("<tool_call|>", 4), ("<|tool_response>", 4), ("<tool_response|>", 4),
+                  ('<|"|>', 4), ("<|think|>", 3), ("<|channel>", 4), ("<channel|>", 4), ("<|turn>", 3), ("<turn|>", 3),
+                  ("\n", 1), ("\n\n", 1), ("\n\n\n", 1)]:
+        ids[t] = len(tokens)
+        tokens.append(t)
+        tipos.append(tp)
+    for b in range(256):
+        tokens.append("<0x%02X>" % b)
+        tipos.append(6)
+    for c in sorted(set(texto_c.replace("\n", "")) - set(SPM_FORA)):
+        tokens.append(c)
+        tipos.append(1)
+    for a, b in fusoes:
+        if a + b not in tokens:
+            tokens.append(a + b)
+            tipos.append(1)
+    return tokens, tipos, ["%s %s" % p for p in fusoes], ids
+
+
+def gerar_gemma4(saida):
+    """Gemma 4 sintético (D659): la forma de gemma-4-E2B-it, en pequeño."""
+    r = random.Random(SEMILLA + 659)
+    A = "gemma4"
+    N_CAM, N_PART, E, H, KVH, JAN, P = 8, 2, 256, 4, 1, 8, 32
+    D_G, D_J = 64, 32                               # cabeza de las globales y de las de ventana
+    JANELA = [True, True, False, True, True, False, True, False]   # la 4 (ventana) y la 5 (global): las fuentes
+    FF = [512] * (N_CAM - N_PART) + [1024] * N_PART
+    tokens, tipos, fusoes, ids = entrenar_g4(300)
+    meta = [
+        kv("general.architecture", 8, A), kv("general.name", 8, "Gemma 4 sintetico de prueba"),
+        kv("general.file_type", 4, 14), kv("general.quantization_version", 4, 2),
+        kv(A + ".context_length", 4, 4096), kv(A + ".embedding_length", 4, E),
+        kv(A + ".block_count", 4, N_CAM), kv(A + ".feed_forward_length", 9, (5, FF)),
+        kv(A + ".attention.head_count", 4, H), kv(A + ".attention.head_count_kv", 4, KVH),
+        kv(A + ".attention.layer_norm_rms_epsilon", 6, 1e-6),
+        kv(A + ".attention.key_length", 4, D_G), kv(A + ".attention.value_length", 4, D_G),
+        kv(A + ".attention.key_length_swa", 4, D_J), kv(A + ".attention.value_length_swa", 4, D_J),
+        kv(A + ".rope.dimension_count", 4, D_G), kv(A + ".rope.dimension_count_swa", 4, D_J),
+        kv(A + ".rope.freq_base", 6, 1000000.0), kv(A + ".rope.freq_base_swa", 6, 10000.0),
+        kv(A + ".attention.sliding_window", 4, JAN),
+        kv(A + ".attention.sliding_window_pattern", 9, (7, JANELA)),
+        kv(A + ".attention.shared_kv_layers", 4, N_PART),
+        kv(A + ".embedding_length_per_layer_input", 4, P),
+        kv(A + ".final_logit_softcapping", 6, 30.0),
+        kv("tokenizer.ggml.model", 8, "gemma4"),
+        kv("tokenizer.ggml.tokens", 9, (8, tokens)), kv("tokenizer.ggml.token_type", 9, (5, tipos)),
+        kv("tokenizer.ggml.merges", 9, (8, fusoes)),
+        kv("tokenizer.ggml.bos_token_id", 4, ids["<bos>"]), kv("tokenizer.ggml.eos_token_id", 4, ids["<turn|>"]),
+        kv("tokenizer.ggml.unknown_token_id", 4, ids["<unk>"]), kv("tokenizer.ggml.padding_token_id", 4, ids["<pad>"]),
+        kv("tokenizer.ggml.add_bos_token", 7, True), kv("tokenizer.ggml.add_space_prefix", 7, False),
+    ]
+    V = len(tokens)
+    rf = [1.0] * (D_G // 8) + [1e30] * (D_G // 2 - D_G // 8)   # gira la cuarta parte, como el E2B
+    tens = [("output_norm.weight", [E], "F32", vetor(r, E)),
+            ("per_layer_model_proj.weight", [E, P * N_CAM], "BF16", matriz_bf16(r, E, P * N_CAM, 0.02)),
+            ("per_layer_proj_norm.weight", [P], "F32", vetor(r, P)),
+            ("per_layer_token_embd.weight", [P * N_CAM, V], "Q5_K", matriz(r, "Q5_K", P * N_CAM, V, 30.0)),
+            ("rope_freqs.weight", [D_G // 2], "F32", struct.pack("<%df" % (D_G // 2), *rf)),
+            ("token_embd.weight", [E, V], "Q4_K", matriz(r, "Q4_K", E, V, 6.0))]
+    for i in range(N_CAM):
+        p = "blk.%d." % i
+        D = D_J if JANELA[i] else D_G
+        Q, KV, F = H * D, KVH * D, FF[i]
+        tq = "Q4_K"
+        tens.append((p + "attn_k.weight", [E, KV], "Q8_0", matriz(r, "Q8_0", E, KV, 6.0)))
+        tens.append((p + "attn_k_norm.weight", [D], "F32", vetor(r, D)))
+        tens.append((p + "attn_norm.weight", [E], "F32", vetor(r, E)))
+        tens.append((p + "attn_output.weight", [Q, E], "Q4_K" if Q % 256 == 0 else "Q8_0",
+                     matriz(r, "Q4_K" if Q % 256 == 0 else "Q8_0", Q, E, 6.0)))
+        tens.append((p + "attn_q.weight", [E, Q], tq, matriz(r, tq, E, Q, 8.0)))
+        tens.append((p + "attn_q_norm.weight", [D], "F32", vetor(r, D)))
+        tens.append((p + "attn_v.weight", [E, KV], "Q5_K" if i < 2 else "Q4_K", matriz(r, "Q5_K" if i < 2 else "Q4_K", E, KV, 6.0)))
+        tens.append((p + "ffn_down.weight", [F, E], "Q5_K" if i < 2 else "Q4_K", matriz(r, "Q5_K" if i < 2 else "Q4_K", F, E, 6.0)))
+        tens.append((p + "ffn_gate.weight", [E, F], "Q4_K", matriz(r, "Q4_K", E, F, 6.0)))
+        tens.append((p + "ffn_norm.weight", [E], "F32", vetor(r, E)))
+        tens.append((p + "ffn_up.weight", [E, F], "Q4_K", matriz(r, "Q4_K", E, F, 6.0)))
+        tens.append((p + "inp_gate.weight", [E, P], "F32", matriz_f32_bf16(r, E, P, 0.1)))
+        tens.append((p + "layer_output_scale.weight", [1], "F32", struct.pack("<f", r.uniform(0.3, 1.2))))
+        tens.append((p + "post_attention_norm.weight", [E], "F32", vetor(r, E, 2.0, 0.1)))
+        tens.append((p + "post_ffw_norm.weight", [E], "F32", vetor(r, E, 2.0, 0.1)))
+        tens.append((p + "post_norm.weight", [E], "F32", vetor(r, E, 1.0, 0.1)))
+        tens.append((p + "proj.weight", [P, E], "F32", matriz_f32_bf16(r, P, E, 0.1)))
+    n = escrever_gguf(saida, meta, tens)
+    print("%s: gemma4 sintético, %d tensores, vocabulario %d, %d bytes" % (saida, len(tens), V, n))
+
+
 def gerar_qwen35(saida):
     """Qwen3.5 sintético (D616): la misma forma que Qwen3.5-0.8B (sin la parte de visión), en pequeño."""
     r = random.Random(SEMILLA + 6160)
@@ -494,10 +637,12 @@ if __name__ == "__main__":
     args = [a for a in args if a not in ("--grande", "--mmproj")]
     if arq == "gemma3":
         gerar_gemma3(args[0] if args else "gemma3-sintetico.gguf")
+    elif arq == "gemma4":
+        gerar_gemma4(args[0] if args else "gemma4-sintetico.gguf")
     elif arq == "qwen35":
         gerar_qwen35(args[0] if args else "qwen35-sintetico.gguf")
     elif arq not in (None, "lfm3"):
-        sys.exit("--arq: lfm3, gemma3 o qwen35")
+        sys.exit("--arq: lfm3, gemma3, gemma4 o qwen35")
     elif "--mmproj" in sys.argv[1:]:
         gerar_mmproj(args[0] if args else "mmproj-sintetico.gguf")
     else:

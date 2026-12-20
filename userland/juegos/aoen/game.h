@@ -303,6 +303,43 @@ int world_save(const char *path, long long stamp);
 int world_load(const char *path);
 int save_info(const char *path, SaveInfo *si);
 void world_free(void);
+/* D644: mapas hechos con el editor (mapas.c). Fichero propio «AOENMAP1» con el terreno, los recursos, los animales y los inicios
+ * de los jugadores; se guardan en 12 ranuras de la carpeta «mapas» (junto a la de las partidas). */
+#define MAPA_RANURAS 12
+typedef struct { char magic[8]; int version, w, h, ninicios; int ini[MAX_PLAYERS][2]; int nobj; char nombre[40]; } MapaCab;
+extern char mapa_propio[1100];                        /* ruta del mapa con que world_new hace la partida; vacía: mapa generado */
+void mapa_ruta(int ranura, char *out, size_t n);       /* ranura 1..MAPA_RANURAS */
+int mapa_cabecera(const char *ruta, MapaCab *c);       /* 1 si es un mapa válido */
+/* Escenario (formato «AOENMAP1» versión 2, D644): por jugador civilización, edad y recursos iniciales (-1: lo que diga la
+ * configuración de la partida) y las unidades y edificios con dueño que el mapa pone al empezar. La versión 1 se sigue leyendo. */
+typedef struct { int civ, edad, res[RES_COUNT]; } MapaJug;   /* civ -1 = la de la configuración; res[k] -1 = el de la configuración */
+typedef struct { MapaJug jug[MAX_PLAYERS]; int nent; } MapaEsc;
+typedef struct { int tipo, dueno; float x, y; } MapaObjD;
+void mapa_esc_defecto(MapaEsc *e);                      /* todo «como diga la configuración» y sin entidades */
+int mapa_escenario(const char *ruta, MapaEsc *e);       /* lee la parte de escenario (la versión 1 da el defecto); 1 si es un mapa válido */
+int mapa_leer_duenos(const char *ruta, const MapaCab *c, const MapaEsc *e, MapaObjD **out);   /* entidades con dueño; reserva *out (free) */
+int mapa_guardar(const char *ruta, const char *nombre, const int ini[][2], int nini, const MapaEsc *esc);   /* el mundo actual (W); esc puede ser NULL */
+int mapa_rellenar(const char *ruta, const MapaCab *c); /* terreno y objetos en un mundo ya reservado de c->w x c->h */
+int mapa_editar_nuevo(int lado, int fondo);            /* mundo vacío para el editor: fondo 0 hierba, 1 arena, 2 agua */
+int mapa_editar_abrir(const char *ruta, MapaCab *c, MapaEsc *esc);   /* carga un mapa (y su escenario) en el mundo para editarlo */
+/* edicion.c (D644): lo del editor que no es interfaz (se prueba en el PC sin datos del juego) */
+typedef struct { int nini, ini[MAX_PLAYERS][2]; MapaEsc esc; } EdDatos;   /* inicios y datos de jugadores que acompañan al mundo en el editor */
+int mapa_generado_base(int lado, int tipo, int jugadores, int semilla, EdDatos *d);   /* mundo del editor a partir del generador: sin jugadores, con sus posiciones como inicios */
+int mapa_pincel_bosque(int cx, int cy, int r, unsigned trazo);   /* árboles con huecos y densidad según el trazo; devuelve los puestos */
+int mapa_pincel_costa(int cx, int cy, int r);          /* agua honda a menos de 3 casillas de tierra pasa a poco honda; devuelve las casillas cambiadas */
+#define ED_DESHACER_MAX 24
+void ed_deshacer_vaciar(void);
+int ed_deshacer_guardar(const EdDatos *d);             /* 1 si guardó la instantánea del estado actual (terreno, objetos, inicios, jugadores) */
+void ed_deshacer_descartar(void);                      /* tira la última (un trazo que no cambió nada) */
+int ed_deshacer_hay(void);
+int ed_deshacer(EdDatos *d);                           /* vuelve a la última instantánea; 1 si había */
+int ed_quitar_inicio(EdDatos *d, int p);               /* quita el inicio p con sus unidades y edificios; los jugadores siguientes suben un puesto */
+void ed_nombre_texto(char *nombre, size_t n, const char *texto);   /* añade al nombre del mapa (solo ASCII imprimible) */
+void ed_nombre_borrar(char *nombre);
+int ent_poner_dueno(EntType t, int dueno, float x, float y, int validar);   /* unidad o edificio de un jugador (editor y escenarios); -1 si no cabe */
+int dueno_valido(EntType t, float x, float y);         /* la unidad o el edificio cabe ahí (terreno y casillas libres) */
+void ent_quitar(int idx);                              /* quita una entidad sin efectos (editor) */
+int ent_poner(EntType t, float x, float y);            /* pone un recurso o un animal sin dueño (editor); -1 si no cabe */
 void world_update(float dt);
 unsigned world_suma(void);       /* suma del estado del mundo: igual con 1 y con N hilos (D393) */
 /* D393: mientras piensan las IA los caminos se apuntan y luego se buscan todos juntos, repartidos entre los hilos */

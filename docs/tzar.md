@@ -381,8 +381,8 @@ La diplomacia gana «Tributos» (enviar recursos) y «Rendirse». Los botones de
   vídeo y no en la cabecera `0xBA` no se reconocía. Los vídeos sin cabeceras de grupo (GOP) ya se leían bien.
 
 **Queda:** objetos que ReTzar no tiene (la edición FX no trae dibujos de parches y objetos de suelo del mapa aleatorio); las ventanas no
-copian el arte de cada diálogo original (`D_TRADE`, `D_build`...), solo el de los dados; los sonidos de la naturaleza; la intro con el
-fichero real y en QEMU (falta `intro.MPG` en la instalación de pruebas); voces de las órdenes de las ventanas.
+copian el arte de cada diálogo original (`D_TRADE`, `D_build`...), solo el de los dados; la intro con el
+fichero real y en QEMU (falta `intro.MPG` en la instalación de pruebas). Los sonidos de la naturaleza y las voces de las ventanas, en la D667.
 
 ## El ojito, recoger objetos y la misión actual (v8.5.8, rama `v8.5.8-tzar-objetos3`, D512)
 
@@ -411,9 +411,8 @@ vista; lista de **espías** (los míos y las unidades ajenas que ocultan uno mí
 `USER\G<nombre>.bmp` del contenedor del mapa, caché de cuatro); sonido: recoger suena con `NOTIFY/UPGRDONE` y beber o leer con `EFFECTS/WATER BLOP` (la instalación no trae
 clips de objetos y ReTzar no nombra ninguno, así que es una elección propia).
 
-**Queda (por lo que más se nota al jugar):** el retrato 48x48 del héroe en la vista de selección (`.objext`); el panel de trucos y el botón de pausa/ayuda del original;
-Mayús+clic derecho con cola de trayectoria completa (hoy solo marca el último punto); el objeto por defecto no avisa en el mapa; las voces propias de las órdenes de las
-ventanas; la intro con el fichero real y en QEMU.
+**Queda:** la intro con el fichero real y en QEMU (falta `intro.MPG`). Lo que esta lista daba como pendiente (retrato del héroe, panel de trucos, botones de
+pausa y ayuda, trayectoria con Mayús, aviso del objeto por defecto, voces de las órdenes de las ventanas) está hecho en la D667 (sección siguiente).
 
 ## Pantalla del mapa aleatorio (v8.5.5.2, rama `v8.5.5.2-tzar-aleat`, D435)
 
@@ -431,7 +430,7 @@ Inicio > Un solo jugador > Mapa aleatorio abre `TZ_MN_ALEAT` (`ui_menu.c`), la `
 | Número de reinos (2 a 8), civilización y equipo de cada uno | sí; los del mismo equipo son aliados (nuevo) |
 | Tipo de partida, victoria, población, dificultad, recursos iniciales (bajo, medio, alto), sin niebla, explorar | sí |
 | Comportamiento de la IA de cada reino, rendición de la IA (D470) | sí: el icono de la IA de cada fila abre «COMPORTAMIENTO IA» con los guiones de `DATA/AI/AI.INI` (`[scripts]`); la bandera de rendición sale si los datos traen `IMAGES/AIRESIGN.BMP` y `DATA/AI/RESIGN.AI`. Van en `tzar.cfg` y en la línea `ALEAT` de la partida guardada (cola `IA rendición guion[8]`, opcional) |
-| Límite de la victoria por tiempo o puntos | no (queda en 30) |
+| Límite de la victoria por tiempo o puntos | sí (D667): 30 a 180 minutos de 30 en 30, o 200 a 2000 puntos de 200 en 200, también en la escaramuza; cola ` V n` de la línea `ALEAT2` |
 | Jugador humano en otra fila, unidades iniciales, edad de inicio | el original no deja elegirlas (el humano es el reino 1; castillo y tres peones) |
 | Semilla | sí, «Otro mapa» la cambia y se ve bajo la vista previa |
 
@@ -584,8 +583,8 @@ nivel, maná, bloqueo, «dios»): están en `guiao.c` (`gm_*` y los `case`), par
 ### Qué falta o difiere de ReTzar
 
 - Guiones y mapa aleatorio: resuelto en la v8.5.5.2 salvo lo que dice «Simulación completa».
-- Sonido: el trabajo (talar, minar, cavar el campo, construir y reparar) suena con `TZ_EV_TRABALHO` (v8.5.6, `som.c`); sin sonidos de
-  la naturaleza por hábitat y hora (`audio/ambience.rs`). Las voces que siguen a un objeto, los sonidos del mapa (`.sounds`) y la lluvia
+- Sonido: el trabajo (talar, minar, cavar el campo, construir y reparar) suena con `TZ_EV_TRABALHO` (v8.5.6, `som.c`); los sonidos de
+  la naturaleza por hábitat y hora (`audio/ambience.rs`) están desde la D667. Las voces que siguen a un objeto, los sonidos del mapa (`.sounds`) y la lluvia
   están desde la v8.5.5.2.
 
 ### Resultado (2026-11-20)
@@ -637,17 +636,18 @@ de piedra más allá de fácil, puestos y talleres en difícil, y las unidades o
 - **Niebla:** el gestor del original lo sabe todo; aquí la IA solo cuenta y ataca lo que ve (incluidos `ENEMY`/`ALLY`
   de los guiones y los lugares), por eso **explora** (nuestro): una unidad de combate, o un campesino si aún no hay
   ejército, va al sector sin ver más cercano.
-- Las listas y los lugares se rehacen en cada mirada en vez de llevarse al día con ganchos del motor; de los enemigos
+- Las listas y los lugares se rehacen en cada mirada en vez de llevarse al día con ganchos del motor (da lo mismo y se deja, D667); de los enemigos
   no se sabe adónde van (sin «fuerzas que llegan» hostiles).
-- Los grupos van con «mover» al punto del lugar (la simulación los hace pelear con lo que ven) en vez de Approach.
-- La busca de un sitio mira hasta 4096 casillas en la misma mirada (el original, 512 y luego 200 cada 100 ms); la obra
-  lejana la pone la simulación al aplicar el comando (no hay «sitio virtual»).
+- **Approach (D667):** los grupos de guerra ya no van con «mover» al punto: cada soldado anda hasta 24-32 casillas del ancla del lugar, espera a los suyos
+  (`wait_others`) y avanza al punto (`ia_guerra.c`, `ia_marchas`); el avance final sigue siendo un «mover» (la simulación los hace pelear con lo que ven).
+- La busca de un sitio mira hasta 4096 casillas en la misma mirada (el original, 512 y luego 200 cada 100 ms: solo cambia cuándo se decide, no qué; se deja
+  así, D667); la obra lejana la pone la simulación al aplicar el comando (no hay «sitio virtual»).
 - **Flota y transporte (D470):** las regiones de agua las hace la IA con el bit de agua de las casillas (la simulación
   solo tiene islas de tierra, que ya juntan tierra y puentes, así que la busca del original por regiones de tierra es aquí
   una comparación de islas). El transporte no es un programa de la simulación sino del jugador: cada mirada manda subir a
   los pasajeros (`TZ_O_ENTRAR`, desde dos casillas del barco: entre la tierra y el agua hay una de costa), acerca el barco
   al primero que falta y, con todos a bordo, lo manda a descargar junto al punto (`TZ_O_DESCARREGAR`); al bajar siguen
-  andando. Se espera a cada pasajero 30 miradas (ReTzar, 60 esperas; el original, siempre). El sitio del puerto se busca
+  andando. Se espera a cada pasajero 60 miradas (D667, como ReTzar; antes 30; el original, siempre). El sitio del puerto se busca
   en las posiciones de su huella a 64 casillas de la casa (el original recorre la costa de la isla). Los barcos de la
   flota los paga la simulación al producirlos (la IA no los descuenta, como el original).
 - **Exploración por mar (D470, nuestro):** si en su isla no queda nada sin ver, el explorador cruza en barco al sector sin
@@ -785,3 +785,35 @@ segundo (el tope del bucle). Capturas privadas `repro-*.png` y `v8552-menu-*.png
 
 Visto de paso: `intro.MPG` de la edición FX no la abría el lector de vídeo de la libsagui («no es un vídeo que se lea»): arreglado en la
 v8.5.6 (ver «Objetos, ventanas y detalles», punto de la introducción).
+
+## Lo que faltaba de interfaz, sonido y reglas, y la IA con Approach (v8.5.9.3, rama `v8.5.9.3-tzar-final`, D667)
+
+Detalle y decisiones en la D667 de `docs/decisoes.md`. Resumen de lo nuevo (todo con prueba en h417: `ui`, `extras`, `campanhas`, `ia`):
+
+| Qué | Dónde | Cómo se ve |
+|---|---|---|
+| Trayectoria en cola | `ui_hud.c` | con Mayús pulsada, banderas de todos los pasos en cola de lo elegido |
+| Pausa y ayuda | `ui_hud.c`, `ui_jogo.c`, `jogo.c` | botones `\|\|` y `?` en la barra de arriba; Espacio pausa (antes no hacía nada en el juego) |
+| Trucos | `ui_negocio.c`, `acoes.c` (`TZ_C_TRUCO` 4-8) | Ctrl+T con la opción «Trucos» (o `TZAR_TRUCOS=1`) |
+| Retrato del héroe | `ui_hud.c`, `jogo.c` | 48x48 de `.objext` en la vista de selección |
+| Objeto por defecto | `ui_hud.c`, `ui_jogo.c` | rombo azul sobre quien lo lleva y aviso al perderlo |
+| Límite de victoria | `ui_menu.c`, `jogo.c` | casilla bajo «Condición de victoria» (tiempo o puntos) |
+| Naturaleza | `som.c` (`tz_som_natureza`) | clip por hábitat y hora cada 10-25 s |
+| Voz de las ventanas | `acoes.c` | el primer elegido contesta a cualquier comando que se cumple |
+| IA Approach | `ia/ia_guerra.c` | los grupos esperan a los suyos a 24-32 casillas del ancla antes de avanzar |
+
+**Queda:** la partida en red (fuera de alcance; propuesta al final de la D667), la intro con el fichero real en QEMU, el arte exacto de los diálogos de
+negocio, el oscurecido nocturno del mapa (el sonido ya distingue noche), y en la ventana de trucos elegir clase y punto para crear unidades (el comando existe).
+
+## Android (v8.5.9.3, rama `v8.5.9.3-tzar-android`, D668)
+
+El juego se compila también para Android, en el repositorio privado `aleanun89/tzar-android` (`tools/sincronizar.sh` trae
+este código; los datos del juego nunca van al repositorio). Lo propio de Android está aquí con `#ifdef __ANDROID__`:
+
+| Fichero | Qué hace en Android |
+|---|---|
+| `tactil.c`, `tactil.h` | gestos: tocar = clic izquierdo, arrastrar = recuadro, pulsación larga = clic derecho, dos dedos = cámara o listas, Atrás = Esc; teclado en pantalla con el chat o el nombre de la partida; copia de los datos del APK completo |
+| `jogo.c` | pantalla completa, datos en `Android/data/org.saguios.tzar/files/TZAR`, partidas en `files/guardadas`, mensajes al `logcat`, el lienzo se borra en cada cuadro |
+| `opcoes.c` | lienzo de 640 de alto con la forma de la pantalla, ampliado sin bandas |
+
+Sin introducción (el decodificador MPEG-1 es de la libsagui) ni red. Detalle en la D668.

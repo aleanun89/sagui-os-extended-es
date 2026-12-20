@@ -91,4 +91,4 @@ abre en esa línea. Mientras juega, el editor sigue usable; Parar cierra el jueg
   vuelve a abrirlo.
 - Todavía no hay editor de animaciones (la propiedad `animacion` se edita a mano en el fichero), ni depurador paso a paso.
 
-La guía de las escenas y de la API de Lua es `capibara.md`; el diseño del editor, `docs/capibara.md` (apartado «El editor»).
+La guía de las escenas y de la API de Lua es `capibara.md`;.

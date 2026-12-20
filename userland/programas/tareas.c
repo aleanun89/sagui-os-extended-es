@@ -41,13 +41,50 @@
 #include "tareas_freq.h"
 #include "servicos.h"
 
-#define LARG_INI 664
-#define ALT_INI  470
+#define LARG_INI 880      /* D658: más ancho para que quepan todas las columnas (tope del sistema: 1000x700) */
+#define ALT_INI  580
 #define LARG_MIN 600
 #define ALT_MIN  400
 #define MAXP 64
 #define MAXJ 32
 #define HIST 60          /* segundos en los gráficos */
+
+/* Colores derivados del esquema de apariencia vigente (D658): nada fijo de un tema concreto, así que el Administrador
+ * se ve bien con el claro, el oscuro y los de alto contraste. Las series de los gráficos salen de los colores del
+ * esquema (destacado, selección, foco, acento), y las leyendas dicen «lectura/escritura», nunca un color. */
+static uint32_t tc_zebra(void) { return esq_mix(COR_LISTA_FUNDO, sagui_esq.lista_texto, 5); }
+static uint32_t tc_grade(void) { return esq_mix(COR_LISTA_FUNDO, sagui_esq.lista_texto, 14); }
+static uint32_t tc_alerta(void) { return sagui_esq.cerrar_a; }
+/* El color de texto (del esquema) que más contrasta con un fondo. */
+static uint32_t tc_sobre(uint32_t bg)
+{
+    int lb = esq_lum(bg), la = esq_lum(sagui_esq.lista_texto), lc = esq_lum(COR_LISTA_FUNDO);
+    int da = la > lb ? la - lb : lb - la, dc = lc > lb ? lc - lb : lb - lc;
+    return da >= dc ? sagui_esq.lista_texto : COR_LISTA_FUNDO;
+}
+static int tc_dist(uint32_t a, uint32_t b)
+{
+    int d = 0;
+    for (int s = 0; s <= 16; s += 8) { int x = (int)(a >> s & 255) - (int)(b >> s & 255); d += x < 0 ? -x : x; }
+    return d;
+}
+/* Serie n de un gráfico: 0 destacado, 1 selección (si se parece a la 0, una mezcla con el texto), 2 foco, 3 acento,
+ * 4 mezcla de 0 y 1, 5 mezcla de 2 y 3. */
+static uint32_t tc_serie(int n)
+{
+    uint32_t s0 = COR_DESTAQUE, s1 = COR_SELECAO;
+    if (tc_dist(s0, s1) < 90) s1 = esq_mix(s0, COR_TEXTO, 55);
+    switch (n) {
+    case 0: return s0;
+    case 1: return s1;
+    case 2: return tc_dist(sagui_esq.foco, s0) < 60 ? esq_mix(s0, COR_TEXTO, 35) : sagui_esq.foco;
+    case 3: return tc_dist(sagui_esq.acento, s0) < 60 ? esq_mix(s1, COR_TEXTO, 35) : sagui_esq.acento;
+    case 4: return esq_mix(s0, s1, 50);
+    default: return esq_mix(sagui_esq.foco, sagui_esq.acento, 50);
+    }
+}
+static uint32_t tc_enche(uint32_t linha) { return esq_mix(COR_LISTA_FUNDO, linha, 30); }
+#define SER(n) tc_serie(n), tc_enche(tc_serie(n))
 
 /* ------------------------------------------------------------ amostras */
 
@@ -56,6 +93,7 @@ typedef struct {
     unsigned cpu10;      /* % de CPU x 10 na última amostra */
     int      nice;       /* D368: solo si querer_nice */
     bool     tem_nice;
+    int      uid;        /* D658: -1 si no se sabe; solo se pide con la columna Usuario visible */
 } proc_t;
 
 static proc_t procs[MAXP];
@@ -89,6 +127,7 @@ static bool disco_ok;
 static unsigned disco_rd_s, disco_wr_s;                  /* KB/s */
 static unsigned hist_disco_rd[HIST], hist_disco_wr[HIST];
 static unsigned por_segundo(unsigned agora, unsigned antes, unsigned dt);
+static bool querer_uid;                                  /* la columna Usuario está visible (D658) */
 static bool querer_nice;                                 /* la columna Prior. o Detalles necesitan el nice */
 
 static info_frequencia_t freq;                       /* driver de frecuencia (D106) */
@@ -219,6 +258,11 @@ static void amostrar(void)
         }
         procs[i].cpu10 = c;
         procs[i].tem_nice = false;
+        procs[i].uid = -1;
+        if (querer_uid && v[i].usuario) {
+            int r = usuario_op(USU_DE_PID, v[i].pid, 0);
+            if (r >= 0) procs[i].uid = r & 0xFFFF;
+        }
         if (querer_nice) {
             info_planificacion_t pi;
             if (planificacion_info(v[i].pid, &pi) == 0) { procs[i].nice = pi.nice; procs[i].tem_nice = true; }
@@ -257,6 +301,37 @@ static void amostrar(void)
     tem_ant = true;
 }
 
+/* Nombre de la cuenta de un uid (D658), con caché: /etc/usuarios se lee una vez por uid. */
+static const char *nome_uid(int uid, char *buf, int max)
+{
+    static struct { int uid; char nome[CONTA_NOME_MAX]; } cache[CONTAS_MAX];
+    static int n;
+    if (uid < 0) { copia_texto(buf, "-", max); return buf; }
+    for (int i = 0; i < n; i++)
+        if (cache[i].uid == uid) { copia_texto(buf, cache[i].nome, max); return buf; }
+    char t[CONTA_NOME_MAX];
+    conta_nome((unsigned)uid, t, sizeof t);
+    if (n < CONTAS_MAX) { cache[n].uid = uid; copia_texto(cache[n].nome, t, sizeof cache[n].nome); n++; }
+    copia_texto(buf, t, max);
+    return buf;
+}
+
+/* Ruta del programa de un proceso (D658). El kernel no guarda la ruta ni los argumentos de otros procesos (solo el
+ * nombre de 31 caracteres), así que se busca ese nombre en las carpetas de programas; si no está, "". */
+static const char *ruta_de(const char *nome, char *buf, int max)
+{
+    static const char *const dirs[] = { "/bin/", "/sbin/", "/usr/bin/", "/usr/local/bin/", "/testes/", "/apps/bin/", NULL };
+    buf[0] = 0;
+    if (!nome[0]) return buf;
+    for (int i = 0; dirs[i]; i++) {
+        char c[96];
+        formatar_texto(c, sizeof c, "%s%s", dirs[i], nome);
+        info_arquivo_t ia;
+        if (info_arquivo(c, &ia) == 0) { copia_texto(buf, c, max); return buf; }
+    }
+    return buf;
+}
+
 static const proc_t *proc_por_pid(int pid)
 {
     for (int i = 0; i < qtd_procs; i++)
@@ -272,22 +347,28 @@ static void fmt_tempo(char *t, size_t max, unsigned ms)
 
 /* ------------------------------------------------------------ ordenación */
 
-enum { C_PID, C_NOME, C_PAI, C_ESTADO, C_CPU, C_TEMPO, C_MEM, C_JAN, C_NUCLEO, C_HILOS, C_PRIO, QTD_COLUNAS };
+enum { C_PID, C_NOME, C_USU, C_PAI, C_ESTADO, C_CPU, C_TEMPO, C_MEM, C_JAN, C_NUCLEO, C_HILOS, C_PRIO, QTD_COLUNAS };
 
 typedef struct { const char *titulo; int l; bool direita; } coluna_t;
 static const coluna_t colunas[QTD_COLUNAS] = {
-    { N_("PID"), 48, true }, { N_("Nombre"), 100, false }, { N_("Padre"), 56, true }, { N_("Estado"), 96, false },
+    { N_("PID"), 48, true }, { N_("Nombre"), 100, false }, { N_("Usuario"), 84, false }, { N_("Padre"), 56, true }, { N_("Estado"), 96, false },
     { N_("CPU %"), 64, true }, { N_("T. CPU"), 72, true }, { N_("Memoria"), 80, true }, { N_("Ventana"), 64, false },
     { N_("Núcleo"), 56, true }, { N_("Hilos"), 52, true }, { N_("Prior."), 56, true },
 };
 /* Columnas visibles (D368): por defecto las de siempre; Hilos y Prior. se piden con el botón derecho en la cabecera. */
-static unsigned col_vis = (1u << (C_NUCLEO + 1)) - 1;
+static int lcol[QTD_COLUNAS];           /* ancho de cada columna, ajustado al de la ventana (D658) */
+static unsigned col_vis = ((1u << (C_NUCLEO + 1)) - 1) & ~(1u << C_USU);   /* Hilos, Prior. y Usuario se piden con el botón derecho */
+static bool agrupar = true;             /* D658: Aplicaciones / segundo plano / sistema (solo en la lista plana) */
+enum { G_APPS, G_FONDO, G_SIS, QTD_G };
+static const char *nomes_g[QTD_G] = { N_("Aplicaciones"), N_("Procesos en segundo plano"), N_("Procesos del sistema") };
+static bool g_plegado[QTD_G];
 static bool arbol;                      /* procesos como árbol (padre e hijos) */
 static char filtro[32];                 /* búsqueda: texto dentro del nombre o del PID */
 
 static int ordem_col = C_PID;
 static bool ordem_desc;
-static int ordem[MAXP];   /* índices en procs[], en el orden mostrado */
+#define MAXFIL (MAXP + 4)
+static int ordem[MAXFIL];   /* índices en procs[], en el orden mostrado; < 0: cabecera de grupo (-1 - grupo) (D658) */
 
 static int comparar(const proc_t *a, const proc_t *b)
 {
@@ -304,6 +385,7 @@ static int comparar(const proc_t *a, const proc_t *b)
     case C_NUCLEO: d = (long long)a->p.cpu - b->p.cpu; break;
     case C_HILOS:  d = (long long)a->p.n_hilos - b->p.n_hilos; break;
     case C_PRIO:   d = (long long)a->nice - b->nice; break;
+    case C_USU:    d = (long long)a->uid - b->uid; break;
     }
     if (d == 0) d = a->p.pid - b->p.pid;   /* empate: por PID, siempre creciente */
     else if (ordem_desc) d = -d;
@@ -311,7 +393,7 @@ static int comparar(const proc_t *a, const proc_t *b)
 }
 
 static int nvis;          /* filas mostradas: ordem[0..nvis) */
-static int prof[MAXP];   /* profundidad en el árbol de cada fila mostrada */
+static int prof[MAXFIL];   /* profundidad en el árbol de cada fila mostrada */
 
 static char baixa(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
 
@@ -325,19 +407,80 @@ static bool contem_ci(const char *h, const char *a)
     return false;
 }
 
+static int grupo_de(const proc_t *p)
+{
+    return !p->p.usuario ? G_SIS : p->p.janelas ? G_APPS : G_FONDO;
+}
+
 static bool casa_filtro(const proc_t *p)
 {
     if (!filtro[0]) return true;
     char t[16];
     formatar_texto(t, sizeof t, "%d", p->p.pid);
-    return contem_ci(p->p.nome, filtro) || contem_ci(t, filtro);
+    if (contem_ci(p->p.nome, filtro) || contem_ci(t, filtro)) return true;
+    if (!(col_vis >> C_USU & 1) || p->uid < 0) return false;   /* D658: también por usuario, si se ve */
+    char u[CONTA_NOME_MAX];
+    return contem_ci(nome_uid(p->uid, u, sizeof u), filtro);
+}
+
+/* Grupos plegados del árbol (D658): los PID cuyos hijos no se muestran. Con una búsqueda activa se ve todo. */
+static int plegados[MAXP], qtd_plegados;
+static unsigned char fil_marca[MAXFIL];    /* por fila mostrada: 0 sin hijos, 1 desplegado, 2 plegado */
+static unsigned agr_cpu10[MAXFIL], agr_mem[MAXFIL], agr_n[MAXFIL];   /* de un grupo plegado: lo de todos sus descendientes */
+
+static bool esta_plegado(int pid)
+{
+    for (int i = 0; i < qtd_plegados; i++) if (plegados[i] == pid) return true;
+    return false;
+}
+
+static void alternar_plegado(int pid)
+{
+    for (int i = 0; i < qtd_plegados; i++)
+        if (plegados[i] == pid) { plegados[i] = plegados[--qtd_plegados]; return; }
+    if (qtd_plegados < MAXP) plegados[qtd_plegados++] = pid;
+}
+
+static bool tem_filhos(int idx)
+{
+    for (int k = 0; k < qtd_procs; k++)
+        if (k != idx && procs[k].p.pai == procs[idx].p.pid && procs[k].p.pid != procs[idx].p.pid) return true;
+    return false;
+}
+
+static void somar_filhos(int idx, int nivel, unsigned *cpu, unsigned *mem_kb, unsigned *n)
+{
+    if (nivel > 12) return;
+    for (int k = 0; k < qtd_procs; k++) {
+        if (k == idx || procs[k].p.pai != procs[idx].p.pid || procs[k].p.pid == procs[idx].p.pid) continue;
+        *cpu += procs[k].cpu10; *mem_kb += procs[k].p.memoria_kb; (*n)++;
+        somar_filhos(k, nivel + 1, cpu, mem_kb, n);
+    }
+}
+
+static void marcar_feitos(bool *feito, int idx, int nivel)
+{
+    if (nivel > 12) return;
+    for (int k = 0; k < qtd_procs; k++)
+        if (k != idx && procs[k].p.pai == procs[idx].p.pid && procs[k].p.pid != procs[idx].p.pid && !feito[k]) {
+            feito[k] = true;
+            marcar_feitos(feito, k, nivel + 1);
+        }
 }
 
 static void emitir_arvore(const int *todos, bool *feito, int idx, int nivel)
 {
     if (feito[idx] || nivel > 12) return;
     feito[idx] = true;
-    if (casa_filtro(&procs[idx])) { ordem[nvis] = idx; prof[nvis++] = nivel; }
+    bool plegar = !filtro[0] && esta_plegado(procs[idx].p.pid) && tem_filhos(idx);
+    if (casa_filtro(&procs[idx])) {
+        ordem[nvis] = idx; prof[nvis] = nivel;
+        fil_marca[nvis] = plegar ? 2 : tem_filhos(idx) ? 1 : 0;
+        agr_cpu10[nvis] = procs[idx].cpu10; agr_mem[nvis] = procs[idx].p.memoria_kb; agr_n[nvis] = 0;
+        if (plegar) somar_filhos(idx, 0, &agr_cpu10[nvis], &agr_mem[nvis], &agr_n[nvis]);
+        nvis++;
+    }
+    if (plegar) { marcar_feitos(feito, idx, nivel); return; }
     for (int k = 0; k < qtd_procs; k++) {
         int c = todos[k];
         if (!feito[c] && procs[c].p.pai == procs[idx].p.pid && procs[c].p.pid != procs[idx].p.pid)
@@ -356,9 +499,27 @@ static void ordenar(void)
         todos[k + 1] = x;
     }
     nvis = 0;
+    if (!arbol && agrupar) {   /* D658: una cabecera por grupo con su número, la suma de CPU y memoria, y sus procesos debajo */
+        for (int g = 0; g < QTD_G; g++) {
+            int h = nvis;
+            unsigned n = 0, cpu = 0, mm = 0;
+            nvis++;   /* hueco de la cabecera */
+            for (int i = 0; i < qtd_procs; i++) {
+                const proc_t *q = &procs[todos[i]];
+                if (grupo_de(q) != g || !casa_filtro(q)) continue;
+                n++; cpu += q->cpu10; mm += q->p.memoria_kb;
+                if (!g_plegado[g] || filtro[0]) { ordem[nvis] = todos[i]; fil_marca[nvis] = 0; prof[nvis++] = 0; }
+            }
+            if (!n) { nvis = h; continue; }
+            /* sin la cabecera nada se ve: se escribe en el hueco reservado */
+            ordem[h] = -1 - g; prof[h] = 0; fil_marca[h] = g_plegado[g] && !filtro[0] ? 2 : 1;
+            agr_n[h] = n; agr_cpu10[h] = g == G_SIS ? 0 : cpu; agr_mem[h] = mm;
+        }
+        return;
+    }
     if (!arbol) {
         for (int i = 0; i < qtd_procs; i++)
-            if (casa_filtro(&procs[todos[i]])) { ordem[nvis] = todos[i]; prof[nvis++] = 0; }
+            if (casa_filtro(&procs[todos[i]])) { ordem[nvis] = todos[i]; fil_marca[nvis] = 0; prof[nvis++] = 0; }
         return;
     }
     memset(feito, 0, sizeof feito);
@@ -407,6 +568,8 @@ static int modo_texto(void)
     }
     qtd_pilhas = info_sistema(INFO_PILHAS, pilhas, MAXP);
     if (qtd_pilhas < 0) qtd_pilhas = 0;
+    agrupar = false;   /* el modo texto es una lista plana */
+    ordenar();
     imprimir("  PID PADRE ESTADO      CPU %%    T. CPU  MEMORIA    PILA VENT. NUCL. NOMBRE\n");
     for (int i = 0; i < nvis; i++) {
         const proc_t *p = &procs[ordem[i]];
@@ -466,13 +629,23 @@ static void desenhar_abas(void)
     for (int i = 0; i < QTD_ABAS; i++) {
         bool s = i == aba;
         int x = abas_x[i], y = s ? ABA_Y - 3 : ABA_Y, a = s ? ABA_A + 4 : ABA_A;
-        g_retangulo(j, x, y, abas_l[i], a, s ? COR_BRANCO : COR_BOTAO);
+        g_retangulo(j, x, y, abas_l[i], a, s ? COR_LISTA_FUNDO : COR_BOTAO);
         g_retangulo(j, x, y, abas_l[i], 1, COR_BORDA);
         g_retangulo(j, x, y, 1, a - (s ? 3 : 0), COR_BORDA);
         g_retangulo(j, x + abas_l[i] - 1, y, 1, a - (s ? 3 : 0), COR_BORDA);
         if (s) g_retangulo(j, x, y, abas_l[i], 3, COR_DESTAQUE);
         g_texto(j, x + (abas_l[i] - g_largura_texto(_(nomes_abas[i]))) / 2, y + (a - LETRA_A) / 2 + 1,
                 _(nomes_abas[i]), s ? COR_DESTAQUE : COR_TEXTO);
+    }
+    /* D658: buscador visible arriba a la derecha de la pestaña Procesos (lo que se escribe filtra por nombre, PID o usuario) */
+    int bl = 250, bx = LARG - 12 - bl;
+    if (aba == 0 && bx >= abas_x[QTD_ABAS - 1] + abas_l[QTD_ABAS - 1] + 8) {
+        g_retangulo(j, bx, ABA_Y, bl, ABA_A, COR_CAMPO);
+        g_moldura(j, bx, ABA_Y, bl, ABA_A, filtro[0] ? COR_DESTAQUE : COR_BORDA);
+        char t[40];
+        if (filtro[0]) formatar_texto(t, sizeof t, "%s_", filtro);
+        else copia_texto(t, _("Buscar procesos"), sizeof t);
+        g_texto_n(j, bx + 8, ABA_Y + (ABA_A - LETRA_A) / 2 + 1, t, (bl - 16) / LETRA_L, filtro[0] ? sagui_esq.campo_texto : COR_TEXTO_FRACO);
     }
     jan_mostrar_area(j, 0, 0, LARG, PAINEL_Y + 1);
 }
@@ -485,45 +658,103 @@ static void texto_coluna(int x, int y, int l, const char *t, bool direita, uint3
     g_texto_n(j, tx, y, t, n, cor);
 }
 
-/* Color de «calor» de una celda: de transparente (0) a naranja intenso (1000), para ver de un vistazo
+/* Color de «calor» de una celda: de transparente (0) al acento del tema (1000), para ver de un vistazo
  * quién consume. Devuelve 0 por debajo del 5 %. */
 static uint32_t calor(unsigned v1000)
 {
-    if (v1000 < 50) return 0;
+    if (v1000 < 20) return 0;
     if (v1000 > 1000) v1000 = 1000;
-    unsigned r = 0xFF, g = 0xF4 - (0xF4 - 0x9A) * v1000 / 1000, b = 0xD8 - (0xD8 - 0x5A) * v1000 / 1000;
-    return r << 16 | g << 8 | b;
+    return esq_mix(COR_LISTA_FUNDO, sagui_esq.acento, (int)(v1000 * 55 / 1000));
+}
+
+/* Anchos efectivos (D658): lo que sobra del ancho de la tabla se reparte entre Nombre y Usuario; si falta, Nombre cede hasta 80. */
+static void calcular_colunas(void)
+{
+    int soma = 0, disp = TAB_L - BARRA_L - 2;
+    for (int c = 0; c < QTD_COLUNAS; c++) { lcol[c] = colunas[c].l; if (col_vis >> c & 1) soma += lcol[c]; }
+    int extra = disp - soma;
+    if (extra > 0) {
+        bool usu = col_vis >> C_USU & 1;
+        int paraus = usu ? extra * 3 / 10 : 0;
+        lcol[C_NOME] += extra - paraus;
+        lcol[C_USU] += paraus;
+    } else if (extra < 0) {
+        lcol[C_NOME] += extra;
+        if (lcol[C_NOME] < 80) lcol[C_NOME] = 80;
+    }
 }
 
 static void desenhar_tabela(void)
 {
-    g_retangulo(j, TAB_X, TAB_Y, TAB_L, TAB_A, COR_BRANCO);
+    calcular_colunas();
+    g_retangulo(j, TAB_X, TAB_Y, TAB_L, TAB_A, COR_LISTA_FUNDO);
     g_moldura(j, TAB_X, TAB_Y, TAB_L, TAB_A, COR_BORDA);
     /* Cabecera: pulsar ordena; la columna actual muestra ^ (creciente) o v. */
     int x = TAB_X + 1;
     for (int c = 0; c < QTD_COLUNAS; c++) {
         if (!(col_vis >> c & 1)) continue;
         bool atual = c == ordem_col;
-        g_retangulo(j, x, TAB_Y + 1, colunas[c].l, CAB_A, atual ? 0xD6E4D9 : COR_BOTAO);
-        g_relevo(j, x, TAB_Y + 1, colunas[c].l, CAB_A, false);
+        g_retangulo(j, x, TAB_Y + 1, lcol[c], CAB_A, atual ? esq_mix(COR_BOTAO, COR_DESTAQUE, 22) : COR_BOTAO);
+        g_relevo(j, x, TAB_Y + 1, lcol[c], CAB_A, false);
         char t[24];
         formatar_texto(t, sizeof t, atual ? "%s %s" : "%s", _(colunas[c].titulo), ordem_desc ? "v" : "^");
-        texto_coluna(x, TAB_Y + 3, colunas[c].l, t, colunas[c].direita, COR_TEXTO);
-        x += colunas[c].l;
+        texto_coluna(x, TAB_Y + 3, lcol[c], t, colunas[c].direita, COR_TEXTO);
+        x += lcol[c];
     }
     ordenar();
+    {   /* D658: el orden mostrado, al log solo cuando cambia (para las pruebas): pid, «+» plegado, «-» desplegado */
+        static char antes[320];
+        char t[320];
+        t[0] = 0;
+        for (int i = 0; i < nvis && i < 30; i++) {
+            char it[24];
+            if (ordem[i] < 0) formatar_texto(it, sizeof it, "%sG%d%s:%u", i ? " " : "", -1 - ordem[i], fil_marca[i] == 2 ? "+" : "-", agr_n[i]);
+            else formatar_texto(it, sizeof it, "%s%d%s", i ? " " : "", procs[ordem[i]].p.pid, !arbol || !fil_marca[i] ? "" : fil_marca[i] == 2 ? "+" : "-");
+            junta_texto(t, it, sizeof t);
+        }
+        if (compara_texto(t, antes) != 0) {
+            registrar("tareas: filas %d orden %d %s arbol %d agrupar %d: %s", nvis, ordem_col, ordem_desc ? "desc" : "asc", arbol ? 1 : 0, agrupar && !arbol ? 1 : 0, t);
+            copia_texto(antes, t, sizeof antes);
+        }
+    }
     int vis = linhas_visiveis();
     if (topo > nvis - vis) topo = nvis - vis;
     if (topo < 0) topo = 0;
     if (!nvis) g_texto(j, TAB_X + 8, TAB_Y + CAB_A + 8, filtro[0] ? _("Ningún proceso coincide con la búsqueda.") : "", COR_TEXTO_FRACO);
     unsigned gerida = mem.gerida_kb ? mem.gerida_kb : 1;
+    unsigned maior_mem = gerida / 64;   /* D658: el calor de memoria es relativo al mayor proceso (con un suelo del 1,5 % de la RAM) */
+    for (int i = 0; i < qtd_procs; i++) if (procs[i].p.memoria_kb > maior_mem) maior_mem = procs[i].p.memoria_kb;
     for (int k = 0; k < vis && topo + k < nvis; k++) {
-        const proc_t *p = &procs[ordem[topo + k]];
         int y = TAB_Y + 1 + CAB_A + 2 + k * LIN_A;
+        if (ordem[topo + k] < 0) {   /* cabecera de grupo */
+            int g = -1 - ordem[topo + k];
+            uint32_t fb = esq_mix(COR_BOTAO, COR_DESTAQUE, 14);
+            g_retangulo(j, TAB_X + 2, y, TAB_L - 4 - BARRA_L, LIN_A, fb);
+            char t[96];
+            formatar_texto(t, sizeof t, "%s %s (%u)", fil_marca[topo + k] == 2 ? "+" : "-", _(nomes_g[g]), agr_n[topo + k]);
+            int cx = TAB_X + 1;
+            for (int c = 0; c < QTD_COLUNAS; c++) {
+                if (!(col_vis >> c & 1)) continue;
+                if (c == C_NOME) {
+                    g_texto_n(j, cx + 4, y + 1, t, (lcol[c] + lcol[C_USU] * (col_vis >> C_USU & 1) - 8) / LETRA_L, COR_TEXTO);
+                } else if (c == C_CPU && g != G_SIS) {
+                    char v[24];
+                    formatar_texto(v, sizeof v, "%u,%u", agr_cpu10[topo + k] / 10, agr_cpu10[topo + k] % 10);
+                    texto_coluna(cx, y + 1, lcol[c], v, true, COR_TEXTO);
+                } else if (c == C_MEM) {
+                    char v[24];
+                    formatar_texto(v, sizeof v, "%u KB", agr_mem[topo + k]);
+                    texto_coluna(cx, y + 1, lcol[c], v, true, COR_TEXTO);
+                }
+                cx += lcol[c];
+            }
+            continue;
+        }
+        const proc_t *p = &procs[ordem[topo + k]];
         bool s = p->p.pid == sel_pid;
-        uint32_t cor = s ? COR_BRANCO : p->p.usuario ? COR_TEXTO : COR_TEXTO_FRACO;
+        uint32_t cor = s ? COR_SEL_TEXTO : p->p.usuario ? sagui_esq.lista_texto : COR_TEXTO_FRACO;
         if (s) g_retangulo(j, TAB_X + 2, y, TAB_L - 4 - BARRA_L, LIN_A, COR_SELECAO);
-        else if (k & 1) g_retangulo(j, TAB_X + 2, y, TAB_L - 4 - BARRA_L, LIN_A, 0xF8F9FA);   /* cebra */
+        else if (k & 1) g_retangulo(j, TAB_X + 2, y, TAB_L - 4 - BARRA_L, LIN_A, tc_zebra());   /* cebra */
         char t[64];
         x = TAB_X + 1;
         for (int c = 0; c < QTD_COLUNAS; c++) {
@@ -537,44 +768,56 @@ static void desenhar_tabela(void)
                 if (np > 24) np = 24;
                 for (int q = 0; q < np; q++) sang[q] = ' ';
                 sang[np] = 0;
-                if (p->p.n_hilos > 1) formatar_texto(t, sizeof t, "%s%s (%u)", sang, p->p.nome, p->p.n_hilos);
-                else formatar_texto(t, sizeof t, "%s%s", sang, p->p.nome);
+                unsigned fm = arbol ? fil_marca[topo + k] : 0;   /* D658: «-» desplegado, «+» plegado (con cuántos esconde) */
+                const char *mk = fm == 1 ? "- " : fm == 2 ? "+ " : arbol ? "  " : "";
+                char sufijo[24];
+                sufijo[0] = 0;
+                if (fm == 2 && agr_n[topo + k]) formatar_texto(sufijo, sizeof sufijo, " [+%u]", agr_n[topo + k]);
+                else if (p->p.n_hilos > 1) formatar_texto(sufijo, sizeof sufijo, " (%u)", p->p.n_hilos);
+                formatar_texto(t, sizeof t, "%s%s%s%s", sang, mk, p->p.nome, sufijo);
                 break;
             }
             case C_PAI:    formatar_texto(t, sizeof t, p->p.pid ? "%d" : "-", p->p.pai); break;
             case C_ESTADO: copia_texto(t, nome_estado(p->p.estado), sizeof t); break;
-            case C_CPU:    formatar_texto(t, sizeof t, "%u,%u", p->cpu10 / 10, p->cpu10 % 10);
-                           if (p->p.pid) { calc = calor(p->cpu10 * 2); }   /* el 50 % ya es máximo */
-                           break;
+            case C_CPU: {  /* un grupo plegado suma a sus descendientes */
+                unsigned c10 = arbol && fil_marca[topo + k] == 2 ? agr_cpu10[topo + k] : p->cpu10;
+                formatar_texto(t, sizeof t, "%u,%u", c10 / 10, c10 % 10);
+                if (p->p.pid) { calc = calor(c10 * 2); }   /* el 50 % ya es máximo */
+                break;
+            }
             case C_TEMPO:  fmt_tempo(t, sizeof t, p->p.cpu_ms); break;
-            case C_MEM:    formatar_texto(t, sizeof t, "%u KB", p->p.memoria_kb);
-                           calc = calor((unsigned)((unsigned long long)p->p.memoria_kb * 4000 / gerida)); break;   /* 25 % = máximo */
+            case C_MEM: {
+                unsigned m = arbol && fil_marca[topo + k] == 2 ? agr_mem[topo + k] : p->p.memoria_kb;
+                formatar_texto(t, sizeof t, "%u KB", m);
+                calc = calor((unsigned)((unsigned long long)m * 1000 / maior_mem)); break;
+            }
             case C_JAN:    if (!p->p.janelas) t[0] = 0;
                            else formatar_texto(t, sizeof t, p->p.janelas > 1 ? _("sí (%u)") : _("sí"), p->p.janelas);
                            break;
             case C_NUCLEO: formatar_texto(t, sizeof t, "%u", p->p.cpu); break;
             case C_HILOS:  formatar_texto(t, sizeof t, "%u", p->p.n_hilos); break;
             case C_PRIO:   if (p->tem_nice) formatar_texto(t, sizeof t, "%d", p->nice); else copia_texto(t, "-", sizeof t); break;
+            case C_USU:    if (p->uid >= 0) nome_uid(p->uid, t, sizeof t); else copia_texto(t, p->p.usuario ? "-" : _("kernel"), sizeof t); break;
             }
-            if (calc && !s) g_retangulo(j, x, y, colunas[c].l, LIN_A, calc);
-            texto_coluna(x, y + 1, colunas[c].l, t, colunas[c].direita, cor);
-            x += colunas[c].l;
+            if (calc && !s) g_retangulo(j, x, y, lcol[c], LIN_A, calc);
+            texto_coluna(x, y + 1, lcol[c], t, colunas[c].direita, calc && !s ? tc_sobre(calc) : cor);
+            x += lcol[c];
         }
     }
     /* Barra de desplazamiento (pulsar encima o debajo del pulgar desplaza una página). */
     int bx = TAB_X + TAB_L - BARRA_L - 1, by = TAB_Y + 1 + CAB_A, ba = TAB_A - CAB_A - 2;
-    g_retangulo(j, bx, by, BARRA_L, ba, 0xE4E7EA);
+    g_retangulo(j, bx, by, BARRA_L, ba, COR_BOTAO);
     int pol_a = nvis <= vis ? ba : ba * vis / nvis;
     if (pol_a < 12) pol_a = 12;
     int pol_y = nvis <= vis ? 0 : (ba - pol_a) * topo / (nvis - vis);
-    g_retangulo(j, bx + 2, by + pol_y, BARRA_L - 4, pol_a, 0x9AA3AC);
+    g_retangulo(j, bx + 2, by + pol_y, BARRA_L - 4, pol_a, COR_BORDA);
 }
 
 static void desenhar_grafico(int x, int y, int l, int a, const unsigned *v, int n, uint32_t linha, uint32_t preench)
 {
-    g_retangulo(j, x, y, l, a, 0x10181E);
-    for (int k = 1; k < 4; k++) g_retangulo(j, x, y + a * k / 4, l, 1, 0x26343C);   /* 25 %, 50 %, 75 % */
-    for (int k = 1; k < 6; k++) g_retangulo(j, x + l * k / 6, y, 1, a, 0x26343C);   /* a cada 10 s */
+    g_retangulo(j, x, y, l, a, COR_LISTA_FUNDO);
+    for (int k = 1; k < 4; k++) g_retangulo(j, x, y + a * k / 4, l, 1, tc_grade());   /* 25 %, 50 %, 75 % */
+    for (int k = 1; k < 6; k++) g_retangulo(j, x + l * k / 6, y, 1, a, tc_grade());   /* a cada 10 s */
     /* La muestra más nueva queda a la derecha; cada segundo ocupa l / HIST píxeles. */
     int passo = l / HIST, px_ant = -1, py_ant = 0;
     for (int i = 0; i < n; i++) {
@@ -647,10 +890,10 @@ static void amostrar_sensores(void)
 
 static void sem_dados(int x, int y, int l, int a, const char *t)
 {
-    g_retangulo(j, x, y, l, a, 0x10181E);
+    g_retangulo(j, x, y, l, a, COR_LISTA_FUNDO);
     g_moldura(j, x, y, l, a, COR_BORDA);
     int w = g_largura_texto(t);
-    g_texto_n(j, x + (w < l - 16 ? (l - w) / 2 : 8), y + a / 2 - LETRA_A / 2, t, (l - 16) / LETRA_L, 0x9AA8B8);
+    g_texto_n(j, x + (w < l - 16 ? (l - w) / 2 : 8), y + a / 2 - LETRA_A / 2, t, (l - 16) / LETRA_L, COR_TEXTO_FRACO);
 }
 
 /* Ítems de la lista de ventanas. */
@@ -991,14 +1234,14 @@ static void desenhar_grafico_red(int x, int y, int l, int a)
     for (int i = 0; i < n; i++) { if (rx[i] > maior) maior = rx[i]; if (tx[i] > maior) maior = tx[i]; }
     unsigned escala = 1024;
     while (escala < maior && escala < 0x80000000u) escala <<= 1;
-    g_retangulo(j, x, y, l, a, 0x10181E);
-    for (int k = 1; k < 4; k++) g_retangulo(j, x, y + a * k / 4, l, 1, 0x26343C);
-    for (int k = 1; k < 6; k++) g_retangulo(j, x + l * k / 6, y, 1, a, 0x26343C);
+    g_retangulo(j, x, y, l, a, COR_LISTA_FUNDO);
+    for (int k = 1; k < 4; k++) g_retangulo(j, x, y + a * k / 4, l, 1, tc_grade());
+    for (int k = 1; k < 6; k++) g_retangulo(j, x + l * k / 6, y, 1, a, tc_grade());
     int passo = l / HIST;
     if (passo < 1) passo = 1;
     for (int serie = 0; serie < 2; serie++) {
         const unsigned *v = serie ? tx : rx;
-        uint32_t cor = serie ? 0xFFA94D : 0x3CDC6E;
+        uint32_t cor = tc_serie(serie ? 1 : 0);
         int px_ant = -1, py_ant = 0;
         for (int i = 0; i < n; i++) {
             int px = x + l - (n - i) * passo;
@@ -1014,8 +1257,8 @@ static void desenhar_grafico_red(int x, int y, int l, int a)
     char t[48], e[24];
     fmt_bytes(e, sizeof e, escala);
     formatar_texto(t, sizeof t, "%s/s", e);
-    g_texto(j, x + 4, y + 2, t, 0x9AA8B8);
-    g_texto(j, x + l - 4 - g_largura_texto(_("últimos 60 s")), y + 2, _("últimos 60 s"), 0x9AA8B8);
+    g_texto(j, x + 4, y + 2, t, COR_TEXTO_FRACO);
+    g_texto(j, x + l - 4 - g_largura_texto(_("últimos 60 s")), y + 2, _("últimos 60 s"), COR_TEXTO_FRACO);
     static unsigned escala_registrada, n_registrado;
     if (escala != escala_registrada || (n != (int)n_registrado && n % 10 == 0)) {
         unsigned soma_rx = 0, soma_tx = 0;
@@ -1051,7 +1294,7 @@ static void desenhar_red(void)
     const char *estado = !r->ativa ? "sin driver activo" : r->desativada ? "Desactivada" : r->loopback ? "Activa" :
                          r->cabo ? "Conectada" : "Desconectada (sin cable)";
     formatar_texto(t, sizeof t, _("Estado: %s"), estado);
-    g_texto(j, x1, y, t, r->desativada || (!r->cabo && !r->loopback) ? 0xB03A2E : COR_TEXTO);
+    g_texto(j, x1, y, t, r->desativada || (!r->cabo && !r->loopback) ? sagui_esq.cerrar_a : COR_TEXTO);
     formatar_texto(t, sizeof t, _("Driver: %s%s%s"), r->driver[0] ? r->driver : "-", r->descricao[0] ? " - " : "", r->descricao);
     g_texto_n(j, x2, y, t, (TAB_X + TAB_L - x2) / LETRA_L, COR_TEXTO);
     y += RED_LINHA;
@@ -1084,10 +1327,10 @@ static void desenhar_red(void)
     y += RED_LINHA;
     fmt_bytes(c, sizeof c, vel_tx[if_sel]);
     fmt_bytes(d, sizeof d, vel_rx[if_sel]);
-    g_retangulo(j, x1, y + 5, 10, 4, 0xFFA94D);
+    g_retangulo(j, x1, y + 5, 10, 4, tc_serie(1));
     formatar_texto(t, sizeof t, _("Envío: %s/s"), c);
     g_texto(j, x1 + 14, y, t, COR_TEXTO);
-    g_retangulo(j, x1 + 200, y + 5, 10, 4, 0x3CDC6E);
+    g_retangulo(j, x1 + 200, y + 5, 10, 4, tc_serie(0));
     formatar_texto(t, sizeof t, _("Recepción: %s/s"), d);
     g_texto(j, x1 + 214, y, t, COR_TEXTO);
     formatar_texto(t, sizeof t, _("Errores: %u  Descartes: %u"), r->rx_erros + r->tx_erros, r->descartados);
@@ -1096,12 +1339,12 @@ static void desenhar_red(void)
 
     /* Conexiones */
     int ty = RED_TAB_Y, ta = RED_TAB_A;
-    g_retangulo(j, TAB_X, ty, TAB_L, ta, COR_BRANCO);
+    g_retangulo(j, TAB_X, ty, TAB_L, ta, COR_LISTA_FUNDO);
     g_moldura(j, TAB_X, ty, TAB_L, ta, COR_BORDA);
     int x = TAB_X + 1;
     for (int k = 0; k < QTD_COL_S; k++) {
         bool atual = k == ordem_s;
-        g_retangulo(j, x, ty + 1, larg_s[k], CAB_A, atual ? 0xD6E4D9 : COR_BOTAO);
+        g_retangulo(j, x, ty + 1, larg_s[k], CAB_A, atual ? esq_mix(COR_BOTAO, COR_DESTAQUE, 22) : COR_BOTAO);
         g_relevo(j, x, ty + 1, larg_s[k], CAB_A, false);
         formatar_texto(t, sizeof t, atual ? "%s %s" : "%s", _(titulos_s[k]), desc_s ? "v" : "^");
         texto_coluna(x, ty + 3, larg_s[k], t, k == S_PID, COR_TEXTO);
@@ -1116,7 +1359,7 @@ static void desenhar_red(void)
         const info_socket_t *s = &socks[ordem_socks[topo_socks + k]];
         int ly = ty + 1 + CAB_A + 2 + k * LIN_A;
         bool sel = id_sock(s) == sel_sock;
-        uint32_t cor = sel ? COR_BRANCO : s->c.pid ? COR_TEXTO : COR_TEXTO_FRACO;
+        uint32_t cor = sel ? COR_SEL_TEXTO : s->c.pid ? COR_TEXTO : COR_TEXTO_FRACO;
         if (sel) g_retangulo(j, TAB_X + 2, ly, TAB_L - 4 - BARRA_L, LIN_A, COR_SELECAO);
         const proc_t *p = proc_por_pid(s->c.pid);
         x = TAB_X + 1;
@@ -1134,11 +1377,11 @@ static void desenhar_red(void)
         }
     }
     int bx = TAB_X + TAB_L - BARRA_L - 1, by = ty + 1 + CAB_A, ba = ta - CAB_A - 2;
-    g_retangulo(j, bx, by, BARRA_L, ba, 0xE4E7EA);
+    g_retangulo(j, bx, by, BARRA_L, ba, COR_BOTAO);
     int pol_a = qtd_socks <= vis ? ba : ba * vis / qtd_socks;
     if (pol_a < 12) pol_a = 12;
     int pol_y = qtd_socks <= vis ? 0 : (ba - pol_a) * topo_socks / (qtd_socks - vis);
-    g_retangulo(j, bx + 2, by + pol_y, BARRA_L - 4, pol_a, 0x9AA3AC);
+    g_retangulo(j, bx + 2, by + pol_y, BARRA_L - 4, pol_a, COR_BORDA);
 }
 
 /* Línea del log en cada muestra de la pestaña Red (las pruebas siguen el programa por aquí). */
@@ -1314,7 +1557,12 @@ static void tratar_red(const evento_t *e)
 enum { R_CPU, R_MEM, R_SWAP, R_DISCO, R_RED, R_GPU, R_SENS, QTD_R };
 static const char *nomes_r[QTD_R] = { N_("CPU"), N_("Memoria"), N_("Swap"), N_("Disco"), N_("Red"), N_("GPU"), N_("Sensores") };
 static const char *nomes_r_log[QTD_R] = { "cpu", "memoria", "swap", "disco", "red", "gpu", "sensores" };
-static const uint32_t acento_r[QTD_R] = { 0x1E8A4C, 0x2A6FD8, 0x8E5BC8, 0x1C9A94, 0xD0782A, 0xC23C7E, 0xB8860B };
+/* Color de cada recurso (barra lateral y cabecera del panel), del esquema. */
+static uint32_t tc_rc(int r)
+{
+    static const int n[QTD_R] = { 0, 1, 4, 2, 3, 5, 3 };
+    return tc_serie(n[r]);
+}
 static int rsel;                       /* recurso elegido */
 
 #define SB_L   176
@@ -1366,9 +1614,9 @@ static unsigned grafico_taxa(int x, int y, int l, int a, const unsigned *v1, con
     }
     unsigned escala = 4;
     while (escala < maior && escala < 0x80000000u) escala <<= 1;
-    g_retangulo(j, x, y, l, a, 0x10181E);
-    for (int k = 1; k < 4; k++) g_retangulo(j, x, y + a * k / 4, l, 1, 0x26343C);
-    for (int k = 1; k < 6; k++) g_retangulo(j, x + l * k / 6, y, 1, a, 0x26343C);
+    g_retangulo(j, x, y, l, a, COR_LISTA_FUNDO);
+    for (int k = 1; k < 4; k++) g_retangulo(j, x, y + a * k / 4, l, 1, tc_grade());
+    for (int k = 1; k < 6; k++) g_retangulo(j, x + l * k / 6, y, 1, a, tc_grade());
     int passo = l / HIST;
     if (passo < 1) passo = 1;
     for (int serie = 0; serie < 2; serie++) {
@@ -1388,7 +1636,7 @@ static unsigned grafico_taxa(int x, int y, int l, int a, const unsigned *v1, con
     g_moldura(j, x, y, l, a, COR_BORDA);
     char t[40];
     formatar_texto(t, sizeof t, "%u %s", escala, un);
-    g_texto(j, x + 4, y + 2, t, 0x9AA8B8);
+    g_texto(j, x + 4, y + 2, t, COR_TEXTO_FRACO);
     return escala;
 }
 
@@ -1477,25 +1725,25 @@ static void desenhar_item_lateral(int r)
     if (ia > 56) ia = 56;
     int x = TAB_X, y = TAB_Y + r * ia, h = ia - 3;
     bool s = r == rsel;
-    g_retangulo(j, x, y, SB_L, h, s ? COR_BRANCO : COR_FUNDO);
-    g_moldura(j, x, y, SB_L, h, s ? acento_r[r] : 0xC8CDD2);
-    if (s) g_retangulo(j, x, y, 4, h, acento_r[r]);
+    g_retangulo(j, x, y, SB_L, h, s ? COR_LISTA_FUNDO : COR_FUNDO);
+    g_moldura(j, x, y, SB_L, h, s ? tc_rc(r) : COR_BORDA);
+    if (s) g_retangulo(j, x, y, 4, h, tc_rc(r));
     int ta = h - 10;
     if (ta < 24) ta = 24;
     int tx = x + 8, ty = y + 5;
     switch (r) {
-    case R_CPU:   desenhar_grafico(tx, ty, HIST, ta, hist_cpu, qtd_hist, 0x3CDC6E, 0x165C32); break;
-    case R_MEM:   desenhar_grafico(tx, ty, HIST, ta, hist_mem, qtd_hist, 0x7EB6FF, 0x1E3E78); break;
-    case R_SWAP:  desenhar_grafico(tx, ty, HIST, ta, hist_swap, qtd_hist, 0xC792EA, 0x3A2A5C); break;
-    case R_DISCO: miniatura_taxa(tx, ty, HIST, ta, hist_disco_rd, hist_disco_wr, qtd_hist, 0x4DD0C8, 0x12403E); break;
+    case R_CPU:   desenhar_grafico(tx, ty, HIST, ta, hist_cpu, qtd_hist, SER(0)); break;
+    case R_MEM:   desenhar_grafico(tx, ty, HIST, ta, hist_mem, qtd_hist, SER(1)); break;
+    case R_SWAP:  desenhar_grafico(tx, ty, HIST, ta, hist_swap, qtd_hist, SER(4)); break;
+    case R_DISCO: miniatura_taxa(tx, ty, HIST, ta, hist_disco_rd, hist_disco_wr, qtd_hist, SER(2)); break;
     case R_RED: {
         int n = (int)trafego.amostras;
         if (n > HIST) n = HIST;
-        miniatura_taxa(tx, ty, HIST, ta, trafego.rx + TRAFEGO_AMOSTRAS - n, trafego.tx + TRAFEGO_AMOSTRAS - n, n, 0xFFA94D, 0x5C3A10);
+        miniatura_taxa(tx, ty, HIST, ta, trafego.rx + TRAFEGO_AMOSTRAS - n, trafego.tx + TRAFEGO_AMOSTRAS - n, n, SER(3));
         break;
     }
-    case R_GPU:   miniatura_taxa(tx, ty, HIST, ta, hist_g2d, hist_g3d, qtd_hist_sens, 0xFF7AB6, 0x5C1E3E); break;
-    case R_SENS:  desenhar_grafico(tx, ty, HIST, ta, hist_temp, qtd_hist_sens, 0xFFD040, 0x5C4A10); break;
+    case R_GPU:   miniatura_taxa(tx, ty, HIST, ta, hist_g2d, hist_g3d, qtd_hist_sens, SER(5)); break;
+    case R_SENS:  desenhar_grafico(tx, ty, HIST, ta, hist_temp, qtd_hist_sens, SER(3)); break;
     }
     char t[40];
     g_texto(j, x + 8 + HIST + 8, ty, _(nomes_r[r]), COR_TEXTO);
@@ -1506,13 +1754,13 @@ static void desenhar_item_lateral(int r)
 /* Cabecera del panel grande; devuelve la Y donde empieza el cuerpo. */
 static int painel_cab(const char *tit, const char *sub, uint32_t cor)
 {
-    g_retangulo(j, RP_X, RP_Y, RP_L, RP_A, COR_BRANCO);
+    g_retangulo(j, RP_X, RP_Y, RP_L, RP_A, COR_LISTA_FUNDO);
     g_moldura(j, RP_X, RP_Y, RP_L, RP_A, COR_BORDA);
     g_retangulo(j, RP_X + 1, RP_Y + 1, RP_L - 2, 22, cor);
-    g_texto(j, RP_X + 8, RP_Y + 4, tit, COR_BRANCO);
+    g_texto(j, RP_X + 8, RP_Y + 4, tit, tc_sobre(cor));
     if (sub && sub[0]) {
         int w = g_largura_texto(sub);
-        if (w < RP_L - 24 - g_largura_texto(tit)) g_texto(j, RP_X + RP_L - 8 - w, RP_Y + 4, sub, 0xE8F0F8);
+        if (w < RP_L - 24 - g_largura_texto(tit)) g_texto(j, RP_X + RP_L - 8 - w, RP_Y + 4, sub, tc_sobre(cor));
     }
     return RP_Y + 28;
 }
@@ -1529,7 +1777,7 @@ static int campos_altura(void) { int c = campos_cols(); return ((ncps + c - 1) /
 static void campos_desenhar(void)
 {
     int c = campos_cols(), cw = (RP_L - 16) / c, y0 = RP_Y + RP_A - campos_altura();
-    g_retangulo(j, RP_X + 8, y0 - 3, RP_L - 16, 1, 0xDDE1E5);
+    g_retangulo(j, RP_X + 8, y0 - 3, RP_L - 16, 1, tc_grade());
     for (int k = 0; k < ncps; k++) {
         int cx = RP_X + 8 + (k % c) * cw, cy = y0 + (k / c) * 34;
         g_texto_n(j, cx, cy, cps[k].r, (cw - 8) / LETRA_L, COR_TEXTO_FRACO);
@@ -1576,7 +1824,7 @@ static void painel_cpu(void)
         CP(_("Planificador"), "%s", nom);
     }
     if (sens_ok && sens.mult_x10) { formatar_texto(b, sizeof b, "x%u,%u", sens.mult_x10 / 10, sens.mult_x10 % 10); CP(_("Multiplicador"), "%s", b); }
-    int y = painel_cab(_("CPU"), _("últimos 60 s"), acento_r[R_CPU]);
+    int y = painel_cab(_("CPU"), _("últimos 60 s"), tc_rc(R_CPU));
     int livre = RP_Y + RP_A - y - campos_altura() - 4;
     int gl = ajusta(RP_L - 16), nuc_n = qtd_nuc > 1 ? qtd_nuc : 0;
     int th = nuc_n ? livre * 4 / 10 - 16 : livre - 16;
@@ -1584,7 +1832,7 @@ static void painel_cpu(void)
     if (th > 150) th = 150;
     formatar_texto(b, sizeof b, _("Uso total de la CPU: %u,%u %%"), cpu_total10 / 10, cpu_total10 % 10);
     rot_grafico(y, b, "100 %");
-    desenhar_grafico(RP_X + 8, y + 16, gl, th, hist_cpu, qtd_hist, 0x3CDC6E, 0x165C32);
+    desenhar_grafico(RP_X + 8, y + 16, gl, th, hist_cpu, qtd_hist, SER(0));
     y += 16 + th + 6;
     if (nuc_n) {
         int cols = nuc_n <= 2 ? nuc_n : nuc_n <= 4 ? 2 : 4, rows = (nuc_n + cols - 1) / cols;
@@ -1596,11 +1844,11 @@ static void painel_cpu(void)
             for (int i = 0; i < nuc_n && i < MAXN; i++) {
                 int cx = RP_X + 8 + (i % cols) * (cw + 6), cy = y + 16 + (i / cols) * (ch + 6), cl = ajusta(cw);
                 if (cl > cw) cl = cw;
-                desenhar_grafico(cx, cy, cl, ch, hist_nuc[i], qtd_hist, 0x3CDC6E, 0x165C32);
+                desenhar_grafico(cx, cy, cl, ch, hist_nuc[i], qtd_hist, SER(0));
                 char fq[32];
                 freq_da_cpu(nuc[i].indice, fq, sizeof fq);
                 formatar_texto(b, sizeof b, "CPU %u: %u%%%s%s", nuc[i].indice, (nuc_uso10[i] + 5) / 10, fq[0] ? " " : "", fq);
-                g_texto_n(j, cx + 3, cy + 2, b, (cl - 6) / LETRA_L, 0x9AA8B8);
+                g_texto_n(j, cx + 3, cy + 2, b, (cl - 6) / LETRA_L, COR_TEXTO_FRACO);
             }
         }
     }
@@ -1639,13 +1887,13 @@ static void painel_mem(void)
     unsigned m10 = qtd_hist ? hist_mem[qtd_hist - 1] : 0;
     fmt_mb(a, sizeof a, mem.usada_kb); fmt_mb(b, sizeof b, mem.gerida_kb);
     formatar_texto(t, sizeof t, _("Memoria: %s de %s (%u %%)"), a, b, (m10 + 5) / 10);
-    int y = painel_cab(_("Memoria"), _("últimos 60 s"), acento_r[R_MEM]);
+    int y = painel_cab(_("Memoria"), _("últimos 60 s"), tc_rc(R_MEM));
     int livre = RP_Y + RP_A - y - campos_altura() - 4;
     int gl = ajusta(RP_L - 16), th = livre - 16 - 60;
     if (th < 36) th = 36;
     if (th > 160) th = 160;
     rot_grafico(y, t, "100 %");
-    desenhar_grafico(RP_X + 8, y + 16, gl, th, hist_mem, qtd_hist, 0x7EB6FF, 0x1E3E78);
+    desenhar_grafico(RP_X + 8, y + 16, gl, th, hist_mem, qtd_hist, SER(1));
     y += 16 + th + 8;
     /* Barra apilada: programas, caché baja, caché alta, libre. */
     rot_grafico(y, _("Reparto de la memoria"), NULL);
@@ -1654,7 +1902,9 @@ static void painel_mem(void)
     for (int i = 0; i < 4; i++) tot += seg[i];
     while (tot > 4000000u) { for (int i = 0; i < 4; i++) seg[i] >>= 4; tot >>= 4; }
     if (!tot) tot = 1;
-    static const uint32_t cs[4] = { 0x2A6FD8, 0x3FB58A, 0xA5DDB8, 0xDDE3E8 };
+    uint32_t cs[4] = { 0, 0, 0, 0 };
+    cs[0] = tc_serie(1); cs[1] = esq_mix(COR_LISTA_FUNDO, cs[0], 60); cs[2] = esq_mix(COR_LISTA_FUNDO, cs[0], 30);
+    cs[3] = esq_mix(COR_LISTA_FUNDO, sagui_esq.lista_texto, 10);
     int bl = RP_L - 16, bx = RP_X + 8, acc = 0;
     g_moldura(j, bx - 1, y - 1, bl + 2, 20, COR_BORDA);
     for (int i = 0; i < 4; i++) {
@@ -1679,7 +1929,7 @@ static void painel_swap(void)
 {
     char a[24], b[24], c[24];
     ncps = 0;
-    int y = painel_cab(_("Swap (comprimida en RAM)"), mem.troca_teto_kb ? _("últimos 60 s") : "", acento_r[R_SWAP]);
+    int y = painel_cab(_("Swap (comprimida en RAM)"), mem.troca_teto_kb ? _("últimos 60 s") : "", tc_rc(R_SWAP));
     if (!mem.troca_teto_kb) {
         g_texto(j, RP_X + 12, y + 8, _("La swap está desactivada (arranque con --sin-swap)."), COR_TEXTO);
         g_texto(j, RP_X + 12, y + 28, _("Sin ella, los programas solo pueden usar la RAM libre."), COR_TEXTO_FRACO);
@@ -1707,13 +1957,13 @@ static void painel_swap(void)
     if (th < 30) th = 30;
     if (th > 130) th = 130;
     rot_grafico(y, _("Ocupación de la swap"), "100 %");
-    desenhar_grafico(RP_X + 8, y + 16, gl, th, hist_swap, qtd_hist, 0xC792EA, 0x3A2A5C);
+    desenhar_grafico(RP_X + 8, y + 16, gl, th, hist_swap, qtd_hist, SER(4));
     y += 16 + th + 8;
     int av;
     rot_grafico(y, "", NULL);
-    leyenda(RP_X + 8, y, 0xFFA94D, _("sacadas"), &av);
-    leyenda(RP_X + 8 + av, y, 0x3CDC6E, _("traídas"), &av);
-    grafico_taxa(RP_X + 8, y + 16, gl, th, hist_swap_s, hist_swap_e, qtd_hist, 0xFFA94D, 0x3CDC6E, _("págs/s"));
+    leyenda(RP_X + 8, y, tc_serie(1), _("sacadas"), &av);
+    leyenda(RP_X + 8 + av, y, tc_serie(0), _("traídas"), &av);
+    grafico_taxa(RP_X + 8, y + 16, gl, th, hist_swap_s, hist_swap_e, qtd_hist, tc_serie(1), tc_serie(0), _("págs/s"));
     campos_desenhar();
 }
 
@@ -1721,7 +1971,7 @@ static void painel_disco(void)
 {
     char a[24];
     ncps = 0;
-    int y = painel_cab(_("Disco (caché de bloques)"), disco_ok && disco_i.ativa ? _("últimos 60 s") : "", acento_r[R_DISCO]);
+    int y = painel_cab(_("Disco (caché de bloques)"), disco_ok && disco_i.ativa ? _("últimos 60 s") : "", tc_rc(R_DISCO));
     if (!disco_ok || !disco_i.ativa) {
         g_texto(j, RP_X + 12, y + 8, _("No hay caché de disco: el kernel no cuenta los accesos."), COR_TEXTO);
         g_texto(j, RP_X + 12, y + 28, _("(imagen con --sem-cache-disco o disco sin caché)"), COR_TEXTO_FRACO);
@@ -1743,9 +1993,9 @@ static void painel_disco(void)
     if (th < 36) th = 36;
     if (th > 200) th = 200;
     int av;
-    leyenda(RP_X + 8, y, 0x4DD0C8, _("lectura"), &av);
-    leyenda(RP_X + 8 + av, y, 0xFFA94D, _("escritura"), &av);
-    grafico_taxa(RP_X + 8, y + 16, gl, th, hist_disco_rd, hist_disco_wr, qtd_hist, 0x4DD0C8, 0xFFA94D, "KB/s");
+    leyenda(RP_X + 8, y, tc_serie(0), _("lectura"), &av);
+    leyenda(RP_X + 8 + av, y, tc_serie(1), _("escritura"), &av);
+    grafico_taxa(RP_X + 8, y + 16, gl, th, hist_disco_rd, hist_disco_wr, qtd_hist, tc_serie(0), tc_serie(1), "KB/s");
     campos_desenhar();
 }
 
@@ -1753,7 +2003,7 @@ static void painel_red(void)
 {
     char a[24], b[24], c[24];
     ncps = 0;
-    int y = painel_cab(_("Red"), _("últimos 60 s"), acento_r[R_RED]);
+    int y = painel_cab(_("Red"), _("últimos 60 s"), tc_rc(R_RED));
     if (!qtd_ifs) { g_texto(j, RP_X + 12, y + 8, _("No hay interfaces de red."), COR_TEXTO); return; }
     for (int i = 0; i < qtd_ifs && i < MAXIF; i++) {
         b_if[i] = (botao_t){ RP_X + 8 + i * 70, y, 66, 22, ifs[i].nome, false };
@@ -1780,8 +2030,8 @@ static void painel_red(void)
     if (th < 36) th = 36;
     if (th > 200) th = 200;
     int av;
-    leyenda(RP_X + 8, y, 0x3CDC6E, _("recepción"), &av);
-    leyenda(RP_X + 8 + av, y, 0xFFA94D, _("envío"), &av);
+    leyenda(RP_X + 8, y, tc_serie(0), _("recepción"), &av);
+    leyenda(RP_X + 8 + av, y, tc_serie(1), _("envío"), &av);
     desenhar_grafico_red(RP_X + 8, y + 16, gl, th);
     campos_desenhar();
 }
@@ -1814,7 +2064,7 @@ static void painel_gpu(void)
 {
     char t[96];
     ncps = 0;
-    int y = painel_cab(_("GPU"), _("actividad, últimos 60 s"), acento_r[R_GPU]);
+    int y = painel_cab(_("GPU"), _("actividad, últimos 60 s"), tc_rc(R_GPU));
     if (a2d_ok) {
         CP(_("2D del escritorio"), "%s", a2d.ativo ? a2d.nome : _("CPU (software)"));
         if (a2d.placa[0]) CP(_("Tarjeta"), "%s", a2d.placa);
@@ -1837,9 +2087,9 @@ static void painel_gpu(void)
     if (th < 36) th = 36;
     if (th > 160) th = 160;
     int av;
-    leyenda(RP_X + 8, y, 0xFF7AB6, _("2D (órdenes/s)"), &av);
-    leyenda(RP_X + 8 + av, y, 0x7EB6FF, _("3D (cuadros/s)"), &av);
-    grafico_taxa(RP_X + 8, y + 16, gl, th, hist_g2d, hist_g3d, qtd_hist_sens, 0xFF7AB6, 0x7EB6FF, "/s");
+    leyenda(RP_X + 8, y, tc_serie(0), _("2D (órdenes/s)"), &av);
+    leyenda(RP_X + 8 + av, y, tc_serie(1), _("3D (cuadros/s)"), &av);
+    grafico_taxa(RP_X + 8, y + 16, gl, th, hist_g2d, hist_g3d, qtd_hist_sens, tc_serie(0), tc_serie(1), "/s");
     y += 16 + th + 4;
     if (a2d_ok && a2d.motivo[0]) {
         formatar_texto(t, sizeof t, "%s", a2d.motivo);
@@ -1852,7 +2102,7 @@ static void painel_sens(void)
 {
     char a[32], b[32];
     ncps = 0;
-    int y = painel_cab(_("Sensores"), _("últimos 60 s"), acento_r[R_SENS]);
+    int y = painel_cab(_("Sensores"), _("últimos 60 s"), tc_rc(R_SENS));
     int tm = sens_ok ? sensores_temp_maior(&sens) : -1;
     unsigned f = freq_mostrada(NULL);
     bool limitada = freq_ok && freq.limitada;
@@ -1879,11 +2129,11 @@ static void painel_sens(void)
     bool lim = sens_ok && (sens.throttling & (SENS_THR_TERMICO | SENS_THR_PROCHOT));
     rot_grafico(y, _("Temperatura"), b);
     if (sens_ok && sens.qtd_temp)
-        desenhar_grafico(RP_X + 8, y + 16, gl, th, hist_temp, qtd_hist_sens, lim ? 0xFF5050 : 0xFFD040, lim ? 0x5C1616 : 0x5C4A10);
+        desenhar_grafico(RP_X + 8, y + 16, gl, th, hist_temp, qtd_hist_sens, lim ? tc_alerta() : tc_serie(3), tc_enche(lim ? tc_alerta() : tc_serie(3)));
     else sem_dados(RP_X + 8, y + 16, gl, th, sens_ok && sens.hipervisor ? "sin sensor (máquina virtual)" : "sin sensor conocido");
     y += 16 + th + 8;
     rot_grafico(y, _("Frecuencia de la CPU"), NULL);
-    if (f) desenhar_grafico(RP_X + 8, y + 16, gl, th, hist_freq, qtd_hist_sens, limitada ? 0xFF5050 : 0xFFA94D, limitada ? 0x5C1616 : 0x5C3A10);
+    if (f) desenhar_grafico(RP_X + 8, y + 16, gl, th, hist_freq, qtd_hist_sens, limitada ? tc_alerta() : tc_serie(3), tc_enche(limitada ? tc_alerta() : tc_serie(3)));
     else sem_dados(RP_X + 8, y + 16, gl, th, "sin APERF/MPERF");
     campos_desenhar();
 }
@@ -1944,7 +2194,7 @@ static void amostrar_detalhes(void)
 
 static void desenhar_detalhes(void)
 {
-    g_retangulo(j, TAB_X, TAB_Y, TAB_L, TAB_A, COR_BRANCO);
+    g_retangulo(j, TAB_X, TAB_Y, TAB_L, TAB_A, COR_LISTA_FUNDO);
     g_moldura(j, TAB_X, TAB_Y, TAB_L, TAB_A, COR_BORDA);
     const proc_t *p = proc_por_pid(sel_pid);
     if (!p) {
@@ -1954,14 +2204,23 @@ static void desenhar_detalhes(void)
     char t[96], a[24];
     g_retangulo(j, TAB_X + 1, TAB_Y + 1, TAB_L - 2, 24, COR_DESTAQUE);
     formatar_texto(t, sizeof t, "%s  (PID %d)", p->p.nome, p->p.pid);
-    g_texto_n(j, TAB_X + 10, TAB_Y + 5, t, (TAB_L - 20) / LETRA_L, COR_BRANCO);
+    g_texto_n(j, TAB_X + 10, TAB_Y + 5, t, (TAB_L - 20) / LETRA_L, tc_sobre(COR_DESTAQUE));
     ncps = 0;
     CP(_("Estado"), "%s", nome_estado(p->p.estado));
+    {   /* D658: la cuenta dueña (USU_DE_PID) */
+        int r = p->p.usuario ? usuario_op(USU_DE_PID, p->p.pid, 0) : -1;
+        char u[CONTA_NOME_MAX];
+        if (r >= 0) nome_uid(r & 0xFFFF, u, sizeof u); else copia_texto(u, p->p.usuario ? "-" : _("kernel"), sizeof u);
+        CP(_("Usuario"), "%s", u);
+    }
     CP(_("Padre"), p->p.pid ? "%d" : "-", p->p.pai);
     CP(_("CPU"), "%u,%u %%", p->cpu10 / 10, p->cpu10 % 10);
     fmt_tempo(a, sizeof a, p->p.cpu_ms);
     CP(_("Tiempo de CPU"), "%s", a);
-    CP(_("Memoria"), "%u KB", p->p.memoria_kb);
+    {
+        unsigned g = mem.gerida_kb ? mem.gerida_kb : 1, pm = (unsigned)((unsigned long long)p->p.memoria_kb * 1000 / g);
+        CP(_("Memoria"), "%u KB (%u,%u %%)", p->p.memoria_kb, pm / 10, pm % 10);
+    }
     CP(_("Pila"), "%u KB", pilha_de(p->p.pid));
     CP(_("Hilos"), "%u", p->p.n_hilos);
     CP(_("Ventanas"), "%u", p->p.janelas);
@@ -1983,7 +2242,15 @@ static void desenhar_detalhes(void)
         g_texto_n(j, cx, cy, cps[k].r, (cw - 8) / LETRA_L, COR_TEXTO_FRACO);
         g_texto_n(j, cx, cy + 15, cps[k].v, (cw - 8) / LETRA_L, COR_TEXTO);
     }
-    int ty = y0 + ((ncps + c - 1) / c) * 34 + 8;
+    int ty = y0 + ((ncps + c - 1) / c) * 34 + 4;
+    {   /* D658: ruta (buscada por el nombre) y lo que el kernel no da */
+        char ruta[96], l[160];
+        ruta_de(p->p.nome, ruta, sizeof ruta);
+        formatar_texto(l, sizeof l, "%s: %s", _("Ruta"), ruta[0] ? ruta : _("no se encuentra (programa del kernel o fuera de las carpetas de programas)"));
+        g_texto_n(j, TAB_X + 8, ty, l, (TAB_L - 16) / LETRA_L, COR_TEXTO);
+        g_texto_n(j, TAB_X + 8, ty + 16, _("Argumentos y archivos abiertos: el kernel no los expone todavía."), (TAB_L - 16) / LETRA_L, COR_TEXTO_FRACO);
+        ty += 38;
+    }
     static const int hl[5] = { 72, 120, 100, 72, 72 };
     static const char *const ht[5] = { N_("TID"), N_("Estado"), N_("T. CPU"), N_("CPU"), N_("Prior.") };
     int x = TAB_X + 8;
@@ -1999,7 +2266,7 @@ static void desenhar_detalhes(void)
         total++;
         if (fila >= max) continue;
         int y = ty + CAB_A + 2 + fila * LIN_A;
-        if (fila & 1) g_retangulo(j, TAB_X + 8, y, 436, LIN_A, 0xF8F9FA);
+        if (fila & 1) g_retangulo(j, TAB_X + 8, y, 436, LIN_A, tc_zebra());
         char c1[16], c2[24], c3[16], c4[16], c5[16];
         formatar_texto(c1, sizeof c1, "%d", hilos[i].tid);
         copia_texto(c2, nome_estado(hilos[i].estado), sizeof c2);
@@ -2206,8 +2473,12 @@ static void registrar_amostra(void)
     else if (aba == ABA_DET) {
         int nh = 0;
         for (int i = 0; i < qtd_hilos; i++) if (hilos[i].pid == sel_pid) nh++;
-        registrar("tareas: detalles pid %d hilos %d extra %d nice %d", sel_pid, proc_por_pid(sel_pid) ? (int)proc_por_pid(sel_pid)->p.n_hilos : -1,
-                  nh, plan_ok ? plan_sel.nice : -99);
+        char u[CONTA_NOME_MAX], ruta[96];
+        const proc_t *ps = proc_por_pid(sel_pid);
+        int ur = ps && ps->p.usuario ? usuario_op(USU_DE_PID, sel_pid, 0) : -1;
+        registrar("tareas: detalles pid %d hilos %d extra %d nice %d usuario %s ruta %s", sel_pid, ps ? (int)ps->p.n_hilos : -1,
+                  nh, plan_ok ? plan_sel.nice : -99, ur >= 0 ? nome_uid(ur & 0xFFFF, u, sizeof u) : "-",
+                  ps && ruta_de(ps->p.nome, ruta, sizeof ruta)[0] ? ruta : "-");
     }
     else if (maior)
         registrar("tareas: cpu %u%% mayor pid %d %s %u%%", (cpu_total10 + 5) / 10, maior->p.pid, maior->p.nome,
@@ -2219,13 +2490,14 @@ static unsigned assinatura_tabela(void)
 {
     unsigned h = 2166136261u;
 #define MEZ(v) (h = (h ^ (unsigned)(v)) * 16777619u)
-    MEZ(qtd_procs); MEZ(ordem_col); MEZ(ordem_desc); MEZ(arbol); MEZ(col_vis); MEZ(sel_pid); MEZ(topo); MEZ(LARG); MEZ(ALT);
+    MEZ(qtd_procs); MEZ(ordem_col); MEZ(ordem_desc); MEZ(arbol); MEZ(agrupar); MEZ(g_plegado[0] + 2 * g_plegado[1] + 4 * g_plegado[2]); MEZ(col_vis); MEZ(qtd_plegados); for (int i = 0; i < qtd_plegados; i++) MEZ(plegados[i]); MEZ(sel_pid); MEZ(topo); MEZ(LARG); MEZ(ALT);
     MEZ(pausado); MEZ(cpu_total10); MEZ(qtd_hist ? hist_mem[qtd_hist - 1] : 0); MEZ(mem.gerida_kb);
     for (const char *c = filtro; *c; c++) MEZ(*c);
     for (int i = 0; i < qtd_procs; i++) {
         MEZ(procs[i].p.pid); MEZ(procs[i].p.estado); MEZ(procs[i].cpu10); MEZ(procs[i].p.memoria_kb);
         MEZ(procs[i].p.n_hilos); MEZ(procs[i].p.cpu); MEZ(procs[i].p.janelas); MEZ(procs[i].p.cpu_ms / 1000);
         MEZ(procs[i].nice);
+        MEZ(procs[i].uid);
     }
 #undef MEZ
     return h | 1;
@@ -2234,6 +2506,7 @@ static unsigned assinatura_tabela(void)
 static void atualizar_nice(void)
 {
     querer_nice = (aba == 0 && (col_vis >> C_PRIO & 1)) || aba == ABA_DET;
+    querer_uid = aba == 0 && (col_vis >> C_USU & 1);
 }
 
 static void atualizar(void)
@@ -2312,10 +2585,13 @@ static void mover_selecao(int delta)
     ordenar();
     if (!nvis) return;
     int pos = -1;
-    for (int i = 0; i < nvis; i++) if (procs[ordem[i]].p.pid == sel_pid) pos = i;
+    for (int i = 0; i < nvis; i++) if (ordem[i] >= 0 && procs[ordem[i]].p.pid == sel_pid) pos = i;
+    int dir = delta < 0 ? -1 : 1;
     pos = pos < 0 ? 0 : pos + delta;
     if (pos < 0) pos = 0;
     if (pos >= nvis) pos = nvis - 1;
+    while (pos >= 0 && pos < nvis && ordem[pos] < 0) pos += dir;   /* las cabeceras de grupo no se eligen */
+    if (pos < 0 || pos >= nvis) return;
     sel_pid = procs[ordem[pos]].p.pid;
     int vis = linhas_visiveis();
     if (pos < topo) topo = pos;
@@ -2327,13 +2603,13 @@ static void mover_selecao(int delta)
 /* Menús del botón derecho (D368): en la cabecera, las columnas y el árbol; en una fila, las acciones. */
 #define MENU_COLS  8
 #define MENU_PROC  9
-enum { MP_FINALIZAR, MP_SEP1, MP_MAIS, MP_MENOS, MP_SEP2, MP_DETALHES };
+enum { MP_FINALIZAR, MP_SEP1, MP_MAIS, MP_MENOS, MP_SEP2, MP_DETALHES, MP_SEP3, MP_AFIN_TODAS, MP_AFIN_UNA, MP_SEP4, MP_PLEGAR, MP_UBICACION };
 
 static void menu_colunas(const evento_t *e)
 {
-    char itens[400];
+    char itens[480];
     itens[0] = 0;
-    for (int c = C_PAI; c < QTD_COLUNAS; c++) {
+    for (int c = C_USU; c < QTD_COLUNAS; c++) {
         char l[64];
         formatar_texto(l, sizeof l, "%s%s\n", col_vis >> c & 1 ? "*" : "", _(colunas[c].titulo));
         junta_texto(itens, l, sizeof itens);
@@ -2341,6 +2617,9 @@ static void menu_colunas(const evento_t *e)
     junta_texto(itens, "-\n", sizeof itens);
     junta_texto(itens, arbol ? "*" : "", sizeof itens);
     junta_texto(itens, _("Árbol de procesos"), sizeof itens);
+    junta_texto(itens, "\n", sizeof itens);
+    junta_texto(itens, agrupar ? "*" : "", sizeof itens);
+    junta_texto(itens, _("Agrupar por tipo"), sizeof itens);
     registrar("tareas: menu columnas");
     menu_contextual(j->id, e->x, e->y, itens, MENU_COLS);
 }
@@ -2349,10 +2628,19 @@ static void menu_proceso(const evento_t *e)
 {
     const proc_t *p = proc_por_pid(sel_pid);
     bool normal = p && p->p.pid != 0 && p->p.usuario;
-    char itens[256];
+    char itens[512], ruta[96], l[96];
     formatar_texto(itens, sizeof itens, "%s%s\n-\n%s%s\n%s%s\n-\n%s", normal ? "" : "~", _("Finalizar proceso"),
                    normal ? "" : "~", _("Prioridad más alta"), normal ? "" : "~", _("Prioridad más baja"), p ? "" : "~");
     junta_texto(itens, _("Detalles e hilos"), sizeof itens);
+    /* D658: afinidad (si hay más de una CPU), plegar el grupo del árbol y abrir la carpeta del programa */
+    bool afin = normal && qtd_nuc > 1;
+    formatar_texto(l, sizeof l, "\n-\n%s%s\n%s%s\n-\n", afin ? "" : "~", _("Afinidad: todas las CPU"), afin ? "" : "~",
+                   _("Afinidad: solo la CPU 0"));
+    junta_texto(itens, l, sizeof itens);
+    bool plegable = arbol && p && tem_filhos((int)(p - procs)) && !filtro[0];
+    formatar_texto(l, sizeof l, "%s%s\n%s%s", plegable ? "" : "~", p && esta_plegado(p->p.pid) ? _("Desplegar grupo") : _("Plegar grupo"),
+                   p && ruta_de(p->p.nome, ruta, sizeof ruta)[0] ? "" : "~", _("Abrir ubicación del archivo"));
+    junta_texto(itens, l, sizeof itens);
     registrar("tareas: menu proceso pid %d", sel_pid);
     menu_contextual(j->id, e->x, e->y, itens, MENU_PROC);
 }
@@ -2376,18 +2664,50 @@ static void mudar_prioridade(int delta)
     }
 }
 
+/* D658: la máscara de CPU del proceso elegido (0 = todas las CPU). */
+static void mudar_afinidade(unsigned mascara)
+{
+    const proc_t *p = proc_por_pid(sel_pid);
+    if (!p) return;
+    int pid = p->p.pid;
+    int r = COM_ADMIN("cambiar la afinidad de un proceso", afinidade_cpu(pid, mascara));
+    registrar("tareas: afinidad pid %d mascara 0x%x: %d", pid, mascara, r);
+    if (r < 0 && r >= ERRO_ACESSO) {
+        char t[160];
+        formatar_texto(t, sizeof t, _("No se pudo cambiar la afinidad del proceso %d:\n%s"), pid, nome_erro(r));
+        mensagem(_("Afinidad"), t);
+    }
+}
+
+/* D658: abre la carpeta del programa del proceso elegido en Archivos. */
+static void abrir_ubicacion(void)
+{
+    const proc_t *p = proc_por_pid(sel_pid);
+    char ruta[96];
+    if (!p || !ruta_de(p->p.nome, ruta, sizeof ruta)[0]) return;
+    int ult = 0;
+    for (int i = 0; ruta[i]; i++) if (ruta[i] == '/') ult = i;
+    if (ult > 0) ruta[ult] = 0; else ruta[1] = 0;
+    char *argv[3] = { (char *)"arquivos", ruta, NULL };
+    int r = executar("/bin/arquivos", argv);
+    registrar("tareas: abrir ubicacion %s -> %d", ruta, r);
+}
+
 static void ir_detalhes(void);
 
 static void tratar_tabela(const evento_t *e)
 {
     if (e->tipo == EV_MENU && (int)e->tecla == MENU_COLS) {
-        int n = QTD_COLUNAS - C_PAI;
+        int n = QTD_COLUNAS - C_USU;
         if (e->x < n) {
-            col_vis ^= 1u << (C_PAI + e->x);
+            col_vis ^= 1u << (C_USU + e->x);
             registrar("tareas: columnas 0x%x", col_vis);
         } else if (e->x == n + 1) {
             arbol = !arbol;
             registrar("tareas: arbol %s", arbol ? "si" : "no");
+        } else if (e->x == n + 2) {
+            agrupar = !agrupar;
+            registrar("tareas: agrupar %s", agrupar ? "si" : "no");
         }
         atualizar_nice();
         if (querer_nice) amostrar();
@@ -2400,6 +2720,9 @@ static void tratar_tabela(const evento_t *e)
         else if (e->x == MP_MAIS) { mudar_prioridade(-5); atualizar(); }
         else if (e->x == MP_MENOS) { mudar_prioridade(5); atualizar(); }
         else if (e->x == MP_DETALHES) ir_detalhes();
+        else if (e->x == MP_AFIN_TODAS || e->x == MP_AFIN_UNA) mudar_afinidade(e->x == MP_AFIN_UNA ? 1u : 0u);
+        else if (e->x == MP_PLEGAR) { alternar_plegado(sel_pid); registrar("tareas: plegar grupo %d", sel_pid); desenhar_tabela(); jan_mostrar_area(j, TAB_X, TAB_Y, TAB_L, TAB_A); }
+        else if (e->x == MP_UBICACION) abrir_ubicacion();
         return;
     }
     if (e->tipo == EV_TECLA) {
@@ -2409,6 +2732,15 @@ static void tratar_tabela(const evento_t *e)
         else if (k == TECLA_PGDN) mover_selecao(linhas_visiveis());
         else if (k == TECLA_PGUP) mover_selecao(-linhas_visiveis());
         else if (k == TECLA_DELETE) { finalizar_selecionado(); atualizar(); }
+        else if ((k == TECLA_ESQUERDA || k == TECLA_DIREITA) && arbol && !filtro[0]) {   /* D658: plegar / desplegar el grupo */
+            const proc_t *p = proc_por_pid(sel_pid);
+            if (p && tem_filhos((int)(p - procs)) && esta_plegado(p->p.pid) == (k == TECLA_DIREITA)) {
+                alternar_plegado(p->p.pid);
+                registrar("tareas: %s grupo %d", k == TECLA_DIREITA ? "desplegar" : "plegar", p->p.pid);
+                desenhar_tabela();
+                jan_mostrar_area(j, TAB_X, TAB_Y, TAB_L, TAB_A);
+            }
+        }
         else if (k == TECLA_ESC || k == 8 || k == 127 || (k >= 32 && k < 256 && !(e->modificadores & 6))) {
             size_t n = tam_texto(filtro);
             if (k == TECLA_ESC) filtro[0] = 0;
@@ -2416,6 +2748,7 @@ static void tratar_tabela(const evento_t *e)
             else if (n + 1 < sizeof filtro) { filtro[n] = (char)k; filtro[n + 1] = 0; }
             else return;
             topo = 0;
+            desenhar_abas();
             registrar("tareas: buscar \"%s\"", filtro);
             desenhar_tabela();
             jan_mostrar_area(j, TAB_X, TAB_Y, TAB_L, TAB_A);
@@ -2426,18 +2759,19 @@ static void tratar_tabela(const evento_t *e)
     }
     if (e->tipo != EV_CLIQUE || !dentro(e, TAB_X, TAB_Y, TAB_L, TAB_A)) return;
     bool direito = (e->botoes & 2) != 0;
+    calcular_colunas();
     if (e->y < TAB_Y + 1 + CAB_A) {   /* cabecera: ordena (botón derecho: columnas) */
         if (direito) { menu_colunas(e); return; }
         int x = TAB_X + 1;
         for (int c = 0; c < QTD_COLUNAS; c++) {
             if (!(col_vis >> c & 1)) continue;
-            if (e->x >= x && e->x < x + colunas[c].l) {
+            if (e->x >= x && e->x < x + lcol[c]) {
                 if (c == ordem_col) ordem_desc = !ordem_desc;
                 else { ordem_col = c; ordem_desc = c >= C_CPU; }   /* números grandes primero */
                 registrar("tareas: ordenar por %s %s", colunas[c].titulo, ordem_desc ? "desc" : "asc");
                 break;
             }
-            x += colunas[c].l;
+            x += lcol[c];
         }
     } else if (e->x >= TAB_X + TAB_L - BARRA_L - 1) {   /* barra de rolagem */
         int vis = linhas_visiveis();
@@ -2446,9 +2780,27 @@ static void tratar_tabela(const evento_t *e)
         int k = (e->y - (TAB_Y + 1 + CAB_A + 2)) / LIN_A;
         if (k >= 0 && topo + k < nvis) {
             ordenar();
+            if (ordem[topo + k] < 0) {   /* D658: clic en una cabecera de grupo: la pliega o la despliega */
+                int g = -1 - ordem[topo + k];
+                g_plegado[g] = !g_plegado[g];
+                registrar("tareas: %s grupo tipo %d", g_plegado[g] ? "plegar" : "desplegar", g);
+                desenhar_tabela(); jan_mostrar_area(j, TAB_X, TAB_Y, TAB_L, TAB_A);
+                return;
+            }
             const proc_t *p = &procs[ordem[topo + k]];
             sel_pid = p->p.pid;
             registrar("tareas: seleccionado pid %d (%s)", p->p.pid, p->p.nome);
+            if (arbol && !direito && fil_marca[topo + k] && col_vis >> C_NOME & 1) {   /* D658: clic en el «+» / «-» */
+                int nx = TAB_X + 1;
+                for (int c = 0; c < C_NOME; c++) if (col_vis >> c & 1) nx += lcol[c];
+                int mx = nx + 4 + prof[topo + k] * 2 * LETRA_L;
+                if (e->x >= mx - 2 && e->x < mx + 2 * LETRA_L && e->cliques < 2) {
+                    alternar_plegado(p->p.pid);
+                    registrar("tareas: %s grupo %d", fil_marca[topo + k] == 2 ? "desplegar" : "plegar", p->p.pid);
+                    desenhar_tabela(); jan_mostrar_area(j, TAB_X, TAB_Y, TAB_L, TAB_A);
+                    return;
+                }
+            }
             if (e->cliques == 2 && !direito) { ir_detalhes(); return; }
         }
         if (direito && sel_pid >= 0) { desenhar_tabela(); jan_mostrar_area(j, TAB_X, TAB_Y, TAB_L, TAB_A); menu_proceso(e); return; }

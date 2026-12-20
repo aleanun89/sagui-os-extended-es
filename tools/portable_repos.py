@@ -39,7 +39,7 @@ AUTOR = ("aleanun89", _correo())
 
 LIB = ("compressao deflado_continuo difer edicao_rica edicao_rica_dialogos edicao_rica_obj formatacao formatar gui "
        "gui_arquivos gui_arvore gui_barras gui_cinta gui_componentes gui_desfazer gui_explorador gui_inspetor gui_moderno gui_pestanas gui_revisar gui_selcor gui_vista "
-       "hora icones iconos98 idioma presentacion presentacion_io presentacion_pptx imagem imagem_gif imagem_idct imagem_jpeg imagem_png_escribir inflado_continuo "
+       "hora icones iconos98 idioma presentacion presentacion_io presentacion_pptx imagem imagem_gif imagem_idct imagem_jpeg imagem_webp imagem_png_escribir inflado_continuo "
        "pdf_escribir regex rtf texto texto_rico utilitarios wordart entrada zonas sincronia http sonidos conf_maquina "
        "contas empacotar dialogos_cf dialogos_objeto gui_grafico grafico_calc json_mini gui_progreso unidades_red galeria galeria_dialogo").split()
 PORT = "janelas_sdl sistema_sdl sistema_nulo rapido_c".split()
@@ -299,7 +299,7 @@ def generar(app, a):
 # VisualPythonS: el MicroPython de SaguiOS en Linux (D459, apartado «VisualPythonS»)
 
 VPS_LIB = ("compressao contas dialogos_cf edicao_rica edicao_rica_dialogos edicao_rica_obj entrada formatar gui "
-           "gui_arquivos gui_barras gui_moderno gui_revisar hora icones idioma imagem imagem_gif imagem_idct imagem_jpeg "
+           "gui_arquivos gui_barras gui_moderno gui_revisar hora icones idioma imagem imagem_gif imagem_idct imagem_jpeg imagem_webp "
            "pdf_escribir sonidos texto utilitarios wordart zonas gui_grafico grafico_calc").split()
 # lo de userland/micropython/ que no se usa fuera de SaguiOS (libc y libm propias de 32 bits, el arranque con CPUID, la receta del embed)
 VPS_MP_FUERA = {"libc", "libm_dbl", "libm_sagui.c", "LICENCA-LIBM.txt", "micropython_embed.mk", "inicio_python.c"}

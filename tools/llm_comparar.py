@@ -4,11 +4,11 @@
 posición y los tokens que salen con el más probable.
 
   python3 tools/llm_comparar.py MODELO.gguf ["texto"] [-n 16] [--q8]
-  python3 tools/llm_comparar.py --sintetico [lfm3|gemma3|qwen35]   (los de tools/llm_modelo_prueba.py)
+  python3 tools/llm_comparar.py --sintetico [lfm3|gemma3|qwen35|gemma4]   (los de tools/llm_modelo_prueba.py)
   python3 tools/llm_comparar.py --compilar           (solo compila llama.cpp y las herramientas)
 
 Sin texto, la pregunta de prueba va con la plantilla de chat de la arquitectura del modelo
-(lfm3, gemma3 o qwen35; D616).
+(lfm3, gemma3, qwen35 o gemma4; D616, D659).
 
 llama.cpp (MIT) se baja y compila fuera de git, en ~/.local/saguitools/llama.cpp, con un
 cmake de ~/.local/saguitools/llmvenv (python3 -m venv; pip install cmake). Las dos
@@ -22,8 +22,9 @@ import sys
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HERR = os.path.expanduser("~/.local/saguitools")
-LLAMA = os.path.join(HERR, "llama.cpp")
-VENV = os.path.join(HERR, "llmvenv")
+# D659: LLM_LLAMACPP apunta a otra copia de llama.cpp (fuera de git; p. ej. ~/SO/llama.cpp, con gemma4)
+LLAMA = os.environ.get("LLM_LLAMACPP") or os.path.join(HERR, "llama.cpp")
+VENV = os.path.join(os.path.dirname(LLAMA), "llmvenv") if os.environ.get("LLM_LLAMACPP") else os.path.join(HERR, "llmvenv")
 HOST = os.path.join(RAIZ, "build", "host")
 LLM = os.path.join(HOST, "llm-pc")
 REF = os.path.join(HOST, "llm_referencia")
@@ -53,7 +54,7 @@ def compilar_llama():
         subprocess.run([cmake, "-B", "build", "-DGGML_NATIVE=OFF", "-DLLAMA_CURL=OFF", "-DGGML_OPENMP=OFF",
                         "-DCMAKE_BUILD_TYPE=Release", "-DLLAMA_BUILD_SERVER=OFF", "-DLLAMA_BUILD_TESTS=OFF"],
                        cwd=LLAMA, check=True, env=entorno_pc())
-        subprocess.run([cmake, "--build", "build", "-j6", "--target", "llama", "llama-tokenize"], cwd=LLAMA, check=True,
+        subprocess.run([cmake, "--build", "build", "-j" + os.environ.get("LLM_JOBS", "6"), "--target", "llama", "llama-tokenize"], cwd=LLAMA, check=True,
                        env=entorno_pc())
     os.makedirs(HOST, exist_ok=True)
     subprocess.run(["gcc", "-O2", "-Wno-deprecated-declarations", "-o", REF, os.path.join(RAIZ, "tools", "llm_referencia.c"),
@@ -88,6 +89,7 @@ PLANTILLAS = {
     "lfm3": "<|startoftext|><|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think></think>",
     "qwen35": "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
     "gemma3": "<bos><start_of_turn>user\n%s<end_of_turn>\n<start_of_turn>model\n",
+    "gemma4": "<bos><|turn>user\n%s<turn|>\n<|turn>model\n",
 }
 
 
@@ -105,7 +107,7 @@ def arquitetura(modelo):
 
 
 # el fin de turno de cada plantilla: tras él, el modelo ya no tiene nada que decir y los empates son ruido
-FIM_TURNO = {"lfm3": "<|im_end|>", "qwen35": "<|im_end|>", "gemma3": "<end_of_turn>"}
+FIM_TURNO = {"lfm3": "<|im_end|>", "qwen35": "<|im_end|>", "gemma3": "<end_of_turn>", "gemma4": "<turn|>"}
 
 
 def ate_fim(g, fim):

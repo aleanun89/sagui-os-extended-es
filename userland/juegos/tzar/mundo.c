@@ -764,6 +764,7 @@ static void contar_populacao(TzMundo *m)
 		uint32_t lim = r->populacao_limite ? r->populacao_limite : m->regras.populacao;
 		lim += lim * 25 / 100 * (uint32_t)(tz_pesquisas(m, k, "te_supplystorage") + tz_pesquisas(m, k, "te_seafood"));
 		if (r->populacao_max > lim) r->populacao_max = (uint16_t)lim;
+		if (r->populacao_limite >= 1000) r->populacao_max = (uint16_t)r->populacao_limite;   /* D667: el truco «sin tope» */
 	}
 }
 

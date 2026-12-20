@@ -1,8 +1,9 @@
+<!-- categoria: Juegos y aplicaciones; orden: 41; titulo: DemoEditor -->
 # demoeditor: demostración de los componentes de editor
 
-**demoeditor** (`/bin/demoeditor`) monta con los componentes de editor de la libsagui (D454) una disposición de editor:
+**demoeditor** (`/bin/demoeditor`) monta con los componentes de editor de la libsagui una disposición de editor:
 árbol de la escena | lienzo y código | inspector, y abajo los recursos (paleta de casillas) y la consola. Los datos son
-sintéticos. La API está en `docs/componentes-editor.md`.
+sintéticos.
 
 ## Qué se puede probar
 

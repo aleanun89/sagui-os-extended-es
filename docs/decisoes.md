@@ -28635,6 +28635,87 @@ guarnición del castillo), pruebas y documentación.
 y derecho, dar a otra unidad, el equipo, la guarnición que sale, las listas de héroes y objetos, la misión actual con dos páginas, Ctrl+clic derecho,
 Alt+clic, Retroceso, Ctrl+C, N); `janelas_saguios` cuenta ya 12 ventanas; `ui`, `simulacao`, `extras`, `ia` y `git` sin cambios de resultado.
 
+**Ampliación (2026-12-20, `especialista-drivers`, rama `v8.5.9.3-u7411-ax201`): la AX201 del U7411 con la imagen v8.5.9.2.**
+(El alias SSH `toshiba` apuntaba al U7411: no es un Toshiba.) Salía «Sin driver: PCI 00:14.3» y `wifi -i wlan0 estado` decía
+«driver experimental apagado; para probarlo, «iwlwifi 1» en /home».
+- **Causa 1, de serie:** no había `wifi-desempenho.conf`. La AX201 sigue siendo experimental y apagada sin `iwlwifi 1/2/3`.
+- **Causa 2, fallo:** con la raíz en el pincho USB, la tarea «wifi» arranca la Intel antes de montarse `/sistema/conf` y
+  `/home`. `conf_sistema_separada()` aún daba falso y se buscaba `/home/.config/wifi-desempenho.conf`, así que un
+  `iwlwifi 3` en `/etc` podía no leerse según el orden del arranque. **Arreglo:** si la Intel queda apagada y el fichero no
+  existe, se vuelve a mirar cada segundo durante 2 minutos (`iwl_ajuste_espera`); si aparece, se arranca con lo que diga. El
+  aviso de `W->erro` (80 bytes) se cortaba en «/home»: ahora es corto. `ifconfig` ya no dice «Sin driver» para una Intel
+  apagada o con fallo: muestra el adaptador, su aviso y `wifi -i wlanN estado`. `wifi estado` no muestra la línea «USB» ni
+  el aviso de «pincho» (D409) en una tarjeta PCIe. `ifconfig` pedía el estado Wi-Fi del adaptador principal en todas las
+  wlan, y por eso el pincho y la Intel salían con la misma red y la misma tasa: ahora pide el de cada interfaz.
+- **Prueba en el U7411** (3 arranques de prueba con `arranque probar`, firmware `QuZ-a0-hr-b0-77`, CSR_HW_REV 0x351, radio HR):
+  fases A-D bien a la primera, WPA3-SAE (H2E) con 802.11w en el canal 5. **Pero la bajada no sirve:** se pierde el 25-35 % de
+  los ping desde el PC (el pincho, en la misma máquina y la misma red: 0 %), y una bajada TCP (nc, wget) se atasca a los
+  30-90 KB, unos 1 KB/s. Los contadores lo sitúan **antes del driver**: las peticiones de eco que no llegan faltan como huecos de
+  secuencia en `wifi.c`, y no hay tramas tiradas en el driver (inválidas, cola llena, sin oyente: 0). Con HT/WMM los huecos son
+  por TID (34 %) y el punto de acceso marca como reintento el 75 % de lo que llega: la tarjeta no confirma muchas tramas.
+  Probado sin efecto: las dos antenas (abajo), Bluetooth apagado (`bluetooth apagar`), pincho desconectado, HT + WMM
+  (`iwlwifi_ht 1`) y MSI (`iwlwifi_msi 1`: «MSI encendido, vector 64»; `ifconfig` sigue diciendo «sin IRQ» porque la placa de
+  la pila no lleva el MSI, es solo de pantalla). Algunas tramas de TX fallan tras 14 reintentos (estado 0x83).
+- **Cambio que se queda:** cadenas como Linux. TLC_CONFIG con las antenas de TX válidas (antes solo la A) y la RX (PHY_CONTEXT
+  v3/v4 y RLC_CONFIG) con diversidad: dos cadenas en reposo y activas si hay dos antenas (antes 1 y 1), como
+  `iwl_mvm_phy_ctxt_set_rxchain`. No arregló la pérdida, pero es lo que hacen Linux e iwx. La 7265 (gen1) no cambia.
+- **El «1 Mb/s» de `ifconfig`/`wifi estado` es solo de pantalla:** en la AX201 la tasa la elige el firmware (TLC) y el driver
+  no la lee (en la 7265 sí, D612). Además, sin `iwlwifi_ht 1` la conexión es b/g.
+- **Lo que queda en la máquina:** `/etc/wifi-desempenho.conf` **borrado** (como estaba). Con la AX201 encendida y la ruta por
+  defecto en ella (primer arranque), toda la red de la máquina iba a ~1 KB/s: **no conviene encenderla de serie** hasta que se
+  arregle la pérdida. Para probarla: `iwlwifi 3` (y `iwlwifi_ht 1`, `iwlwifi_msi 1`) en `/etc/wifi-desempenho.conf` y en
+  `/sistema/conf/etc/`.
+- **Siguiente paso (para `depurador-drivers`):** leer la notificación STATISTICS (0x9d, 480 bytes, llega cada pocos segundos
+  y hoy se ignora): errores de PLCP/CRC, falsas alarmas y tiempo de radio, para saber si la tarjeta no oye o no está en el canal.
+  Comprobar también el aviso 0x05f8 que se repite (grupo de datos), el `filter_flags` y el `dtim_time` de MAC_CONTEXT (que el
+  firmware no se duerma entre balizas), que no quede activa la SESSION_PROTECTION, y comparar con un Linux en la misma máquina
+  y la misma red (`iw dev wlan0 station dump`: reintentos y tasa).
+- Pruebas: h516 (anfitrión: cadenas de RX y TLC; fuentes: el reintento de los ajustes y el aviso corto), h604, h609, h409 y
+  h617 con KVM (5/5).
+
+**Corrección (2026-12-20, `depurador-drivers`, rama `v8.5.9.3-u7411-depurar`): la pérdida era del driver, no de la radio.
+Arreglada; la AX201 va sin pérdidas.** Con 3 arranques de prueba (`arranque probar`, kernels `k-dep1`..`k-dep3`):
+- **Diagnóstico nuevo en `ifconfig wlanN`** (la Intel no confirmada ya lo enseña): envíos y reintentos (histograma), energía
+  por cadena de lo que manda el AP, «más datos», reintentos del AP, balizas con TIM y nuestro AID, tramas enviadas con PM,
+  búferes RX (rbid distinto, paquetes detrás del primero, vacíos), cuenta y tamaño de cada aviso del firmware y la
+  STATISTICS descifrada: la v15 de 480 bytes (`STATISTICS_OPERATIONAL_NTFY`, la que manda la QuZ-77: tiempo de aire,
+  balizas y RSSI por MAC; carga y TX bien/mal por PHY; tiempos de RX, TX y radio) y la v13 de 564 bytes; otra, en hexadecimal.
+  Las líneas caben en las 200 columnas de `ifconfig`.
+- **Lo que decían los registros:** durante 50 ping desde el PC llegaron al driver 35 peticiones de eco y salieron 35 respuestas
+  (todas confirmadas por el AP): **lo que se perdía era la recepción**. El AP casi no reintentaba (5 reintentos en ~400 tramas),
+  o sea que el firmware sí había confirmado esas tramas: se perdían **entre el firmware y el driver**. El tamaño no importaba
+  (ping de 56 a 1472 bytes, 10-35 %).
+- **Causa:** la RX de la 22000 (QuZ) **puede dejar varios paquetes en un mismo búfer**: `iwl_pcie_rx_handle_rb`
+  (`pcie/gen1_2/rx.c` de Linux 6.17, consultado como referencia) los recorre hasta el marcador 0x55550000 y solo corta tras el
+  primero desde la AX210. El driver leía **solo el primero** desde el 2026-12-04 (entonces se leía detrás sin borrar y salían
+  paquetes viejos de usos anteriores, y se cortó por lo sano). Con el filtro de balizas apagado llega un aviso 0x5f8 por baliza
+  (10 por segundo) y la STATISTICS cada ~0,17 s: las tramas que el firmware ponía detrás de uno de ellos se tiraban. Con el
+  arreglo, el contador «paquetes detrás del primero» vale 825 a los 90 s del arranque y 17 176 tras 20 MB.
+- **Arreglo (`rx_atender`):** en la 22000 se toma el búfer que dice el rbid del anillo de usados (como `iwl_pcie_get_rxb`; hasta
+  ahora siempre coincide con el índice: «rbid distinto 0»), se tratan todos sus paquetes con `iwl_pacote_ler` y **se borra el
+  búfer entero al acabar**: tras lo de un uso nuevo solo hay ceros, y no pueden volver los paquetes viejos del 2026-12-04. La
+  AX210 sigue con uno por búfer.
+- **Medidas** (PC por cable → AP del canal 5 → U7411; scp de 20 MB, sha256 igual en las dos puntas):
+
+  | AX201 (wlan1, b/g) | antes (k-u7411-4, k-dep1/2) | con el arreglo (k-dep3), dos antenas |
+  |---|---|---|
+  | ping desde el PC | 11-35 % de pérdida | 0 % (200, 300 y 600 seguidos) |
+  | scp 2 MB hacia la máquina | 0 bytes en 150 s | 4,5 s |
+  | scp 20 MB hacia / desde la máquina | — | 15,6 s (1,3 MB/s) / 11,7 s (1,7 MB/s) |
+
+  Con la antena B sola (`iwlwifi_ant 2`) también 0 %, pero la subida de 20 MB tardó 36 s: mejor las dos (lo de serie).
+- **Lo que no era:** la cadena A oye ~40 dB menos que la B (RSSI de baliza A -84/-96, B -43/-47; energía de los datos A -88,
+  B -30): probablemente la antena de ese conector está mal o desconectada en este portátil, pero no causaba la pérdida.
+  `iwlwifi_ant N` (1-3, en `wifi-desempenho.conf`) queda como **ajuste de diagnóstico** para limitar las cadenas (SCAN_CFG,
+  PHY_CONTEXT, TLC); de serie, las que diga el firmware. El AP no nos cree dormidos (nuestro AID nunca sale en la TIM, ninguna
+  trama con PM). La STATISTICS dice que la radio está transmitiendo un ~12 % del tiempo incluso en reposo (`tx_time`: 4,1 s en
+  30 s sin enviar nada); sin explicar, pero sin efecto visible (no hay pérdidas); si hiciera falta, comparar con Linux en la
+  misma máquina.
+- **Estado:** funciona en b/g con WPA3-SAE, sin pérdidas, pero sigue **experimental y apagada de serie** hasta que el
+  mantenedor la confirme (propuesta: un día de uso con `iwlwifi 3`, y probar `iwlwifi_ht 1` ahora que la RX no pierde).
+- Pruebas: h516 (anfitrión: aviso y trama en el mismo búfer salen los dos; búfer borrado y vuelto a usar no repite la trama
+  vieja; TIM; fuentes: el bucle de la 22000, el rbid y el borrado), h604, h609 y h617 con KVM.
+
 ## D517. Revisión de la gestión de CPU y de los cerrojos: seis cambios pequeños aplicados; CR3 y FPU al entrar, no (decidido el 2026-11-28; v8.5.8, rama `v8.5.8-revision-kernel`, mejora 144)
 
 **Qué:** de las 8 propuestas de la revisión (`mejoras/144-revision-cpu-cerrojos.md`) se aplican seis, un commit cada una:
@@ -30955,7 +31036,8 @@ unido por PCIe/SMBus, con el ME de por medio.
    sin «no snoop», `DRV_LOAD`); autonegociación 10/100/1000 sin control de flujo. Las erratas que dependen de la velocidad (IPGT, EMI
    `RX_CONFIG`, puerta del PLL, `K1_CLK_REQ`, registro 776/20, baliza de FEXTNVM4) se aplican al subir el enlace.
 5. **MAC**: la de RAL/RAH tras el reinicio (la carga el hardware de la NVM); si no es válida, la que había antes (BIOS); si tampoco,
-   una local inventada. **La flash SPI del PCH no se toca** (ni se lee).
+   una local inventada. **La flash SPI del PCH no se escribe nunca**; desde el 2026-12-20 (mantenedor) se **lee** para la
+   configuración del PHY que pide la NVM (ver la corrección del final).
 6. **Sin interrupciones** (sondeo a cada tic, como el bge), sin MSI, sin ME/AMT, sin WoL, sin EEE, sin LTR/K0s, sin la configuración del
    PHY por software desde la NVM (si `FEXTNVM` bit 27 la pide, se avisa en el klog), sin reinicio automático si el envío se atasca (solo aviso).
 7. **Seguridad**: toda espera con límite y medida por TSC; si el PHY no contesta, el driver no se enciende; DMA por debajo de 4 GB.
@@ -30974,6 +31056,55 @@ del PHY mira antes `FWSM.RSPCIPHY`. Igual que la referencia, no se tocan `FEXTNV
 los usa) y la configuración del PHY por software (FEXTNVM bit 27) solo se avisa: necesita leer la NVM de la flash SPI.
 
 **Pendiente.** Probarlo en el Fujitsu; si funciona, confirmar la 15fb; MSI (el kernel ya lo ofrece) en lugar del sondeo; CNP/SPT.
+
+**Prueba en el U7411 (2026-12-20, `especialista-drivers`, rama `v8.5.9.3-u7411-ax201`): FUNCIONA, pero a 10 Mb/s.** Con el
+cable puesto, `ifconfig eth0 experimental` (como root) da: ULP sin ME a mano (93 ms), PHY `0154:00a6`, DHCP (.238), SSH y `scp`
+sin errores (20 MB a ~0,8 MB/s; RX con error 0, envío atascado 0). La UEFI dejaba el enlace a **1000** (STATUS 40080083), pero
+tras el arranque del driver sube a **10 Mb/s full-duplex**, aunque el compañero anuncia 100 (ANLPAR c5e1) y GTCR anuncia 1000
+(0300). GTSR vale 0: no hay intercambio de 1000BASE-T.
+- Primera hipótesis: los bits OEM del PHY (página 0, registro 25), porque la NVM pide «LCD por software» (FEXTNVM bit 27). El
+  driver los pone ya para D0 antes de autonegociar (sin LPLU ni «sin gigabit»; valores de em(4),
+  `e1000_oem_bits_config_ich8lan`). Sin efecto: tras subir el enlace el registro vuelve a valer **0144** (LPLU y «sin gigabit»
+  puestos por el hardware). PHY_CTRL vale 0004000c, con LPLU y «sin gigabit» **de fuera de D0a**, así que el MAC se cree fuera
+  de D0a.
+- Segunda prueba (automática, una vez): si el enlace es más lento que el de la UEFI y PHY_CTRL lleva esos bits, se quitan y se
+  autonegocia otra vez. Sin efecto: el enlace cae y vuelve a 10 Mb/s.
+- **Queda:** saber por qué el MAC se queda fuera de D0a tras el reinicio conjunto (la memoria del PCI no se vuelve a encender
+  tras `CTRL.RST`, el orden de `DRV_LOAD`…), o no reiniciar el PHY cuando la UEFI ya dejó el enlace arriba. La otra vía es
+  aplicar la región extendida de configuración del PHY de la NVM (`e1000_sw_lcd_config_ich8lan`), que exige leer la flash SPI
+  del PCH; el punto 5 de esta decisión lo prohíbe, y cambiarlo lo decide el mantenedor. **No se confirma la 15fb** hasta que
+  enlace a 1000 (o 100).
+- Pruebas: `tests/recursos/e1000e_anfitriao.c` (bits OEM de D0, cuándo se reintenta sin D0a) y h617 con KVM.
+
+**Corrección (2026-12-20, `depurador-drivers`, rama `v8.5.9.3-u7411-depurar`): enlaza a 1000 Mb/s.** El mantenedor cambia el
+punto 5: el driver puede **leer en solo lectura la flash SPI del PCH** para aplicar la configuración del PHY que pide la NVM
+(nunca escribirla, nunca borrar ni bloquear regiones).
+- **Causa 1 (el fallo):** `E1E_HV_OEM_BITS` estaba en la página 0, registro 25 (dirección MDIO 2): es otro registro. Los bits
+  OEM viven en la **página 768** (`HV_OEM_BITS = PHY_REG(768, 25)` en em(4)), dirección 1, y la página se escribe como 0. El
+  «0144» que se leía no era el registro OEM; el de verdad valía **0044** (LPLU y «sin gigabit»): de ahí los 10 Mb/s. Con la
+  dirección buena, `oem_d0_l` lo deja en 0400 (reautonegociar) y luego 0000.
+- **Causa 2 (lo que pide la NVM, FEXTNVM bit 27):** se aplica ya la región extendida de configuración del LCD, como
+  `e1000_sw_lcd_config_ich8lan` de em(4): banco válido de la NVM (firma de la palabra 0x13), puntero y tamaño de
+  `EXTCNF_CTRL`/`EXTCNF_SIZE`, antes la dirección SMBus (`HV_SMB_ADDR`, de `STRAP`) y el LED (`LEDCTL` → `HV_LED_CONFIG`), y
+  cada par (dato, dirección) de la región, con la dirección 0x1F como selección de página; las páginas 1-767 son de depuración
+  (registros 16/17 en la dirección 2) y la 800 (despertar) se salta. La flash se lee con **solo el ciclo de lectura** de 4 bytes
+  (`HSFCTL` con FLCGO y la cuenta, nunca otro ciclo; accesos de 32 bits a BAR0+0xE000; h617 vigila que no se escriba nada más).
+  En el U7411: banco 0, 16 entradas en la palabra 0x60, 13 escritas, 0 fallos; SMBus 0200 → 12f0; los pares EMI de la página 0
+  (b40b, b404, b406, fd01, b64c) y 772/16, 770/17, 770/18. Se aplica tras el reinicio del PHY, con el semáforo cogido.
+- **Causa 3 (lentitud al recibir):** el anillo de RX de 64 descriptores con el sondeo de 10 ms se llenaba a 1000 Mb/s (scp de
+  20 MB hacia la máquina: 40-58 s). Ahora **256** (una página) y los descriptores de TX en su propia página. `ifconfig eth0`
+  cuenta las pérdidas en la tarjeta (`MPC`, `RNBC`): 0 tras 80 MB.
+- **Medidas** (scp de 20 MB, sha256 igual): antes 10 Mb/s FD; ahora **1000 Mb/s full-duplex** (GTSR 3c00) en los tres arranques
+  de prueba; hacia la máquina 3-7 s (~3-6 MB/s; antes 40-58 s), desde la máquina 3,6-3,8 s (~5,5 MB/s); ping 0 % (200 y 600).
+  Lo que limita ahora es la CPU (cifrado de SSH) y el sondeo, no el enlace.
+- **Diagnóstico nuevo en `ifconfig eth0`:** línea `NVM:` (banco, entradas, escritas, saltadas, fallos de flash, SMBus antes y
+  después), `NVM->PHY:` (lo escrito, página/registro=valor), «PHY ahora» (OEM, SMB, PM_CTRL, ULP, ANAR, GTCR…) y las pérdidas
+  de RX en la tarjeta.
+- **Estado:** la 8086:15fb funciona a 1000 en el U7411, pero **sigue experimental** (`ifconfig eth0 experimental`) hasta que
+  el mantenedor la confirme (propuesta: añadirla a `e1000e_confirmado()` tras un día de uso; h617 espera hoy «ningún modelo
+  confirmado»). El reintento sin D0a (segunda prueba de arriba) se queda: no hace falta, pero no estorba.
+- Pruebas: `tests/recursos/e1000e_anfitriao.c` (106 comprobaciones: OEM en la página 768, SMBus, LED, banco, firma, palabra
+  inicial, entradas, páginas de depuración y despertar) y h617 (fuentes: solo lectura de la flash, OEM en la 768) con KVM.
 
 ## D621. TRIM útil de verdad: el espacio libre de lo montado, semanal y también en NVMe (v8.5.9.1, 2026-12-04)
 
@@ -32816,6 +32947,201 @@ y el recuperador de vértices (`SQ_VTX_FETCH` con `SRC_SEL`/`STEP_RATE`-divisor 
 traductor (`sgl_r600.c`) y al driver. **Intel Gen9/Gen12**: `3DSTATE_VERTEX_ELEMENTS` con `3DSTATE_VF_INSTANCING` (divisor) y `INSTANCE_COUNT` en `3DPRIMITIVE`.
 En todos los casos hace falta además la autoprueba contra la CPU con un caso instanciado, y cambiar `instanciado()` de `sgl2.c` para llamar a la GPU una sola vez.
 
+## D647. GCC dentro del SaguiOS: binutils 2.42, GCC 13.3.0 (C y C++), patch y pkg-config en la partición de aplicaciones (v9.x, 2026-12-15; rama `v9.x-gcc-dentro`, h641)
+
+**Decidido por el mantenedor (2026-12-17):** GCC va también en las imágenes públicas, y se amplía la libc común para que
+entre CMake, aunque cambie la ABI de alguna estructura.
+
+**Pedido del mantenedor (2026-12-13, discusión #60):** compilar C y C++ con GCC desde el propio SaguiOS, «para aprender a
+programar y compilar cosas sencillas», como aplicación de la partición de apps (no del ramdisk), sobre la libc común y la
+libstdc++ de la D671. Fases: (1) binutils, (2) gcc para C, (3) g++, (4) patch y pkg-config, (5) CMake «si no es muy
+complicado». Las cinco están hechas y probadas dentro del SaguiOS; la quinta, el 2026-12-17, con la libc ampliada de la D648.
+
+### Cómo se construye: en cruzado, con el gcc del PC y la libc común
+
+- **Fuentes fuera de git:** `tools/gcc_fuentes.sh` baja y comprueba (SHA-512) GCC 13.3.0 (el tarball de la D671), binutils
+  2.42, GMP 6.2.1, MPFR 4.1.0, MPC 1.2.1 (las versiones de `contrib/prerequisites` de GCC 13), patch 2.7.6, pkgconf 2.1.1 y
+  CMake 3.28.3 a `userland/terceros/gcc/fuentes/` (ignorada). Sin otros frentes de GCC ni sus pruebas; sin gdb, gold ni
+  gprof(ng) de las binutils. Filas en `docs/terceros.md`.
+- **`cruzado.sh`** es el «compilador del SaguiOS» que ven los `configure`: el gcc 13.3 del PC con `-m32 -march=i686 -fno-pic
+  -nostdinc`, las cabeceras de la libc común (y las de C++ de la D671), `-U__linux__` y `-D__SAGUIOS__`, y el enlace como el
+  de cualquier programa de C++ del SaguiOS (`programa_cxx.ld`, `inicio.asm.o`, la libstdc++ y la libc en
+  `build/gcc-dentro/libsagui-c.a`). Quita lo que no aplica (`-lc -lm -lpthread -ldl`, `-shared`, `-fPIC`...). Además deja
+  los ejecutables **sin permiso de ejecución**: son ELF del SaguiOS y algunos `configure` (el gnulib de patch) los
+  ejecutaban en Linux y se quedaban colgados; sin el bit, el `configure` los da por «compilación cruzada». `gcc.mk` les
+  vuelve a poner 755 al instalarlos. `anfitriao.sh` es el compilador de las herramientas del PC (genautomata, gengtype...).
+- **El triplete es `i686-pc-linux-gnu`** (el host y el target de GCC): es la ABI exacta del `gcc -m32` con el que se
+  compila todo el SaguiOS (D001) y la de la libstdc++ de la D671, así que lo que compile el gcc de dentro enlaza con ella sin
+  sorpresas. Lo propio del SaguiOS va en el fichero **`specs`** (`userland/terceros/gcc/sagui/specs`, el principal: sin
+  `%rename`): cabeceras de la libc común (`-nostdinc`, `/apps/gcc/sagui/include`, la libstdc++, las de GCC), `-U__linux__`,
+  `-mfpmath=387` (como el resto del SaguiOS), `programa.ld`, `crt1.o` (el `_inicio` de la libsagui), enlace estático con
+  `--gc-sections` y la libc en un grupo. Las binutils, GMP/MPFR/MPC, patch y pkgconf van con host `i686-pc-elf`: con host
+  Linux, bfd leería los «core» de Linux (`<sys/user.h>`), que no hay.
+- **Sin TLS:** el SaguiOS no prepara `%gs` por hilo (D671). `ac_cv_tls=none`, `gcc_cv_have_tls=no`, `-DTLS=` para bfd (de un
+  solo hilo) y GCC con `--disable-tls`: los programas que usen `thread_local`/`__thread` van con el **TLS emulado** de la
+  libgcc (`emutls.c`), y funcionan (h641: cada hilo ve su copia).
+- **La libgcc.a** se hace con su `configure` (el de `configure-target-libgcc`) y el gcc del PC como compilador del objetivo
+  (`objetivo.sh`), sin la pila partida (`t-stack`, que usa `<sys/syscall.h>`) y **sin el desenrollador de GCC**
+  (`LIB2ADDEH` solo con `emutls.c`): el de los programas de C++ es el nuestro (`desenrolar.o`, D671), que ya va en la libc.
+- **Lo que le faltaba a la libc para estos programas**, fuera de la libc (no se toca su ABI): `plataforma/compat.c`
+  (`pathconf`, `mbstowcs`/`wcstombs`/`mbtowc`/`wctomb`/`mblen` de un byte, `getprogname`, `getegid`), `plataforma/sagui_gcc.h`
+  (solo macros: `_PC_*`, `O_DIRECTORY`, los `PRI*` que faltaban; nunca prototipos, que rompen las pruebas `char f();` de
+  autoconf), unos `wchar.h`/`wctype.h` mínimos y `plataforma/antes/stdio.h` (GMP mira `_STDIO_H`). `--allow-multiple-definition`
+  por el `getopt` de la libiberty frente al de la libc.
+- **En la libc sí un cambio:** `ftell` de `stdin`/`stdout`/`stderr` da `-1`/`ESPIPE`, como ya hacía `fseek` (no se pueden
+  mover). GNU patch mira `ftell` para decidir si puede volver atrás en `patch < x.patch`; antes creía que sí y fallaba al
+  mover. `strerror(ESPIPE)` con texto. Nadie más en el árbol llama a `ftell` de esos tres.
+- **Reconstrucción:** los `configure` dependen de `enlace.lst` (la lista de objetos, que solo se reescribe si cambia) y no de
+  la libc: cambiar un `.c` de la libc no rehace los 40 minutos de GCC. Los ejecutables sí se vuelven a **enlazar** (reglas
+  `.enlazado`: se borran y `make` los enlaza otra vez) si cambia la libc, la libstdc++ o `compat.o`.
+- Variable **`GCC_DENTRO`** (por defecto 1; necesita la libstdc++ de la D671 y las fuentes); fuera con `SEM_GPL=1` (como git).
+
+### Dónde va: `--prefix=/apps`
+
+El driver de gcc busca `cc1` relativo a su propia ruta (`/apps/bin/../libexec/gcc/...`); con `--prefix=/apps/gcc` no lo
+encontraba («cannot execute 'cc1'»). Con `--prefix=/apps`: `/apps/bin` (gcc, g++, cpp, as, ld, ar, ranlib, nm, objdump,
+objcopy, readelf, strip, size, addr2line, strings, c++filt, patch, pkg-config), `/apps/libexec/gcc/i686-pc-linux-gnu/13.3.0`
+(cc1, cc1plus, collect2), `/apps/lib/gcc/i686-pc-linux-gnu/13.3.0` (crt1.o, libc.a con la libc común entera y la libsagui,
+libm.a y libpthread.a vacías para que `-lm` y `-lpthread` valgan, libgcc.a, libstdc++.a, specs, las cabeceras de GCC),
+`/apps/include/c++/13.3.0` y `/apps/gcc` (las cabeceras de la libc en `sagui/include`, `programa.ld`, ejemplos `hola.s`,
+`hola.c`, `hola.cpp`, `hilos.cpp`, `leeme.txt` y las licencias). Los programas que salen son estáticos, como los del
+sistema, con la API del SaguiOS (`<sagui.h>`, `<gui.h>`) disponible.
+
+### Tamaño y memoria
+
+- Sin símbolos: `cc1` 30 MB, `cc1plus` 31 MB, las binutils unos 11 MB (`as` 1,3, `ld` 1,3, `objdump` 1,5, el resto 0,1-0,9),
+  gcc/g++/cpp 0,75 MB cada uno, patch 0,23, pkg-config 0,10; `include/c++` 14 MB, `lib/gcc` 12 MB (libstdc++.a 3,4,
+  libgcc.a 3,2 sin depuración, libc.a 2,1, cabeceras de GCC 2,6). En total unos **102 MB** en la partición de aplicaciones;
+  la imagen completa pasa de 397 a 522 MB (la partición se redondea). Nada en el ramdisk.
+- Con KVM y 512 MB: `gcc -O2 hola.c` 1,8 s y `g++ -O2 hola.cpp` (map, sort, excepciones) 2,3 s. La memoria,
+  medida después con 256 MB: en la fase 5, abajo.
+
+### Pruebas (h641)
+
+`tests/h641_gcc_dentro.py` con partes: `pc` (ejecutables ELF32 estáticos, árbol de /apps, fuentes fuera de git, filas de
+terceros, D647), `binutils` (as + ld de `hola.s`, nm, objdump, readelf, size, ar, addr2line, c++filt, strip, strings),
+`gcc` (versión, `hola.c` con `-Wall` sin avisos, ejecución con argumentos, gcc sobre un `.s`, un error con línea y columna
+y salida 1), `gxx` (`hola.cpp` y `hilos.cpp`: `std::thread`, `std::mutex`, `thread_local`) y `utiles` (`patch < diff -u` y
+pkg-config con un `.pc`). Capturas H641-1 a H641-4.
+
+### Fase 5, CMake 3.28.3 (2026-12-17)
+
+El mantenedor aprobó ampliar la libc común (D648) y con eso CMake corre dentro. `/apps/bin/cmake`, con sus módulos en
+`/apps/share/cmake-3.28`, configura y compila con GNU make, `try_compile` incluido.
+
+- **Cómo se construye:** lo configura el cmake del PC (3.24 o más nuevo; sin él, CMake se queda fuera y el resto no cambia) con
+  `cmake/cruzado.cmake` y `cruzado.sh`. Las fuentes no se tocan: `cmake/libuv_sagui.cmake` añade a la libuv sus ficheros
+  «posix» y `cmake/libuv_sagui.c` (ruta del ejecutable, memoria, interfaces), y `<uv/posix.h>` va con `-include` en todo, para
+  que `uv_loop_t` mida lo mismo en la libuv y en CMake. `CMAKE_DENTRO=0` lo quita.
+- **Sin curl** (`cmake/proyecto_sagui.cmake`, `cmake/sin_curl.c`): la libcurl que trae va sin TLS y casi ninguna descarga de hoy
+  le serviría. `file(DOWNLOAD)`, `file(UPLOAD)`, `FetchContent` y `ExternalProject` por URL **fallan diciendo por qué**; para bajar
+  algo está el programa `curl`. Usar `CMAKE_USE_SYSTEM_CURL` no vale: obliga a una zlib «del sistema».
+- **Sin** ctest, cpack, ccmake, interfaz gráfica ni depurador. `enable_testing()` se acepta, pero `make test` no tiene ctest.
+- **Plataforma `SaguiOS`** (`cmake/Platform/SaguiOS.cmake`): `UNIX`, sin bibliotecas compartidas (`add_library(... SHARED)` avisa y
+  sale estática), busca en `/apps` y `make install` va por defecto a `/apps` (`/usr/local` está en el disco de memoria).
+- **Rutas de 127 bytes como mucho** (`CAMINHO_MAX`): `try_compile` crea `CMakeFiles/CMakeScratch/TryCompile-XXXXXX/CMakeFiles/cmTC_XXXXX.dir/...`,
+  unos 95 caracteres. La carpeta de compilación no debería pasar de unos 30 (`/tmp/p/o`). No se sube el límite: muchas
+  funciones del kernel tienen rutas en pilas de 8 KB.
+- **Tamaño:** `cmake` 10,2 MB sin símbolos y 5,1 MB de módulos y plantillas (1265 ficheros): unos **15 MB** más en la partición de
+  aplicaciones, que con la D647 suma unos 118 MB. Nada en el ramdisk.
+- **Memoria (h641 `memoria`, con 256 MB de RAM):** medida con `getrusage` (`ejemplos/medir.c`), el mayor proceso de cada orden: `gcc -O2 hola.c` 35 MB,
+  `g++ -O2 hola.cpp` (iostream, map, excepciones) **71 MB**, `cmake` configurando 37 MB y compilando el ejemplo de C++ 71 MB. Con 256 MB
+  todo compila sin quedarse sin memoria. Tiempos con KVM y 512 MB: configurar el proyecto de C 3,6 s y compilarlo 1,7 s; el de C++,
+  1,8 s y 2,8 s.
+- **El progreso** salía como «[-25%]»: CMake resta 3 al número de entradas de una carpeta, contando con `.` y `..`, que nuestro `readdir` no da
+  (POSIX lo permite). Se corrige solo en su `Directory.cxx` (`cmake/directorio_sagui.h`); cambiar `readdir` para todos movería otros ports.
+- **El `cc` del SaguiOS no es gcc:** CMake prueba `cc` primero y encontraba el compilador propio; `Platform/SaguiOS-Determine-C.cmake` pone
+  `/apps/bin/gcc`, salvo que se pida otro con `CC` o `CMAKE_C_COMPILER`.
+- **`make -j` al construir el sistema:** la libgcc y el reenlace de GCC entraban a la vez en la misma carpeta y se pisaban; ahora van una detrás de otra.
+- **Pruebas:** h641, partes `cmake` (proyectos `cmake-c` y `cmake-cpp` de `/apps/gcc/ejemplos`: `try_compile`, `check_function_exists`, `check_type_size`,
+  `configure_file`, bibliotecas, subcarpetas, fichero generado, hilos, recompilar solo lo cambiado) y `memoria` (256 MB). Captura H641-5.
+
+### Límites
+
+Sin depurador (gdb necesita una interfaz tipo `ptrace` en el kernel), sin bibliotecas compartidas del SaguiOS contra las que enlazar,
+sin LTO ni complementos, sin `-fsplit-stack` ni sanitizadores. Los mensajes de gcc salen en inglés (sin NLS). El shell del
+SaguiOS interpreta los `%` de `printf`: para escribir código con `printf` desde el shell hacen falta `%%`.
+
+## D648. La libc común y el kernel, ampliados para CMake: parejas de sockets con paso de descriptores, carpetas como descriptores y getrusage de verdad (v9.x, 2026-12-17; rama `v9.x-gcc-dentro`, h642)
+
+**Pedido del mantenedor (2026-12-17):** ampliar la libc común para que CMake (fase 5 de la D647) funcione dentro del SaguiOS,
+aunque cambie la ABI de alguna estructura. Regla: implementaciones de verdad; lo que no tiene sentido aquí devuelve un error.
+
+### En el kernel (dos llamadas nuevas: SIS_PAR 163 y SIS_USO 164)
+
+- **Parejas de sockets** (`kernel/fs/par.c`, `SIS_PAR`): `socketpair(AF_UNIX, SOCK_STREAM)`. Dos flujos cruzados de 4096 bytes,
+  con las esperas de las tuberías (D010). Un mensaje puede llevar **descriptores** (`SCM_RIGHTS`): viajan con una referencia
+  propia al fichero abierto y van pegados al primer byte de su mensaje.
+  - *Referencias:* la del descriptor en camino pasa a la tabla de quien recibe, o se suelta: si no cabe (`MSG_CTRUNC`), si lo
+    lee un `read()` corriente (como en Linux), o si se cierra el extremo que tenía que leerlo. Un descriptor en camino solo lo
+    puede recibir un extremo; al cerrarse se vacía la cola y ya no entra nada más.
+  - *Sin ciclos:* **no se puede pasar una pareja dentro de otra** (`EOPNOTSUPP`). En Linux hace falta un recolector de basura
+    para las parejas que se contienen a sí mismas; prohibirlo evita la fuga y la recursión al soltar. Tampoco el audio ni el
+    túnel, que el kernel ata al proceso que los abrió.
+  - *Límites:* 16 descriptores por mensaje, 8 mensajes con descriptores sin leer por sentido (el siguiente espera) y 512 en
+    camino en todo el sistema (`PAR_TRANSITO_MAX`): un programa no puede esconder ficheros abiertos sin fin.
+  - *Permisos:* pasar un descriptor da acceso al fichero ya abierto, con el modo con que se abrió, como en cualquier unix. Las
+    parejas no tienen nombre: solo las comparten procesos emparentados. **El SaguiOS no tiene jails** (es solo una propuesta
+    en `mejoras/`); cuando las haya, quien las escriba debe decidir si un descriptor puede cruzar su frontera.
+- **Carpetas como descriptores** (`ABRIR_PASTA`, `DESC_CAMINHO`, `DESC_MUDAR_PASTA`): `open()` de una carpeta, `fchdir`,
+  `openat`, `dirfd`, `fdopendir`. El descriptor guarda la **ruta**, no un nodo (los sistemas de ficheros montados no dan
+  nodos): si la carpeta se renombra, usarlo da `ENOENT`. Los permisos se miran en cada uso, no solo al abrir.
+  `fsync` de una carpeta baja al disco los metadatos de su volumen (`sincronizar` con `arq == NULL`). Es obligado: un programa
+  que antes no podía abrirla se saltaba ese paso, y ahora la abre y espera que funcione (a Valkey le fallaba `BGSAVE`, h477).
+- **Cuentas de recursos** (`kernel/nucleo/uso.c`, `SIS_USO`): tiempo del programa y del kernel, fallos de página (pila y copia al
+  escribir; swap), sectores leídos y escritos, cambios de contexto voluntarios e involuntarios, y el tamaño residente
+  máximo; por hilo, proceso e hijos recogidos con `wait`. El residente máximo se **mide** (al terminar, en `exec`, al
+  preguntar y antes de devolver memoria), no se lleva en cada página: un pico breve puede no verse. El **tiempo de kernel** se mide
+  con el TSC en cada llamada, sin lo que duerme dentro: por tics salía siempre cero, porque las llamadas corren con las
+  interrupciones apagadas. El tic que esperaba a que acabara la llamada no se
+  apunta al programa: en uno que no para de hacer llamadas cortas, la suma se queda en la mitad del tiempo real (medido: unos
+  210 ms de 400). Sirve para comparar, no para cuentas exactas. Los fallos de página y las llamadas rápidas (D633) no se miden.
+
+### En la libc
+
+`sendmsg`/`recvmsg`, `cmsghdr` y sus macros, `accept4`, `socketpair`, `SO_TYPE`, `struct linger`, `<sys/un.h>`, `<net/if.h>`
+(`if_nametoindex`...), `getifaddrs`, `in6addr_any`, `EAI_*`; `struct rusage` completa, `getrusage`, `times`, `getpriority`,
+`setpriority`, `nice` (el nice del planificador, D174); `pthread_atfork`, semáforos POSIX sin nombre (`<semaphore.h>`, sobre
+futex); `dup3`, `fchdir`, `fdatasync`, `fdopendir`, `openat` de verdad, `O_DIRECTORY`, `S_ISUID`/`S_ISGID`/`S_ISVTX`,
+`statvfs`/`statfs`. `MSG_PEEK` mira sin sacar también en TCP y UDP; antes se ignoraba y la lectura **se comía los datos**
+(OpenJazz lo usa para saber si sigue conectado).
+
+**Lo que no hay, y qué contesta:**
+
+| Qué | Respuesta |
+|---|---|
+| `socketpair` con `SOCK_DGRAM`/`SOCK_SEQPACKET`, `AF_UNIX` con nombre (`bind`, `connect`) | `EPROTONOSUPPORT` / `EAFNOSUPPORT` |
+| `SCM_RIGHTS` con una pareja, audio o túnel dentro | `EOPNOTSUPP` |
+| `MSG_PEEK` en UDP pidiendo además el remitente | `EOPNOTSUPP` |
+| Bloqueos de partes de un fichero (`F_SETLK`...; antes `fcntl` decía que sí sin bloquear nada) | `ENOSYS` |
+| Opciones de IP e IPv6, multidifusión (`IP_ADD_MEMBERSHIP`...) | `ENOPROTOOPT` (las constantes y estructuras existen para compilar) |
+| `sem_init` compartido entre procesos | `ENOSYS` |
+| `fstatvfs` de un descriptor que no es una carpeta | `ENOTSUP` |
+| Los bits setuid y setgid | existen las constantes; ningún programa cambia de usuario por ellos (el pegajoso sí vale, D282) |
+| `clock()` | sigue siendo tiempo de reloj y no de CPU, a propósito: hay juegos que miden con él |
+
+### Compatibilidad de los binarios (apps en partición aparte, versiones publicadas)
+
+- **Llamadas al sistema:** solo se añaden dos números y operaciones nuevas en `SIS_DESCRITOR` y `SIS_ABRIR`; ninguna cambia.
+- **Programas estáticos viejos** (casi todos): llevan su libc dentro. No les afecta.
+- **Programas dinámicos viejos con `/lib/libc.so.1` nueva:** la única estructura que crece es `struct rusage` (de 20 a 72 bytes,
+  la de Linux i386). El símbolo `getrusage` **sigue escribiendo solo los 20 bytes de antes** (mismo principio: `ru_utime`,
+  `ru_stime`, `ru_maxrss`), y los programas nuevos enlazan con `__getrusage_d648`, que `<sys/resource.h>` pone por detrás.
+- **Programas dinámicos nuevos con la libc vieja** (apps nuevas sobre un sistema sin actualizar): el cargador no encuentra el
+  símbolo y lo dice al arrancar; no corren a medias.
+- `libc.so.1.simbolos` y `libsagui.so.1.simbolos` (h386) solo ganan nombres; no falta ninguno de los publicados.
+- `config.h.referencia` de la libstdc++ (D671) cambia en dos líneas, las dos ciertas: hay `fdopendir` y `<sys/statvfs.h>`
+  (`std::filesystem::space` da ahora el sitio de verdad).
+
+- **Comprobado con binarios de antes:** `/apps/testes/dinamico` y `/apps/bin/buscaminas`, compilados antes de esta decisión, pasan
+  h386 y h247 con `/lib` nueva. El caso contrario (programa nuevo, libc vieja) no se ha probado.
+
+### Prueba h642
+
+`tests/h642_posix_locais.py` con `userland/testes/locais.c`: `normal` (estático), `dinamico` (con `/lib`; además comprueba que el
+símbolo viejo escribe 20 bytes justos) y `smp` (4 CPU). Corre como root; lo de una cuenta normal (ni
+prioridades negativas ni tocar las de otra cuenta), en un hijo con otro uid. 119 comprobaciones en cada variante.
+
 ## D654. Selección de texto en los campos de una línea y en el texto de Tucán (issue #59, v8.5.9.2)
 
 - **Causa:** `caixa_t` (cuadro de una línea de la libsagui) solo tenía `cursor`; `campo_busca_t`, el dibujo propio de Archivos
@@ -33081,3 +33407,2103 @@ ejemplos de raylib). Registros en `/home/alejandro/SO/debug/hp-pruebas/20261208-
   (D603, `S_TUNEL`), así que sus índices desde IA llevaban una fila de menos. Se añadió `tunel` a `SECCIONES`.
 - **Pendiente:** indicador de la distribución en la bandeja (el sistema de iconos de `barra.c` pide más de lo que cabía aquí;
   el kernel ya cuenta los cambios por atajo con `-7`); AltGr+Mayús solo definido donde hace falta (IT, US-Intl).
+
+## D657. La criba del benchmark escalaba 0,28x en el HP 745 G3: era la L2 compartida, no el kernel; criba por segmentos (2026-12-09; rama `v8.5.9.3-smp-rendimiento`)
+
+(Número tomado a mano: Synco no contestaba.)
+
+**Síntoma.** En el HP EliteBook 745 G3 (AMD PRO A8-8600B, 4 núcleos, imagen `--smp`), Información del PC > Rendimiento
+(que lanza `/bin/benchmark --maquina`, D176): la carga «criba» daba 292 puntos con un núcleo y 83 con los cuatro (procesos e
+hilos): **0,28x**, menos trabajo total con cuatro que con uno. El resto escalaba ~2,8x (hash, mandel, aleat, sha256,
+llamadas), ncuerpos 2,05x (la FPU es una por módulo) y copia 1,20x (ancho de banda de la RAM). Ojo: la carga es `c_criba`
+de `userland/programas/benchmark.c` (1 MB), no `prova_crivo` de saguimark (4 MB), que no se usa en esa pestaña.
+
+**Medidas (QEMU + KVM, `-smp 4`, Ryzen 9 5900X; antes del cambio).** La misma criba de 1 MB escala **3,66x** (mono 917,
+procesos 3356, hilos 3356): con las cuatro CPU el kernel no la frena. Y no hay por qué: el trabajador reserva y toca el vector
+en la ronda de calentamiento (las páginas se asignan enteras con `MEM_ASIGNAR`, D209, sin fallos de página después), y la
+ronda medida no hace ninguna llamada al sistema, así que ni el cerrojo general (D165/D169), ni los fallos de página, ni las
+IPI de invalidación de TLB, ni el reparto del trabajo (cada trabajador anota su TSC de salida y de llegada) pueden explicar un
+0,28x que no afecta a hash ni a aleat, que se miden igual. Descartadas esas hipótesis, queda la caché:
+
+- La A8-8600B (Carrizo, Excavator) tiene **dos módulos de dos núcleos con 1 MB de L2 compartida por módulo** y sin L3; la L1
+  de datos es de escritura directa (write-through) hacia la L2 del módulo. Un trabajador con su vector de 1 MB cabe en la L2;
+  dos en el mismo módulo necesitan 2 MB y se salen a la RAM.
+- Fuera de la caché la criba es la peor carga posible: cada marca salta p bytes, así que para p > 64 **cada escritura trae
+  una línea entera** (unas 0,9 millones de líneas, ~57 MB de tráfico por pasada, frente a 1 MB en la caché), y con cuatro
+  trabajadores compitiendo por el mismo canal de memoria cada uno va ~14 veces más lento.
+- Comprobado el mecanismo en el anfitrión (Linux, Ryzen 5900X: 32 MB de L3 compartida): la misma criba con un vector de
+  16 MB (cabe en la L3 con un trabajador, no con cuatro) tarda 87 ms con uno y ~500 ms cada uno con cuatro, es decir
+  **0,69x**, el mismo efecto que en el HP; con 1 MB (cabe de sobra) 65 frente a ~68 ms.
+
+**Corrección: en la carga, no en el kernel.** La criba pasa a ser **segmentada**: primos base hasta 1000 y luego segmentos
+de 16 KB (caben en cualquier L1 de datos), con el mismo resultado (los 78498 primos hasta 1 000 000, 100 veces; la suma de
+comprobación `0x0077c748` no cambia). Así mide el núcleo (lo que corresponde al grupo Entero) y no el tamaño de la caché, que
+ya miden copia (RAM) y aleat (latencia). La referencia (`ref_us`) se ajusta con el cociente medido en KVM entre la criba vieja
+y la nueva (83400 x 917/1088 = **70300 µs**), para que la puntuación de un núcleo siga en la misma escala que antes en las
+máquinas donde la criba vieja cabía en la caché. En el historial (`/home/.benchmark`) los puntos de criba anteriores a la D657
+no son comparables en máquinas con L2 compartida (allí suben).
+
+**Medidas en QEMU + KVM, `-smp 4` (un núcleo / procesos / hilos):**
+
+| carga | antes | después |
+|---|---|---|
+| hash | 915 / 3351 / 3328 | 913 / 3320 / 3435 |
+| criba | 917 / 3356 / 3356 (3,66x) | 909 / 3031 / 3054 (3,36x); en h657 3,76x / 3,59x |
+| mandel | 912 / 3479 / 3551 | 900 / 3429 / 3405 |
+| ncuerpos | 916 / 3493 / 3437 | 915 / 3454 / 3416 |
+| copia | 1076 / 1353 / 1302 | 978 / 1280 / 1347 |
+| aleat | 919 / 3345 / 3501 | 922 / 3356 / 3283 |
+| sha256 | 891 / 2592 / 3211 | 878 / 2976 / 3350 |
+| llamadas | 918 / 3507 / 3547 | 910 / 3508 / 3417 |
+| total | 932 / 2943 / 3029, escala 3,25x | 915 / 2924 / 2977, escala 3,25x |
+
+Las diferencias del resto de cargas son ruido del anfitrión (había otros agentes compilando). En KVM no se puede reproducir el
+0,28x (la L2 del Ryzen es propia de cada núcleo y la L3 de 32 MB sobra); **queda por medir en el HP**, donde se espera que la
+criba escale como hash (~2,8x).
+
+**Leyenda de Rendimiento.** La leyenda decía «Un núcleo (azul) / todos (verde)», pero las barras usaban `COR_SELECAO` y
+`COR_DESTAQUE` del tema, que con otros estilos (el naranja, p. ej.) salen iguales y no son azul y verde. Ahora las barras (y
+las fases de la barra de progreso) usan dos colores fijos, `RD_COR_UM` = azul `0x2F6FD6` y `RD_COR_TODOS` = verde `0x2E9E44`,
+que se distinguen sobre el fondo claro de cualquier estilo; la leyenda no cambia (no está en un catálogo `_()`).
+
+**Prueba:** `tests/h657_criba_multinucleo.py` (sin máquina: criba por segmentos y colores fijos; con KVM, `--smp` y 4 CPU: las
+ocho cargas con su suma, y la criba >= 1,5x con procesos y con hilos).
+## D658. Administrador de tareas: tema del sistema, usuario, grupos plegables, afinidad y ubicación (decidido el 2026-12-09; v8.5.9.3, rama `v8.5.9.3-tareas`, h658)
+
+**Punto de partida.** El Administrador ya tenía (D368) pestañas Procesos, Rendimiento (barra lateral con CPU, Memoria, Swap, Disco, Red,
+GPU y Sensores, historial de 60 s), Ventanas, Red, Servicios y Detalles, tabla ordenable, búsqueda, árbol y menús (frecuencia
+efectiva y turbo por núcleo: D636). Lo que faltaba frente al pedido del mantenedor («más moderno, más info, mejor organizado»):
+
+1. **Colores del tema.** Había colores fijos (fondos de gráficas `0x10181E`, series verde/naranja/azul, cebra, barras de
+   desplazamiento, calor naranja, blanco puro de fondo): con un esquema oscuro o de alto contraste desentonaban, y la
+   leyenda de Rendimiento > Red aludía a colores que no eran los del tema. Ahora todo sale de `sagui_esq` (`tc_*` en
+   `tareas.c`): fondo de lista, cebra y rejilla por mezcla con el texto de lista; **series** = destacado, selección, foco
+   y acento del esquema (con una guarda si dos se parecen); calor de CPU/memoria = mezcla del fondo con el acento; texto
+   sobre un fondo de color = el del esquema que más contrasta. Las leyendas dicen «lectura/escritura», «envío/recepción»,
+   nunca un color.
+2. **Usuario.** Nueva columna «Usuario» (oculta de serie, se activa con el botón derecho en la cabecera): `SIS_USUARIO` /
+   `USU_DE_PID` + nombre de la cuenta con caché; ordena y la búsqueda también casa por usuario. Solo se consulta con la
+   columna visible. También en Detalles.
+3. **Árbol con grupos plegables.** En «Árbol de procesos» cada fila con hijos lleva `-` (desplegada) o `+` (plegada, con
+   `[+N]` de cuántos esconde y la **suma de CPU y memoria de sus descendientes**); clic en el signo, flechas Izquierda y
+   Derecha, o el menú contextual. Con una búsqueda activa se ve todo.
+4. **Menú contextual de la fila:** además de finalizar, prioridad y detalles: «Afinidad: todas las CPU», «Afinidad: solo la
+   CPU 0» (`afinidade_cpu`, pide administrador si es de otra cuenta; desactivadas con una sola CPU), «Plegar/Desplegar
+   grupo» y «Abrir ubicación del archivo» (abre Archivos en la carpeta del programa).
+5. **Detalles:** usuario, porcentaje de memoria y **ruta** del programa.
+
+6. **Lista agrupada por tipo, de serie** (pedido del coordinador): cabeceras «Aplicaciones» (procesos con ventana), «Procesos en
+   segundo plano» y «Procesos del sistema» (tareas del kernel), cada una con su número y, en las dos primeras, la suma de CPU y
+   memoria; un clic en la cabecera la pliega. Se apaga con «Agrupar por tipo» (menú de la cabecera) o con el árbol; `tareas -t`
+   sigue plano. Con una búsqueda activa se ve todo.
+7. **Buscador visible** arriba a la derecha de Procesos (nombre, PID o usuario si la columna se ve).
+8. **Ventana de 880x580** (antes 664x470; tope del sistema 1000x700) y **anchos de columna que se reparten el ancho** (Nombre y
+   Usuario se llevan lo que sobra, Nombre cede hasta 80 px si falta): ya no se corta «Núcleo». La columna Usuario va tras Nombre.
+9. **Calor de memoria** relativo al mayor proceso (con un suelo del 1,5 % de la RAM), y desde el 2 %: antes con procesos pequeños
+   no se veía nada.
+
+**Límite honesto (kernel).** El kernel no guarda la ruta ni los argumentos de otro proceso (solo `nome[32]`), ni lista sus
+archivos abiertos. No se tocó el kernel (memoria, planificador, procesos): la ruta se busca por el nombre en `/bin`, `/sbin`,
+`/usr/bin`, `/usr/local/bin`, `/testes` y `/apps/bin`, y Detalles dice que los argumentos y archivos abiertos no están
+disponibles. Pedirlo bien exige guardar `argv[0..]` y la ruta en el PCB: queda como mejora futura (toca el núcleo).
+**No se añadió pestaña «Usuarios»:** Servicios ya ocupa ese lugar y la columna Usuario cubre el caso.
+
+**Coste.** Se mantiene el refresco de 1 s y el repintado solo si cambia la firma de la tabla (la firma incluye ahora los grupos
+plegados y el usuario); el uid solo se pide con la columna visible.
+
+**Prueba.** `tests/h658_tareas_renovado.py` (capturas `H658-*.png`): grupos con su número, buscador, orden por CPU, plegar y
+desplegar, columna Usuario y árbol por el menú con el teclado, plegado del árbol con las flechas, Detalles (usuario `root`, ruta
+`/bin/tareas`), Rendimiento con historial y terminar el girar. **Adaptadas por el cambio de interfaz (ventana mayor y grupos):**
+h41 (posiciones de columnas y botones; la fila sale del nuevo log `tareas: filas`), h370 (filas tras las cabeceras de grupo, alto
+de los elementos de la barra lateral 56) y h66 (geometría de la pestaña Red en 880x580). Siguen pasando h60, h90, h145, h632,
+h401, h346, h71, h78 y h01.
+## D659. Gemma 4 E2B (Q4_K_S, 3 GB) en la IA local: matrices del disco, K/V compartidas y 40k de contexto (2026-12-09; rama `v8.5.9.3-gemma4`)
+
+Pedido del mantenedor (2026-12-09): poder bajar y ejecutar `unsloth/gemma-4-E2B-it-GGUF`, fichero **Q4_K_S** (3 043 934 304
+bytes, SHA-256 `96ee1ee1…c25cb`, comprobado con la API de Hugging Face y con `sha256sum`), con **40k de contexto**.
+
+- **Licencia:** Apache-2.0 (la ficha dice `apache-2.0` y la página de términos de Google para Gemma 4 es el texto de la
+  Apache 2.0): libre, se baja sin aceptar nada (al contrario que Gemma 3, D616). El motor sigue siendo propio (GPL-3.0-or-later):
+  la referencia fue `src/models/gemma4.cpp` y `llama-vocab.cpp` de llama.cpp (MIT), leídos y citados, no copiados.
+- **La arquitectura `gemma4`** (35 bloques, embedding 1536, 8 cabezas y 1 de K/V; GGUF leído por rangos antes de bajarlo):
+  4 de cada 5 capas con ventana de 512 y cabezas de 256 (RoPE 1e4), la quinta global con cabezas de 512 (RoPE 1e6 con
+  `rope_freqs`: solo giran 128 de las 512 dimensiones); FFN GEGLU de 6144 (capas 0-14) o 12288 (15-34); **las 20 últimas
+  capas no tienen K/V propias**: usan las de la 13 (ventana) o la 14 (global); V es K sin peso de norma si falta `attn_v`;
+  escala de atención 1; **embeddings por capa** (PLE): una tabla `per_layer_token_embd` de 262144 × 35 × 256 (Q5_K) más
+  una proyección del embedding (BF16), y en cada capa una puerta GELU (`inp_gate`), una proyección (`proj`) y su norma;
+  `layer_output_scale` por capa; salida atada al embedding y `final_logit_softcapping` 30.
+- **Memoria (el problema):** 3 GB no caben en el proceso de 32 bits (~1,44 GB: 0x80000000-0xDC000000 menos el margen).
+  Cuentas por tensor: tabla PLE 1615 MB, embedding/salida Q4_K 227 MB, FFN 880 MB, atención 167 MB, `inp_gate`/`proj` F32
+  110 MB. Lo que se hace:
+  1. la **tabla PLE se queda en el disco** y se lee una fila (6160 bytes) por token, con un segundo descriptor
+     (`gguf_ler_tensor`, canal 1) para no mover la posición del primero;
+  2. `inp_gate` y `proj` vienen en F32 pero todos sus valores son bf16 exactos (comprobado: 0 de 27,8 millones), así
+     que se guardan en **bf16** (55 MB; `compacto`, la carga cuenta las pérdidas y avisa si las hubiera);
+  3. las K/V de las capas que comparten (`attn_k`, `attn_v`, `attn_k_norm` de 15-34) **no se cargan** (`sem_uso`);
+  4. si aun así no cabe, el plan (`llm_modelo_planear`) deja en el disco las FFN más grandes de las capas compartidas,
+     de la última hacia atrás, y se leen enteras en cada token (la caché de disco del sistema las guarda, D350);
+  5. al leer el texto, las capas 15-34 solo se calculan para la fila cuyo logit hace falta (como el `prune` de llama.cpp)
+     y los lotes intermedios no calculan logits.
+  Resultado (`llm --info`, hueco de 1448 MB): **pesos 1,2 GB; caché K/V Q8_0 a 40k: 131 MB** (solo 3 capas globales propias
+  × 40960 × 1088 bytes + anillos de ventana); trabajo 29 MB; **total 1,4 GB: 40k cabe sin leer ninguna matriz del disco**.
+  48k también funciona: deja 4 matrices (41 MB) en el disco. El máximo de `llm` sigue siendo 48k (`CTX_MAX`).
+  En el PC, `LLM_ESPACO_MB=1448` imita ese hueco (así se probó); RSS medido 1,29 GB.
+- **Ficheros de más de 2 GB:** `sis_posicionar` hacía la cuenta en 32 bits con signo y rechazaba ≥ 2 GB. Ahora calcula en
+  64 bits y admite hasta 0xFFFEFFFF (devuelve la posición como `uint32_t` en el `int32_t`); la libsagui añade
+  `posicionar_longo()` y `tamanho_fd()`. FAT32 ya llevaba las posiciones en `uint32_t`. `ia descargar` admite hasta
+  4 GB − 64 KB y sigue una descarga a medias más allá de 2 GB. ext2 con ficheros > 2 GB no está probado.
+- **Tipos nuevos:** Q5_K (producto en C; solo 9 tensores, casi todo la tabla PLE) y BF16 (producto con cuatro sumas a la
+  vez: con una sola, la x87 esperaba a cada suma y era la mitad del tiempo del token; 2,2 → 5,0 tok/s).
+- **Tokenizador `gemma4`:** BPE sobre los caracteres UTF-8 (espacios → «▁», trozos de saltos de línea que son token,
+  fusiones por rango, bytes `<0xXX>` de reserva, BOS siempre). 514 906 fusiones: tabla compacta de claves de 64 bits
+  (~12,5 MB en total con el vocabulario de 262 144).
+- **Plantilla:** la de su jinja sin pensar y sin herramientas: `<bos>`, el sistema en `<|turn>system\n…<turn|>\n`,
+  `<|turn>user|model\n…<turn|>\n`, respuestas anteriores sin `<|channel>…<channel|>`, dos del asistente seguidas en el
+  mismo turno, y `<|turn>model\n`. **Las herramientas de Gemma 4** (`<|tool>declaration:…`, `<|tool_call>call:NOMBRE{…}`
+  con cadenas `<|"|>`) quedan pendientes: su formato está en la jinja, pero es un DSL propio (no JSON) y no cabía aquí.
+- **Igual que llama.cpp** (`~/SO/llama.cpp`, 756aea7, fuera de git; `LLM_LLAMACPP`): tokenización idéntica (acentos, emoji,
+  devanagari, tabuladores, `\r\n`, especiales); sintético: top-1 igual en todas las posiciones (coseno ≥ 0,9999); real con
+  caché q8: «La capital de Francia es París.», la misma respuesta hasta el fin de turno, coseno ≥ 0,998 en el texto y la
+  respuesta (los top-1 distintos son empates en el texto de entrada y lo que sigue al fin de turno).
+- **Velocidad en el PC** (Ryzen 9 9900X, AVX2, 40k): un hilo 10,8 tok/s leyendo y **5,0 tok/s** generando; cuatro hilos
+  25,9 y 9,7 tok/s. SaguiOS en QEMU: ver la tabla de `docs/llm.md`.
+- **RAM recomendada:** 3 GB (catálogo `ram_mb` 3072): 1,4 GB del proceso más la caché de disco para las filas PLE.
+- **Pruebas:** `tests/h659_llm_gemma4.py` (sintético `--arq gemma4`: 8 bloques, 2 compartidos, cabezas de 64/32, tabla PLE Q5_K;
+  rutas e hilos, matrices del disco con `LLM_ESPACO_MB`, llama.cpp, plantilla, QEMU). `tools/llm_medir_qemu.py --memoria 4G`
+  para el real.
+
+## D661. Mandos de juego por Bluetooth clásico: genérico HID, DualShock 4 y Switch Pro (v8.5.9.3, 2026-12-09; rama `v8.5.9.3-bt-intel`, h661; EXPERIMENTAL)
+
+**Nota de orden:** la entrada completa está en la rama `v8.5.9.3-bt-intel` (commit `28a2aeea`), aún sin fusionar en `main`;
+aquí queda el resumen para que el número no falte.
+
+**Decisión.** Un mando BT se empareja desde `bluetooth`/la ventana y aparece en la capa de mandos (D307) como uno USB: tipo
+nuevo `BT_T_MANDO` (clase de dispositivo, nombre o colección Game Pad/Joystick del SDP), un solo analizador HID
+(`kernel/lib/hid_informe.c`), reconexión con la clave guardada, DualShock 4 (`GET_REPORT 0x05`, informes `0x01` y `0x11`) y
+Switch Pro (orden `0x01`, modo simple `0x3F` a completo `0x30`), ambos con la distribución del Xbox 360. Fuera de alcance:
+Xbox One/Series (BLE), luces, vibración, giroscopio y panel táctil. Pruebas: `tests/h661_mandos_bluetooth.py` con
+`tests/bt_mandos_unidad.c`. **Nada se ha probado con un mando real.**
+
+## D662. Estilo de ventanas «Cristal»: título, bordes y barras translúcidos con el fondo desenfocado (v8.5.9.3, 2026-12-09)
+
+**Pedido (mantenedor, 2026-12-09).** Un estilo «aero» propio: título y bordes translúcidos que dejan ver el fondo
+(escritorio y ventanas de detrás) desenfocado y teñido con el acento, reflejo arriba, esquinas redondeadas, botones al
+estilo (cerrar rojo con el ratón encima), la activa más intensa que las inactivas; la barra de tareas y el menú Inicio con
+el mismo cristal si encaja; transparencia sí/no e intensidad en Configuración; barato, medido, y sin que el estilo de
+serie se haga más lento. Es el «nivel 1 y medio» del modo cristal que proponía la D610 (ventanas de detrás incluidas,
+por la CPU).
+
+**Decisión.**
+1. **Un esquema incluido más (D428)**, `ESQ_CRISTAL` («Cristal», clave `cristal`, id 22, al final: no cambia ningún id).
+   `esquema_t` gana tres campos que no son colores: `marco` (0 el de siempre, 1 cristal), `transparencia` (0/1) y
+   `desenfoque` (1-3). Los demás esquemas los dejan a 0, así que **todo lo demás dibuja igual que antes**: el kernel solo
+   mira `marco` (`cristal_ativo()`) antes de pintar un marco, la barra o el Inicio translúcido. Los controles son los de
+   «SaguiOS» (texto débil un poco más oscuro para llegar a 4,5:1); el título sale del **acento** como en «SaguiOS»
+   (`esq_usa_acento()`: cambiar el acento no lo vuelve personal). El texto del título es blanco o casi negro según una
+   luminancia aproximada (`esq_lum2`, canales al cuadrado, que nunca la subestima); los tonos medios, con los que ninguno
+   llega a 4,5:1, se oscurecen hasta que el blanco se lee (h662 lo prueba con siete acentos, blanco y negro incluidos).
+2. **El cristal (`kernel/gui/cristal.c`), todo por la CPU, en enteros y solo en las zonas de cristal.** Lo de detrás del
+   título (con un margen del alcance del desenfoque) se compone aparte (`janelas_compor_abaixo`: el fondo ya listo del
+   escritorio y el contenido de las ventanas de más abajo; sus marcos, de un color liso porque se ven borrosos), se reduce a
+   **media resolución** (media de 2x2) y se desenfoca con **dos pasadas de caja separables** (≈ gaussiana), radio 2, 4 o 6
+   píxeles de media resolución (suave, medio, fuerte). Al pintar, cada píxel interpola el bloque, se mezcla con el tinte
+   (40 % la activa, 25 % la inactiva, que además es gris azulado) y se aclara con el reflejo de su fila (fuerte arriba, se
+   apaga a mitad del título). Los bordes de 2 píxeles mezclan el tinte con lo que hay debajo sin desenfocar (con dos
+   píxeles no se nota y no necesita vecinos). Esquinas de arriba redondeadas (radio 6), contorno que las sigue, filo claro
+   arriba, línea oscura entre título y contenido, texto con sombra.
+3. **Caché por hueco** (uno por ventana, la barra y el Inicio): el bloque desenfocado se guarda con una clave de todo lo
+   que influye (geometría, nivel, versión del fondo —`area_fundo_versao`, sube en cada repintado del escritorio—, versión
+   del esquema y las ventanas de debajo que tocan el bloque con su posición, tamaño y `versao`, que sube cuando la ventana
+   presenta, cambia de título, de estilo o de tamaño). Si nada cambió, repintar el título (un menú que se cierra encima,
+   el foco que va y viene, el ratón sobre los botones) no vuelve a desenfocar. Sin memoria para un bloque, ese cristal
+   sale opaco: nunca se deja de pintar. Al dejar el estilo se suelta toda la memoria (unas decenas de KB por ventana).
+4. **Sin transparencia** («cristal opaco», para equipos lentos): un degradado del tinte con el mismo reflejo y la misma
+   forma; no se compone ni se desenfoca nada.
+5. **Barra de tareas** (fondo de cristal oscuro del acento al 69 %, los botones siguen opacos) y **menú Inicio** en sus
+   estilos translúcidos (el desenfoque sustituye a la mezcla simple de antes). Lo demás de la barra y del Inicio no cambia.
+6. **Botones**: mismas posiciones que siempre (la ABI y los clics no cambian), cristal más claro y redondeado; el de cerrar
+   es rojo translúcido en la activa y **rojo lleno con el ratón encima** (`cristal_hover`, solo con el estilo puesto).
+7. **Arrastre por la GPU (D195)**: el blit mueve el título con el fondo viejo, así que con el cristal se recomponen
+   después el título y los bordes en la posición nueva.
+8. **Configuración > Escritorio > Estilos**: con «Cristal» aparecen la casilla «Transparencia» y «Desenfoque: Suave /
+   Medio / Fuerte». Por la línea de órdenes, `configuracion estilo cristal | transparencia 0|1 | desenfoque 1-3`. Se guarda
+   en `estilo.conf` (`cristal=TD`; en los personales también `marco=1`). Ayuda: `rootfs/ayuda/estilos.md`.
+
+**Por qué no con la GPU.** Nuestro 2D solo copia y rellena (D610); el 3D en ventana aún vuelve a la RAM (D451). Con la
+CPU, en media resolución y con caché, el coste es pequeño (abajo); el nivel con la GPU (texturas del motor 3D y
+composición de ventanas en la VRAM) sigue pendiente, como decía la D610.
+
+**Medidas (QEMU + KVM, Ryzen anfitrión, TSC 4017 MHz, 1024x768, arrastrar el Terminal 160x48 px de ida y vuelta sobre la
+Calculadora y los iconos, el registro D195 del gestor):**
+
+| estilo | kciclos por cuadro | ms por cuadro |
+|---|---|---|
+| SaguiOS | 1042 | 0,27 |
+| Cristal (transparente, desenfoque medio) | 2098 | 0,54 |
+| Cristal opaco | 1066 | 0,27 |
+| SaguiOS de nuevo, tras usar el cristal | 1126 | 0,29 |
+
+El cristal transparente cuesta ~0,27 ms más por cuadro (rehacer el desenfoque del título de la ventana que se mueve); el
+opaco, lo mismo que «SaguiOS». El estilo de serie no paga nada: su camino es el de antes más una comprobación de
+`marco`; la diferencia de la última fila es ruido del anfitrión (había otros agentes compilando).
+
+**Pruebas.** `tests/h662_cristal.py`: parte estática (el esquema con siete acentos y su contraste; `tests/cristal_unidad.c`
+compila `cristal.c` en el anfitrión con ASan/UBSan y lo pasa por rectángulos en todos los bordes y fuera de la pantalla en
+1366x768, 1024x768, 1360x768 y 801x601, con los tres niveles y la caché: sin salirse de la memoria, y un tablero de 8x8
+desenfocado queda gris); en QEMU 1024x768: el título deja ver lo de detrás desenfocado (menos detalle, perfil con
+correlación 0,99 con lo de detrás suavizado) y teñido, la inactiva cambia y lleva menos tinte, fuerte < suave, sin
+transparencia cada fila es lisa, la medida del arrastre, y al volver a «SaguiOS» la pantalla es idéntica píxel a píxel
+(salvo el reloj y el texto del Terminal); en 1360x768 (la VGA del QEMU no da 1366x768: el VBE no lo lista y el cambio en
+caliente pide anchos múltiplos de 8; el 1366 de verdad lo cubre la prueba de unidad): el cristal sobre los iconos, otro
+acento (C03070) lo tiñe, y la casilla de Configuración cambia la transparencia. `h428` cuenta 23 esquemas.
+
+**Pendiente.** El nivel con la GPU (D610, punto 2); sombras suaves de las ventanas; medirlo en las máquinas reales (Amilo,
+745 G3), sobre todo con el arrastre por la GPU.
+## D660. Micropolis: el simulador de ciudades de Will Wright como port de terceros (v8.5.9.3)
+
+**Pedido del mantenedor (2026-12-09):** acabar el port a C de Micropolis («Open Source City», de Electronic Arts) que había sin
+terminar e integrarlo en SaguiOS, con la interfaz modernizada. Rama `v8.5.9.3-micropolis`, prueba `h660`.
+
+- **Qué es y de dónde sale:** el motor de MicropolisCore traducido a C puro (`fuentes/src/core`, ~12.000 líneas, paridad bit a bit
+  con el C++ según el banco diferencial) y un cliente en C con la SDL 2. Vive aislado en `userland/terceros/micropolis/`
+  (`micropolis.mk` incluido desde el Makefile fuera de `SEM_GPL=1`, `MICROPOLIS=0` lo deja fuera), como Brumacanto y los demás.
+  Se importan `include`, `src/core`, `tests`, `tools` y las notas `PORTAJE.md`; **no** la referencia C++ (el banco diferencial
+  completo necesita `MicropolisCore`, que sigue en `input_share`), ni los clientes Python/Java/Tcl, ni los sonidos.
+- **Licencia:** **GPL-3.0** con los términos adicionales de la sección 7 de EA: no se concede ningún derecho sobre la marca SimCity
+  ni se puede distribuir una modificación con ese nombre. El juego, el menú y la ayuda dicen solo «Micropolis». Entra en las
+  imágenes públicas y en git; no en la variante sin GPL. `docs/terceros.md` lleva la fila con origen y cambios.
+- **Datos** (en el repositorio, 0,7 MB; van a `/apps/micropolis`): atlas de 1024 tiles, los ocho escenarios (`snro.111`...`888`),
+  24 ciudades de ejemplo y una hoja de sprites montada con `tools/micropolis_sprites.py` desde los `obj*.png` de MicropolisJ
+  (GPL-3.0). El sonido del original (WAV) no se importó: el cliente no tiene sonido todavía (pendiente).
+- **CellEngine:** confirmado, no hace falta. Es un autómata celular con Cairo que `MicropolisEngine` no usa (solo era del front-end antiguo).
+- **SDL 2 del sistema (D230):** el cliente solo usa lo que ya hay (renderer, texturas, SDL_image para el PNG, SDL_ttf con
+  `/fontes/DejaVuSans.ttf`, ratón, rueda, teclado, `SDL_GetPrefPath`). No hizo falta ampliar la capa. Sin `IMG_SavePNG`: el
+  cliente ya no guarda capturas (las hace QEMU). Se compila con `-fexec-charset=UTF-8` (SDL_ttf espera UTF-8; el resto de
+  ports de terceros con SDL usan Latin-1 porque no dibujan texto con TTF).
+- **Lo que faltaba, hecho:**
+  - **Sprites** (`mp_sprite.c`, port de `sprite.cpp`): tren, helicóptero, avión, barco, monstruo, tornado y explosiones, con sus
+    colisiones, incendios y destrucción de tiles. Igual que en el original, **el motor solo los crea** (ganchos
+    `mp_sprite_make_*`, que mantienen las banderas `*_sprite_active` y no consumen aleatorios nuevos fuera de los de `initSprite`
+    del original) y **el cliente los mueve** cada fotograma (`mp_sprites_move`). Como el banco diferencial no mueve sprites,
+    sus huellas no cambian: `tests/dorado/diff_*.txt` son las del motor sin los ganchos y `h660` las compara. Al morir un
+    sprite se apaga su bandera (antes el tren, el barco, el monstruo y el tornado no morían nunca dentro del motor). Autobús:
+    no se genera (en el original también está comentado).
+  - **Cola de avisos** (`mp_msg_push/pop`): `mp_send_message` sigue contando como antes y además encola (32 como máximo).
+  - **Presupuesto:** tasa de impuestos, financiación de policía, bomberos y carreteras (en reparto manual; el automático
+    gasta todo, quirk del original), ingresos, gastos y balance. **Evaluación:** opinión, problemas, categoría, puntuación y
+    gráficas de 10 y 120 años de población, economía, crimen y contaminación.
+- **Interfaz moderna** (petición del mantenedor): barra de herramientas con iconos (tiles del atlas) agrupados (herramientas, zonas,
+  transporte, energía, servicios, parques) con el coste a la vista; arriba, los menús, la fecha, los fondos y los botones de
+  velocidad (pausa, lenta, normal, rápida); a la derecha, minimapa con diez capas (ciudad, R, C, I, energía, tráfico,
+  contaminación, crimen, valor del suelo, población), demanda y consulta; avisos como notificaciones que se cierran solas y
+  llevan a la zona; desplazamiento suave (flechas, arrastrar con botón central o derecho, rueda con zoom bajo el cursor).
+  Colores azul noche con el verde de SaguiOS. Mide 1180x740 (se ajusta a la pantalla; mínimo 900x600), válida a 1024x768 y 1366x768.
+- **Guardar y cargar:** con los diálogos de archivos del sistema (`dialogo_abrir`, `dialogo_guardar`), carpeta
+  `/home/micropolis/`; los ocho escenarios en un menú.
+- **Pruebas:** `tests/h660_micropolis.py` (unidad en el PC: banco diferencial y `sprite_test.c`; fuentes; QEMU: ciudad de ejemplo
+  que crece, guardar y cargar, ventanas y capturas `H660-*.png`). La referencia C++ de paridad no se puede compilar aquí (el
+  PC no tiene la glibc de 32 bits): la paridad con el C++ se sigue comprobando en el PC del autor (`PORTAJE.md`).
+- **Pendiente:** sonido (hay SDL_mixer y los WAV del original), ayuda más ilustrada, autobuses y el reparto automático de
+  presupuesto con diálogo al fin de año.
+
+### D660, addenda (2026-12-09): aspecto nuevo del mapa y de la interfaz
+
+**Pedido del mantenedor:** «qué feo es el juego». Darle un aspecto moderno sin tocar el motor (`src/core` intacto: el banco
+diferencial de `h660` sigue dando las mismas huellas).
+
+- **Opción elegida: vista cenital remasterizada (a), no isométrica (b).** Razones:
+  - los dos paquetes isométricos de `input_share` (*Isometric City - Starter* e *Isometric Suburban Pack*, de Buggy Studio /
+    Millennium Bug Studios) son **CC0** (comprobado: `license.txt` del segundo zip; el primero no trae licencia, pero su autor
+    lo declara CC0 en itch.io), así que serían válidos para las imágenes públicas, **pero** no traen centrales, aeropuerto,
+    puerto, estadio, vías, cables ni los ~900 tiles de edificios animados y en obras que usa el motor: habría que mezclar dos
+    estilos o dejar media ciudad sin dibujo;
+  - en isométrico los edificios altos tapan casillas y la selección 1:1 (clic en una casilla, arrastrar carreteras) se
+    complica; el motor trabaja en una rejilla ortogonal de 120x100;
+  - `micropolis-graphics/buildings_3d` son modelos `.blend` sin renders, sin licencia propia en la carpeta (solo «released under
+    the GPL» en el README del repositorio) y aquí no hay Blender. **No se usa nada de esos tres paquetes**; quedan anotados en
+    `docs/terceros.md` como evaluados y no incluidos.
+- **Cómo se pinta** (`src/ui/arte.c`, `pintura.c`, `vista.c`; sin SDL, se prueba en el PC con `tests/vista_pc.c`):
+  - **maestro de 64 px por casilla** y cinco zooms (16, 24, 32, 48 y 64 px) sacados del maestro con filtro de área y alfa
+    premultiplicado; todo en caché perezosa (se genera la primera vez que se ve cada tile en cada zoom; los zooms lejanos al
+    actual se sueltan);
+  - **edificios:** el arte original de EA (GPL-3.0) con la paleta remapeada a tonos menos saturados, sin el moteado de fondo y
+    escalado con **xBR** (2x dos veces) sobre un contexto de 24x24 que incluye a los vecinos del bloque, para que los edificios
+    de varias casillas no tengan costuras; el suelo de los solares pasa a césped (residencial) o pavimento (resto);
+  - **terreno procedural en rejilla dual:** cada tile dual depende de la clase de sus cuatro casillas (tierra, agua, bosque) y
+    de la paridad de la esquina; agua con profundidad y espuma, playa, bosque de copas con sombra; transiciones suaves sin
+    escalones de 16 px;
+  - **carreteras, vías y cables procedurales** (distancia con signo): asfalto con eje discontinuo y pasos de cebra, cruces
+    redondeados, puentes; tráfico como cochecitos según la densidad; solares de zona vacíos con borde e insignia R/C/I;
+  - **sprites** (tren, barco, avión, helicóptero, monstruo, tornado, explosión) escalados con xBR 4x y con sombra;
+  - **compositor** (`vista.c`): búfer propio del tamaño de la vista, solo repinta las casillas que cambian (y las vecinas si
+    cambia el terreno) y las que tapaban los sprites; todo, solo al mover la cámara o cambiar de zoom. En el PC: 0,4-0,7 ms por
+    fotograma con la caché llena, 40-110 ms la primera vez que se ve una zona.
+- **Interfaz** (`texto.c`, `paneles.c`, `ventanas.c`, `iconos.c`, `mapa.c`): tema oscuro con el **acento del tema de SaguiOS**
+  (`sagui_esq.destaque`, aclarado si es muy oscuro); iconos vectoriales propios (32 px las herramientas, 20 px la interfaz)
+  pintados con `pintura.c`, nada de terceros; esquinas redondeadas suavizadas, sombras y globos de ayuda con el coste, la tecla
+  y para qué sirve cada herramienta; barra superior con iconos, control de velocidad segmentado y fichas de fecha, población y
+  fondos; a la derecha, tarjeta de la ciudad, minimapa con capas (flechas para cambiarla y leyenda de color), demanda R/C/I en
+  barras y consulta de la casilla; avisos que se deslizan, se cierran solos (8 s, con barra de tiempo) y llevan a la zona;
+  presupuesto con deslizadores e interruptor de reparto automático; evaluación con gráficas de área (10 o 120 años).
+  **Zoom de cinco niveles** con la rueda (el punto bajo el ratón se queda quieto), con `+`/`-` y con los botones de la esquina
+  del mapa; desplazamiento con flechas, arrastrando con el botón central o el derecho y por los bordes del mapa. Las texturas
+  de texto ya se mezclan con alfa (`SDL_SetTextureBlendMode`): antes salían cajas negras bajo el texto.
+- `--zoom` pasa a ser el índice del zoom (0..4); por defecto, 2 (32 px).
+- **Medido en QEMU (KVM, 1024x768):** 33 fotogramas por segundo a 32 y a 64 px por casilla con la ciudad de ejemplo `haight`
+  a velocidad normal (el bucle dibuja a unos 30). `h660` compone además el mapa en el PC (`tests/vista_pc.c`) y comprueba que
+  el repintado incremental da lo mismo que pintarlo todo.
+- **Dos cosas vistas por el camino, sin tocar:** (1) el monstruo del original muere al dar el primer paso si nace sobre agua
+  `RIVER` con su contador en marcha (`sprite.cpp`, «kill scary monster»; el port es igual y el motor no se toca): la captura
+  `H660-4` es ahora la del tornado. (2) La SDL_ttf del sistema (`userland/libsdl2/sdl2_ttf.c`) recorta lo que sube por encima del
+  ascendente de la fuente: los acentos de las mayúsculas a 9 px se pierden. El cliente evita mayúsculas acentuadas en las
+  etiquetas pequeñas; el arreglo de fondo (margen superior en la superficie) afecta a todos los programas con SDL_ttf y queda
+  pendiente.
+
+## D663. Bluetooth del HP 745 G3: diagnóstico de hubs y radios (v8.5.9.3, 2026-12-09; rama `v8.5.9.3-bt-intel`, WIP, h663)
+
+**Nota de orden:** el trabajo vive en la rama `v8.5.9.3-bt-intel` (commit `f1abe2e9`, «WIP», sin fusionar en `main`); su
+resultado detallado está en `ayudame.md` de esa rama. Resumen:
+
+- Medido en el HP: puertos xHCI/EHCI sin dispositivo y los cuatro puertos fijos del hub Genesys 05e3:0608 encendidos pero sin
+  conexión; el 8087:0a2a no llega a ningún puerto. **No era un fallo del hub en cadena** (h663 lo fija en QEMU, sin pasar aún).
+- HP-WMI: la BIOS rechaza las radios clásicas (0x05) y las v2 (0x1B) porque el DSDT la deja en modo Windows 8+ con las radios
+  ya «encendidas»; falta leer `\WLDA` y ver si hay GPIO (W_DISABLE2) o `_PS0` del Bluetooth.
+- Hecho: diagnóstico de hubs y PORTSC en el registro, lectura v2 en `hp_wmi.c` (inofensiva), y un 0xFF del `.bseq` aceptado
+  sin Command Status (revisión de D656).
+- **Pendiente:** confirmar con el mantenedor si la tarjeta es 7265NGW (con BT) o D2W (sin BT).
+
+## D664. Micropolis: módulos de ampliación (vías, control de tráfico, agua en el subsuelo, transporte público) (v8.5.9.x, 2026-12-09; rama `v8.5.9.3-micropolis-modulos`, h664)
+
+**Contexto.** La fila «Micropolis: módulos de ampliación» del ROADMAP pide ampliar el juego sin tocar el modo clásico, que
+conserva la paridad bit a bit con MicropolisCore (D660, `tests/dorado`).
+
+**Decisión.**
+- **Código aparte con ganchos mínimos.** Todo vive en `fuentes/src/ext` (`mp_ext.c` registro, fichero, herramientas y vecinos;
+  `mp_ext_vias.c` carreteras y control; `mp_ext_agua.c`; `mp_ext_transporte.c`) y `include/mp_ext.h`. El núcleo solo gana un
+  puntero `MpSim.ext` (NULL en clásico) y siete ganchos, todos tras `if (sim->ext)`: fase de la simulación (`mp_sim.c`), ajuste
+  del zscore de las zonas tras el de la electricidad (`mp_zone.c`), y en `mp_traffic.c` la autovía que no da acceso, el paso
+  más barato por avenida/autovía, el incremento de tráfico por casilla y el viaje que se hace en transporte público; además el
+  final del barrido de contaminación y valor del suelo (`mp_scan.c`) y el fichero (`mp_fileio.c`). Con `ext == NULL` no se
+  consume ningún aleatorio ni cambia ningún estado: el banco diferencial da las mismas huellas con los módulos compilados.
+  Los módulos usan su propio generador (LCG en `MpExt.azar`), nunca el del motor.
+- **Datos.** Dos capas de 120x100 bytes: superficie (`via`: tipo de vía, semáforo, rotonda, parada de bus, vía y parada de
+  tranvía) y **subsuelo** (`sub`: tubería, túnel de metro y edificio: bomba, depósito, depuradora, estación). Las herramientas
+  van a partir del 100 para no chocar con las del motor; las de superficie exigen carretera (o la crean con la del motor).
+- **Registro de módulos** (`MpxModulo`: bit, clave, nombre, descripción, `iniciar`, `fase`, `tras_suelo`, `guardar`, `cargar`,
+  capas del minimapa) en la tabla `mp_ext_tabla`; el cliente saca de ella el diálogo de ciudad nueva y las capas.
+- **Fichero.** Tras los 27120 bytes clásicos, un bloque `"MPXT"` v2: cabecera (versión, módulos, número de secciones) y
+  secciones con etiqueta de 4 letras, versión y longitud (`NUCL`, `VIAS`, `SUBS`, `VECI`, `AGUA`, `TRAN`). Una sección
+  desconocida se salta, así que un módulo nuevo no rompe los ficheros de una versión anterior. El cargador clásico mira el
+  tamaño exacto; el ampliado acepta 27120 o 27120 + bloque válido. Cargar una ciudad clásica apaga los módulos.
+  Tras cargar, las redes se rehacen al juzgar la primera zona: hasta `mp_sim_load_init` el mapa de electricidad está vacío y
+  las bombas parecerían apagadas (la primera vuelta dejaba toda la ciudad sin agua).
+- **Vecino por borde** (`MpxVecino`, sección `VECI`): cada borde del mapa es una ciudad ficticia con nombre, población y las
+  conexiones que le llegan (carretera, tren, metro, tubería), contadas en cada actualización.
+- **Efectos** (medidos con `fuentes/tests/modulos_test.c` sobre `haight.cty`, semilla 4242, 9600 pasos, media de la segunda
+  mitad): avenidas en las calles más cargadas, tráfico 45 frente a 58; rotondas en los cruces, tráfico 50 frente a 60 y
+  contaminación 51 frente a 54; agua sin red, población 136080 frente a 170960 (crecen menos, como sin electricidad) y con red
+  148860; transporte (líneas de bus y tranvía), tráfico 34 frente a 58 y valor del suelo 49 frente a 43. El agua sin depurar
+  suma +6 de contaminación (con +25 la ciudad se hundía).
+- **Coste.** Cada herramienta cuesta al construir y cada elemento tiene mantenimiento anual, que se cobra con los impuestos y
+  sale en el presupuesto.
+- **Cliente.** Herramientas con iconos nuevos en grupos del panel, vista de **subsuelo** (`F5`: la ciudad con un velo oscuro,
+  tuberías con autotiles y metro encima), capas Vías, Agua y Transporte en el minimapa, tarjeta de resumen, diálogo de ciudad
+  nueva con los módulos, y autobuses y tranvías decorativos moviéndose entre paradas. `--modulos`, `--demo-modulos`, `--subsuelo`.
+- **Arte.** Pixel art CC BY 4.0: la hoja aportada por el mantenedor de SaguiOS-Extended (aleanun89) el 2026-12-09
+  (`datos/arte_mantenedor/servicios_agua_transporte.png`: depuradora, estación, bomba, depósito, semáforo, parada de autobús, que con la señal en rojo
+  es la del tranvía, furgoneta y el tramo de tubería) y el autobús de «TopDown Vehicles» (MinZiin, licencia en su `readme.txt`).
+  `tools/micropolis_modulos_arte.py` los recorta y reduce con filtro de área a `datos/modulos.png` (1024x224, 108 KB); las 16
+  tuberías por máscara de vecinas se montan con el perfil de color (cuerpo y brida) del tramo recto, para que empalmen. La hoja
+  fuente (1,2 MB) se queda en el repositorio y no entra en la imagen. Las tuberías de «Water+» (SciGho) de la primera versión ya
+  no se usan. Rotondas, vías del tranvía, metro y boca de metro, por programa. Atribución en `docs/terceros.md` y `ORIGEM.md`.
+- **Fuera:** sentido único (necesita dirección por casilla en el trazado de viajes del motor); el tráfico del metro no se
+  dibuja; los vehículos son decorativos (el viaje lo decide la simulación, no el sprite).
+
+**Cómo encajarían los dos módulos propuestos** (no implementados): **Turismo** sería otro `MpxModulo` (bit 16) con una capa de
+atractivo (costa, parques, monumentos), un edificio hotel en `via`/`sub` o en una sección propia `TURI`, y en su `fase` traería
+visitantes desde los `MpxVecino` conectados por carretera, tren o metro, con ingresos al cobro anual. **Intercambio de
+recursos** (bit 32) añadiría por zona industrial un tipo de recurso (sección `COME`) y en su `fase` un pequeño mercado con los
+vecinos según sus conexiones y población. Ninguno necesita ganchos nuevos en el núcleo: bastan `fase`, `tras_suelo` y el cobro anual (si
+afectan al crecimiento, se añade su término en `mp_ext_ajuste_zona`), y sus secciones se saltan en una versión que no los conozca.
+
+**Addenda (2026-12-09, más arte del mantenedor).** El mantenedor aporta tres hojas más (CC BY 4.0, el mantenedor de SaguiOS-Extended (aleanun89)), en
+`userland/terceros/micropolis/datos/arte_mantenedor/` junto a la primera (renombrada `servicios_agua_transporte.png`). Las
+hojas fuente (unos 11 MB) se quedan en el repositorio y no entran en la imagen: `micropolis.mk` solo copia los PNG de `datos/`.
+- `kit_carreteras_servicios.png` (1536x1024) tiene un fondo gris difuminado, no transparente: `tools/micropolis_modulos_arte.py`
+  lo quita rellenando desde el borde por los píxeles claros y sin salto de color (el contorno oscuro de cada dibujo corta el
+  relleno) y recorta con cajas medidas a mano (documentadas en el script, ajustadas al dibujo). De él salen: **avenida** con
+  la carretera de 3 carriles y **autovía** con la de 4, como autotiles de 16 piezas (recta, curva, T y cruce, girados; la
+  calzada mide lo que el brazo del cruce del kit), la **rotonda** grande reducida a una casilla y los edificios de
+  **bomberos, policía y hospital** (3x3). La calle sigue siendo la clásica (no hay módulo que la cambie); las transiciones
+  entre anchos, los pasos de cebra, las medianas y el resto de edificios (escuela, ayuntamiento, subestación, almacén, nave,
+  oficinas) no se usan: no hay casilla del juego que les corresponda o necesitan piezas de dos casillas.
+- Los edificios de servicio se dibujan **encima** del mapa en el cliente (no cambia la simulación: la paridad bit a bit
+  sigue) en todas las ciudades; `F6` o `--clasico` vuelven al aspecto anterior.
+- `atlas_urbano_moderno.png` (1254x1254) es el atlas clásico (`micropolis_tiles.png`) redibujado, en el mismo orden de
+  casillas a unos 39,2 px cada una y sin rejilla exacta: comparando el color medio de cada casilla con el clásico la
+  diferencia media es de 16 sobre 255 (`tools/micropolis_atlas_moderno.py`). **Prototipo:** el script lo reduce al formato del
+  clásico (512x512, 16 px por casilla) y `micropolis --mapa-moderno` lo carga en lugar del clásico; el remasterizado xBR de
+  `arte.c` se le aplica igual (captura H664-4). Se pierde el detalle de más del original: el paso siguiente sería que
+  `arte.c` aceptara un atlas de 32 px por casilla (reducir desde los 39 px y no ampliar con xBR) y una opción en la interfaz.
+- `atlas_urbano_modular.png` (1254x1254) es un juego de casillas nuevo (costa, carreteras y puentes, tren, tendido, casas y
+  bloques por densidad, comercios, oficinas, servicios, parques, industria, puerto y aeropuerto) que **no** sigue el orden del
+  atlas clásico. **Plan, no hecho:** una tabla de correspondencia de los ~960 números de casilla del motor a recortes de esta
+  hoja (por familias: terreno y agua con sus bordes; carreteras, vías y cables por máscara; zonas por densidad y valor; los
+  edificios grandes por su centro, como los servicios de arriba), montada por un script a un atlas propio y elegida en el
+  cliente como tercera vista. Es trabajo de varios días; los servicios y las carreteras de esta addenda son el primer paso.
+
+**Addenda (2026-12-12, el metro con la hoja del mantenedor).** `datos/arte_mantenedor/metro_subsuelo.png` (1254x1254, CC BY
+4.0, del mantenedor) ya se usa. Rodea cada dibujo un halo rojo, amarillo y verde **opaco** y del mismo color que partes de dentro
+(la franja roja del tren, la «M» de la boca, el amarillo de los andenes): no se puede quitar por color en toda la hoja. Se quita
+rellenando desde el fondo transparente solo por píxeles de color de halo; el contorno oscuro del dibujo corta el relleno.
+- `modulos.png` pasa a 1024x928 (746 KB): y = 544, las 16 piezas de la vía del metro por máscara de vecinas (de la recta
+  norte-sur, la curva este-sur, la T oeste-este-sur y el cruce de la primera fila, girados como las carreteras); y = 608, el
+  andén (la estación de dos vías con andén central) en horizontal y en vertical y la boca del metro (el pabellón con la «M»);
+  y = 672, el tren de tres coches hacia el este (256x48) y hacia el sur (48x256).
+- En F5 el túnel se pinta con la vía; la estación, con los andenes en el sentido de la vía (vertical si solo sigue al norte o al
+  sur); el metro que circula, con el tren; en la superficie, la boca de la «M» en la acera. Una hoja de 1024x544 (sin el
+  metro) sigue valiendo: entonces el metro se dibuja por programa, como antes.
+- El autobús de «TopDown Vehicles» no está en git, así que la hoja no se puede regenerar entera sin él:
+  `micropolis_modulos_arte.py --anadir-metro modulos.png metro_subsuelo.png SALIDA.png` añade las filas del metro a la hoja de
+  1024x544 ya hecha (y con las cuatro fuentes, un quinto argumento con la hoja del metro la hace entera).
+- No se usan todavía: las vías dobles, los desvíos y el cruce en X; las bocas grandes y los postes; los viaductos (fila 13,
+  solo el plan de arriba); las tuberías de colores (las del agua ya empalman con las suyas).
+- h664 (capturas H664-1/2 nuevas: bocas en la superficie; vía, andenes y trenes en el subsuelo), h660, h01, `spdx.py` y
+  `auditar_licencias.py`.
+
+## D644. AoEN: editor de mapas y partidas en mapas editados (v8.5.9.x, 2026-12-13; rama `v8.5.9.3-android`, h638)
+
+(Número dado por Synco con `reserva D`; su contador iba por detrás de los ya usados en el repositorio.)
+
+**Contexto.** El mantenedor pidió «crear en el AoEN el editor de mapas (y poder jugar mapas)», en todas las plataformas
+(SaguiOS, PC y Android).
+
+**Decisión.**
+- **Formato propio y pequeño** (`mapas.c`): fichero «AOENMAP1» con cabecera (tamaño, hasta 12 inicios, nombre, número de
+  objetos), terreno y variante por casilla, y los objetos sin dueño (recursos y animales) con su posición. **12 ranuras**
+  (`mapas/mapaN.aoenmap`, junto a `saves/`; en Android, en el almacenamiento interno de la app), como las partidas: sin listar
+  carpetas ni teclear nombres (con el táctil no hay teclado cómodo).
+- **Editor** (`ui_editor.c`, pantalla `SC_EDITOR`, botón «Editor de mapas» del menú principal): barra de arriba (Nuevo, Abrir,
+  Guardar, Jugar, Salir) y de abajo con el terreno (hierba, arena, agua, agua honda) y pinceles 1x1/3x3/5x5/9x9, los objetos
+  (árbol, oro, piedra, bayas, peces, perlas, reliquia, caballos, elefante), los inicios y la goma, y el minimapa. Usa el mismo
+  dibujo del mundo que la partida (`render_world`) sin simular nada. Ratón: clic o arrastre pinta, rueda acerca, flechas/WASD y
+  bordes mueven; táctil: un dedo pinta (pasados 90 ms, para que un gesto de dos dedos no pinte) y dos mueven y acercan. Esc o
+  Atrás salen, con aviso si hay cambios.
+- **Jugar**: en la configuración, «Tipo» recorre los seis tipos generados y después los mapas guardados («Editado: Mapa N»); el
+  tamaño pasa a ser el del mapa y los jugadores no pueden pasar de los inicios. `world_new` lee el mapa (`mapa_propio`) en lugar
+  de generarlo: pone solo centro urbano y aldeanos en cada inicio (despeja 3 casillas y excava tierra en ese radio), no añade
+  recursos ni animales, cuenta las reliquias y deduce el tipo para la IA (islas si hay inicios en tierras distintas, costero
+  con un 12 % de agua o más, interior si no).
+- **No en la red local**: la sala no ofrece mapas editados (los demás no tienen el fichero); `start_game_setup` desde la red
+  nunca lleva `mapa_propio`.
+
+**Pruebas.** `tests/h638_aoen_mapas.py` (en el PC, sin datos del juego): guardar, abrir igual, partida con el tamaño y los
+inicios del mapa, centros en su sitio, despeje del inicio y la IA recogiendo. A mano en el emulador de Android (pintar con el
+dedo, Jugar, partida en el mapa) y el guion `AOEN_PRUEBA=editor` (`AOEN_SCENE=editor`).
+
+**Nota (2026-12-13, rama `v8.5.9.3-aoen-editor2`): del editor de mapas al editor de escenarios.**
+- **Mapa generado como base** (`mapa_generado_base`, `edicion.c`): `world_new` con un `Setup`; se quedan terreno, recursos y animales,
+  se quitan las entidades de los jugadores y los centros urbanos pasan a ser los inicios.
+- **Nombre editable** (campo de texto; `SDL_TEXTINPUT` y `editor_tecla`; en Android el teclado en pantalla sale por `tactil.c`),
+  solo ASCII, 31 caracteres.
+- **Deshacer**: pila de 24 instantáneas (terreno, variantes, objetos con dueño o sin él, inicios y datos de jugadores); un trazo de
+  pincel es un paso y un trazo sin cambios se descarta.
+- **Pinceles de bosque** (claros por celdas de 5x5 y densidad por trazo) **y de costa** (agua honda a menos de 3 casillas de tierra
+  pasa a poco honda).
+- **Pestañas Terreno, Recursos, Jugadores y Unidades.** Formato **versión 2** (sigue leyendo la 1): `MapaEsc` tras la cabecera
+  (civilización, edad y recursos por jugador, -1 = lo que diga la configuración) y las entidades con dueño al final.
+- **Decisión de diseño:** un jugador con entidades en el escenario empieza solo con ellas (sin el inicio estándar); sin entidades,
+  el inicio estándar. El escenario fija civilización, edad y recursos; la configuración los muestra bloqueados («(mapa)»). La
+  bonificación de recursos de la civilización se suma a los del escenario. Los jugadores son tantos como inicios.
+- El editor sigue sin elevaciones (el motor no tiene alturas). Sigue sin ofrecerse en la red local.
+- **Pruebas:** `tests/h638_aoen_mapas.py` ampliada (arnés `tests/aoen_mapas.c`, sin datos del juego); guion `AOEN_PRUEBA=editor2`.
+
+## D665. Aplicaciones de Android de AoEN y Micropolis, en repositorios privados (v8.5.9.3, 2026-12-12/13)
+
+**Pedido del mantenedor:** poder jugar AoEN y Micropolis en el móvil. Cada juego tiene su proyecto Gradle propio (actividad de
+SDL 2, NDK) en un **repositorio privado** (`aoen-android`, `micropolis-android`; después `tzar-android`, D668), de uso propio,
+sin datos de terceros en git.
+
+**Decisión.**
+1. **El código sale de SaguiOS:** cada repositorio copia el motor con `tools/sincronizar.sh` (lleva anotado el commit de origen
+   en `SINCRONIZADO.txt`); lo específico de Android va con `#ifdef __ANDROID__` dentro del código de SaguiOS (AoEN:
+   `tactil.c`; Micropolis: `src/ui/android.c`), de modo que en el escritorio no cambia nada.
+2. **Táctil:** un dedo = ratón; pulsación larga = clic derecho (con círculo y vibración); dos dedos = cámara y zoom; Atrás =
+   Esc. AoEN: barra Orden/Mayús/Ejército/Inicio semitransparente (64x38), búfer a 600 px de ancho (720 de alto ampliado por el
+   renderizador) para que los botones midan lo de un dedo y toque con radio de dedo para elegir unidades. Micropolis: con la
+   lupa un dedo mueve el mapa, colocar edificios al soltar el dedo, ventana de ciudades (por fecha, ejemplos, partida nueva).
+3. **Pantalla completa inmersiva**, teclado solo en campos de texto, registro a logcat, guardado al pasar a segundo plano.
+4. **Datos:** AoEN no lleva nada del original en git (`.gitignore` bloquea DRS, texturas, música); se copian a la carpeta
+   externa de la app por USB, o con `tools/apk_completo.sh` se hace un APK de uso propio con los datos dentro (nunca se sube).
+   Micropolis lleva sus datos libres y el arte del mantenedor.
+5. **Comprobado en el emulador de Android**; no sustituye a probar en el móvil del mantenedor. La parte de SaguiOS de esta
+   decisión son los commits `a94d085f`, `cf22b803`, `30add8fd`, `4aec8ca1`, `84953016`, `22db84af`, `9179f7a6`.
+
+## D666. Micropolis: mapas de varios tamaños, impuestos por sector y turismo con hoteles (v8.5.9.x, 2026-12-13; rama `v8.5.9.3-micropolis-turismo`, h666)
+
+Pedido del mantenedor: un generador de mapas vacíos de distintos tamaños, impuestos distintos por sector y una mecánica de
+turismo con hoteles, tasa e influencia en el valor del suelo. (Número tomado a mano: el contador de Synco iba por detrás y
+dio D645, que ya existía.)
+
+- **Tamaño del mundo variable.** `MP_WORLD_W`/`MP_WORLD_H` dejan de ser constantes: leen `mp_mundo_w`/`mp_mundo_h` (mp_sim.c),
+  que cambia `mp_sim_tamano()`. El mapa se reserva con el máximo (256x256) y los mapas auxiliares se rehacen con el tamaño
+  nuevo; las tablas fijas (capas de los módulos, colas de las redes, pila eléctrica, caché de la vista) se dimensionan con el
+  máximo. Tamaños: 96x80, 120x100 (clásico), 160x128, 200x168 y 256x208 (múltiplos de 8 por los mapas de bloques, salvo el
+  clásico). El tamaño es global (lo leen todas las funciones del motor): cada simulador recuerda el suyo (`mundo_w`,
+  `mundo_h`) y `mp_sim_tamano` lo rehace si no coincide; en la práctica hay un simulador cada vez.
+- **Paridad.** En 120x100 nada cambia: el banco diferencial (`tests/dorado`) da las mismas huellas. Los árboles y los lagos
+  del generador se escalan con la superficie solo fuera del tamaño clásico.
+- **Fichero.** Una ciudad de 120x100 se guarda igual que siempre (27.120 bytes, más el bloque «MPXT» si tiene módulos). Las
+  de otro tamaño llevan delante una cabecera de 16 bytes: «MPXG», versión 1, ancho y alto; detrás, lo mismo que la clásica
+  con el mapa de ancho x alto. Las capas VIAS y SUBS de los módulos miden ancho x alto. El Micropolis original no las abre
+  (es lo esperable); un escenario o una ciudad clásica devuelven el mundo a 120x100.
+- **Ciudad nueva.** El diálogo elige tamaño y terreno: aleatorio (el original), vacío (solo tierra), con río, con lagos, con
+  bosques o isla, con los parámetros del generador del original (`terrain_*`). También `--mundo 0-4 --terreno 0-5`.
+- **Impuestos por sector (módulo `impuestos`, MPX_IMPUESTOS).** Tres tasas (residencial, comercial, industrial). En
+  `setValves`, cada válvula usa la tabla del original con su tasa; en `collectTax`, la recaudación clásica (población total
+  x valor medio del suelo / 120 x tasa) se reparte entre los sectores según su peso en la población total del motor
+  (residentes / 8, comercio, industria). `city_tax` pasa a ser la media ponderada (evaluación, avisos y fichero clásico).
+  Sección «IMPU».
+- **Turismo (módulo `turismo`, MPX_TURISMO).** Atractivo 0..100 (parques y fuentes, costa urbanizada, bosques, estadios,
+  puertos, aeropuertos y valor medio del suelo suman; crimen y contaminación medios restan). Demanda mensual de visitantes:
+  población / 4 más los vecinos por borde conectados por carretera, tren o metro (la reserva que dejó la D664 para el
+  turismo), por 1,5 con aeropuerto, por el atractivo y menos un 3 % por punto de tasa hotelera. **Hoteles**: zonas
+  comerciales de 3x3 marcadas (lista de centros, hasta 160; herramienta de 800 $ que pone la zona o convierte una vacía); sus
+  plazas salen de lo que ha crecido la zona (20 + 30 por nivel, 0 sin corriente) y crecen con la demanda turística en lugar
+  de la comercial (gancho de `mp_ext_ajuste_zona`). La tasa hotelera (0..20 %) cobra plazas ocupadas x 12 x 3 $ x tasa en
+  `collectTax`; los hoteles con clientes suben el valor del suelo en un radio de 10 casillas y el comercio cercano crece con el
+  gasto de los visitantes. Ventana Turismo, botón en la barra, capa «Hoteles» del minimapa, sprite vectorial del hotel
+  (edificio con letrero, piscina y palmeras) y consulta de la casilla. Sección «HOTL» (la etiqueta «TURI» la usa la prueba de
+  secciones desconocidas de la D664).
+- **Pruebas.** `tests/h666_micropolis_economia.py`: en el PC, `tests/economia_test.c` (tamaños, fichero, módulos en un mundo
+  grande, recaudación y efecto de los impuestos por sector, hoteles, demanda, ocupación, tasa y valor del suelo) más la
+  paridad de h660; en QEMU, capturas H666-1 a H666-6 y guardar y cargar con hoteles.
+
+## D667. Tzar: lo que faltaba de interfaz, sonido y reglas, y la IA con el programa Approach (v8.5.9.3, 2026-12-13; rama `v8.5.9.3-tzar-final`, h417)
+
+Encargo del mantenedor: «terminar TODO el Tzar con toda la lógica e IA de juego». Se compara con ReTzar (`cf2af88`) lo que `docs/tzar.md`
+daba como pendiente y se hace lo que no es la partida en red (fuera de alcance, ver el final). Todo con prueba en `tests/h417_tzar.py`
+(modos `ui`, `extras`, `campanhas`, `ia`), sin cambiar el formato `TZSV` (la IA pasa a la versión 4 de su bloque `IA<k>` y lee las 2 y 3).
+
+**Interfaz**
+- **Mayús + clic derecho:** ya encolaba (`TZ_CMD_FILA`); lo que faltaba es lo que enseña ReTzar (`orders.rs`): con Mayús pulsada se ven
+  las banderas `wp_flag` de **toda** la cola de movimiento, tala y ataque al suelo de cada unidad propia elegida (`ui_hud.c`).
+- **Botones de pausa y ayuda** en los huecos libres de la barra de arriba (entre el chat y los recursos, a la izquierda o a la derecha
+  según el panel). **Espacio ahora pausa de verdad** (`TzUi.pausa` se leía pero nadie lo ponía; la pausa solo existía en el `partida.c`
+  sin pantalla); «?» abre la ayuda (F1).
+- **Panel de trucos** (`TZ_UJ_TRUCOS`, `cheats.rs`): Ctrl+T, solo si la opción «Trucos» de Opciones (`trucos=1` de `tzar.cfg`) o
+  `TZAR_TRUCOS` lo permiten. Recursos +10 000, sin niebla (solo del reino: una visión sin caducidad), revelar el mapa, población sin
+  tope, terminar las obras, todas las tecnologías y dios en lo elegido (`TZ_F_DEUS`). Van por `TZ_C_TRUCO` (códigos 4 a 8 nuevos; el
+  8, crear una unidad en una casilla, está en el mundo y probado pero la ventana aún no lo ofrece: falta elegir clase y punto).
+  Trucos y partida guardada: todo cae en campos que ya se guardan.
+- **Retrato 48x48 del héroe** (`.objext`) en la vista de selección en lugar del icono de su clase (`retrato_heroi_fn`).
+- **Objeto por defecto:** quien lo lleva tiene un rombo azul sobre la barra de vida en el mapa y, si lo suelta o lo vende, se avisa y
+  deja de ser el de por defecto.
+- **Límite de la victoria por tiempo o por puntos** en la pantalla del mapa aleatorio y en la escaramuza: de 30 a 180 minutos de 30 en
+  30, o de 200 a 2000 puntos de 200 en 200 (`menu.rs`); va a `tzar.cfg` en la línea `ALEAT2` como cola opcional ` V n`.
+
+**Sonido**
+- **Naturaleza** (`audio/ambience.rs`): cada 10-25 s un clip del hábitat (mar, bosque, llanura) y la hora de la casilla del centro de
+  la vista, de `[sounds]` de `IMAGES/TERRAIN/<bioma>.TERRAIN.INI`, solo si está explorada y la partida no está parada
+  (`tz_som_natureza`). La noche sale del reloj de Tzar (22:00 a 6:15). **Diferencia:** el juego en C aún no oscurece el mapa de
+  noche (`lighting`), así que de noche suena el búho pero se ve de día.
+- **Voz de orden de las ventanas y los edificios** (`frontend/gameplay.rs`, 0x4900b0): cualquier comando del jugador que se cumple
+  (producir, investigar, punto de reunión, préstamos, taberna, mercado...) hace contestar al primer objeto elegido; los que fallan
+  (`tz_falha`) no suenan. Contador `tz_nfalhas`.
+
+**IA** (sigue la regla D417: solo comandos y lo que ve)
+- **Approach** (`war.rs`, `gameplay.rs Intent::Approach`, 0x42dde0): un grupo de guerra ya no va con «mover» al punto. Cada soldado
+  lleva su paso (1 mirar la distancia, 2 andar hasta el radio de 24 a 32 casillas del ancla del lugar, 3 esperar, 4 avanzar al punto)
+  en `TzIa.marcha[]`. Esperar (`wait_others`, 0x413c80): sin hostiles en el lugar o con amigos al menos a la mitad del mínimo, avanza;
+  si no, espera 3 s mientras otros del mismo lugar sigan andando; después avanza si lo que llega y lo que está llega a la mitad, y si
+  no desiste. El soldado en Approach cuenta como «yendo» al lugar y la IA no lo trata como ocioso. Nuestro: tope de 3 minutos de
+  camino. Guardado en la versión 4 del bloque de la IA.
+- **Paciencia del transporte** 30 a 60 miradas (como ReTzar; el original espera siempre).
+- **No se hace, y por qué:** el ritmo de búsqueda de sitio del original (512 y luego 200 casillas cada 100 ms) cambia solo cuándo se
+  decide, no qué; y las listas «mantenidas» con ganchos del motor dan lo mismo que rehacerlas cada mirada (que es lo que se hace). Se
+  dejan como están.
+
+**Propuesta, sin hacer: la partida en red.** `TzMundo` es determinista (enteros, `tz_mundo_suma`, comandos con `reino`, cola de
+comandos por tic), que es lo que pide un bloqueo por turnos: cada máquina manda sus comandos fechados al tic T+N y todas corren los
+mismos. Falta: un protocolo de comandos (serializar `TzComando`), la sala (lista de partidas, anfitrión, reinos humanos y
+tipo de partida), la detección de desincronía comparando `tz_mundo_suma` cada pocos segundos, y quitar la IA de los reinos
+humanos. La red de SaguiOS (TCP/UDP) ya está; es una fase entera.
+
+Pruebas: h417 `ui` (176), `extras` (163), `campanhas` (175), `negocio`, `ia` (35 casos y los de partida), `pc`, `cuelgue`.
+
+## D668. Tzar para Android: port propio con la pantalla táctil, en un repositorio privado (v8.5.9.3, 2026-12-13; rama `v8.5.9.3-tzar-android`)
+
+Pedido del mantenedor: un APK de Tzar, como los de AoEN y Micropolis (D665), con su proyecto privado en GitHub.
+
+- **Repositorio privado `aleanun89/tzar-android`**, con la misma forma que `aoen-android`: `codigo/` se trae de SaguiOS con
+  `tools/sincronizar.sh` (nunca datos), `android/` es el proyecto Gradle con la actividad de SDL 2 (`org.saguios.tzar`, ndk-build,
+  arm64, armv7 y x86_64). El icono es un diseño propio (`tools/icono.py`), sin arte del juego.
+- **El código de Android vive en SaguiOS** con `#ifdef __ANDROID__`, como en AoEN: `tactil.c`/`tactil.h` (nuevos) y unos
+  bloques en `jogo.c` y `opcoes.c`. Fuera de Android no cambia nada (h417 sigue igual).
+- **Gestos** (`tactil.c`): la SDL no fabrica ratón con los toques (`SDL_HINT_TOUCH_MOUSE_EVENTS=0`); los gestos se traducen a
+  `TzUiEntrada`, así el clic izquierdo no llega hasta saber qué gesto es. Tocar = clic izquierdo; tocar y arrastrar = arrastre
+  (recuadro de selección); pulsación larga de 450 ms = clic derecho (con un círculo que se llena y una vibración); dos dedos
+  = cámara (`tz_ui_mover_camara`) o, en el menú, la rueda; Atrás = Esc. El teclado en pantalla se abre con el chat o con el
+  nombre de la partida guardada; su texto (`SDL_TEXTINPUT`) llega como teclas y se ignoran las imprimibles de `SDL_KEYDOWN`,
+  que saldrían dobles. Sin Mayús ni Ctrl en pantalla (las colas de órdenes y los atajos piden teclado físico).
+- **Pantalla**: siempre completa; con la resolución «de la pantalla», el lienzo tiene 640 de alto (al menos 800x600) y la forma
+  de la pantalla, ampliado sin bandas (en un móvil de 2340x1080, 1386x640). El lienzo se borra en cada cuadro: es más ancho que la
+  interfaz y lo que no se repintaba se quedaba del cuadro anterior.
+- **Datos**: `Android/data/org.saguios.tzar/files/TZAR` (o `Tzar/`, o la carpeta misma); partidas y `tzar.cfg` en `files/guardadas`.
+  El APK completo de uso propio (`tools/apk_completo.sh`, nunca en git ni publicado) lleva la instalación de input_share en
+  `assets/privado/TZAR` y la copia la primera vez (`tz_android_datos_privados`, como AoEN).
+- **Música**: el sintetizador MIDI de la libsagui (`audio_midi.c`, con `TZ_MIDI` y `AUDIO_HOST`, como en las pruebas del PC).
+  **Sin introducción**: el decodificador MPEG-1 es de la libsagui de SaguiOS. Los mensajes del juego van al `logcat` (`SDL_Log`).
+- **Latin-1**: la interfaz escribe en Latin-1 y clang no tiene `-fexec-charset`; `sincronizar.sh` pasa las fuentes a Latin-1
+  (`iconv`) y se compila con `-Wno-invalid-source-encoding`.
+
+Pruebas: en el emulador de Android (`sagui34`, x86_64) con los datos sintéticos de `tools/tzar_sintetico.py`: sin datos explica
+dónde ponerlos; menú, misión y partida a 62 cuadros por segundo; tocar elige, arrastrar elige tres unidades, la pulsación larga
+las manda andar. Los dos dedos no se pudieron probar en el emulador (`adb shell input` no hace multitáctil). En SaguiOS, h417
+`git`, `ui`, `pc` y `saguios`.
+
+**Arreglo encontrado al probarlo con los datos reales:** en el **mapa aleatorio la IA no jugaba** en ningún sitio (tampoco en
+SaguiOS ni en el PC): `aleatorio.c` copiaba el comportamiento elegido (`ia_guiao`) pero no ponía la marca `ia` de los reinos, y
+`tz_ia_criar_todas` solo crea la IA de los reinos marcados («IA original en 0 reinos»). Ahora la llevan los reinos activos que no
+son el de la persona (`op->humano`). Con los datos reales: «IA original en 1 reinos» y la IA construye. h417 `git`, `ui`, `ia`,
+`pc` y `saguios` siguen bien.
+
+## D669. Micropolis: el subsuelo con presencia en la superficie, viajes con destino, central solar y música de fondo (v8.5.9.x, 2026-12-13; rama `v8.5.9.3-micropolis-mejoras`, h669)
+
+Pedido del mantenedor: que el sistema del subsuelo sea más inteligente (los edificios ocupan su sitio arriba, los viajes usan
+el metro con cabeza, avisos y consejos), una central solar y música de fondo con licencia libre. Todo va en los módulos (`src/ext`)
+y en el cliente; **sin módulos el juego es el original** y el banco de paridad (`tests/dorado`, h660 y h664 `unidad`) da las
+mismas huellas.
+
+Fallos encontrados al revisarlo, por prioridad:
+1. **Colas de las redes recortadas a 16 bits** (agua y transporte): `(int16_t)i` en mapas de más de 32767 casillas (los grandes
+   de la D666) partía las redes. Arreglado aparte (primer commit de la rama).
+2. **Los edificios del subsuelo no existían arriba**: se podía construir encima de una bomba o una estación, no necesitaban
+   acceso, y derribar o quemar la superficie no les hacía nada.
+3. **Los viajes iban en metro aunque la línea no llevara a ningún sitio útil**: bastaba una parada cerca del origen.
+4. **h664 `saguios` esperaba la máscara 15** aunque la D666 hizo «todos» = 63; ahora mira que estén los cuatro de la D664 y
+   que la máscara guardada y la cargada coincidan.
+5. **El escaparate (`--demo-modulos`) no tenía líneas** desde la D665 (las líneas las crea el jugador): ponía paradas pero
+   no había viajes en autobús, tranvía ni metro, y h664 `saguios` tampoco lo veía. Ahora crea las automáticas de sus paradas.
+
+- **Casillas de marca en la superficie.** Bomba, depósito y depuradora ponen la casilla 1019 (`MPX_T_AGUA`), la estación de metro
+  en tierra la 1020 (`MPX_T_METRO`) y la central solar la 1021 (`MPX_T_SOLAR`): números del motor que no usaba nadie (el atlas
+  los pinta como tierra), con BULLBIT|BURNBIT|CONDBIT. Así el motor sin tocar se niega a construir encima (las herramientas
+  solo limpian casillas por debajo de HBRIDGE), la excavadora las deja en tierra, el fuego y la inundación se extienden y la
+  corriente pasa; `mapScan` no las mira. El cliente dibuja el edificio encima y el Micropolis original, si abre la ciudad, ve
+  tierra. La estación puede seguir sobre la calzada (como antes) o en tierra con calle al lado.
+- **Acceso y funcionamiento.** Cada edificio lleva la marca `MPX_S_SUPERF` en su capa del subsuelo. Para poner uno hace falta
+  la casilla libre (tierra o algo que se pueda derribar, con el coste de derribo si la excavadora automática está puesta) y
+  calle en la casilla o en una de las cuatro vecinas. Sin calle **no funciona** (bomba que no bombea, estación que no es
+  parada) y sale con un punto rojo. `mpx_vigilar_superficie` (fase 11, y al derribar) quita el edificio si su marca ya no
+  está (derribo o fuego) y deja la tubería o el túnel. **Ciudades de antes:** los edificios sin marca siguen funcionando; si la
+  casilla de arriba es tierra con calle, se adoptan.
+- **Avisos y consejos.** Cola de avisos del módulo (`mp_ext_aviso`) que el cliente saca como los del juego, con un mínimo de
+  medio año entre dos del mismo tipo: edificio derribado o quemado, sin calle, bomba sin corriente, red de tuberías sin bomba,
+  zonas sin agua, estación sin conectar, central solar perdida. `mp_ext_consejo` da uno, el más urgente, con su casilla: el
+  Resumen lo enseña en la tarjeta de módulos y al pulsarlo la vista va allí (falta de bombas cerca de zonas secas, tramo
+  cortado, estación aislada, paradas sin línea, zona atascada sin transporte, muchos viajes sin destino).
+- **Viajes con destino.** Cada parada guarda qué destinos hay cerca (residencial, comercial, industrial, en el radio del
+  original) y cada línea los suma. Un viaje que empieza junto a una parada solo va en transporte público si su línea tiene
+  **otra** parada junto a un destino de su tipo; si no, va en coche y cuenta como «viaje sin destino».
+- **Central solar (módulo `solar`, MPX_SOLAR = 64; «todos» pasa a 127).** 3x3, 1300 $, 25 $ de mantenimiento al año. Produce
+  180 de media (la de carbón, 700; la nuclear, 2000) con un factor mensual del 55 % en invierno al 125 % en verano; no
+  contamina ni se funde. Entra en la red con un gancho de una línea en `mp_power.c` (empuja su centro a la pila de la
+  corriente y suma su capacidad) y otro en `mp_message.c` (cuenta como central para el aviso de «falta electricidad»); los
+  dos solo actúan con `sim->ext`. Si se derriba o se quema alguna casilla se pierde entera (tierra o escombros). Sección
+  «SOLA». Herramienta en el grupo de electricidad, consulta con su producción, blanco en la capa Energía y arte vectorial
+  (`S_SOLAR` en `modulos.c`, a la espera del pixel art del mantenedor).
+- **Música.** Seis MIDI para piano de dominio público del Mutopia Project (dos Gymnopédies de Satie y cuatro piezas de Joplin;
+  fuentes y fichas en `datos/musica/CREDITOS.txt` y `docs/terceros.md`); se descartaron las piezas de Mutopia con CC BY-SA y
+  no se miró nada NC/ND. Las toca `audio_midi.c` de la libsagui por un dispositivo de la SDL (`src/ui/musica.c`), en orden
+  aleatorio sin repetir la última, con 4 s de pausa. El orden lo baraja un generador propio sembrado con el reloj: **no consume
+  aleatorios del motor**. Ajustes: interruptor y volumen 0..10 (`musica=`, `volumen_musica=` en `ajustes.txt`); por defecto,
+  encendida a 6. `--sin-musica` para las pruebas. Sin tarjeta de sonido no hace nada.
+- **Pruebas.** `tests/h669_micropolis_mejoras.py`: `unidad` (en el PC, `fuentes/tests/mejoras_test.c`: casillas de marca,
+  acceso, derribo y fuego, adopción de ciudades viejas, avisos, destinos de los viajes, producción y estaciones de la central
+  solar, guardar y cargar, consejos; y los seis MIDI sintetizados con el decodificador del PC), `fuentes` (créditos, licencias,
+  terceros, ayuda) y `saguios` (QEMU con AC'97: capturas H669-1 a H669-3, guardar y cargar con centrales solares y la música
+  sonando).
+
+Pendiente: el pixel art de la central solar y de los edificios del agua y la boca de metro vistos desde arriba (hoy, vectoriales);
+pasar la música al port de Android (necesita `MP_MIDI`, lo sincroniza el coordinador).
+
+## D670. Micropolis en cinco idiomas: español, inglés, portugués, francés e italiano (v8.5.9.x, 2026-12-13; rama `v8.5.9.3-micropolis-idiomas`, h670)
+
+Pedido del mantenedor: Micropolis multilingüe. El catálogo de idiomas del sistema (D313) no sirve aquí: solo tiene inglés y
+portugués, guarda Latin-1 y el cliente de Micropolis escribe en UTF-8 (SDL_ttf), y además el juego corre en el PC y en Android sin
+`/sistema/idiomas`. Por eso lleva su propio sistema, pequeño y compilado dentro:
+
+- **Clave = el texto en español.** `TR("texto")` traduce al vuelo y `N_("texto")` solo marca las tablas globales (se traducen al
+  usarlas). Las tablas de dentro de las funciones dejaron de ser `static` para traducirse al construirse. `include/mp_idioma.h`,
+  `src/ext/mp_idioma.c` (bisección sobre pares ordenados como `strcmp` y el último texto pedido en caché).
+- **Traducciones en `userland/terceros/micropolis/idiomas/{en,pt,fr,it}.po`** (estándar, UTF-8, editables con Poedit o Weblate).
+  `tools/micropolis_idiomas.py extraer|generar|comprobar|todo` los pone al día con el código, genera
+  `src/ext/mp_idioma_tablas.c` (va en el repositorio: SaguiOS, el PC y Android compilan sin Python) y comprueba que no falte nada
+  y que cada traducción lleve los mismos `%d`/`%s` en el mismo orden. 625 textos x 4 idiomas, traducidos por el coordinador.
+- **Qué idioma:** `--idioma xx` manda; si no, el de **Ajustes > Idioma** (`idioma=` en `ajustes.txt`; sin la línea, el del
+  sistema); si no, el del sistema: `idioma_actual()` de la libsagui en SaguiOS, `SDL_GetPreferredLocales` en Android y
+  `LC_ALL`/`LC_MESSAGES`/`LANG` en el PC («C» o «POSIX» = español). Cada idioma se escribe en él mismo en los Ajustes.
+- **No se traduce:** los registros (`printf`, que leen las pruebas), las opciones de la línea de órdenes, los nombres de las ciudades
+  vecinas ni las claves de `--modulos`. El motor clásico no tiene textos; los avisos de los módulos sí se traducen.
+- Prueba `h670`: `fuentes` (completos, formatos, tabla al día, ayuda) y `saguios` (idioma del sistema, `--idioma`, capturas H670-1
+  Ajustes en inglés y H670-2 evaluación en francés).
+
+Pendiente: sincronizar el port de Android (micropolis-android) para que lleve los idiomas.
+
+## D671. El C++ completo: la libstdc++ de GCC 13.3.0 sobre la libc común; y OpenRCT2, recortado (v8.5.9.x, 2026-12-13; rama `v8.5.9.3-openrct2`, h671)
+
+**Pedido del mantenedor:** un port propio y recortado de **OpenRCT2** (la reimplementación libre de RollerCoaster Tycoon 2,
+GPL-3.0) y, de paso, que el C++ del SaguiOS sea «mucho más completo y robusto». El trabajo tiene fases: (1) el C++ completo,
+(2) OpenRCT2 recortado compilado y probado en el PC, (3) el port a SaguiOS y (4) Android, más adelante.
+
+### Fase 1: qué C++ — (A) la libstdc++ de GCC, no (B) ampliar la STL propia
+
+Hasta ahora el C++ del sistema era propio y mínimo (D228, D230, D294, D520): unas 1600 líneas de runtime en
+`userland/libcxx/rt/` (desenrollador, personalidad, `__cxa_*`, RTTI) y cabeceras STL escritas a mano para C++17, con lo que
+fueron pidiendo los ports (OpenJazz, Vanilla Conquer, DOSBox, Cube, glmark2, Gearsystem, LaiNES). OpenRCT2 es otra cosa:
+unas 600 000 líneas de **C++20** que usan `std::variant`, `std::optional`, `std::string_view`, `std::span`, *concepts*,
+*ranges*, `std::filesystem`, `std::thread`/`mutex`/`condition_variable`/`future`, `std::chrono`, `<charconv>`, `<regex>`,
+`<random>`, iostreams y mucho `<algorithm>`. Se compararon:
+
+- **(B) ampliar la STL propia:** todo nuestro, pero sería reescribir a mano medio C++20 (variant y ranges solos son miles
+  de líneas de plantillas delicadas, `<format>` otras tantas, filesystem y los hilos piden runtime) y probarlo contra un
+  estándar que no deja de crecer. Cada port grande nuevo encontraría lo que falta.
+- **(A) compilar la libstdc++ de GCC** para el SaguiOS sobre nuestra libc: es la biblioteca **del mismo compilador** que
+  ya usamos (el g++ 13.3.0 del anfitrión, D001), completa y probada, y su licencia cabe (abajo). Lo que pide al sistema
+  es POSIX corriente, y lo que faltaba en la libc es poco y nos sirve a todos.
+
+**Elegida (A)**, como recomendaba el coordinador: con ella el SaguiOS tiene C++20 «de verdad» (y lo que el g++ 13 trae de
+C++23). (B) queda para lo que ya existe: **los dos runtimes conviven** (abajo).
+
+**Licencia.** La libstdc++ y la libsupc++ son **GPL-3.0-or-later con la GCC Runtime Library Exception 3.1**
+(`COPYING3`, `COPYING.RUNTIME`). Es compatible con la GPL v3 del proyecto (D258) y, por la excepción, enlazarla no obliga a
+nada a un programa con otra licencia (se compila con el GCC sin modificar: «Eligible Compilation Process»). El demangler
+(`cp-demangle.c` de la libiberty) es GPL-2.0-or-later con excepción de enlace. Las fuentes no van en git (como NetSurf,
+D184): `tools/libstdcxx_fuentes.sh` baja `gcc-13.3.0.tar.xz` de ftp.gnu.org, comprueba su SHA-512 (el de `sha512.sum` de
+gcc.gnu.org) y extrae solo lo necesario (unos 60 MB: `libstdc++-v3` sin `testsuite/` ni `doc/`, las `gthr*.h` de la
+libgcc, `include/` y `cp-demangle.[ch]`). Fila en `docs/terceros.md`. Fuera de `SEM_GPL=1` (es GPL, aunque con excepción).
+La versión es la del g++ del anfitrión **a propósito**: las cabeceras de la libstdc++ usan funciones internas del
+compilador y deben ir a juego (el guion avisa si el g++ no es 13.3.0).
+
+### Cómo se construye (sin tocar ni una línea de GCC)
+
+- **Su configure y sus Makefile**, no una lista de ficheros nuestra: las opciones de cada carpeta (`-std=gnu++98` en
+  `src/c++98`, `gnu++20` en `src/c++20`, `-fimplicit-templates`...) son delicadas y cambian con cada versión.
+  `userland/libstdcxx/libstdcxx.mk` lo lanza en `build/stdcxx/obra/` con `--build=--host=i686-pc-elf` y un
+  **compilador propio**, `userland/libstdcxx/compilador.sh`: el g++ del anfitrión en 32 bits con `-nostdinc` y la libc común en
+  `-isystem` (detrás de los `-I` de la libstdc++: sus `<cstdlib>` hacen `#include_next <stdlib.h>`). Al **enlazar**, hace el
+  enlace de verdad contra la libc, la libm y la libsagui, así que el configure sabe de verdad qué funciones hay; si sale bien,
+  deja una copia de `/bin/true` (el programa es del SaguiOS y no corre en el PC). Con eso el configure nos cree «nativos»
+  (pruebas de enlace reales en vez de las tablas fijas de los cruzados); las pocas pruebas que **ejecutan** algo se evitan:
+  `--disable-tls`, `--disable-cet` y los tres valores de `stdio.h` (`EOF`, `SEEK_CUR`, `SEEK_END`) dados hechos.
+- **El resultado del configure se revisa.** El `config.h` que sale se compara con `userland/libstdcxx/config.h.referencia`
+  (en git); si cambia (otra libc, otro compilador), la construcción **para** y enseña la diferencia. Así un cambio en la
+  libc no cambia en silencio lo que la libstdc++ cree que hay.
+- **Opciones:** hilos `posix` (`gthr-posix.h`, el `gthr-default.h` lo pone el .mk) sobre `userland/libc/pthread.c`;
+  `--enable-libstdcxx-time=yes` (`steady_clock` con `CLOCK_MONOTONIC`, `sleep_for` con `nanosleep`, `yield` con
+  `sched_yield`); `--enable-clocale=generic` (solo el *locale* «C»: no hay `newlocale`); `--disable-wchar_t` (la libc no tiene
+  `<wchar.h>`); sin libbacktrace (`std::stacktrace`), sin la base de husos horarios (`std::chrono::tzdb`), sin NLS, sin PCH,
+  sin biblioteca compartida (`--disable-shared`: la `libstdc++.a`, 3,4 MB, se enlaza estática y `--gc-sections` deja solo
+  lo usado) y `--disable-libstdcxx-verbose` (el `terminate` por defecto no arrastra el demangler). `std::shared_mutex` usa su
+  implementación propia con mutex y condiciones (`ac_cv_type_pthread_rwlock_t=no`): el `pthread_rwlock_t` de la libc es un
+  mutex y un segundo lector del mismo hilo se bloquearía.
+- **Las excepciones** las desenrolla **nuestro** desenrollador (`userland/libcxx/rt/desenrolar.c`, el del C++ mínimo, que
+  ya implementa la interfaz `_Unwind_*` de Itanium; se le añadieron `_Unwind_GetTextRelBase`/`_GetDataRelBase`, que
+  devuelven 0: el código es estático y sin PIC) con la personalidad y los `__cxa_*` de la libsupc++. No hace falta la
+  `libgcc_eh` (no hay libgcc de 32 bits en el anfitrión; las divisiones de 64 bits ya están en `libsagui/div64.c`).
+- **Lo que la libstdc++ pide al sistema y no estaba:** `userland/libstdcxx/sistema.c` (`__cxa_atexit`, `__cxa_finalize`,
+  `__dso_handle`, con cerrojo; el aviso de una línea del desenrollador; y un **`principal()` débil** que llama a `main` y sale
+  por `exit()`: `inicio.asm` sale por `sair` sin pasar por `exit`, y con la libstdc++ hay que vaciar `std::cout` y correr
+  los destructores de los globales; un port con su propio lanzador define el suyo). `userland/libstdcxx/inc/stdint.h`: la
+  libc no tiene `stdint.h` y el de GCC en modo *hosted* haría `#include_next` de uno de la libc.
+
+**Uso:** un programa compila con `$(CXXFLAGS_STDCXX)` (C++20, `-O2`, RTTI y excepciones; **sin** `-ffreestanding`: en GCC 13
+la libstdc++ se vuelve *freestanding* con él y quita iostream, thread o filesystem) y enlaza con `$(ULDFLAGS_CXX)`
+(`programa_cxx.ld`) y `$(STDCXX_ENLACE)` detrás de sus objetos. Va **fuera del ramdisk**: la biblioteca se enlaza en
+cada programa, que va a `/apps` (la prueba, a `/apps/testes/cxx20`).
+
+### Lo añadido a la libc común (y por qué con `SAGUI_LIBC_COMPLETA`)
+
+El configure de la libstdc++ mira la libc de C99 entera (si falta algo de `<math.h>`, `<stdio.h>` o `<stdlib.h>`, apaga
+`_GLIBCXX_USE_C99_*` y con ello `std::to_string`, `std::stoi`, `std::isnan`, `std::round`, `std::nextafter`...). Se añadió:
+
+- `completa/matematica_c99.c`: el resto de `<math.h>` de C99. En double: `fdim`, `fma` (en 80 bits: sin la instrucción FMA, casi
+  siempre el mismo redondeo), `nextafter`, `nexttoward`, `remainder`/`remquo` (con `fprem1`), `ilogb`, `logb`, `scalbln`. En
+  float, las que faltaban, sobre las de double. En **long double** (x87 de 80 bits): las exactas en 80 bits (`sqrtl`,
+  `rintl`, `fmodl`, `remainderl`, `nextafterl` sobre la representación de 80 bits, `scalbnl`/`ilogbl` con `fscale`/`fxtract`,
+  `copysignl`, `frexpl`, `modfl`...) y las trascendentes (`sinl`, `expl`, `powl`...) **en double**, como las de la D477:
+  pierden las cifras de más de la x87.
+- `completa/complementos_c99.c`: `lldiv`, `imaxabs`, `imaxdiv`, `vfscanf`/`vscanf`/`scanf` (como el `fscanf` de siempre: una línea y
+  `vsscanf`), `fgetpos`/`fsetpos`, `strxfrm` (solo *locale* «C»), `quick_exit`/`at_quick_exit`.
+- En las cabeceras: las macros de comparación (`isgreater`...), `HUGE_VALL`, `FP_ILOGB0`, `math_errhandling`, `lldiv_t`,
+  `strtold` en `stdlib.h`, `fpos_t`, `imaxdiv_t`, el resto de `<fenv.h>` (igual de mínimo: siempre al más cercano),
+  `_XOPEN_VERSION 700` (la libstdc++ lo mira para fiarse de `realpath(ruta, NULL)`, que la nuestra ya hace). Sin guarda,
+  porque son inofensivos: cuatro `errno` de `<system_error>` (`ENOMSG`, `EDESTADDRREQ`, `EPROTOTYPE`, `ENETRESET`, con los
+  números de Linux), los `DT_*` y `S_IFBLK`/`S_IFSOCK` que faltaban.
+
+Todo eso queda **aparte para los programas de antes**, por dos lados:
+
+- **Las declaraciones nuevas solo se ven con `-DSAGUI_LIBC_COMPLETA`** (lo ponen `compilador.sh` y `CXXFLAGS_STDCXX`):
+  hay ports de C que definen su propio `fminf` o `nextafter` con otra firma.
+- **Las funciones nuevas no están en `LIBC_OBJ`**: viven en `userland/libc/completa/` y solo las enlazan quienes usan la
+  libstdc++ (`STDCXX_LIBC`). Se vio al compilar: el configure de FFmpeg prueba si existe `ldexpf` **enlazando** contra la
+  libc; con las nuevas en `LIBC_OBJ` la encontró, dejó de usar la suya y falló por falta de la declaración. Así, para
+  los ports de C la libc es exactamente la de siempre. Además son **débiles** (un port que trae las suyas gana).
+
+Un port nuevo de C que quiera la libc de C99 entera puede pedirla igual (la guarda y `$(STDCXX_LIBC)`). Pasarla a la libc
+general es una decisión aparte: obliga a revisar los ports con configure (FFmpeg, Git, Vim, Valkey, SQLite...).
+
+### Los dos C++ conviven
+
+Los ports de antes **siguen con el C++ mínimo** (`userland/libcxx`, `-std=gnu++17 -fno-rtti`): OpenJazz, Vanilla Conquer,
+DOSBox, Cube, glmark2, Gearsystem y LaiNES no se tocan (sus `.mk` son los mismos) y siguen compilando; h671 comprueba que
+ninguno arrastra la libstdc++. Un programa usa **uno u otro, nunca los dos** (cada uno trae su `operator new`, sus `__cxa_*`
+y su personalidad). Pasarlos a la libstdc++ es posible port a port (más grandes: la libstdc++ pesa más que las cabeceras
+propias), pero no hace falta y no se ha hecho; el C++ mínimo sigue siendo el de los ports pequeños.
+
+### Lo que no hay (límites conocidos)
+
+- **`thread_local`** (TLS): el g++ lo compila con `%gs` y el SaguiOS no prepara un segmento de TLS por hilo. No hay
+  `-femulated-tls` en GCC. La libstdc++ se configuró sin TLS (sus globales por hilo van con `pthread_key`), pero el código
+  de un port que use `thread_local` no funciona tal cual: OpenRCT2 lo usa en 5 sitios (formateo de textos, generador
+  aleatorio, paletas); el port los cambia por estáticos con un solo hilo de dibujo. **Decisión pendiente para el
+  mantenedor:** dar TLS de verdad (un descriptor de segmento por hilo en la GDT o `set_thread_area` y el ABI de `%gs:0`)
+  sería trabajo de kernel (planificador y cambio de contexto).
+- `std::wstring` y los flujos anchos (sin `<wchar.h>`), el *locale* solo «C», `std::stacktrace`, `std::chrono::tzdb`.
+- La libstdc++ no es ligera: la prueba completa pesa ~1 MB enlazada (sin símbolos, algo menos); los ports pequeños pueden
+  seguir con el C++ mínimo.
+
+### Fallos de la libc que destapó la prueba (arreglados para todos)
+
+- **`readdir` saltaba entradas si se borraba mientras se recorría** (`std::filesystem::remove_all` lo hace): iba por
+  índice (`listar(ruta, i)`), y al borrar la entrada *i* la *i+1* pasaba a ser la *i* y no se veía. Ahora el primer
+  `readdir` toma una **foto de la carpeta** (nombres y tipos) y la sirve de ella; `rewinddir` la suelta. Si falta memoria
+  para la foto, vuelve al modo por índice de antes. `MAX_PASTAS` (carpetas abiertas a la vez) pasa de 16 a 64: la
+  libstdc++ abre una por nivel al recorrer.
+- **`openat` no mira el `dirfd`** (abre la ruta tal cual). La libstdc++, si ve `openat`, borra por nombre relativo a la
+  carpeta abierta; con la nuestra borraba en la carpeta actual. Se le dice que no hay `openat` (`glibcxx_cv_openat=no`)
+  y usa rutas completas. Arreglar `openat` en la libc queda aparte.
+- **`nanosleep` ponía `resto` a cero antes de leer `pedido`**, y `std::this_thread::sleep_for` llama a
+  `nanosleep(&ts, &ts)`: la pausa quedaba en nada (un tic). Ahora lee antes el pedido, redondea hacia arriba al
+  milisegundo y repite `dormir` hasta que el reloj monótono diga que pasó el tiempo; con un pedido fuera de rango
+  devuelve `EINVAL`.
+
+### Prueba h671
+
+`tests/h671_cxx_completo.py` con `tests/cxx20_completo.cpp` (81 comprobaciones): excepciones (desenrollado con
+destructores, `dynamic_cast` y `typeid` de la excepción, las de la biblioteca, `exception_ptr`, `nested_exception`),
+RTTI, variant/visit, optional, string_view, span, *ranges* y *views*, *concepts*, `operator<=>`, `<bit>`, `<charconv>`,
+contenedores (unordered_map de 2000 claves...), `<random>`, `<regex>`, `shared_ptr`/`weak_ptr`, `ostringstream`/
+`istringstream`, `<format>`, ficheros con `ofstream`/`ifstream` y `std::filesystem` (crear, copiar, renombrar, recorrer,
+borrar, `filesystem_error`), hilos (mutex con 4 hilos, atomic, productor-consumidor con `condition_variable`, `wait_for`
+que vence, `async`, una excepción que cruza de hilo con `promise`, `shared_mutex`, `call_once`) y tiempo (`sleep_for`,
+`system_clock`, calendario de C++20). Partes: `pc` (el mismo fuente con la libstdc++ del anfitrión), `puertos` (los
+siete ports de C++ compilados y sin la libstdc++) y `sistema` (`/apps/testes/cxx20` en QEMU: «todo bien»).
+
+Resultado (2026-12-13): las tres partes bien (81 comprobaciones, 0 fallos en el PC y dentro del SaguiOS). Siguen bien
+h520 (contenedores del C++ mínimo), h403 y h419 (POSIX), h210 (números de la libc), h228 (OpenJazz) y h230 (Conquer). También h543 (Cube). h294 (DOSBox) falla, pero no por esto: el registro del menú del kernel (`kernel/gui/menu.c`,
+`registrar_painel`, 400 caracteres) corta la lista del submenú Juegos, que ya no cabe, y la prueba no encuentra «DOSBox».
+
+### Fase 2: OpenRCT2 recortado, en el PC
+
+**Versión:** OpenRCT2 **v0.5.8** (2026-12-06, la última estable). Licencia GPL-3.0-or-later, como el SaguiOS.
+
+- **Fuentes fuera de git**, como la libstdc++: `tools/openrct2_fuentes.sh` baja el tarball (SHA-256 comprobado), quita lo
+  que no se usa (pruebas, Android, Windows, macOS, OpenGL, el JavaScript de los *plugins*, las lenguas salvo `en-GB` y
+  `es-ES`...) y deja el árbol en `userland/terceros/openrct2/fuentes/` (90 MB; casi todo son los PNG de los sprites y
+  las tablas de dibujo de las atracciones). Lo quitado y por qué: `userland/terceros/openrct2/ORIGEM.md`. Los cambios
+  propios irán como parches en `userland/terceros/openrct2/parches/`.
+- **Datos libres de OpenRCT2** (objetos y secuencias del título CC-BY-4.0, OpenSoundEffects MIT + CC-BY-4.0, OpenMusic
+  CC-BY-SA-4.0): `openrct2_fuentes.sh --datos-libres`, también fuera de git. Se pueden meter en imágenes públicas con
+  atribución.
+- **Datos del RCT2** (comerciales): `tools/openrct2_datos.sh` los saca de la ISO del usuario con un lector de ISO9660
+  propio (`tools/iso9660_extraer.py`) y **unshield** 1.6.2 (MIT, compilado en `~/.local/saguitools/unshield`), a
+  `input_share/games/RCT2` (privada). Nunca a git ni a nada público, ni capturas hechas con ellos.
+- **En el PC:** `tools/openrct2_pc.sh` compila el árbol recortado con el g++ y la SDL2 del anfitrión y las mismas
+  opciones que tendrá el port (sin red, HTTP, TTF, Discord, *scripting*, OpenGL, FLAC ni Vorbis); trae aparte una
+  libzip 1.11.2 estática (Ubuntu no tiene la de desarrollo). El CMake de OpenRCT2 saca la versión de `git describe` y, con
+  las fuentes dentro de nuestro repositorio, decía la del SaguiOS: se le oculta git y dice `v0.5.8` (el port tendrá que
+  fijarla igual). **Probado el 2026-12-13:** compila entero (712 ficheros, genera `g2.dat`, `fonts.dat`, `palettes.dat` y
+  `tracks.dat` desde los PNG), indexa los datos (2517 objetos, 204 diseños de atracción, 57 escenarios del RCT2), simula
+  2000 tics de un escenario sin ventana (`openrct2 simulate`) y dibuja el parque entero (`openrct2 screenshot ... giant`;
+  la imagen se miró y se borró: es de datos comerciales).
+- **Sonda para la fase 3:** `tools/openrct2_sonda.sh` compila (`-fsyntax-only`) cada `.cpp` del motor y de la interfaz con
+  las cabeceras del SaguiOS y la libstdc++ nueva. Resultado: **679 de 712 compilan ya**; los 33 que no: la plataforma
+  (`Version.h` no conoce el SaguiOS: 13 ficheros), la API de SDL2 que no tiene la `libsdl2` propia (eventos de edición
+  de texto y gestos, `SDL_ReadLE32`, `SDL_RWops` de usuario, mandos, `SDL_LoadBMP_RW`, `SDL_RenderSetVSync`...: 11),
+  bibliotecas que no hay (zstd, libzip, ICU, libpng), `flock` en `Platform.Posix.cpp`, y los que el port no compila
+  (TTF, fontconfig, SSE4.1/AVX2).
+
+**Decisiones pendientes para el mantenedor:**
+1. **TLS (`thread_local`)**: dar TLS de verdad en el kernel (descriptor por hilo y `%gs`), o seguir cambiándolo por estáticos
+   en cada port (OpenRCT2: 22 usos).
+2. **La libc C99 completa** (`userland/libc/completa/`) para todos, o solo para quien la pida (hoy).
+3. **Fuentes de OpenRCT2** en git (como Micropolis) o por descarga (hoy, como NetSurf y la libstdc++).
+4. **PNG en OpenRCT2**: traer libpng (zlib/libpng) o adaptar `Imaging.cpp` a `stb_image` (ya en el árbol); y zstd (BSD,
+   necesario para los `.park`).
+
+### Fase 3: OpenRCT2 en SaguiOS (2026-12-13)
+
+**Pedido:** que OpenRCT2 se compile para SaguiOS, se instale en `/apps/bin/openrct2` y arranque un escenario en QEMU.
+El mantenedor no contestó las cuatro decisiones de arriba; se tomaron estos **valores provisionales, fáciles de
+cambiar**:
+
+1. **TLS:** estáticos en el port, sin TLS en el kernel. Los 22 `thread_local` pasan a `static ORCT_TLS` (la macro está
+   vacía en SaguiOS y vale `thread_local` en el PC, `tools/openrct2_pc.sh`), y `JobPool` hace cada trabajo en el acto,
+   en el hilo que lo pide (si hubiera hilos de trabajo, compartirían esos estáticos). OpenRCT2 dibuja y carga los objetos
+   en un solo hilo. Si algún día hay TLS, basta con definir `ORCT_TLS=thread_local` y quitar la rama de `JobPool.cpp`.
+2. **La libc C99 completa** sigue siendo solo para quien la pide (`SAGUI_LIBC_COMPLETA`, como la libstdc++).
+3. **Fuentes por descarga**, como la libstdc++ y NetSurf: `tools/openrct2_fuentes.sh` baja OpenRCT2 0.5.8, zstd 1.5.7
+   y nlohmann/json (sumas fijas) y aplica `userland/terceros/openrct2/parches/0001-saguios.patch`.
+4. **PNG:** el valor pedido (el decodificador de la libsagui o, si no sirve, stb_image) **no es viable**: los sprites
+   de OpenRCT2 son PNG con paleta y el juego necesita los **índices** de la paleta tal cual (es lo que pide a libpng);
+   la libsagui y stb_image los convierten a color. Se escribió un lector y escritor de PNG propio sobre zlib
+   (`sagui/png.cpp`, todos los tipos de color, 1 a 16 bits, entrelazado Adam7, tRNS) que devuelve lo mismo que libpng.
+   Comprobado: la herramienta del PC que construye `g2.dat`, `fonts.dat`, `palettes.dat` y `tracks.dat` con él da
+   ficheros **idénticos byte a byte** a los de `openrct2-cli sprite build` con libpng.
+
+**Lo que se hizo** (detalle en `userland/terceros/openrct2/ORIGEM.md`):
+
+- **Parche de plataforma** (`parches/0001-saguios.patch`, 28 ficheros): `Version.h` conoce «SaguiOS»; se compila como
+  unix (`-D__unix__ -D__SAGUIOS__`, con `Platform.Posix.cpp` y `Platform.Linux.cpp`): recursos en `/apps/openrct2`,
+  el RCT2 en `/jogos/RCT2`, español y euros por defecto, sin Steam (y `getpwuid` no conoce usuarios: devolvía
+  `nullptr` y el programa caía), sin zenity ni kdialog (cuadros de la SDL, pasados a ISO-8859-1), sin el aviso de
+  «privilegios elevados» (en SaguiOS el usuario del escritorio es root), `flock` sin efecto (una instancia), AVX2 por
+  `cpuid` (sin la libgcc), sin ICU (`sagui/cadenas.cpp`), sin libzip (`sagui/zip.cpp`: «store» y «deflate»), sin libpng
+  (`sagui/png.cpp`). Sin los datos del RCT2, el aviso dice en español que copie el RCT2 a `/jogos/RCT2`.
+- **El cursor empieza en el centro de la ventana.** OpenRCT2 toma la posición del ratón solo de los eventos de
+  movimiento y empieza en (0,0), que es un borde: la vista se desplazaba sola hasta la esquina del mapa y el parque
+  salía negro. En Linux llega enseguida un movimiento; en SaguiOS no, hasta que se mueve el ratón. Se arregló en el
+  port (`UiContext.cpp`), no en la SDL, para no cambiar el comportamiento de los demás programas.
+- **Bibliotecas:** zstd 1.5.7 (BSD-3-Clause, los `.park` van comprimidos con él; sin ensamblador ni hilos) y la zlib
+  1.3.1 de Freeciv (se quita del enlace la `zlib.o` mínima de la libc para no tener dos).
+- **SDL2 propia** (`userland/libsdl2`): `SDL_ReadLE16/32`, `SDL_ReadBE*`, `SDL_Write*`, `SDL_LoadBMP_RW` (8, 24 y 32
+  bits), el `hidden` de `SDL_RWops` como el de la SDL, `SDL_RenderSetVSync`, `SDL_GetKeyFromName`,
+  `SDL_SetTextInputRect`, `SDL_FlashWindow`, los eventos de edición de texto y de gestos (definidos; no llegan nunca) y
+  un `SDL_GameController` sin mandos. En la libstdc++, `__ffsdi2` y `__popcountdi2` débiles (los pide el g++ y no hay
+  libgcc de 32 bits).
+- **Instalación:** `userland/terceros/openrct2/openrct2.mk` (`OPENRCT2=0` lo apaga) deja `/apps/bin/openrct2` (15 MB)
+  y `/apps/openrct2` (79 MB: los cuatro `.dat` generados en el PC, el inglés y el español, los parches de escenarios,
+  los datos libres de OpenRCT2 si se bajaron, las licencias y el registro de cambios). Los datos del RCT2 solo van a las
+  imágenes privadas: `input_share/games/RCT2` pasa a `/jogos/RCT2` como el AoE de AoEN.
+- **Registro:** `[OPENRCT2] parque cargado: ...`, `pantalla de titulo`, `estado fps=N tics=N` cada 5 s y los avisos y
+  errores del motor van a la serie; si el programa falla, un tratador de señales escribe EIP y la pila (para
+  `addr2line` sobre `build/userland/bin/openrct2.elf`).
+- **Ayuda:** `rootfs/ayuda/openrct2.md`.
+
+**Prueba h671** (partes nuevas): `sin-datos` (imagen pública: el aviso de que faltan los datos, sin caer; captura
+`H671-1-sin-datos`) y `saguios` (con los datos del RCT2 en una imagen temporal: carga «Africa - Oasis», dibuja y el
+juego avanza; la captura con datos comerciales se queda en `build/testes/`, nunca en git; sin datos, se salta).
+Resultado (2026-12-13): las dos bien. Con KVM: **40 fotogramas y 40 tics por segundo** (el máximo del juego a velocidad
+normal); en QEMU sin KVM (TCG): 23 fotogramas y 40 tics. El índice inicial (2507 objetos, 204 diseños, 57 escenarios)
+tarda 0,5 s con KVM y 7 s sin él.
+Siguen bien, con la SDL y la libstdc++ tocadas: h671 `pc`, `puertos` y `sistema`, h444 (Brumacanto, que usa `SDL_RWops`)
+y h660 (Micropolis).
+
+**Límites conocidos:** diez descripciones de escenarios (`scenario_meta`, ocho de RCT1 y dos «Six Flags» de RCT2) no se
+cargan porque su nombre de fichero pasa de 63 caracteres (`NOME_MAX` del kernel); sin entrada en el menú Inicio
+(cambio de `kernel/gui/barra.c`, que queda pendiente: el registro del submenú Juegos ya se corta, ver h294); el sonido,
+sin probar en máquinas reales.
+
+**Objetos de más (mantenedor, 2026-12-13):** lo que haya en `input_share/mods_rct2` (`.DAT` sueltos o dentro de `.zip`)
+lo copia `tools/copiar_jogos.sh` a `/jogos/RCT2/ObjData`, en mayúsculas como los originales, solo si están los datos del
+RCT2 (imágenes privadas; su licencia no está clara: nunca a git ni a las públicas). Comprobado en el PC con
+`openrct2 scan-objects`: el índice pasa de 2517 a 2527 objetos (los 10 de `mods_rct2`, sin errores).
+
+## D672. Inicio > Juegos dividido en categorías (v8.5.9.x, 2026-12-13; rama `v8.5.9.3-menu-juegos`)
+
+Con casi cuarenta entradas, el submenú Juegos era una lista que no se podía leer. Además, la línea del registro con sus
+entradas (`[GUI] menu linhas:`) se cortaba en 400 caracteres en `registrar_painel` y en 512 en `klog`, y por eso la h294
+dejaba de encontrar «DOSBox». Pidió arreglarlo «con clasificación» el mantenedor.
+
+- **Categorías** (submenús dentro de Juegos, en `kernel/gui/barra.c`, tabla `cat_juegos` por el nombre del proceso):
+  Estrategia y simulación (AoEN, Tzar, C&C, Freeciv, OpenTTD, Micropolis, OpenRCT2), Acción y aventura (Quake, DOOM,
+  Freedoom, Cube, OpenTyrian, OpenJazz, Brumacanto, Sagui 3D, Capibara), Clásicos y puzles (Bananas, Spider, Buscaminas,
+  Snake), Emuladores y consolas (GNUBoy, Recreativa, DOSBox, CHIP-8). Un juego nuevo que no esté en la tabla sale en
+  «Otros juegos». Las categorías sin ningún juego instalado no aparecen. El menú Inicio de dos columnas (D540) no tiene
+  submenús: allí los juegos salen ordenados por categoría.
+- `MENU_MAX_ITENS` pasa de 120 a 160 (el menú Inicio completo ya rozaba el límite), y el panel de cada línea se guarda en
+  `int16_t` (antes `int8_t`, que limitaba a 127).
+- El registro del panel se escribe con `klog_texto` (nuevo: sin formato y sin límite de largo), con un búfer del tamaño
+  del menú entero.
+- Pruebas: `submenu_pelo_mouse` (h60) entra en la categoría cuando el juego no está directamente en Juegos
+  (`CATEGORIA_JUEGO`). h150, h230 y h235 dejan de comprobar juegos de otras categorías en el mismo submenú, y h463 espera
+  cada submenú por su nombre. Traducciones en `idiomas/{en,pt_BR}/kernel.po` y la plantilla.
+
+## D673. Nombres de archivo de hasta 127 caracteres: `NOME_MAX` de 64 a 128 (v8.5.9.x, 2026-12-13; rama `v8.5.9.3-nome-max`)
+
+OpenRCT2 (D671) trae 20 ficheros con nombres de 64 a 72 caracteres; con `NOME_MAX` = 64 no se podían abrir (diez
+descripciones de escenarios no cargaban). Pidió el mantenedor subir el límite del kernel.
+
+- `NOME_MAX` (kernel/inc/abi.h) pasa a 128 y `NAME_MAX` de la libc a 127. `CAMINHO_MAX` (128) no cambia: ninguna ruta de
+  OpenRCT2 pasa de 117.
+- Cambia el tamaño de `entrada_pasta_t` (la llamada de listar carpetas y el puente D485) y del nodo del VFS en memoria
+  (64 bytes más por nodo); todo el userland se compila a la vez, así que no hay programas viejos con el tamaño anterior.
+- No cambia ningún formato en disco (sgfs guarda rutas; ext2, FAT32, exFAT, ISO, UDF y XFS ya traían nombres más largos
+  y se recortaban al leerlos).
+
+## D674. Micropolis: educación, aparcamientos y el pixel art del mantenedor para hoteles y central solar (v8.5.9.x, 2026-12-13; rama `v8.5.9.3-micropolis-educacion`, h674)
+
+Pedido del mantenedor: un módulo de educación (colegio, instituto, universidad, biblioteca y pistas deportivas), aparcamientos
+que quiten tráfico al comercio y la industria, y usar su arte libre (`input_share/contenido_libre/assets_2.png` y
+`assets_3.png`, CC BY 4.0) para los edificios nuevos, los hoteles y la central solar.
+
+- **Dos módulos nuevos** que se enchufan como los demás (`mp_ext_tabla`): `educacion` (bit 128) y `aparcamientos` (bit 256);
+  `MPX_TODOS` pasa a 511. Los dos comparten `src/ext/mp_ext_educacion.c`: los edificios viven en una lista (`MpxEdif`: esquina,
+  tipo, estado) y ocupan sus casillas con un marcador nuevo, `MPX_T_EDIF` (1022, con BULLBIT|BURNBIT|CONDBIT, como el agua y el
+  metro de la D669). El motor clásico no cambia sin módulos: la paridad bit a bit de la h660 sigue.
+- **Reglas comunes** (como la D669): calle al lado en cualquier casilla del edificio (cualquier vía, también pasos a nivel) y,
+  menos el aparcamiento, corriente en el edificio o a dos casillas. No se pone encima de líneas eléctricas: el autoderribo de
+  Micropolis las quitaría y dejaría sin luz a la mitad de la ciudad. Si se derriba o se quema una casilla, el edificio se pierde
+  entero (tierra o escombros) con aviso. El clic marca el centro.
+- **Tabla** (tamaño, coste, mantenimiento al año, alcance en casillas, vecinos que atiende): colegio 3x2, 700 $, 50 $, 12, 12000;
+  instituto 3x2, 1200 $, 80 $, 16, 25000; universidad 4x3, 4000 $, 200 $, 24, 80000; biblioteca 2x2, 500 $, 30 $, 12, 20000;
+  pistas 2x2, 300 $, 20 $, 8; aparcamiento 3x2, 250 $, 15 $, 8, sin corriente.
+- **Efectos:** las viviendas al alcance de cada edificio que funciona suben su atractivo (`ajuste_zona`: +150 colegio, +120
+  instituto, +100 universidad, +60 biblioteca y pistas) y su valor del suelo (+8 a +20). La **educación media** (0-100) es la
+  cobertura de cada nivel, limitada por la capacidad de sus edificios, ponderada 35/30/20/15 (colegio, instituto, universidad,
+  biblioteca). Por encima de 40 atrae **industria limpia**: `setValves` suma `(índice-40)·4/3` a la proporción industrial (un
+  único gancho detrás de `sim->ext`) y la contaminación junto a las industrias baja `(índice-40)/2` %. Las pistas suman 4 puntos
+  de atractivo turístico cada una (hasta 12). El **aparcamiento** reduce a la mitad el tráfico de los viajes que salen de
+  comercios e industrias a 8 casillas o menos (gancho en `incremento_trafico` de `mp_ext_vias.c`, y en `mp_ext_viaje_publico`
+  para contar los viajes que aparcan).
+- **Cifras** (`fuentes/tests/educacion_test.c`, haight, media de 6 semillas, 76 edificios, 4000 $/año): población 167746 ->
+  188093, valor del suelo 42 -> 55, educación media 0 -> 51, 4 % menos humo junto a la industria; la válvula industrial sube 40
+  por ajuste con índice 70; tres pistas suben el atractivo de 53 a 65; viajes desde industrias con aparcamiento: 50 % del
+  tráfico. Micropolis es caótico (cualquier cambio cambia la ciudad), por eso se promedian semillas; el efecto del aparcamiento
+  se mide viaje a viaje porque en una ciudad hecha caben pocos.
+- **Avisos y consejos:** edificio derribado o perdido, sin calle, sin corriente, educación media baja; consejos de la tarjeta de
+  módulos: barrio sin colegio, pocos institutos (>6000 vecinos), sin universidad (>20000), pocas bibliotecas, atascos junto a
+  comercio o industria sin aparcamiento. Dos capas nuevas del minimapa (Educación, Aparcamientos).
+- **Formato:** dos secciones nuevas en el bloque MPXT (`EDUC` y `APAR`, versión 1: número de edificios y, por cada uno, x, y,
+  tipo). Las ciudades anteriores no las llevan y cargan igual; un juego anterior se salta las secciones que no conoce.
+- **Arte:** `tools/micropolis_educacion_arte.py` recorta y reduce (filtro de área, alfa < 16 a transparente para quitar el halo de
+  las hojas) las dos hojas, guardadas en `datos/arte_mantenedor/` (`solar_hoteles_aparcamientos.png`, `educacion_deportes.png`;
+  no entran en la imagen) a `datos/educacion.png` (1024x320, 64 px por casilla). Lo usan los edificios nuevos, el hotel (pequeño
+  hasta nivel 2, mediano 3-4, torre 5) y la central solar, que antes eran vectores; si falta el PNG, vuelven los vectores.
+  Atribución en `docs/terceros.md` y `ORIGEM.md`.
+- **Cliente:** grupo de herramientas Educación, el aparcamiento en Carreteras y cruces, vista previa con el tamaño real, consulta
+  con el estado del edificio, resumen con la educación media y la cobertura, iconos nuevos en el diálogo de ciudad nueva y
+  `--demo-educacion`. 37 textos nuevos traducidos a los cuatro idiomas (D670).
+- Prueba `h674`: `unidad` (educacion_test), `fuentes` y `saguios` (demo, guardar y cargar, capturas H674-*).
+
+**Aviso de educación baja (mantenedor, 2026-12-14):** sale solo si la ciudad ya tiene algún edificio de educación (los
+aparcamientos no cuentan); antes salía en cualquier ciudad de más de 2.000 residentes sin escuelas.
+
+**Addenda D674b (pulido de la vista Ciudad, 2026-12-14; rama `v8.5.9.3-micropolis-pulido`, h674 `pulido` y h669):**
+- **Las líneas rojas verticales con puntos rojos y verdes** eran las líneas de transporte colectivo (D665/D669): `mod_dibujar`
+  las unía parada a parada con un tramo en «L» (primero horizontal, luego vertical) sin mirar la red, así que cruzaban manzanas
+  y edificios. Ahora el motor calcula la ruta de cada línea (`ruta_tramo` en `mp_ext_transporte.c`: camino más corto por la red
+  del modo, carretera, vía de tranvía, vía del tren o túnel, de una parada a la siguiente; `MpxLinea.ruta`, no se guarda) y el
+  cliente la dibuja casilla a casilla (`ruta_linea`). Sin camino entre dos paradas no se dibuja tramo.
+- **Tilde de las mayúsculas pequeñas:** la fuente trae Á É Í Ó Ú Ñ Ü; lo que fallaba era la SDL_ttf, que recorta lo que sube por
+  encima del ascendente (a 9 px la tilde de la Ó se perdía y salía «EDUCACION»). `ui_texto_mayus` dibuja la letra base y la
+  marca (tilde, virgulilla, diéresis) aparte; la usan los títulos de grupo de la barra de herramientas.
+- **Panel DEMANDA:** las barras eran la demanda del motor (válvulas, -2000..2000 en viviendas y -1500..1500 en comercio e
+  industria) pero los números eran la población, así que no coincidían. Ahora el número es el valor de la barra.
+- **Aviso de educación baja:** dice qué construir según lo que falte (colegio si hay barrios sin escuela, luego instituto,
+  biblioteca y universidad, con los umbrales de los consejos); `dato` = índice | (tipo + 1) << 8. Cuatro textos nuevos en los
+  cuatro idiomas.
+- **Población por zona (2026-12-17):** tarjeta propia «POBLACIÓN POR ZONA» bajo DEMANDA (solo si cabe en el panel). `res_pop`,
+  `com_pop` e `ind_pop` no son habitantes: son unidades del motor y la población total es `(res + (com + ind) * 8) * 20`
+  (`mp_evaluate.c`), así que se muestran `res*20`, `com*160` e `ind*160` como habitantes equivalentes. **Corrección (2026-12-17):**
+  la primera versión leía `res_pop` & co. directamente, pero `mp_clear_census` los pone a 0 en cada ciclo (fase 0) y el recorrido
+  del mapa (fases 1 a 8) los acumula, así que la tarjeta enseñaba un censo parcial que subía desde 0 en cada ciclo (de ahí
+  123.720 frente a 214.260). Ahora el motor guarda una copia (`censo_res/com/ind` en `MpSim`, `mp_censo_guardar`) al empezar la
+  fase 9, cuando el recorrido ha terminado, y tras la carga inicial; no entra en el hash ni en la partida guardada y el motor no la
+  lee (paridad h660 intacta). La tarjeta y la barra superior (`mp_poblacion_censada`) usan esa copia: las tres cifras suman la
+  población mostrada en todas las fases (`mejoras_test.c`, función `censo`: tres ciclos fase a fase en haight).
+- **Evaluación a mitad de ciclo:** el cliente llamaba a `mp_city_evaluation` al abrir la ventana (y con `--ventana`/`--pasos`), y
+  esa función usa `res_pop`, `road_total`, `hospital_pop`... del censo en curso. `evaluar_ciudad` (cliente) espera a que el censo esté
+  completo (`mp_censo_parcial`: fases 1 a 8) y la pendiente se hace en el siguiente cuadro; el motor no cambia.
+- **Líneas que comparten calle:** cada línea se desplaza en diagonal `((n % 3) - 1) * grosor` (a un lado, al centro o al otro)
+  para no taparse; las esquinas siguen unidas.
+
+## D674c. Micropolis: pantalla completa cómoda, panorámicas y textos legibles con la escala de la interfaz (v8.5.9.x, 2026-12-20; rama `v8.5.9.3-micropolis-pantalla`, h674c; addenda de la D674)
+
+Pedido del mantenedor: «modo pantalla completa para Micropolis, además que se adapte bien a pantallas panorámicas (y que se lean
+bien los textos)». Número provisional (sufijo de la D674): lo reservado a mano, sin Synco en esta copia.
+
+- **Causa de las bandas negras:** la SDL del SaguiOS (`sdl2_sagui.c`) no cambia sola el tamaño del lienzo al pasar a pantalla
+  completa: escala el lienzo de la ventana a la pantalla conservando la proporción (bandas) y no ampliaba la interfaz. Ahora
+  `app_pantalla_completa` pone el lienzo al tamaño de la pantalla (`SDL_SetWindowSize` con el modo de escritorio) y al salir vuelve
+  al de la ventana; si el sistema cambia la ventana (F11 del sistema, maximizar) el evento `SIZE_CHANGED` hace lo mismo.
+- **Escala de la interfaz** (`layout.c`, sin SDL, probada en el PC): `k4` en cuartos (4 = 100 %, 5 = 125 %, 6 = 150 %, 8 = 200 %).
+  Automática: la que deja un alto lógico de unos 720 (768 -> 100 %, 1080 -> 150 %, 1440 -> 200 %, 2160 -> 300 %); el tamaño lógico
+  (pantalla / k) no baja de 800x540, así que un ajuste que no cabe se rebaja. Con k > 100 % el renderizador trabaja en
+  `SDL_RenderSetLogicalSize(pantalla / k)` y las fuentes (DejaVu al tamaño real, `pt * k`), los iconos (vectoriales, a 20k y 32k px),
+  el búfer del mapa y las casillas (`arte_lado` = `arte_base * k`, pares y con tope de 128 px) y los sprites de los módulos se hacen
+  en píxeles reales, **sin escalado de la SDL**: se dibujan con el tamaño lógico desactivado un momento (`ui_fis_ini/ui_fis_fin`,
+  que también convierten el recorte). Los rectángulos y los discos redondeados sí los amplía la SDL (son formas suaves).
+  `ui_ancho` y la altura de la fuente se devuelven en unidades lógicas, así que el resto de la interfaz no cambia.
+  Esta SDL no convierte el ratón al tamaño lógico: `ui_raton` lo hace (en Android lo hace la SDL real y no se toca).
+- **Panorámicas:** la vista del mapa se queda con todo el ancho sobrante (`layout_zonas`: herramientas a la izquierda y panel de
+  información a la derecha, pegados a los bordes). Se mide con 4:3, 16:9, 16:10, 21:9 y la ventana pequeña.
+- **Ajustes** (ventana en dos columnas): interruptor de pantalla completa y botones Auto / 100 / 125 / 150 / 200 %, con la escala
+  y la pantalla actuales. Nuevo botón de pantalla completa (icono de cuatro esquinas) abajo a la izquierda del mapa. Se guardan
+  `pantalla_completa=` y `escala_interfaz=` en `ajustes.txt`; `--escala N` manda sobre los Ajustes y `--pantalla-completa` no se
+  guarda. La ayuda (`rootfs/ayuda/micropolis.md`) lo explica.
+- **Límite conocido:** el sistema da hasta 1920x1080 por ventana (8 MB por ventana, D059): 2560x1080 y mayores no se pueden probar en
+  el SaguiOS; el reparto de esas pantallas se comprueba en el PC con `fuentes/tests/layout_test.c`. A más de 200 %, el zoom 64 px
+  amplía el maestro de 64 px (tope de 128 px por casilla).
+- **No se tocó:** el motor (`src/core`, `src/ext`: paridad bit a bit de la h660), el kernel ni Android (`ui_escala_aplicar` no hace
+  nada con `__ANDROID__`: sigue con su tamaño lógico de la D665).
+
+## D675. Luanti (antes Minetest): prueba de viabilidad (v9.x, 2026-12-17; rama `v9.x-luanti`, h675)
+
+**Decisión del mantenedor (2026-12-19):** se sigue con el port (fase 2: integración, sonido, español y rendimiento de
+SaguiGL 2.0). El juego libre que lo acompañe, pendiente (#60).
+
+**Decisión del mantenedor (2026-12-17):** se fusiona y va en las imágenes privadas (`LUANTI=1`); en las públicas no entra
+(`LUANTI ?= 0`) mientras no se mida en una máquina real y se decida el port.
+
+**Pedido del mantenedor:** saber si Luanti cabe en SaguiOS antes de decidir un port. Apagado de serie (`LUANTI ?= 0`), fuentes
+fuera de git (`tools/luanti_fuentes.sh`), licencias en `userland/terceros/luanti/ORIGEM.md` y `docs/terceros.md`. El único
+juego es `devtest`, el de pruebas del propio Luanti: nada que copie recursos de otro juego.
+
+**Resultado:** funciona. Menú principal, crear un mundo, andar, inventario, guardar y volver; y un servidor en un proceso con el
+cliente en otro por UDP en 127.0.0.1. Sin funciones falsas: lo que no hay (abrir una web, zip) avisa y falla.
+
+### Cómo
+
+- **Lua** es la 5.1.5 de Luanti (no LuaJIT). **Gráficos:** controlador `ogles2` de IrrlichtMt sobre la SDL 2 y SaguiGL. Los
+  sombreadores se compilan todos con SaguiGL; los de sombras dinámicas no son GLSL ES 1.00 válido (matrices constantes,
+  `int*float`), así que las sombras piden ES 3. Luanti llama en ES 2.0 a tres funciones que ahí no existen (guardas en el parche).
+- **Sin TLS:** SaguiOS no tiene `thread_local` nativo; los de Luanti son `HiloLocal` (un objeto por hilo según su pila) y el
+  enlace falla si queda alguno. SQLite va con cerrojos de pthread (`sqlite3_config`), solo en este programa.
+- **Servidor, generador de mapa, mallas y red son hilos de verdad**; con ellos salieron fallos de SaguiOS que nadie había visto.
+
+### Fallos de SaguiOS encontrados y arreglados (genéricos, con prueba en h403)
+
+- **Kernel:** abrir un fichero de un volumen montado elegía el descriptor antes de leer el disco; dos hilos a la vez recibían el
+  mismo (292 fallos en 400 ficheros). Ahora se elige al guardarlo. `dup2` guarda el nuevo antes de soltar el viejo.
+- **libc:** `clock_gettime(CLOCK_MONOTONIC)` podía saltar 49,7 días con hilos; la lista de `FILE` abiertos no tenía cerrojo;
+  `bind()` UDP al puerto 0 no elegía puerto.
+- **SDL 2:** contextos de OpenGL ES 2.0; `SDL_WarpMouseInWindow` con el ratón relativo ya no inventa un movimiento (como la SDL
+  desde la 2.0.22). `socketpair`, `sendmsg` y `rusage` (rama de GCC dentro) no han hecho falta.
+
+### Medidas (QEMU con KVM en un Ryzen 9 9900X, 1 CPU, ventana de 800x600, mirando al terreno)
+
+| Dibujo | Visión | Mundo | Cuadros/s |
+|---|---|---|---|
+| CPU | 20 / 40 / 100 | media resolución (`undersampling = 2`, lo de serie) | 16,5 / 15 / 9-11 |
+| CPU | 40 / 100 | resolución entera | 7 / 5,8 |
+| VirGL | 40 / 100 | resolución entera | 20 / 12 |
+
+- **Memoria:** 137-164 MB usados por el programa; con 256, 512 y 1024 MB de RAM da los mismos cuadros (con 256 quedan 50-70 MB
+  libres). **Primer cuadro:** unos 3 s entrando directo al mundo. **Disco:** unos 21 MB (programa 10,4; recursos 10,8).
+- **Por la CPU manda el relleno de píxeles**, no la geometría: media resolución casi duplica. SaguiGL 2.0 interpreta los
+  sombreadores en un solo hilo: con 4 CPU no mejora.
+- **VirGL dibuja bien** (`H675-6-virgl.png`), pero SaguiGL 2.0 lee cada cuadro de vuelta para presentarlo y manda los vértices
+  en cada dibujo, así que su cifra **no predice** la de una GPU real. Con VirGL conviene `undersampling = 1` (con 2 va más lento:
+  13,6). El recuadro de selección son líneas, que van por la CPU; con `node_highlighting = halo` (triángulos) no cambia la cifra.
+- Al guardar por primera vez un mundo nuevo (unos 3300 bloques) el servidor se para 3-4 s con 1 CPU.
+- **Falta la medida en una máquina real:** `sh /apps/luanti/medir.sh` (lo lanza el mantenedor; resultado en
+  `/root/luanti-medidas.txt`).
+
+### Recomendación: seguir, con condiciones
+
+Primero, medir en los equipos con GPU v4 (X1400, HD 4500, Intel Gen9/Gen12, Carrizo). Si alguno pasa de unos 25 cuadros/s, merece el
+port. Sin GPU, un equipo antiguo quedará muy por debajo de estas cifras: ahí depende de acelerar SaguiGL.
+
+Lo que falta, con su esfuerzo relativo:
+
+| Qué | Esfuerzo |
+|---|---|
+| Medir en GPU reales con `medir.sh` | pequeño (mantenedor) |
+| Vértices residentes en la GPU (VBO) y presentar sin volver a la RAM en SaguiGL 2.0: genérico, sirve a todo lo de ES 2.0 | grande (toca gpu3d v4 y cada driver) |
+| Sombreadores por la CPU a código máquina y/o en varios hilos: genérico | grande |
+| Un juego libre y entretenido además de `devtest` (licencias pieza a pieza) | medio, y decisión del mantenedor |
+| Sonido (OpenAL sobre la API de sonido, y Vorbis) | medio |
+| Traducciones (gettext) y texto fuera de Latin-1 | medio |
+| cURL y zip: lista de servidores y ContentDB | medio |
+| TLS nativo (`thread_local`) en el kernel y la libc: quitaría buena parte del parche | medio |
+| Escribir el mapa por partes (parón de 3-4 s al guardar) | pequeño |
+| Líneas por la GPU en SaguiGL 2.0 | pequeño-medio |
+| Icono, menú Inicio, ayuda y guía de compilación; el título de la ventana sale vacío en su barra | pequeño |
+| Mandar a Luanti las tres guardas de ES 2.0 | pequeño |
+
+**Juego libre (2026-12-20):** el mantenedor elige **VoxeLibre** (GPL-3.0, medios CC BY-SA) para acompañar al motor, frente a
+Minetest Game, Mineclonia o ninguno. Va solo donde va Luanti (imágenes privadas) mientras las públicas no lo lleven.
+
+### Fase 2 (2026-12-19 y 20; rama `v9.x-luanti`)
+
+**Hecho**, un commit por tema:
+
+- **Integración:** icono propio (bloques y pico, `arte.c`), Inicio > Juegos > Acción y aventura > Luanti, ayuda en tres idiomas
+  con su categoría y fila en `compilar_versiones.md` (sección española; EN y PT para `trabajador-haiku`). El título de la ventana
+  salía vacío porque `sis_titulo_janela` volvía antes de repintar la barra cuando cortaba un título de 48 caracteres o más
+  (arreglo genérico en el kernel).
+- **Guardar el mapa por partes:** `ServerMap::savePartial` con tope de 40 ms y de 256 bloques por transacción de SQLite (lo
+  que costaba era el COMMIT, no serializar). Pico de parada del servidor: 1,8-3,1 s -> 0,8-1,4 s (h675 exige < 1,5).
+- **Sonido:** OpenAL 1.1 mínimo propio sobre la SDL 2 (`sagui/openal_sagui.cpp`: fuentes con cola, bucle, tono, atenuación
+  inversa con tope, panorama estéreo) y la parte de vorbisfile que usa Luanti sobre stb_vorbis (ya estaba en el árbol). Sin eco
+  ni Doppler. h675 `sonido` graba la salida de la HDA y comprueba el lado.
+- **Español:** gettext mínimo que lee el `.po` de Luanti (`sagui/intl_sagui.cpp`; idioma de `LANGUAGE`, `LANG` o el del sistema;
+  1551 traducciones en español, también pt_BR). La SDL 2 pasa los títulos UTF-8 a Latin-1 (genérico).
+- **SaguiGL 2.0 por VirGL (genérico, sirve a todo ES 2.0):** medido con `SGL2_PERFIL=1` (nuevo: cada 200 cuadros, en el registro,
+  cuánto cuesta cada operación v4 por cuadro). Había tres lecturas del cuadro por cuadro (las líneas volvían a la CPU y forzaban
+  leer y volver a subir) y un `SUBMIT_3D` de ida y vuelta por dibujo con todos los vértices dentro. Ahora: líneas por la GPU con
+  su grosor (`G3D4_C_LINHAS`), dibujos y limpiezas en lotes (se manda cuando no cabe lo siguiente o antes de subir, leer o
+  soltar) y VBO residentes (`GPU3D_OP_V4_BUFER`, atributos con `ativo = 2`, `G3D4_C_BUFERES`; solo se sube lo que cambió).
+  Solo VirGL los anuncia; los demás drivers siguen igual (la capa del kernel rechaza `ativo = 2` sin la función).
+- **VoxeLibre 0.92.4** (decisión del mantenedor del 2026-12-20): el juego de serie de las privadas. `tools/voxelibre_fuentes.sh`
+  lo baja de ContentDB (SHA-256 fijo) fuera de git; licencias revisadas mod a mod (`docs/terceros.md`: GPL-3.0-or-later y
+  CC BY-SA/CC BY/CC0, nada no libre). Rutas de 113 bytes: modpacks a dos letras y dos mods con otra carpeta (su `mod.conf` da el
+  nombre). La carpeta conserva el id `mineclone2` (valen los mundos de otras instalaciones). La imagen privada crece 140 MB.
+
+**Fallos genéricos encontrados con VoxeLibre:**
+
+- **libc:** `pthread_self()` devolvía el número del hilo y `pthread_create` el puntero de su `thread_t`: nunca coincidían, así
+  que `std::this_thread::get_id()` no se podía comparar con el de un `std::thread` (VoxeLibre: «Must only be called in a
+  mapgen thread!»). Ahora `pthread_t` es el número del hilo en los dos, y `pthread_join` busca el `thread_t` en una tabla
+  (`ESRCH` si ya se recogió, `EDEADLK` consigo mismo). Comprobado en `userland/testes/locais.c` (h642).
+- **Luanti en SaguiOS:** con el servidor en el mismo proceso copiaba todos los medios del juego a `~/.cache/minetest/media`
+  (con VoxeLibre, unos 100 MB que en el sistema en vivo van a la RAM, y la capa escribible se llenaba: «IO error» y
+  «Demasiados ficheros abiertos»). Ahora la caché apunta a los ficheros del juego sin copiarlos (`client/filecache.cpp`).
+
+**Medidas** (QEMU con KVM en el Ryzen 9 9900X, 1 CPU, ventana de 800x600, visión 40, `undersampling = 1` con VirGL):
+
+| Qué | Antes | Después |
+|---|---|---|
+| devtest por VirGL, cuadros/s | 19,9 | 46,6 con lotes y líneas; 54,5 con VBO (sin tope; con `fps_max = 60` el limitador, que duerme con el reloj de 10 ms, se queda en 50) |
+| devtest por VirGL, visión 100 | 12 | 29 |
+| Lecturas del cuadro por cuadro | 3 x 3,6 ms | 1 x 1,7 ms |
+| Dibujo v4 (ida y vuelta al kernel) | 69 x 0,41 ms | 77 x 0,11 ms |
+| Vértices por cuadro en el flujo | 2,5 MB | 0,2 MB |
+| devtest por la CPU (`undersampling = 2`) | 15 | sin repetir en las mismas condiciones; h675 da 11,5 (con el menú abierto antes). Nada de esta fase toca el camino por la CPU: los sombreadores siguen interpretados en un hilo |
+
+| VoxeLibre (mundo nuevo, semilla fija) | Primer cuadro | Cuadros/s | Memoria del programa |
+|---|---|---|---|
+| VirGL, 1 GB | 16,4 s | 49,3 (en el tope) | 658 MB |
+| CPU, 1 GB | 18,4 s | 11,8 | 575 MB |
+| VirGL, 512 MB | 16,3 s | 41,4 | 566 MB (84 MB libres, con la swap comprimida) |
+| CPU, 512 MB | 17,7 s | 12,0 | 675 MB (24 MB libres) |
+| devtest, para comparar (CPU, 1 GB) | 3 s | 15 | 141 MB |
+
+**Jugable:** con GPU, sí también con 512 MB, aunque justo de memoria; por la CPU, unos 12 cuadros/s con 512 MB o 1 GB (se
+puede jugar, no con soltura). Con 512 MB y sin GPU quedan 24 MB libres: una partida larga (más mapa cargado) puede quedarse sin
+memoria. Para VoxeLibre conviene 1 GB.
+
+**Lo que queda**, con su esfuerzo relativo:
+
+| Qué | Esfuerzo |
+|---|---|
+| Medir en GPU reales (`medir.sh`); los lotes y los VBO son solo de VirGL | pequeño (mantenedor) |
+| Lotes, líneas y VBO en los drivers reales (R5xx, R6xx/R7xx, Intel Gen9/12, GCN): la ABI ya está | medio por driver |
+| Presentar sin volver a la RAM con ES 2.0 en ventana (hoy la lectura cuesta 1,7 ms de 18 por cuadro; la D432 solo cubre la pantalla completa exclusiva) | medio-grande |
+| Sombreadores por la CPU en varios hilos (bandas de filas por hilo, un ejecutor de la RI por hilo) | grande |
+| Sombreadores por la CPU a código máquina (RI -> x86 con SSE2) | grande |
+| Bajar la memoria de VoxeLibre: texturas sin copia doble en SaguiGL, LuaJIT (no hay) | medio |
+| El limitador de cuadros duerme con resolución de 10 ms (50 en vez de 60) | pequeño |
+| EN y PT de las líneas nuevas de `compilar_versiones.md` | pequeño (`trabajador-haiku`) |
+
+**Decisiones para el mantenedor:**
+
+1. ¿VoxeLibre entero (con la música, 47 MB de los 105) o sin música para ahorrar imagen? **Decidido (2026-12-20): entero, con la música.**
+2. ¿Encender de serie el instanciado partido por la GPU con VirGL? Con los lotes ya no es más lento que la CPU (D639b).
+3. Las públicas siguen sin Luanti (`LUANTI ?= 0`) hasta que él lo diga.
+
+## D679. TCP del kernel para Internet: SACK, cola fuera de orden, NewReno, marcas de tiempo y anillos de hasta 512 KB (v8.5.9.x, 2026-12-20; rama `v8.5.9.3-tcp-rendimiento`, h677)
+
+**Contexto.** Encargo del mantenedor (2026-12-20, «la red del kernel», para que la navegación vaya mejor), a partir de la
+sección TCP de `docs/cipo-web-real.md`: en la red de QEMU el TCP da 70 MB/s, pero con Internet real (ida y vuelta de
+20-80 ms y algo de pérdida) `kernel/rede/tcp.c` tenía un anillo de recepción de 128 KB (≈ 2,6 MB/s como mucho con 50 ms),
+tiraba todo segmento fuera de orden (una pérdida hacía que el servidor reenviara la ventana entera), no tenía SACK ni
+control de congestión ni marcas de tiempo, y el reenvío era go-back-N.
+
+**Banco de pruebas (h677, sin sudo).** El slirp de QEMU termina el TCP él mismo (pila BSD sin escala, SACK ni marcas de
+tiempo), así que no sirve para medir nuestro TCP frente a un servidor de Internet. `tests/h677_tcp_perdida.py` se vuelve a
+lanzar dentro de `unshare -rn` (espacio de nombres de usuario y de red: root de mentira, sin tocar el anfitrión), crea una
+`tap0` para el QEMU y aplica `tc netem` en los dos sentidos (el de subida, por un `ifb0` que recibe lo que entra por la
+`tap0`). El servidor es Python sobre la pila TCP de Linux (CUBIC, SACK, marcas de tiempo, RACK), y `TCP_INFO` dice qué se
+negoció y cuánto reenvió Linux. Perfiles: «local», «50ms» (25 ms por sentido, 50 Mb/s) y «50ms+1%» (además 1 % de pérdida en
+cada sentido). Mide una descarga de 8 MB, una subida de 4 MB y 30 conexiones cortas de 16 KB (`vazao muchas`, nuevo).
+
+**Decisión.**
+1. **Recepción fuera de orden + SACK (RFC 2018).** Lo que llega por delante de `rcv_nxt` y cae en la ventana se copia ya en
+   su sitio del anillo (posición `rx_ini + rx_qtd + (seq - rcv_nxt)`, que no cambia al leer el programa) y se recuerda como
+   bloque (hasta 8; el más reciente primero, como pide la RFC). No hace falta memoria aparte: la ventana anunciada ya es el
+   hueco libre del anillo. Al llenarse el hueco todo pasa al programa y el ACK sale en el acto (RFC 5681, 4.2). Un FIN que
+   llega detrás de un hueco se guarda y vale cuando `rcv_nxt` llega a él.
+2. **Anillos según la memoria baja libre**: 512/256 KB con más de 128 MB libres, 256/128 KB con más de 32 MB, 128/64 KB si
+   no (y, si no hay memoria seguida, la mitad hasta 32/16 KB, como la D437). 512 KB cubren 50 Mb/s × 80 ms o 100 Mb/s × 40 ms;
+   32 conexiones con el más grande son 24 MB, aceptable con más de 128 MB libres. La escala es la del anillo (4 con 512 KB);
+   se sigue ofreciendo siempre en el SYN y contestando en el SYN+ACK solo si el otro lado la ofreció (lo manda la RFC 7323:
+   «solo si el otro la ofrece» no era un fallo).
+3. **Control de congestión NewReno** (RFC 5681/6582): ventana inicial de 10 segmentos (RFC 6928), arranque lento con como
+   mucho 2 segmentos por ACK (RFC 3465), un segmento por ventana después, y solo crece si la ventana se estaba usando (un
+   programa que manda poco no la infla); vuelve a la inicial tras un RTO sin enviar (RFC 5681, 4.1). Con SACK, la
+   recuperación cuenta lo que hay en la red como la RFC 6675 («pipe»: lo enviado menos lo confirmado por SACK y menos los
+   huecos aún sin reenviar) y reenvía **solo los huecos**; sin SACK, NewReno clásico (un segmento por ACK parcial, ventana
+   inflada por ACK repetido). Entra con el tercer ACK repetido o con más de 2 segmentos confirmados por SACK, y no vuelve a
+   entrar hasta que el ACK pase de `recover` (RFC 6582). Tras un RTO, ventana de un segmento, vuelta atrás saltando lo que
+   el otro lado ya tiene por SACK (a partir del segundo RTO seguido se olvida el SACK, por si el otro lado lo descartó) y
+   `snd_max` para aceptar los ACK de lo enviado antes de volver atrás (antes se ignoraban). **CUBIC no**: con pérdida al
+   azar se porta como Reno (su región «TCP-friendly») y el beneficio está en enlaces de mucho ancho de banda × retardo, que
+   no son el caso; queda anotado.
+4. **Marcas de tiempo (RFC 7323)** si el otro lado las ofrece: el RTT sale de la marca devuelta (vale también tras un
+   reenvío) y PAWS descarta lo repetido de hace mucho. `TS.Recent` según la RFC (solo con `SEG.SEQ <= Last.ACK.sent`). El
+   reloj es el TSC en ms (los tiques son de 10 ms) con un desvío al azar por conexión. Cuestan 12 bytes por segmento, que
+   se restan de los datos (RFC 6691).
+5. **RTO (RFC 6298)** en ms, con el RTT también del SYN (si no se reenvió): las conexiones cortas con pérdida ya no esperan
+   1 s cuando se pierde su primer segmento de datos. Mínimo 200 ms (como Linux), máximo 10 s.
+6. **ACK retrasado** (D437) igual, inmediato además al llenar un hueco. Lo interactivo (SSH) sigue con ACK inmediato.
+7. **Arreglos encontrados al medir**: el FIN que la tarjeta o la cola del `lo` no aceptaba se daba por enviado y salía al
+   vencer el RTO (200 ms en cada conexión local); un ACK sin datos rechazado se perdía (ahora se repite en el tique
+   siguiente); y la tarea de red esperaba al tic con tramas en la cola del `lo` (la despertaban los avisos de ventana del
+   que lee, que con anillos grandes casi no salen): ahora da otra vuelta. Hacia esta misma máquina no se aplica control de
+   congestión (la cola del `lo` ya frena).
+8. **Registro**: las conexiones con pérdidas dejan al cerrarse `[REDE] TCP ip:puerto fin: ... reenvíos, RTO, recuperaciones;
+   cwnd, RTT`, para mirarlo con `dmesg` en las máquinas reales (`docs/red.md`).
+
+**Medidas (KVM, `tests/h677_tcp_perdida.py` con `SAGUI_H677_MEDIR=1`; e1000; KB/s; «reenv. Linux» = segmentos que reenvió el
+servidor en la descarga).**
+
+| Perfil | Sentido | Antes | Después | Reenv. Linux antes → después |
+|---|---|---|---|---|
+| local (sin netem) | bajar 8 MB | 39 008 | 45 510-48 187 | 0 → 0 |
+| local | subir 4 MB | 27 306 | 29 256-31 506 | |
+| local | 30 conexiones de 16 KB | 30 ms | 30 ms | |
+| 50 ms, 50 Mb/s | bajar | 2 250 | 5 025 (el enlace da ~6 100) | 0 → 0 |
+| 50 ms, 50 Mb/s | subir | 1 248 | 4 015 | |
+| 50 ms, 50 Mb/s | 30 conexiones de 16 KB | 4,56 s | 4,57 s (3 idas y vueltas cada una: no depende de nosotros) | |
+| 50 ms + 1 % | bajar | 105 | 387-1 084 (3 medidas; lo limita el CUBIC de Linux) | 1 933 → 42-70 |
+| 50 ms + 1 % | subir | 817 | 351-442 | |
+| 50 ms + 1 % | 30 conexiones de 16 KB | 5,56 s | 4,77 s | |
+
+La subida con 1 % de pérdida **baja** (817 → ~420 KB/s): antes no había control de congestión y se mandaba la ventana
+entera (64 KB) pasara lo que pasara; ahora NewReno trata la pérdida como congestión y da lo que predice la fórmula de Mathis
+(MSS/RTT × 1,22/√p ≈ 350 KB/s). Es el precio de no saturar las colas de los routers con un anillo de envío de 256 KB (sin
+control de congestión, una ráfaga así llena la cola de cualquier router doméstico y la pérdida pasa a ser propia); en
+Internet la pérdida es casi siempre congestión. Sin pérdida la subida con retardo se triplica.
+
+`tests/h437_velocidad_red.py` (slirp y dos SaguiOS) antes → después: e1000 bajar 60 → 54-57 MB/s, subir 31 → 26 MB/s (con 3
+medidas seguidas en la misma máquina: 27-28,4 → 26,3-27 MB/s, dentro del ruido), RTL8139 bajar 39 → 47-49 MB/s, por el bucle
+local 256 MB/s → 256 MB/s (2,7 MB/s antes de los arreglos del punto 7), con retardo por slirp igual (1 187 / 3 080), entre dos
+SaguiOS con retardo 3 140 → 4 850-6 480 KB/s (los dos lados con SACK).
+
+**Pruebas.** `tests/h677_tcp_perdida.py` (nueva: integridad en los tres perfiles, SACK, marcas de tiempo y escala ≥ 3 vistos
+por Linux, y mínimos de velocidad muy por debajo de lo medido). Con KVM pasan h437 (ahora acepta la escala del anillo), h44,
+h487 (red y servidor), h248, h251, h252, h603 (SSH y túneles), h317, h382, h365 (WireGuard), h445 (varias tarjetas), h314 y
+h339 (rsync), h218 (DNS), h328 (NE2000), h485 (WebDAV), h59 (TLS), h114 (descargas de Cipó), h165, h70, h409 y h386. h215
+agota los 900 s del lanzador en su parte «sin firmware», que hace una compilación completa aparte (no es de la red).
+
+**Lo que queda.** CUBIC o una reducción de 0,7 para la subida con pérdida al azar; RACK/TLP (la pérdida del último
+segmento de una ráfaga sigue esperando al RTO); D-SACK; «pacing»; ajustar el anillo a lo que use la conexión (hoy se fija
+en el SYN); TIME-WAIT. Medir en las máquinas reales con `dmesg | grep "REDE] TCP"` (líneas «fin:») y una descarga grande
+con `wget`.
+
+## D676. HTTP/2 en el Cipó: ALPN, HPACK y un cliente propio con multiplexado (v8.5.9.x, 2026-12-20; rama `v8.5.9.3-cipo-http2`, h676)
+
+Autorizado por el mantenedor el 2026-12-20. Sin código de terceros: HPACK, Huffman y el cliente son propios (`userland/libtls/`).
+
+**Qué se hizo:**
+
+- **ALPN con varios protocolos** (`tls.c`): `cfg.alpn = "h2,http/1.1"`. Si el servidor elige algo que no se ofreció, alerta 47.
+  La TLS lleva un cerrojo de escritura (`trava_esc`): con HTTP/2 escriben varios hilos en la misma conexión (pedidos,
+  WINDOW_UPDATE, PING, GOAWAY) mientras otro lee; el KeyUpdate de la TLS 1.3 envía y cambia la clave bajo el mismo cerrojo.
+- **HPACK (RFC 7541)** (`hpack.c`, `hpack.h`, `hpack_huffman.h`): tabla estática, tabla dinámica en un anillo de 4 KB (hasta 128
+  entradas, cambio de tamaño y vaciado con tamaño 0), Huffman canónico con las tablas sacadas del texto del RFC. El codificador
+  no indexa (literales sin indexar; «nunca indexado» para `cookie` y `authorization`) y usa Huffman cuando acorta: así no hay
+  estado del codificador que pueda desincronizarse. `h2_pedido_de_h1` convierte el texto del pedido HTTP/1.1 que ya arma el Cipó
+  (pseudocabeceras delante; fuera `connection`, `keep-alive`, `upgrade`, `host`, `transfer-encoding`, `te` salvo `trailers`).
+- **Cliente HTTP/2 (RFC 9113)** (`h2.c`, `h2.h`) detrás de una **vía común** (`via_t`: `via_abrir`, `via_enviar`, `via_ler`,
+  `via_fechar`). Por la vía, `http.c` sigue leyendo un texto HTTP/1.1 (la respuesta h2 se presenta como `HTTP/2 200` con sus
+  cabeceras), así que **cookies, redirecciones, gzip/deflate, caché, `fetch`/XHR y el panel Red no cambian**.
+  - Una conexión por origen (hasta 16 orígenes; estados libre, conectando, h2, «solo h1» durante 10 minutos), hasta 16 flujos
+    por conexión. Con h2 el límite de 6 por servidor de la D635 no se aplica (`ges_escolher`): los hilos de la D522 comparten la
+    conexión.
+  - **Encaja en la D522 sin hilo nuevo:** cada hilo de descarga es dueño de su flujo; el que necesita datos y encuentra libre el
+    cerrojo de lectura lee tramas para todos (líder/seguidores, `sondar` de 50 ms, hasta 32 tramas por turno) y despierta al
+    dueño de cada flujo por futex. Orden de cerrojos fijo: lectura -> escritura -> flujos.
+  - SETTINGS (`ENABLE_PUSH=0`, ventana inicial 256 KB por flujo, `MAX_FRAME_SIZE` 16 KB), HEADERS/CONTINUATION, DATA con relleno,
+    WINDOW_UPDATE (por flujo al consumir; de conexión, ventana de 4 MB, cada 1 MB recibido, sin esperar al escritor), RST_STREAM,
+    GOAWAY, PING (respuesta ACK), respuestas 1xx y trailers. Prioridades ignoradas.
+  - **Límites:** trama 16 KB, bloque de cabeceras 64 KB, cabecera sintetizada 64 KB, pedido convertido 24 KB, cadena HPACK 16 KB.
+  - **Errores:** un error de protocolo (trama mal formada, HPACK roto, cabecera inválida en la conexión) manda GOAWAY, cierra la
+    conexión y deja el origen en «solo h1»; una cabecera inválida en un flujo manda RST_STREAM(PROTOCOL_ERROR). Se **repite por
+    HTTP/1.1** lo que el servidor no procesó (REFUSED_STREAM, flujos por encima del último del GOAWAY, HTTP_1_1_REQUIRED) y los
+    pedidos idempotentes que no habían recibido cabeceras. La interfaz no espera nunca sin plazo: cada lectura respeta la
+    cancelación y el plazo de la D522 (`GE_LER_MS`). Una conexión ociosa más de 30 s se cierra; si lleva más de 1 s, se sondea
+    antes de reutilizarla (un GOAWAY o un cierre del servidor se ven antes de mandar el pedido).
+- **Cipó:** usa la vía en `baixar_int`; columna «Prot» (h1/h2) en el panel Red y «HTTP/2»/«HTTP/1.1» en el detalle; `--http1`
+  para desactivar h2; `sobre:red` con el estado de las conexiones y los contadores. El gestor de descargas sigue en HTTP/1.1.
+- **Arreglos que salieron al probar** (fallos de antes, visibles con más paralelismo): `ler_png` tenía un `png_t` estático y dos
+  decodificaciones a la vez se pisaban (división por cero en `amostra`); las redirecciones con `Location` relativo en una página
+  https fallaban («Redirección no válida»: `juntar_url` solo resuelve sobre http): ahora usan `url_juntar` de la libsagui.
+
+**Medidas** (h676, QEMU con KVM en el 9900X, 4 CPU; servidor local de prueba sin latencia, página con 4 CSS, 4 JS y 40 imágenes):
+
+| Hilos | HTTP/1.1 | HTTP/2 | |
+|---|---|---|---|
+| 4 | 2180 ms (49 conexiones TLS) | 2010 ms (1 conexión) | x1,08 |
+| 12 | 1720 ms (49 conexiones, 6 a la vez por la D635) | 820 ms (1 conexión, 12 flujos a la vez) | x2,10 |
+
+Webs reales (mismo QEMU, 4 hilos, «recursos listos»): es.wikipedia.org 1460 -> 750 ms; github.com 1130 -> 200 ms; google.com
+290 -> 70 ms. Mismo título y mismas imágenes con los dos protocolos, sin repeticiones ni errores h2. La ganancia es sobre todo
+el ahorro de apretones TLS (cada recurso por HTTP/1.1 abre TCP+TLS: no hay keep-alive) y el límite de 6 por servidor.
+
+**Pruebas:** `tests/h676_http2.py` (`anfitrion`: vectores del apéndice C del RFC 7541, Huffman, 8 bloques mal formados, desalojo
+de la tabla, conversión de pedidos y validación de cabeceras con `tests/h676_unidad.c`; `qemu`: contra `tests/h2_servidor.py`,
+servidor HTTP/2 propio en Python con trucos de protocolo: ALPN, 40 imágenes por h2, flujos simultáneos, panel Red, `fetch` con
+eco, cookie+redirección, gzip, POST, 600 KB (control de flujo), relleno, trailers, 103, CONTINUATION, tabla 0, PING,
+REFUSED_STREAM, GOAWAY, cabecera en mayúsculas y error de protocolo; `h1`: servidor sin h2; `medir`; `real`, a mano).
+
+**Lo que queda:**
+
+| Qué | Esfuerzo |
+|---|---|
+| HTTP/3 (QUIC) | grande |
+| Keep-alive en HTTP/1.1 (los servidores sin h2 siguen pagando un apretón por recurso) | medio |
+| El gestor de descargas por h2 | pequeño |
+| Una subida grande por h2 se envía entera antes de leer: si el servidor no abre ventana hasta responder, se corta por plazo (no se cuelga) | medio |
+| `http.c` guarda solo 8 KB de cabeceras de respuesta (con h1 y h2) | pequeño |
+| `juntar_url` de `cipo.c` solo resuelve relativas sobre http:// (y «//» lo pasa a http:); la usan el analizador antiguo y `js_baixar` (zona del JS: no se tocó). El motor y la red usan `motor_juntar_url`/`url_juntar` | pequeño |
+| Probar en hardware real (red física, Wi-Fi) | pequeño (mantenedor) |
+
+## D680. Cipó: el motor CSS con hojas grandes (índice que crece, variables en tabla hash), GitHub arreglado, `<details>` y `<dialog>` (v8.5.9.x, 2026-12-20; rama `v8.5.9.3-cipo-css`, h678)
+
+**Contexto.** La medición de 16 webs reales (`docs/cipo-web-real.md`, fase 0) dejó GitHub roto (el menú
+`h2.visuallyHidden` visible y la cabecera oscura a pantalla completa) y señaló el rendimiento del CSS grande
+(15 057 reglas, 16 355 `var()`) como lo que más vigilar. Esta tanda es la fase 2 del motor CSS.
+
+**Causa de GitHub.** El índice de reglas (baldes por id, clase o etiqueta del compuesto de la derecha) era una
+tabla hash de **4096 entradas fijas** con direccionamiento abierto. GitHub trae **6963 claves distintas**: la
+tabla se llenaba, `balde(..., true)` devolvía NULL y las reglas de las hojas que llegaban después **no se
+indexaban** (se perdían en silencio): `.visuallyHidden__TIbnmb{position:absolute...}` estaba en una de las
+últimas. Por eso con solo las hojas `*.module.css` (menos clases) iba bien. Además, con la tabla llena cada
+búsqueda de una clase que no estaba recorría las 4096 entradas comparando textos.
+
+**Decisión.**
+
+1. La tabla de baldes **crece** (se dobla al pasar de media carga) y guarda el hash de cada clave.
+2. Cada regla va a **un solo balde**, como en los motores de verdad (Blink, Gecko, Servo): id, primera clase,
+   etiqueta, **primer atributo** (`[nombre`, nuevo) o `:root` (al de `html`, nuevo); lo demás a la lista
+   universal. Las reglas con un compuesto que no casa nunca (`:hover`, `::placeholder`...) **no se indexan**.
+   El elemento mira los baldes de su id, de **hasta 48 clases** (eran 12: Tailwind pone 20 o más), de su
+   etiqueta y de cada atributo. Las claves de más de 76 caracteres van a la universal (antes se cortaban y la
+   regla no se encontraba nunca).
+3. Las clases e ids con **escapes CSS** (`.md\:flex`, `.w-1\/2`, `.\31 0`) se guardan sin ellos, como vienen
+   en el atributo `class` (antes se guardaba la barra y no casaban nunca: todas las clases de Tailwind con
+   `:` o `/`).
+4. **Propiedades personalizadas**: cada nodo tiene una tabla hash (direccionamiento abierto) con la
+   declaración **ganadora** de la cascada por nombre (`!important`, especificidad, orden), que se llena
+   mientras se casan las reglas (no ocupan sitio en las 4096 declaraciones por elemento ni se ordenan) y se
+   **vacía** al rehacer la cascada. Antes era una lista enlazada que **no se vaciaba nunca** (crecía en cada
+   cascada, con el valor viejo detrás: quitar por JS la clase que definía una variable dejaba el valor viejo)
+   y cada `var()` la recorría con un `strlen` por entrada en cada antepasado.
+5. **`<details>`**: el texto suelto de uno cerrado no se maqueta (una marca en el nodo de texto; la regla
+   solo ocultaba elementos) y el clic no cancelado en el primer `<summary>` lo abre y lo cierra con el evento
+   `toggle` (`qjs_dom.js`, acción del navegador tras `click`).
+6. **`<dialog>`**: `show()`, `showModal()`, `close(valor)` con `returnValue` y el evento `close`; el modal va
+   fijo y centrado (`data-sagui-modal` en la hoja del motor, como `dialog:modal`) y Escape lo cierra
+   (`cancel` + `close`). Los posicionados con `top` y `bottom` y `margin` vertical `auto` se centran en
+   vertical (CSS 2.1, 10.6.4); el `<dialog>` toma la altura de su contenido (`height:fit-content`).
+7. Líneas de diagnóstico en el serie (las 30 primeras cascadas): reglas, universales y claves del índice;
+   milisegundos de lectura de hojas y de cascada con candidatas, reglas que casan, declaraciones, `var()` y
+   nodos visitados por `:has()`; y las maquetaciones de más de 50 ms.
+
+**Alternativas descartadas.** Un motor nuevo (ver «¿Motor de maquetación nuevo?» en `docs/cipo-web-real.md`):
+nada de lo medido lo pide. Indexar una regla en varios baldes (`:is(.a,.b)`) necesita marcar las ya vistas
+por elemento; queda para cuando las universales pesen (en GitHub son 404 de 15 058 y la cascada ya tarda
+unos 130 ms).
+
+**Pruebas.** `tests/h678_cipo_motor_css.py` (sin red): 6000 clases distintas antes de la regla buena, escapes,
+la clase 18.ª de 20, `[data-x=y]`, `:root`, prioridad de variables y la variable tras quitar una clase por JS;
+`<details>` con un clic de verdad y `<dialog>` con Escape. Regresiones: h271 311/316 (como antes), h488, h489,
+h123, h373 y h522 pasan.
+
+**D516 y D619, 2026-12-20 (de serie en el U7411).** A petición del mantenedor, tras las pruebas del depurador en el Fujitsu
+U7411 (Wi-Fi sin pérdidas y cable a 1000 Mb/s), las dos se encienden solas: `e1000e_confirmado()` acepta la I219-LM
+`8086:15fb`, e `iwl_de_serie()` (nueva) acepta las confirmadas y la AX201 `8086:a0f0`. La AX201 no pasa a «confirmada»:
+MSI y HT siguen siendo solo de la 7265, porque en el U7411 se probó con sondeo y sin HT (`iwlwifi_msi 1` / `iwlwifi_ht 1`
+para probarlos; `iwlwifi 0` la apaga). Las demás AX201 e I219 siguen experimentales.
+
+
+## D683. El instalador deja elegir qué aplicaciones instalar: catálogo `/etc/apps.catalogo`, básicas fijas y modo «añadir» (v8.5.9.3, 2026-12-20; rama `v8.5.9.3-instalador-apps`, h681)
+
+**Petición (mantenedor, 2026-12-20).** El instalador copiaba todo `/apps` (unos 340 MB en la imagen completa). Que la
+persona pueda elegir qué aplicaciones instalar, con un mínimo básico siempre instalado y lo demás por categorías.
+(Los números D681 y D682 los tomaron otras ramas; este trabajo reservó D683 y h681.)
+
+**El catálogo.** `rootfs/etc/apps.catalogo` (va en el ramdisk y, por tanto, en el sistema instalado): una línea por
+aplicación, `id|categoría|básica|nombre|ejecutables de /apps/bin|rutas bajo /apps|depende de|origen`. Los ejecutables admiten
+un `*` final (prefijo: `rl_*`), las rutas son carpetas o ficheros (`lib/gcc`, `make`, `galeria`) y las dependencias, ids.
+El **tamaño no se escribe**: el instalador lo mide sobre el medio, así que no queda viejo. **Lo que no está en el catálogo se
+copia siempre** (`leeme.txt`, bibliotecas sueltas, lo que ponga la persona): un catálogo incompleto nunca quita algo por
+error; h681 K comprueba que todo ejecutable de `/apps/bin` está catalogado. 79 entradas en siete categorías (Red, Oficina,
+Medios, Juegos, Código, Escuela, IA).
+
+**Qué se copia.** Una ruta se deja fuera solo si es de alguna aplicación no elegida **y de ninguna elegida** (lo compartido
+se copia). El filtro está en `copiar_pasta` y en `kb_pasta` (`apps_excluida`), así que vale para el reparto de la raíz
+(D379/D617, `/sistema/serie/apps` en la live) y para la partición `SAGUI-APPS` clásica, y **los tamaños de las particiones
+se calculan sobre lo elegido** (una instalación de «solo básicas» ocupa mucho menos). Las **dependencias** entran solas
+(`chatia` -> `ia`; `cmake` -> `make`, `gcc`; las básicas -> `fuentes`) y no hay ciclos que resolver más allá de una clausura.
+Cada copia sigue releyéndose y comparándose (D179).
+
+**Las básicas** (casillas en gris, no se pueden quitar): **Cipó** (navegador: la ayuda, la documentación y casi todo lo
+de red entran por él), **Pluma** (procesador de textos), **Visor de PDF** (leer documentación y manuales) y las
+**fuentes** vectoriales (las usan las tres). La **base** del sistema no está en `/apps` y se instala siempre: terminal,
+Archivos, editor, Configuración, visor de imágenes, calculadora, red/Wi-Fi/SSH, Discos, el instalador y las órdenes. Con eso
+se arranca, se navega, se leen y escriben documentos y se configura el equipo; lo demás (hojas de cálculo, compiladores,
+multimedia, juegos) es opcional. Se dejó fuera de las básicas a propósito `macaco` (hojas): es oficina pero no necesaria
+para administrar el equipo; es un cambio de una cifra en el catálogo si el mantenedor la quiere básica.
+
+**Los juegos son apps del catálogo (precisión del mantenedor).** Un juego declara su ejecutable, sus carpetas de `/apps` y los datos
+de `/jogos` con `@jogos/<carpeta>` (en un medio, la carpeta `jogos` junto a `apps`), y las **dependencias** que necesite
+(`recreativa` -> `dosbox`, el motor). Al elegirlo se copia todo eso, y los **datos de `/jogos` del juego elegido van aunque no
+se marque «Datos de juegos»** (los juegos de la base, `chip8`, `jclic` y `sagui3d`, van siempre); el tamaño de los datos
+entra en el espacio necesario. La entrada del menú Inicio aparece sola cuando el ejecutable está en `/apps/bin`
+(`programa_disponivel`). Las bibliotecas (SDL, libstdc++, libc) van en la base y no se catalogan. Los juegos con datos
+privados solo se ofrecen si el medio los trae (el tamaño en el medio es 0 y no se listan) y el catálogo, que va en git, no
+describe más de lo que ya existía en el repositorio (los nombres de los ejecutables). h681 E elige OpenTyrian (libre) con
+`recreativa`, comprueba binario, datos, motor y que el juego corre 10 s en el disco instalado.
+
+**El asistente.** Nuevo paso **Aplicaciones** entre «Configuración» y «Resumen» (el resto de pasos se corre uno: h318 y
+h149 se adaptaron): siete pestañas de categoría, una casilla por aplicación con su tamaño, «Todo» y «Solo básicas», `*`
+en lo que arrastra otra, y abajo cuántas hay elegidas, cuánto ocupan y si caben (el plan se recalcula en cada clic y, si no cabe,
+lo dice en rojo y no deja seguir). Por defecto vienen **todas marcadas** (lo de siempre). Ya existía la casilla de Opciones
+«Aplicaciones de /apps»: desmarcada, no hay nada que elegir (solo la base).
+
+**El terminal.** `instalar <disco> --apps basicas|todas|id,id,...`, `instalar --lista-apps [carpeta]` (el catálogo con los
+tamaños del medio). El registro dice `instalar: aplicaciones: N de M del catálogo: ids...`.
+
+**Añadir después (medio local, sin red).** `instalar --anadir-apps [ORIGEN] [--apps ids] [--destino-apps DIR]` copia a `/apps`
+(o al destino pedido) aplicaciones del catálogo desde **la carpeta `/apps` de un medio local**: otro SaguiOS completo
+conectado por USB (pincho o disco con la imagen completa) o el medio de instalación. Sin `--apps` lista solo lo que el
+medio trae y el destino no tiene; con `--apps` copia, con dependencias, y verifica. Nunca descarga: hay aplicaciones privadas
+(juegos comerciales, datos de `input_share`) que no se publican. Sin ORIGEN busca en `/sistema/serie/apps`, `/usb/apps`,
+`/usb0/apps`, `/media/apps`, `/mnt/apps` y `/cd/apps`.
+
+**Origen y repositorio remoto (no implementado).** El campo `origen` vale hoy `local`; las entradas con otro valor se
+ignoran en el instalador. Un repositorio remoto «al estilo de Linux» cabría como otro origen (la URL del índice y el
+paquete) sin rehacer el formato del catálogo, que ya separa identificador, ficheros y dependencias. **No se ha hecho** nada
+de red ni de paquetes.
+
+**Compatibilidad con la propuesta de la Discussion #61 (sistema de archivos tipo Linux).** El catálogo habla de rutas
+relativas a `/apps` y el filtro compara contra ese prefijo (y su variante `/sistema/serie/apps`): si las aplicaciones pasan a
+`/usr/...` basta con cambiar el prefijo en `apps_excluida` y `kb_app`; las ids, dependencias y categorías no cambian.
+
+**Pruebas (h681).** K: catálogo bien formado, dependencias existentes, todo `/apps/bin` catalogado, `--lista-apps`, id desconocido
+se niega. A: `--apps basicas` instala y arranca el disco; en `/apps/bin` solo `cipo`, `pluma`, `visorpdf`. B: `--apps
+macaco,cmake,chatia` trae también `make`, `gcc`/`g++`/`ld`, `ia` y las rutas de dependencias, y ningún juego. C: `--anadir-apps`
+(lista, añade `snake` y `chatia` con `ia`, no repite, no copia sobre sí mismo). D: el asistente llega al paso, capturas
+(`docs/capturas/H681-*.png`, solo con datos de la imagen de prueba), «Solo básicas» deja el plan válido.
+
+**Pendiente.** La ventana del modo «añadir» (hoy solo Terminal); detectar solo el medio USB montándolo; los datos de `/jogos`
+(OpenTyrian y los juegos de la partición de juegos) siguen con su casilla propia «Datos de juegos», sin catálogo; el
+repositorio remoto; mirar el reparto `--clasico` con `SAGUI-APPS` (el filtro vale, no tiene prueba propia).
+## D681. Cipó: decodificador WebP propio y memoria de las imágenes y de la maquetación (v8.5.9.x, 2026-12-20; rama `v8.5.9.3-cipo-imagenes`, h679)
+
+**Pedido:** mejorar Cipó con agentes (mantenedor, 2026-12-20). WebP salía sin decodificar en 5 de 16 webs medidas
+(`docs/cipo-web-real.md`) y una página ocupaba 100-517 MB.
+
+**WebP propio** (`userland/libsagui/imagem_webp.c`, ~1500 líneas, sin código de terceros): contenedor RIFF (simple y VP8X),
+VP8 con pérdida (decodificador booleano, segmentos, cuantificación, predicción intra 16x16/4x4/croma, IDCT y WHT, filtro de bucle
+simple y normal, subida de croma «fancy» y YUV->RGB con las mismas constantes que libwebp), VP8L sin pérdida (Huffman canónico
+con tabla rápida, grupos meta, LZ77 con el mapa de distancias 2D, caché de color, las cuatro transformaciones), alfa `ALPH`
+(crudo o VP8L, filtros horizontal/vertical/gradiente) y el primer cuadro de los animados (`ANMF` sobre lienzo transparente).
+Escrito desde la RFC 6386 y la RFC 9649; libwebp 1.4.0 (BSD) solo como referencia y para comprobar. Las tablas numéricas de la
+RFC 6386 las genera `tools/webp_tablas.py` (`imagem_webp_tab.h`, en `docs/terceros.md`).
+- Comprobado en el anfitrión (`tests/webp_decodificador.py`, ASan y UBSan): 18 imágenes fijas idénticas a libwebp (diferencia
+  máxima 0), 216 archivos dañados o truncados sin fallos de memoria y, con `WEBP_LIBWEBP=1`, 300 imágenes aleatorias de
+  `tools/webp_gerar.c` (con pérdida, sin pérdida, alfa, animadas) idénticas a libwebp; un fuzz aparte de 318x40 mutaciones, limpio.
+- Va en la libsagui: `imagem_decodificar`/`imagem_ler_arquivo` lo reconocen por la firma y `imagem_extensao` añade `.webp`, así
+  que el visor de imágenes y los demás programas lo tienen también.
+
+**Alfa:** `imagem_decodificar_alfa` (nuevo) conserva el canal alfa de PNG y WebP (sin premultiplicar); el motor lo recibe por
+`web_imagem_decodificar` y las zonas transparentes dejan ver el fondo de la página (antes, caja blanca). De paso, el `png_t`
+estático de `ler_png` pasa a ser local: dos hilos de Cipó decodificando PNG a la vez se pisaban.
+
+**Memoria, lo que se midió.** La hipótesis era «las imágenes a 32 bits a tamaño completo». Con el montón de Cipó en el
+registro (`memoria_total()`) resultó que en la tienda las 20 portadas eran 1,2 MB y **cada maquetación dejaba 10 MB en la
+arena del motor** (que solo se devuelve al cerrar la página): `tabela()` pedía 88 KB por llamada aunque la tabla estuviera vacía
+(el *clearfix* de Bootstrap la llama cientos de veces), `fluxo()` un contexto de floats de 1,3 KB por bloque y los fragmentos de
+línea ~800 KB por maquetación en El País. Arreglado: `tabela()` cuenta filas y celdas antes de pedir; los contextos de `fluxo()`
+vuelven a una lista del motor (no salen de la función); los fragmentos salen de bloques propios que se reusan desde el primero en
+cada maquetación (todos los nodos pierden sus frags en `dom_limpar_layout`; el orden fijo de los bloques garantiza que una cadena
+vieja colgada de un nodo suelto acaba).
+
+**Memoria de las imágenes.** El motor guarda los bytes del archivo (si caben en 2 MB y son menos de la mitad que los píxeles; los
+hilos de descarga ahora los entregan junto a los píxeles) y el tamaño natural aparte (`nl`/`na`); cada 250 ms el bucle de Cipó
+llama a `motor_imagens_memoria`, que
+- reduce los píxeles al mayor tamaño con que se dibuja la imagen (media de área ponderada por alfa, `imagem_reduzir_argb`;
+  solo si ahorra un 30 %); si luego se muestra más grande (zoom, ventana) se decodifica de nuevo desde los bytes;
+- por encima del **presupuesto de 48 MB** de píxeles libera lo más lejano de la vista (nunca lo que está a menos de media
+  pantalla); al pintar (`img_garantir`) o al acercarse a una pantalla se decodifica otra vez, reducido.
+- El tope de `<img>` por página pasa de 96 a 400 (`MAX_IMGS_M`): con el gestor ya no hace falta cortar las portadas largas.
+
+**Resultado** (KVM, 1 GB, memoria al acabar de cargar; detalle en `docs/cipo-web-real.md`): El País 517 -> 119 MB, la tienda
+292 -> 26 MB, AS 146 -> 101 MB, Wikipedia 137 -> 58 MB, GitHub 73 -> 69 MB, BBC 36 -> 34 MB (y sus 22 WebP se ven),
+DuckDuckGo 26 -> 17 MB. Ningún WebP sin decodificar en las siete.
+
+**Pruebas:** `tests/h679_cipo_webp_memoria.py` (sin red: WebP con pérdida, sin pérdida con alfa y animado, PNG con alfa sobre fondo
+oscuro, `<picture><source type=image/webp>`, 40 fotos de 800x600 que pasan del presupuesto y 20 miniaturas; baja al final y
+vuelve: lo liberado se decodifica de nuevo y se ve), `tests/webp_decodificador.py` (anfitrión) y las de Cipó y el motor (h112,
+h120, h122, h123, h130, h271 311/316, h373, h488, h489, `jpeg_progressivo.py`), todas bien.
+
+**Lo que queda:**
+
+| Qué | Esfuerzo |
+|---|---|
+| Arena de maquetación que se vacíe en cada una: aún quedan 100-150 KB por maquetación (`alvo_link`, `achatar`, `flex`, `grid`); una página animada por JS sigue creciendo, más despacio | medio (Opus: `cmds`, `alvos` y `regs` viven entre maquetaciones) |
+| Perfil del montón de QuickJS y de la hoja de estilo (GitHub 68 MB sin imágenes) | medio |
+| WebP animado entero (hoy solo el primer cuadro) | medio |
+| Decodificar las fotos grandes ya reducidas (escalado en la IDCT del JPEG) para no pasar por el tamaño completo | medio |
+
+## D682. OpenRCT2: dibujar a menor resolución y escalar (v8.5.9.x, 2026-12-20; rama `v8.5.9.3-openrct2-escala`, h680)
+
+Pedido del mantenedor: que OpenRCT2 vaya bien en equipos antiguos (el Amilo: Core 2, Radeon X1400, 2 GB) dibujando a una resolución
+menor y escalando. Números reservados con Synco (D682, h680). No se tocó el kernel ni se activó OpenGL (el modo OpenGL de OpenRCT2
+pide GL 3.3); sí la SDL del sistema (`userland/libsdl2`) y el parche del juego.
+
+**Cómo era.** OpenRCT2 trae `window_scale` (Opciones > Pantalla > Escala, de 0,25 en 0,25): el juego pinta un búfer de 8 bits de
+«ventana / escala» y el motor de dibujo (`HardwareDisplayDrawingEngine`: la CPU pinta y la SDL presenta) lo pasa de paleta a 32 bits y lo
+amplía con `SDL_RenderCopy` a un lienzo del tamaño de la ventana. En la SDL del SaguiOS esa ampliación es por software, vecino más próximo
+(con la copia de filas repetidas ya rápida), y después `apresentar` compara el lienzo entero con el anterior y lo copia a la ventana del
+sistema. Con una escala no entera, además, el motor hace dos ampliaciones (a una textura entera intermedia y a la ventana). Y había un
+fallo: `InferDisplayDPI` (primera vez que se arranca) hacía `windowScale = anchoRenderizador / anchoVentana` con división entera
+(= 1), así que la escala del `config.ini` se perdía en el primer arranque.
+
+**Lo que se hizo.**
+
+- **La SDL aplica la escala al presentar** (`sagui_sdl2_escala_presentacion(ventana, pct)`, `sdl2_sagui.c`, la cuenta en `escala.h`, probada
+  en el PC): con `pct` > 100 el lienzo que ve el programa es la ventana del sistema entre `pct/100` (con 200 %, 512x384 en 1024x768) y la
+  SDL lo amplía al presentar, solo lo que cambió (las cajas del D247). Con escala entera cada píxel pasa a ser k x k exactos (la ruta
+  rápida del x2, bandas negras de un par de píxeles si la ventana es impar); con una fraccionaria se estira a la ventana por el vecino más
+  próximo, **sin mezcla lineal** (nitidez: los sprites se agrandan sin emborronar; algún píxel sale más ancho que otro). Sigue la ventana:
+  a pantalla completa, al maximizar, al salir (se guarda la ventana de antes) y el ratón se convierte (incluido el relativo). Sin `pct`
+  (los demás programas) no cambia nada. Con GPU 3D, el destino de la GPU se reabre al tamaño nuevo (D432) y la presentación a pantalla
+  completa la estira la GPU (no probado aquí: no hay GPU 3D en QEMU). Nuevos `sagui_sdl2_tamanio_ventana` y `sagui_sdl2_tamanio_pantalla`.
+- **OpenRCT2** (`parches/0002-escala.patch`, `sagui/escala_sdl.h`): la escala del config (`window_scale`, la de Opciones, atajos y consola)
+  se pasa a la SDL en `TriggerResize` y al crear la ventana, limitada a 1-4; para el motor, el tamaño de la ventana y el ratón la
+  escala es siempre 1 (`ORCT_ESCALA_GEOM`); la calidad es siempre vecino más próximo (se acabó la doble ampliación de las escalas
+  fraccionarias); se guarda en `config.ini` el tamaño de la ventana del sistema (no el del lienzo, que lo achicaría en cada arranque);
+  `InferDisplayDPI` no se ejecuta. `SAGUI_ORCT_ESCALA=motor` vuelve al camino de antes (para comparar).
+- **Escala por defecto según la máquina** (`sagui/escala.h`, `escala.cpp`, `Platform::GetDefaultScale`; solo mientras `config.ini` no
+  tenga `window_scale`): un banco de unos 20 ms (de paleta a 32 bits, 1024x768, lo mismo que hace el motor en cada fotograma) y el tamaño
+  de la pantalla; se toma la menor escala de 1, 1,5, 2 o 3 con la que un fotograma entero, calculado como 25 veces el banco, cabe en
+  25 ms. Se escribe en la serie (`[OPENRCT2] escala por defecto 1.50 (banco 590 Mpx/s, pantalla 1024x768)`). `SAGUI_ORCT_VELOCIDAD=<Mpx/s>`
+  finge otra CPU. Con KVM en un Ryzen 9 (2438 Mpx/s) da 1 a 1920x1080 y a 1360x768; con el TCG (590 Mpx/s), 1,5 a 1024x768. El factor 25
+  sale de las medidas de abajo (12-14 con KVM, 58 con TCG; una CPU antigua de verdad, con cachés pequeñas, estará entre las dos).
+- **Dónde se cambia:** el propio juego (Opciones > Pantalla > Escala, de 100 % a 400 %; Pantalla completa / Ventana sin bordes en la
+  misma pestaña; atajos de escala; `set window_scale 2` en la consola) y `config.ini` (`window_scale`). No se añadió nada al menú Inicio
+  ni un ajuste aparte como el de Micropolis (D674c): el juego ya tiene el suyo. Ayuda: `rootfs/ayuda/openrct2.md`.
+- **Medición** en el propio juego: el registro «estado» da ahora `fase us/fotograma: pintar conv copiar presentar` (pintar = el motor
+  en su búfer de 8 bits; conv = paleta a 32 bits; copiar = `SDL_RenderCopy`; presentar = `SDL_RenderPresent`, o sea ampliar, comparar y
+  avisar al compositor) y dos variables de medida: `SAGUI_ORCT_REDIBUJAR=1` (repinta todo cada fotograma) y `SAGUI_ORCT_DESPLAZAR=1`
+  (mueve la vista 6 px por fotograma: la imagen cambia entera, el caso de quien recorre el parque).
+
+**Medidas** (Africa - Oasis, pantalla completa, `uncap_fps`, QEMU 1 GB, 20 s, `tests/h680_openrct2_escala.py medir ...`; µs por fotograma
+con la vista desplazándose; «motor» = el camino de antes, «SDL» = el nuevo):
+
+| Pantalla | Escala | motor: suma (pintar / copiar / presentar) | SDL: suma (pintar / copiar / presentar) | fps con SDL |
+|---|---|---|---|---|
+| 1024x768 KVM | 1 | 4497 (3873 / 53 / 397) | igual | 221 |
+| 1024x768 KVM | 1,5 | 4143 (2995 / 700 / 373) | 3410 (2789 / 19 / 530) | 292 |
+| 1024x768 KVM | 2 | 2982 (2396 / 194 / 350) | **2568** (2195 / 12 / 320) | 386 |
+| 1360x768 KVM | 1 | 6166 (4812 / 388 / 716) | igual | 160 |
+| 1360x768 KVM | 1,5 | 6039 (3921 / 1132 / 868) | 4666 (3581 / 50 / 921) | 212 |
+| 1360x768 KVM | 2 | 4056 (2942 / 236 / 813) | **3892** (3057 / 34 / 730) | 254 |
+| 1920x1080 KVM | 1 | 10098 (6656 / 570 / 2341) | igual | 98 |
+| 1920x1080 KVM | 1,5 | 9672 (5217 / 2152 / 2066) | 8019 (5313 / 189 / 2285) | 124 |
+| 1920x1080 KVM | 2 | 6763 (4205 / 317 / 2107) | **5642** (3933 / 91 / 1488) | 176 |
+| 1024x768 TCG | 1 | 78121 (71466 / 973 / 4179) | igual | 12 |
+| 1024x768 TCG | 1,5 | | 52722 (45987 / 460 / 5622) | 18 |
+| 1024x768 TCG | 2 | 49481 (42172 / 2996 / 3933) | **45969** (42121 / 315 / 3123) | 21 |
+
+Con la imagen quieta (solo animaciones): 1024x768 KVM escala 1: 2000 us; escala 2: 746 (motor) y **520** (SDL); 1360x768: 2694 / 1107 / **942**.
+
+Lectura: **lo que más cuesta es el motor pintando** (`pintar`), y baja con la escala, pero menos que el número de píxeles (x2 = un
+cuarto de píxeles, pero 0,56 del tiempo con KVM y 0,59 con TCG: hay trabajo por sprite y por casilla que no depende de los píxeles):
+escala 2 gana un 43 % en KVM a 1024x768 (4497 -> 2568 us), un 44 % a 1920x1080 y un 41 % en TCG (78 -> 46 ms, de 12 a 21 fps). El camino
+nuevo de la SDL le quita al de antes entre un 4 % y un 17 % con escala 2 y entre un 17 % y un 23 % con 1,5 (se acabó la ampliación
+doble: «copiar» pasa de 700-2150 us a 20-190 us). **Con una CPU actual la ganancia de la SDL es modesta**: la ampliación de antes ya era una copia de filas; donde más
+debe notarse es en equipos con poca memoria de banda (menos pasadas por un lienzo completo: de tres a una), cosa que aquí no se puede
+medir (la X1400 y el Amilo no se tocaron). A 1360x768 con escala 1 `copiar` sube a 388 us (la textura de 4 MB ya no cabe en la L2).
+
+**Pruebas:** `tests/h680_openrct2_escala.py` (`unidad`: la cuenta de la SDL y la escala por defecto con `tests/h680_unidad.cpp`;
+`fisico`: QEMU con los datos de RCT2, que son privados y solo se leen, a 1024x768 en pantalla completa: escala 2 da un lienzo de 512x384
+en la ventana de 1024x768, el 100 % de los bloques de 2x2 píxeles de la captura son de un solo color (con escala 1, 9,7 %), la conversión
+de paleta baja de 188 a 45 us por fotograma, el juego dibuja y avanza (40 tics), un clic en la X de la ventana del objetivo la cierra
+(el ratón llega bien con la escala), y sin `config.ini` una CPU de 500 Mpx/s da escala 1,5
+y la SDL la aplica; `banco` y `medir`, a mano, dan las cifras de arriba). La captura queda en `build/testes`, nunca en `docs/capturas`.
+
+**Límites y pendiente:** no se probó en hardware real (X1400, Amilo: el mantenedor) ni con GPU 3D (la estiran en la presentación a
+pantalla completa, D432, sin cambios); la escala por defecto es una estimación (factor 25 entre el TCG y KVM): conviene afinarla con
+el tiempo por fotograma del Amilo (`fase us/fotograma` en la serie con `SAGUI_ORCT_DESPLAZAR=1`); no hay vista previa de la escala en
+Opciones; una escala < 1 (alejar la interfaz) ya no existe en SaguiOS (se fija en 1); el motor sigue convirtiendo la pantalla
+entera de paleta a 32 bits cada fotograma aunque solo cambie una parte (`conv` es el 4 % del fotograma; sería el siguiente paso si
+se quiere más); la X1400 es 3D de serie (D6xx): un renderizador por GPU para OpenRCT2 sería otra tarea, no esta.
+
+## D677. Carrizo (HP 745 G3): Luanti por la GPU; zona grande de la memoria robada, Z en textura por la GPU y una lectura menos por cuadro (v8.5.9.3, 2026-12-20; rama `v8.5.9.3-hp-gcn-memoria`)
+
+**Pedido del mantenedor (2026-12-20, `especialista-drivers` con Opus alto):** arreglar lo que haga falta del driver de la Radeon
+del 745 G3 (`1002:9874`) para que Luanti/VoxeLibre y el 3D vayan bien: medir dónde se va el tiempo, usar la memoria robada
+entera, menos lecturas a la RAM, VBO residentes.
+
+### Lo medido en el 745 G3 (copia del mundo del mantenedor, VoxeLibre, ventana 1000x562, `SGL2_PERFIL=1`)
+
+- **Con `undersampling = 2` (lo de serie) el mundo entero iba por la CPU:** 0,8-1,2 cuadros/s, 740-1300 ms de dibujo por cuadro,
+  72 dibujos por la CPU por cuadro, motivo `destino: textura de profundidad, nivel > 0 o cara de cubo`. Irrlicht (ES 2) dibuja el
+  mundo en un FBO con una textura `DEPTH_STENCIL`, y la D486 mandaba a la CPU todo dibujo con Z en textura. Las líneas del
+  perfil «33 Mc, 5 dibujos, 1 lectura» eran del menú y de la pantalla de carga, no del juego.
+- **Con `undersampling = 1` va por la GPU** (17,4 cuadros/s, 50 ms de dibujo los primeros segundos), pero **a los ~20 s la GPU se
+  cuelga** («la valla no llega en el plazo»): GRBM_STATUS `e7ff4028` (todo ocupado, TA y SPI también), CP_STAT `84038200`, el PFP
+  en `SET_SH_REG` y el ME en `SET_UCONFIG_REG` (VGT_PRIMITIVE_TYPE, que espera a que acabe el dibujo anterior); VM_CONTEXT0 sin
+  fallo; 20518 dibujos v4, 49 vueltas del anillo, 24 programas. **Causa sin confirmar** (un sombreador que no termina, una tabla
+  de texturas vieja en la K$, la memoria casi llena: 47176 de 49152 KB). El 3D queda apagado hasta reiniciar.
+
+### Lo cambiado
+
+1. **Zona grande de la memoria robada (kernel).** En una APU la CPU ve la VRAM por su dirección física de RAM
+   (`MC_VM_FB_OFFSET`, como `aper_base` de amdgpu en x86-64): detrás de la zona del 3D (48 MB por el BAR 0) y hasta
+   `CONFIG_MEMSIZE` menos 16 MB se reserva una zona sin ventana fija en el kernel (las ventanas son 128 MB para todo); la CPU la
+   ve por una ventana de 4 MB que se vuelve a mapear en cada uso (WC para escribir, WB con CLFLUSH antes y después para leer).
+   Es la primera opción para texturas, Z y destinos; programas y anillo siguen donde estaban. No se usa si su dirección física
+   toca RAM libre del E820, si cruza 4 GB del MC o si el cursor por hardware cae dentro. En el 745 G3 serían unos 438 MB más (de 58 a 496 MB de los 512).
+2. **Diagnóstico del cuelgue (kernel).** Historia de los 24 últimos dibujos y limpiezas v4 (programa con su crc32c, modo,
+   vértices, textura, destino, Z) al registro cuando la valla no llega, con las primeras 96 palabras del VS y del PS del último;
+   `inicio 28ffc 200000` espera cada dibujo (lento) para que el último de la historia sea el culpable.
+3. **K$ invalidada tras cada espera (kernel).** El anillo de v4 vuelve a empezar en cada espera y las tablas de texturas de un
+   dibujo nuevo pueden caer donde la K$ guardó las de la vuelta anterior (la valla EOP invalida TC y TCL1, no la K$; radeonsi la
+   invalida al principio de cada IB). Ahora el primer dibujo tras una espera lleva `SURFACE_SYNC` con ICACHE y KCACHE. Es una de
+   las causas posibles del cuelgue; no está comprobado que lo arregle.
+4. **Z en textura por la GPU (libsgl, genérico).** Una textura de profundidad (nivel 0, cara 0) que se limpia entera dos cuadros
+   después de la primera limpieza y que nada ha muestreado pasa a tratarse como un renderbuffer (el Z, en la GPU). En ese momento
+   la CPU y la GPU tienen el mismo Z; lo de un solo cuadro (las pruebas de conformidad) sigue por la CPU. Si después algo la
+   muestrea, vuelve a la CPU para siempre y ese primer muestreo ve el Z de la última limpieza (la limitación de siempre de los
+   renderbuffers de Z). `SGL2_ZTEX_CPU=1` lo apaga. Detalle en `docs/saguigl2.md`.
+5. **Dibujos grandes partidos (libsgl, genérico).** Las mallas grandes de VoxeLibre pasaban de `G3D4_BYTES_MAX` (1 MB por dibujo) e
+   iban enteras a la CPU, con la lectura y la subida del destino que eso trae: **esa era la caída de 15 a 0,7 cuadros/s** al
+   cargarse el mapa. Ahora un dibujo de triángulos o líneas que no cabe se parte en dos mitades de primitivas enteras que vuelven a
+   empezar (GPU, otra partición o la CPU solo con esa mitad); sin búferes residentes se parte también lo que pase de 2 MB como float4
+   (la mitad del anillo de GCN).
+6. **`eglSwapBuffers` solo trae la pantalla (libsgl, genérico).** Antes leía cada cuadro también las texturas y renderbuffers que
+   dibujó la GPU (el color del FBO de Luanti, que solo se muestrea en la GPU). Ahora se traen cuando la CPU los usa (dibujo o
+   limpieza por la CPU, `glReadPixels`, `glCopyTex*`, `glTexSubImage2D`, `glTexImage2D` de otro nivel, `glGenerateMipmap`).
+
+### Medidas
+
+**En el 745 G3** (kernel de prueba de la rama arrancado una vez desde el pincho; Luanti, es20conf, es20ext, es20demo y glmark2 de
+la rama copiados a `/tmp` con su libc y libsagui por `SAGUI_LIB_CAMINHO`; copia del mundo del mantenedor, VoxeLibre, visión 40):
+
+| | Antes | Después |
+| --- | --- | --- |
+| Luanti, `undersampling = 2` (lo de serie) | 0,8-1,2 cuadros/s (todo por la CPU) | **9-14** (0 dibujos por la CPU) |
+| Luanti, `undersampling = 1` | 15-17 los primeros segundos, luego 0,7 (dibujos grandes por la CPU) y la GPU colgada a los ~20 s | **9-16 durante 5,5 min, sin cuelgue** |
+| `gpu3d probar` | 8/8 | 8/8 |
+| es20conf / es20ext | 156/0 / 106/0 | 156/0 / 106/0 |
+| glmark2 (800x600, 3 s, las 12 escenas del encargo) | 124 (desktop 84) | 128 (desktop 103) |
+
+Con `undersampling = 1`, al cargar el mapa: unos 200 dibujos y 7,9 MB de vértices por cuadro, 240-290 kciclos por dibujo (unos
+35 ms por cuadro solo en mandar vértices) y una lectura de la pantalla de 5-9 Mc: lo siguiente que pesa son los vértices (VBO
+residentes). `undersampling = 2` ya no es más rápido que 1 porque manda la geometría, no los píxeles. Una de las tres partidas
+largas acabó a los 30 s con «singleplayer times out» (el cliente no contestó al servidor local); no se repitió.
+
+**En QEMU con KVM y VirGL** (devtest, visión 40, 1 CPU), `undersampling = 2`: 15,8 cuadros/s antes, 35,1 con el Z en textura en
+la GPU y **49,3** con la lectura de menos (0 dibujos por la CPU, una lectura por cuadro); con 1, 49,9 como antes.
+
+### Lo que falta
+
+- **El cuelgue de `undersampling = 1`:** con el kernel y la libsgl nuevos no salió en 5,5 min; no se sabe cuál de los cambios lo
+  quitó (la K$, la memoria, o que ya no se mezclan dibujos de la CPU con los de la GPU). Si vuelve: `inicio 28ffc 200000` y la historia.
+- **VBO residentes en GCN (`G3D4_C_BUFERES`):** el VS lee hoy todos los atributos como float4 de un solo V# que llena la CPU en
+  cada dibujo. Diseño propuesto: en `S_VERT` la dirección de una tabla de V# por atributo (en el anillo), el VS los carga con
+  `s_load_dwordx4` a s[24..87] antes de los `buffer_load_format_xyzw` (formatos FLOAT y UNORM8 de `G3D4_AT_*`, con su paso), el
+  comprobador admite esas cargas solo de la tabla y solo antes del primer salto, y los búferes viven en la zona grande (escritura
+  con espera, o con `DMA_DATA` en orden). Toca traductor, comprobador, simulador (`tests/sgl/gcn_sim.c`), driver y libsgl.
+- **Presentar sin volver a la RAM en v4 (D432):** la lectura de la pantalla en cada cuadro sigue; haría falta una orden de v4.
+
+### Pruebas
+
+h101, h444, h474, h475, h480, h481, h486, h490, h491, h518, h543, h638 (fuentes, unidad y simulador) y las de GCN (h362, h607,
+h616, h623, h630, h633, h634, h636) con KVM; h675 `virgl` y `saguios` (esta, a la segunda: un clic del menú que no llegó a la
+primera), h81 (la variante sin GPL compila y la auditoría pasa) y las medidas de arriba.
+
+### Revisión (`depurador-drivers`, 2026-12-20)
+
+Revisado contra amdgpu (`gmc_v8_0.c`: `aper_base = MC_VM_FB_OFFSET << 22` en las APU de x86-64) y radeonsi (`si_gfx_cs.c`:
+invalida I$ y K$ al empezar cada IB; en GFX8 con `SURFACE_SYNC`). Lo del especialista está bien en lo esencial: la dirección
+física de la zona grande (`MC_VM_FB_OFFSET << 22 + (mc - vram_ini)`) cuadra con el 745 G3 (robada en `0xA000_0000`, zona en el MC
+`f4:03a0_0000`-`f4:1f00_0000`, física `0xA3A0_0000`-`0xBF00_0000`), la ventana móvil de 4 MB no se cruza con nada (no hay cesión
+de la CPU entre `jx_ver` y su uso; el resto de CPU invalida el TLB al volver a mapearla y `CLFLUSH` es coherente entre CPU), la
+lectura WB con `CLFLUSH` antes y después nunca deja líneas sucias (solo se lee), y las lecturas perezosas pasan todas por
+`sgl2_alvo_x` (dibujo y limpieza por la CPU, `glReadPixels`, `glCopyTex*`) o por las llamadas de `glTex*`. Corregido:
+
+1. **Final de la zona grande** (bajo; en el 745 G3 no cambia nada): `CONFIG_MEMSIZE` se contaba desde la pantalla (`mc_tela`) y
+   no desde el principio de la VRAM; con una pantalla del GOP más adelante, la zona se comía esos bytes del margen de 16 MB.
+2. **Otra pantalla encendida** (bajo): si el firmware dejó otro controlador mostrando una superficie dentro de la zona grande, ya
+   no se usa (como con el cursor por hardware).
+3. **Aviso de dibujo grande** (bajo): `sgl2_desenhar` solo hace caso al aviso del intento de ahora, y el límite de 2 MB como
+   float4 se mira antes de convertir los atributos (cada intento partido ya no convierte la malla entera). La partición acaba:
+   solo se avisa con 6 o más vértices (4 en líneas) y los índices dispersos siguen yendo a la CPU sin partir.
+4. **Textura de profundidad muestreada por la CPU** (medio): solo `tex_gpu` la marcaba como muestreada, y no llega a mirarse en
+   los dibujos que se quedan antes en la CPU (puntos, destino que no va a la GPU...): ahora también el muestreo de la CPU
+   (`sgl2_amostrar`) la devuelve a la CPU.
+5. **Lo dibujado por la GPU que no se vuelve a dibujar** (medio): con la lectura perezosa, una textura que la GPU dibujó una vez y
+   luego solo se muestrea en la GPU no se leía nunca; si después la GPU se colgaba, la CPU se quedaba sin su contenido. Ahora
+   `eglSwapBuffers` trae, una sola vez, lo que lleva dos cuadros sin dibujarse (`troca` en `s2_gres_t`); lo que se dibuja en cada
+   cuadro (el FBO de Luanti) sigue sin leerse.
+
+**El cuelgue de los ~20 s:** no hay prueba de que esté arreglado: la invalidación de la K$ tras cada espera es lo que hace
+radeonsi y es una causa posible, pero el registro del cuelgue no la señala; también pudo quitarlo que la memoria ya no esté
+casi llena o que ya no se mezclen dibujos de la CPU y de la GPU. Hay que verlo en partidas largas; si vuelve, la historia
+de 24 dibujos y `inicio 28ffc 200000` dicen cuál fue.
+
+**Medido en el 745 G3 con la revisión** (mismo kernel de prueba de la rama; programas nuevos en `/tmp/m3`): es20conf 156/0,
+es20ext 106/0; glmark2 117 con los programas nuevos y 117 con los del especialista en la misma sesión (sin regresión: el 128 de
+antes era otra sesión); Luanti/VoxeLibre `undersampling = 1` 6 min a 11-14 cuadros/s y `= 2` 3 min a 12-13, sin cuelgue, 0-1
+dibujos por la CPU cada 200 cuadros.
+
+## D678. Amilo (X1400): el cuelgue al matar un programa 3D era la vigía de la pila (D493); NPOT y condiciones por la GPU; lo que falta de ES 2.0 (v8.5.9.x, 2026-12-20; rama `v8.5.9.3-amilo-x1400`, `especialista-drivers`)
+
+**El cuelgue.** Luanti matado con `kill` dejaba el Amilo colgado unos 10 min (sin RASTRO). Reproducido tres veces con el kernel
+de la imagen y la depuración del 3D encendida (`depurar=si` en `/sistema/conf/gpu3d.conf`, la imagen privada): dos al cargar
+Luanti sin matarlo y una al matarlo. Con `gpu3d depurar no`, tres `kill` y una partida de 4 min, limpios. La causa, la vigía de la
+D493 (DR0/DR1 sobre el EBP guardado y la vuelta de las funciones v4 del driver):
+
+1. `processo_encerrar` deja zombi al hilo que cedió la CPU dentro del kernel; el planificador libera su pila del kernel y otro hilo
+   la reutiliza. La vigía seguía armada sobre esas direcciones en la otra CPU: la primera escritura del hilo nuevo (por ejemplo
+   `espaco_traduzir`, EIP 0x2ada20) saltaba la excepción 1 y se trataba como «pila pisada» (excepción fatal o aviso).
+2. El aviso se escribía con `klog` **dentro del manejador de la excepción 1**: `klog` toma `console_lock` con las interrupciones
+   apagadas; si la excepción llegaba con ese cerrojo tomado (en la misma CPU o esperando a la otra), giraba para siempre. Es lo
+   que colgó el kernel 9cffd6c9 (que solo arreglaba el punto 1) al tercer `kill` de es20demo.
+
+Arreglo (`kernel/arch/vigia.c`, común a todos los drivers v4):
+
+- La vigía guarda quién la armó (`dono_cpu`, `quem_cpu`). Al entrar de nuevo, si su dueño ya no vive (zombi o libre), se desarma.
+- En la excepción 1, si escribe otro hilo que no es el dueño: se desarma **sin escribir nada**; el aviso se guarda (cuatro como
+  mucho, más un contador) y lo escribe `vigia_relatar()` fuera de la excepción, al principio de `vigia_entrar` y de `gpu3d_op`
+  (`kernel/gui/gpu3d.c`, capa común). La escritura del propio dueño sigue siendo fatal, como en la D493.
+- Nada cambia con la vigía apagada (`gpu3d depurar no`, lo de serie en las imágenes públicas).
+
+Probado en el Amilo con el arranque de prueba (a42a36ce, sin confirmar), con la vigía encendida: es20demo 6 `kill`, glmark2 4 y
+Luanti 3 (a los 30 s, a los 70 s y en el mundo), sin cuelgues; `dmesg | grep VIGIA` da avisos como «r5v4_ler: la CPU 1 escribio
+en la vuelta del marco del hilo 347 (ya terminado) desde el hilo 360 (sagsh) … desarmada». El cierre normal (Alt+F4) no se
+probó: por SSH solo se puede matar.
+
+**Texturas NPOT por la GPU (como Mesa).** La R5xx solo sabe sujetar al borde (clamp) las texturas de tamaño no potencia de dos y
+sin mipmaps; el driver ya rechazaba lo demás y la libsgl lo dibujaba **entero por la CPU** (en Luanti, 400 dibujos de cada
+medida). Ahora, como Mesa (`r300_state_derived.c`, `radeon_program_tex.c`): a la GPU solo va el nivel 0 con clamp, y el
+sombreador repite (`FRC`) o refleja (`1 - |fract(v/2)·2 - 1|`) las coordenadas de esas unidades. La variante del programa
+(`r5_variante`) lleva ahora, además de los uniformes, 4 bits por unidad (`envolver` en `sgl_r5_entrada_t`). Escena nueva en la
+autoprueba («npot repetida», 12x10 con REPEAT y MIRRORED): 0 píxeles distintos en el Amilo.
+
+**Autoprueba R500.** La escena «control de flujo» (que daba MAL y apagaba a la vez las condiciones y el `discard`) se parte en
+«condiciones» (`SGL_R5_OP_SEM_PRED`) y «discard» (`SGL_R5_OP_SEM_KILL`). En el Amilo las condiciones salen BIEN: glmark2
+`conditionals` pasa de 8 a 36 cuadros/s. El `discard` sale MAL y va por la CPU (abajo). h490 espera ahora once escenas.
+
+**Medidas** (Amilo, kernel a42a36ce, 800x600, 3 s por escena, sin otros programas ni el vigilante por SSH):
+
+| glmark2 | antes | después |
+|---|---|---|
+| build vbo=false / true | 33 / 34 | 34 / 35 |
+| texture (lineal) | 39 | 35 |
+| shading gouraud / phong | 33 / 34 | 34 / 34 |
+| bump normals | 35 | 35 |
+| effect2d / pulsar | 36 / 36 | 35 / 35 |
+| desktop | 11 | 11 |
+| conditionals | **8** | **36** |
+| function / loop | 36 / 36 | 36 / 36 |
+| **puntuación** | **29** | **32** |
+
+Luanti devtest: antes 0,8-1,7 cuadros/s (0,4-0,5 fijado a la CPU 0, primer cuadro a los 370 s); después **2,4-3,4** (dibujo de
+280-400 ms, en el mundo en 1,5 min; la cámara no estaba en el mismo sitio, así que la comparación es aproximada). es20ext 106/0.
+
+**Lo que le falta a la X1400 para ES 2.0** (medido; lo que no cuadra va por la CPU, el resultado es correcto):
+
+| Qué | Dónde | Estado |
+|---|---|---|
+| `discard` (TEXKILL) | autoprueba «discard» MAL: la máquina **no descarta nada**, ni con `discard` sin condición (2552 de 2552 píxeles dibujados), ni con una textura en la unidad 0 (lo que exigen las r3xx-r4xx), ni con la prueba de Z encendida | codificación igual que Mesa (`r500_fragprog_emit.c`); causa sin encontrar. En Luanti, 10 de 32 sombreadores (1033 dibujos por medida) |
+| Destino textura de profundidad | D486 | por la CPU (1017 dibujos por medida en Luanti) |
+| Desplazamiento de polígonos | `r5v4_estado_frag` | por la CPU (sin coma flotante en el kernel para las escalas) |
+| Líneas | gpu3d v4 sin líneas en la R5xx | por la CPU |
+| Mezcla con color constante | fixed10 en la R500 | por la CPU |
+| Mipmaps de NPOT, NPOT en cubos | el hardware no puede | un solo nivel / por la CPU |
+| Texturas en el programa de vértices | el PVS no lee texturas | por la CPU (el hardware no puede) |
+| Lectura de los destinos al cambiar de cuadro | `sgl2_gpu_sincronizar` lee por la CPU todo destino sucio de la VRAM | glmark2 `desktop`: 6 lecturas por cuadro, 11 cuadros/s; arreglarlo es cambio de diseño de la libsgl (todas las GPU) |
+| Precisión | el US de la R500 es de 24 bits y la salida se trunca a 8 | conocido (D493) |
+
+Para quien siga con el `discard`: probar con los ajustes de registros sin recompilar (`/sistema/conf/gpu3d-r500.conf`, D386;
+p. ej. `dibujo 4f14 1` para ZB_ZTOP o `dibujo 4600 0` para US_CONFIG) y una escena de diagnóstico como `discard` sin condición
+delante de la escena «discard» de `AP_R5` (si va detrás, ya se traduce sin TEXKILL).
+
+**3D de serie en la X1400:** propuesto, no hecho. Con este kernel matar programas 3D ya no cuelga, pero falta que el mantenedor
+confirme el kernel (`arranque confirmar`) y pruebe el cierre normal y un rato de uso. Si sale bien, añadir `1002:7145` a la lista
+de confirmadas como las Intel (D630).
+
+**Revisión (`depurador-drivers`, 2026-12-20).** La vigía: el manejador de la excepción 1 no toma ningún cerrojo (solo lee la
+tabla de procesos, que es estática) ni escribe en el registro; `vigia_relatar` escribe desde un proceso (con el cerrojo general)
+y el desarme por dueño muerto es correcto (un pid reutilizado da, como mucho, el 3D apagado: lo seguro). Corregido: dos CPU que
+saltaban a la vez podían escribir el mismo hueco de `avisos`; ahora cada una lo reserva con una suma atómica y lo publica con
+`pronto`. NPOT: la repetición en el sombreador da lo mismo que ES 2.0 con coordenadas negativas (`FRC` es `x - floor(x)`) y en
+espejo (`1 - |fract(v/2)*2-1|` coincide con `MIRRORED_REPEAT`), como `radeon_program_tex.c` de Mesa. Con la rama del 745 G3
+(D677) `sgl2_gpu.c` se fusiona solo; los choques son de documentos.
+
+## D684. Decodificadores de imagen con SSE2 elegido en ejecución y QuickJS con -O2 en lo caliente (v8.5.9.4, 2026-12-20; rama `v8.5.9.4-imagen-sse2`, h682)
+
+**Qué se pidió:** medir y dejar solo lo que gane de verdad (umbral del mantenedor: **7 %**; lo que gane menos se descarta y se anota
+aquí como medido) en (1) los decodificadores de imagen con SSE2 tras CPUID y (2) QuickJS con -O2 en vez de -Os.
+
+**Cómo está hecho.** `userland/libsagui/imagem_sse2.c` es el único fichero nuevo con SSE2 (regla propia del Makefile: sin
+`-mgeneral-regs-only`, con `-msse -msse2 -mstackrealign`; las cabeceras salen de `<emmintrin.h>` con la guarda
+`_MM_MALLOC_H_INCLUDED`, que evita el `<stdlib.h>` que aquí no existe). El resto de libsagui sigue en i686 sin SSE: las funciones
+`imagem_*_sse2` solo se llaman si `imagem_simd_ativo()` (`cpu_tem_sse2()` por CPUID, el patrón de D042/D208, y que nadie lo haya
+apagado con `imagem_simd_forcar(0)`). Cada una da exactamente los mismos píxeles que la escalar: la IDCT SSE2 rechaza (devuelve
+false y se usa la escalar) los bloques cuyos coeficientes o intermedios no caben en 16 bits (en un JPEG válido no ocurre), y la
+conversión YCbCr usa la identidad exacta 91881 = 65536 + 26345, 116130 = 2*65536 - 14942 y 46802 = 65536 - 18734 para quedarse
+en `pmulhw`/`pmaddwd`.
+
+**Se quedó:**
+- JPEG: IDCT 8x8 con nivel y recorte (`imagem_idct_amostra_sse2`, `pmaddwd` en la pasada de columnas y `pmullw/pmulhw` con el
+  desplazamiento por término en la de filas) y YCbCr->RGB (`imagem_ycbcr_sse2`), también para el JPEG progresivo (comparten
+  `jpg_amostra_bloco` y `jpg_escrever_mcu`). **2,2-2,5x** (baseline 4:2:0 de 1280x960: 26 -> 11 ms en el anfitrión, 30 -> 15 ms en
+  QEMU/KVM; 4:4:4: 42 -> 17-19 ms; gris solo gana la IDCT: 42 -> 18 ms).
+- WebP con pérdida: filtro de bucle normal del VP8 (`imagem_webp_filtro_sse2`: los bordes horizontales por filas y los verticales
+  transponiendo 8x8 bytes) **-12 %** en el anfitrión (20,6 -> 18,1 ms), -13 % en KVM (25,3 -> 22,0 ms).
+- PNG: filtro Paeth de píxeles de 3 y 4 bytes con SSE2 (**-33 %**: 40 -> 27 ms en el anfitrión, 50 -> 25 ms en KVM), y, **sin SSE2**
+  (valen para cualquier CPU), bucles propios por línea para el PNG de 8 bits sin entrelazado (gris, paleta, RGB y RGBA con tabla
+  de 256 entradas o bucle recto, en vez del `switch` por píxel de `pixel_png`): -6 a -14 % en los demás PNG.
+- QuickJS: **`quickjs.c`, `libregexp.c` y `dtoa.c` con `-O2 -fno-inline-functions`**, el resto (bridge, tablas Unicode, red) en
+  `-Os`. Batería `tests/js/medir_qjs.js` en QEMU/KVM (mejor de 3): 7050 -> 4960 ms (**-30 %**: bucle -33 %, float -25 %, cadenas
+  -29 %, clases -31 %, regexp -25 %, json -30 %, array -16 %, objetos -17 %, fib -12 %). Tamaño: `qjs` 557 588 -> 856 596 bytes
+  (+54 %), `cipo` 1 893 944 -> 2 197 048 (+16 %); van en la partición de apps: el ramdisk sigue en 932 320 bytes y el sistema
+  base en 4 005 376 (10,1 % de la meta de 38 MB). Con `-O2` en todo el QuickJS salía 5140 ms con `qjs` 930 324 bytes y `cipo`
+  2 278 968: la variante por ficheros es igual de rápida y 74-82 KB más pequeña.
+
+**Medido y descartado (menos de un 7 % por sí solo):** Sub, Up y Avg de PNG con SSE2 (-3 %), RGBA->ARGB con SSE2 (-3 %: el
+tiempo del PNG está en el inflate, ~80 % tras el Paeth), WebP sin pérdida (VP8L: es decodificación de entropía, nada que
+vectorizar). **Sin tocar, anotado como pendiente:** el inflate (`compressao.c`: `decodificar` va bit a bit; una tabla de
+búsqueda por cabecera daría ~1,5x en PNG, pero toca el código de gzip/zip y no es SSE2), la IDCT 4x4 y el color (`yuv_rgb`,
+`sobremostrar`) del VP8 (~7 % y ~10 % del WebP con pérdida; la IDCT lleva `int64` para datos dañados), el JPEG en gris (solo
+falta el volcado a 0x00GGGGGG con SSE2) y el filtro simple del VP8.
+
+**Pruebas:** `tests/h682_imagen_sse2.py` (QEMU: corpus de ffmpeg decodificado con `/testes/imgbench`; las sumas FNV de los
+píxeles tienen que ser iguales con SSE2, con `--escalar` y con **`-cpu pentium2`** (sin SSE2; el invitado lo confirma); con
+`SAGUI_BENCH=1 SAGUI_BENCH_N=30` imprime la tabla de ms), `tests/imagem_sse2_unidad.py` (anfitrión con ASan/UBSan: IDCT,
+YCbCr, Paeth y filtro de bucle SSE2 contra la escalar con 200 000, 100 000, 8 000 y 150 000 casos aleatorios y extremos),
+`tests/imagem_png_oraculo.py` (240 PNG de todos los tipos y filtros generados en Python y comprobados contra los píxeles
+originales, con SSE2 y escalar), `tests/jpeg_progressivo.py` y `tests/webp_decodificador.py` (ahora con SSE2 contra escalar),
+y las de siempre h123, h679, h112, h271, h488, h373, h155 y h40 con KVM, todas bien. Herramientas de medida:
+`userland/testes/imgbench.c`, `tests/imagem_corpus.py` y `tests/qjs_medir.py`.
+
+## D685. Carrizo (HP 745 G3): búferes de vértices residentes en la GPU y presentar el cuadro de ES 2.0 sin volver a la RAM (v8.5.9.4, 2026-12-20; rama `v8.5.9.4-hp-gcn-vbo`, h683 y h684)
+
+**Pedido del mantenedor (2026-12-20, `especialista-drivers` con Opus alto):** exprimir la GPU del 745 G3 (`1002:9874`, gpu3d v4)
+con dos cambios, en este orden: (1) VBO residentes: `glBufferData`/`glBufferSubData` suben una vez a la memoria de la GPU (la
+zona grande de la D677) y cada dibujo solo manda órdenes con descriptores; (2) `eglSwapBuffers` presenta con la GPU, sin leer
+el cuadro a la RAM, y vuelve al camino de antes si algo no cuadra. Lo que más pesaba tras la D677: unos 200 dibujos y 6-8 MB de
+vértices por cuadro en Luanti (190-290 kciclos por dibujo) y una lectura de la pantalla de 5-10 Mc por cuadro.
+
+### 1. Búferes de vértices residentes (`G3D4_C_BUFERES` en GCN)
+
+- **Tabla de atributos (`G4V4_F_ATAB`).** Antes el VS leía todos los atributos como float4 de un solo V# que la CPU llenaba en
+  cada dibujo (los vértices convertidos y copiados al anillo). Ahora `s[0:1]` del VS lleva la dirección de una tabla de V# (16
+  bytes por atributo, en el anillo) y el prólogo que emite el traductor (`sgl_gcn.c`) los carga con `s_load_dwordx4` a
+  `s[24 + 4k]` y espera (`s_waitcnt lgkmcnt(0)`) antes del primer `buffer_load_format_xyzw`. El comprobador del kernel
+  (`gcn_v4.c`) solo admite esas cargas en el prólogo, de la tabla y a esos SGPR (que nada más puede escribir); un programa sin la
+  marca sigue como antes. Cada V# lo hace el kernel (`g4v4_vdesc_atrib`): base, paso (1-2048), `NUM_RECORDS` en bytes, formato
+  FLOAT (1-4 componentes) o UNORM8 (1-4, como `GL_UNSIGNED_BYTE` normalizado) y `DST_SEL` con el (0,0,0,1) de ES 2.0; exige la
+  alineación del formato (4 bytes para floats y para 3-4 componentes de 8 bits, que es lo que necesita `buffer_load_format`).
+- **Atributos por dibujo.** `ativo = 2` (de un búfer residente, D675): V# al búfer con su desplazamiento y paso, y comprobado
+  contra su tamaño (`g4v4_atrib_bytes`) antes de dibujar; `ativo = 1` (datos del programa): se copian compactos al anillo (solo
+  sus componentes, en float) con su V#; `ativo = 0` (constante): 16 bytes en el anillo con paso 0.
+- **Memoria.** Trozos de 16 MB de la zona grande (hasta 16, 256 MB), siempre dejando 64 MB libres en ella para texturas, Z y
+  destinos; dentro de cada trozo, una lista ordenada de huecos libres (512 por trozo, con unión de vecinos; `g4v4_livres_*`,
+  lógica pura probada contra un mapa de bytes en `tests/gcn_v4_unidad.c`). Sin zona grande con sitio, no se anuncian.
+- **Escribir un búfer que la GPU aún lee.** Cada búfer recuerda la generación (`v4_ger`, cambia en cada espera de la valla) del
+  último dibujo que lo usó. Reescribirlo **entero** mientras un dibujo pendiente lo lee lo **renombra** (sitio nuevo; el viejo
+  queda zombi hasta la siguiente espera); reescribir una **parte** espera antes a la GPU (con plazo). Soltar uno en uso lo deja
+  zombi (hasta 1024; si se llenan, se espera a la GPU). Si no hay sitio ni esperando, el búfer no se crea (`G3D_NAO`, una línea
+  en el registro) y la libsgl manda esos vértices en cada dibujo, como antes.
+- **libsgl.** Desde la D675 ya mandaba `ativo = 2` cuando el driver anuncia `G3D4_C_BUFERES` (VirGL); ahora exige también la
+  alineación de UNORM8. La autoprueba de GCN tiene una escena nueva, **«buferes residentes»**: VBO intercalado (float3 + unorm8 x4),
+  otro VBO con float2, un atributo constante, índices en un búfer, `glBufferSubData` de un búfer que un dibujo pendiente usa y
+  `glBufferData` entero otra vez; comparada con la CPU. Si sale MAL, ese proceso sigue sin la tabla y sin búferes. Si el primer
+  intento de toda la autoprueba falla, se repite una vez sin la tabla (`G4V4_SEM_ATAB`).
+- **Apagar:** `inicio 28ffc 8000` en `/sistema/conf/gpu3d-gcn.conf` (sin búferes ni tabla en el kernel); `SGL2_GCN_SEM=80` en el
+  traductor (pruebas del PC).
+
+### 2. Presentar sin volver a la RAM en v4
+
+- **ABI.** `GPU3D_OP_APRESENTAR` acepta como fuente `GPU3D_FONTE_V4 | recurso` (un recurso de color v4; su fila 0 es la de abajo
+  de ES 2.0 y se presenta dado la vuelta), solo si las capacidades v4 dicen `G3D4_C_APRESENTAR`. La capa comprueba el recurso y
+  el rectángulo con el tamaño que guardó al crearlo; lo demás es la D432 de siempre: solo a pantalla completa, con el foco y nada
+  encima (`gui_exclusiva_apresentar`), bandas negras y escala a la pantalla.
+- **GCN (`v4_apresentar`).** Espera lo pendiente (valla con plazo), pone la pantalla como destino de color (sin Z; paso múltiplo
+  de 64 píxeles y el modo del encendido, `tela_serve_v4`), dibuja las bandas y un cuadro con el recurso como textura (por el
+  último hueco de textura, prestado), dado la vuelta y escalado (bilineal si hay escala), espera la valla y **repone el destino de
+  antes**. Las tres primeras copias y una de cada 512 se **comprueban** leyendo 64 píxeles de la pantalla contra el recurso (1:1:
+  iguales; con escala: cada canal entre el menor y el mayor de los cuatro texels de alrededor, ±2); si más de 4 no cuadran, se
+  apaga para siempre en ese encendido y la libsgl vuelve a leer a la RAM. A diferencia de la presentación de v1 en GCN (D638,
+  apagada de serie), la de v4 va **de serie** por esa comprobación; `acel2d gcn presentar-no` la apaga al momento e
+  `inicio 28ffc 400000` desde el arranque.
+- **VirGL.** La misma operación, por la CPU desde la zona de paso (filas por tandas, dadas la vuelta, escala por el vecino más
+  próximo con un mapa de columnas): a pantalla completa es un 25 % más rápido que por la RAM y el compositor, y deja probar la
+  ABI y la libsgl en la batería (h684).
+- **libsgl/EGL.** `eglSwapBuffers` (con ventana) prueba `sgl2_gpu_apresentar` antes de leer el cuadro: si el kernel la cede,
+  no hay lectura (las texturas que llevan dos cuadros quietas se siguen trayendo, `sgl2_gpu_sincronizar_resto`, y la pantalla
+  queda pendiente de leer si la CPU la pide). Un «ahora no» (en ventana) se vuelve a pedir tras 30, 60… hasta 480 cuadros, sin
+  gastar las líneas de diagnóstico del kernel; un error lo apaga en ese proceso. `SGL2_PRESENTAR=0` lo apaga. El perfil
+  (`SGL2_PERFIL=1`) tiene otra línea: `perfil N (D685): pres P x K kc, D dib con buferes residentes por cuadro`.
+- **No hecho: en ventana.** Luanti va en ventana (1000x562) en el HP: ahí el cuadro sigue volviendo por la RAM. Copiarlo con la
+  GPU a la superficie de la ventana del compositor necesitaría que la GPU escriba en RAM del sistema (por la GART, como la vuelta
+  del SDMA de la D618, que en el 745 G3 no está confirmada) o una superficie de la ventana en la memoria de la GPU; queda para más
+  adelante. A pantalla completa (Luanti con `fullscreen = true`, glmark2 `--fullscreen`, `es20demo -f`) va directo.
+
+### Medidas
+
+**En QEMU con KVM y VirGL** (`es20demo -n 200`, escenas triángulo/cubo/fbo/plasma, pantalla de 1024x768): en ventana (320x240)
+512/512/317/555 cuadros/s; a pantalla completa por la RAM (`SGL2_PRESENTAR=0`) 212/212/168/219; **directo 263/270/200/277**
+(la copia escalada la hace la CPU en VirGL; en GCN, la GPU). Sin el mapa de columnas (una división por píxel) el directo daba
+175-185: por eso el mapa.
+
+**En el 745 G3** (2026-12-20, kernel de prueba de la rama arrancado una vez desde el pincho; programas de la rama en `/tmp/m4`
+con su libc y libsagui por `SAGUI_LIB_CAMINHO`; copia del mundo del mantenedor, VoxeLibre, visión 40, `SGL2_PERFIL=1`; el
+«antes» es la D677 del mismo día). El primer reinicio por SSH arrancó del disco interno (hda2, v8.5.9) en vez del pincho; no se
+usó ese arranque y el mantenedor lo arrancó del pincho a mano.
+
+| | Antes (D677) | Después (D685) |
+| --- | --- | --- |
+| `gpu3d probar` | 8/8 | 8/8 (puntuación 13600) |
+| es20conf / es20ext | 156/0 / 106/0 | 156/0 / 106/0; autoprueba con «buferes residentes» BIEN (0 de 3072 píxeles distintos) |
+| glmark2, 800x600 en ventana (12 escenas) | 117 | **137** |
+| glmark2 `--fullscreen` (1366x768) | — | **175** directo; 67 con `SGL2_PRESENTAR=0` (por la RAM) |
+| `es20demo -n 300 -f` (triángulo/cubo/fbo/plasma, 320x240 a 1024x768) | — | **697/697/666/731** cuadros/s directo; 340/333/326/340 por la RAM; 967/909/857/1000 en ventana |
+| Luanti `undersampling = 1`, ventana 1000x562 | 11,6-13,9 cuadros/s | **26-44, media 30,9** (4 min) |
+| Luanti `undersampling = 2`, ventana | 12,3-13,4 | **23-45, media 30,0** (3 min) |
+| Luanti `= 1` a pantalla completa (1366x768) | — | 17-38, media 21,3, directo (por la RAM: 21, con el mapa aún cargando) |
+| Luanti `= 2` a pantalla completa | — | 25-35, media 29,4, directo |
+| perfil en ventana (`= 1`), por cuadro | 119-138 Mc; ~216 dibujos x ~193 kc; 1-2 lecturas de 9-10 Mc; 6,2 MB de vértices | **52-55 Mc; ~200 dibujos x 23 kc**; 1 lectura de 3,4-4,1 Mc; 470 KB de vértices + 450 KB a búferes; 0 por la CPU |
+| perfil a pantalla completa | — | `= 1`: 81 Mc, 270 dibujos x 29 kc, presentar 13 Mc (incluye esperar el cuadro de la GPU); `= 2`: 54 Mc, presentar 7,7 Mc |
+
+En la sesión: 19.805 presentaciones directas, **0 con píxeles distintos** en las comprobaciones; ninguna valla perdida ni nada «sin
+sitio»; Luanti en ventana: 175.725 escrituras de búfer (1,7 GB), 111.062 renombrados (búferes dinámicos reescritos cada cuadro
+mientras la GPU los lee), 1 espera, 116 búferes vivos (5,8 MB) en un solo trozo. Las medidas de antes se hicieron con otra copia
+del mundo (el jugador se movía); las de ahora, con el jugador quieto en el mismo sitio. La copia a pantalla completa espera la
+valla antes y después: dejar la segunda espera (y ordenar con una barrera la escritura del siguiente cuadro) es lo siguiente que se
+podría ganar.
+
+### Pruebas
+
+h683 (fuentes, unidad: 487 comprobaciones con ASan y UBSan, huecos libres contra un mapa de bytes; simulador: los 90+
+programas iguales a la CPU leyendo sus atributos por la tabla en 6 disposiciones de búfer, y otra vez sin ella con
+`SGL2_GCN_SEM=80`), h684 (fuentes y VirGL a pantalla completa: 800 cuadros directos, por la RAM con `SGL2_PRESENTAR=0` y en
+ventana, sin quejas del kernel), h638, las de GCN (h362, h607, h616, h623, h630, h633, h634, h636), h101, h444, h474, h475, h480,
+h481, h486, h490, h491, h518, h675 (`virgl` y `saguios`) y h81 (sin GPL).
+
+### Revisión (`depurador-drivers`, 2026-12-20)
+
+- **Arreglado:** renombrar un búfer con la lista de zombis llena perdía el hueco viejo hasta soltar v4 entero (ahora, sin
+  sitio en la lista, se espera a la GPU como al escribir una parte); el «no» del driver al presentar un recurso v4 (apagado por
+  la comprobación o por `acel2d gcn presentar-no`) apaga la presentación en ese proceso, para no tomar y soltar la pantalla
+  del compositor cada vez que la libsgl vuelve a probar.
+- **Visto sin cambios:** el comprobador (los V# solo de la tabla, al principio y esperados; nada más escribe s24-s87 antes de
+  cerrar el prólogo; ningún salto dentro), `NUM_RECORDS` en bytes (correcto en gfx8, el único GCN con v4: Carrizo/Stoney;
+  en gfx7/gfx9+ iría en registros), el atributo comprobado contra su búfer y la GPU limitada a él; la altura redondeada a 8
+  solo es el tamaño del corte del CB (el recorte y el cuadro no pasan de la pantalla, como la D432); el destino y el estado
+  de v4 se reponen (`por_estado` sale de v4 con `g4v4_sair`). Queda: una lista de huecos llena (512 por trozo) sigue
+  perdiendo el hueco (se cuenta en `acel2d probar --detalle`, «huecos perdidos»); mirarlo tras una sesión larga de Luanti.

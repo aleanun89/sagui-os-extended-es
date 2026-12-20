@@ -9,6 +9,7 @@ one to choose for each task. Each language has its own guide with the first prog
 
 - **Never programmed before?** Start with **Python**: it is the easiest to read, it has simple windows and it works
   well in the terminal. If you prefer colored blocks, try [Jabuti](../jabuti.md) first.
+- **Going to program in C++, or want the complete GNU compiler?** **GCC** (`gcc` and `g++`): [GCC](gcc_EN.md).
 - **Want to understand how the system works?** **C**. It is SaguiOS's language: with `cc` you write console
   programs and with `tcc` windows and games.
 - **Want to automate tasks in the terminal?** **sagsh** (the shell language): scripts that call the system programs,
@@ -28,6 +29,7 @@ one to choose for each task. Each language has its own guide with the first prog
 | **sagsh** | automation, system scripts | `sh guion.sh` | no | through commands (`curl`, `ssh`) | [sagsh](sagsh_EN.md) |
 | **C** (`cc`) | fast console programs | `cc a.c -o a` and `./a` | no | not covered here | [C](c_EN.md) |
 | **C** (`tcc`) | windows, games, memory errors (`-b`) | `tcc -run a.c` | yes (libsagui, SDL 2, OpenGL ES) | not covered here | [C](c_EN.md), [TCC](../tcc.md) |
+| **C and C++** (`gcc`, `g++`) | big programs, C++ and the GNU tools | `gcc -o a a.c` and `./a` | not tested (use tcc) | not covered here | [GCC](gcc_EN.md) |
 | **Python** | scripts, data, windows, network | `python a.py` | yes (`sagui`, tkinter) | yes (`socket`, `requests`) | [Python](python_EN.md) |
 | **Java** | class-based programs, `sagui.gui` windows | `java A.java` | yes (`sagui.gui`) | yes (`java.net`) | [Java](java_EN.md) |
 | **Go** (TinyGo) | programs with goroutines | compiled on the PC; on SaguiOS, `/apps/go/` | no | not yet | [Go](go_EN.md) |
@@ -56,6 +58,7 @@ one to choose for each task. Each language has its own guide with the first prog
 ## Guides in this section
 
 - [C: your first program](c_EN.md)
+- [GCC: C and C++ with the GNU compiler](gcc_EN.md)
 - [Go with TinyGo](go_EN.md)
 - [Python with MicroPython](python_EN.md)
 - [Java with miniJVM](java_EN.md)

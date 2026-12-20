@@ -3574,3 +3574,39 @@ msgstr ""
 #: userland/programas/configuracion.c
 msgid "Repetición de teclas"
 msgstr ""
+
+#: userland/programas/configuracion.c
+msgid "Cristal"
+msgstr ""
+
+#: userland/programas/configuracion.c
+msgid "Transparencia: el título deja ver lo de detrás, desenfocado"
+msgstr ""
+
+#: userland/programas/configuracion.c
+msgid "Desenfoque:"
+msgstr ""
+
+#: userland/programas/configuracion.c
+msgid "Suave"
+msgstr ""
+
+#: userland/programas/configuracion.c
+msgid "Medio"
+msgstr ""
+
+#: userland/programas/configuracion.c
+msgid "Fuerte"
+msgstr ""
+
+#: userland/programas/configuracion.c
+msgid "Transparencia activada."
+msgstr ""
+
+#: userland/programas/configuracion.c
+msgid "Transparencia desactivada: cristal opaco, más rápido."
+msgstr ""
+
+#: userland/programas/configuracion.c
+msgid "Desenfoque aplicado."
+msgstr ""

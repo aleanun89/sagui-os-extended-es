@@ -9,6 +9,7 @@ Cada lenguaje tiene su guía con el primer programa paso a paso.
 
 - **¿Nunca has programado?** Empieza por **Python**: es el más fácil de leer, tiene ventanas sencillas y
   funciona bien en la terminal. Si prefieres bloques de colores, prueba antes [Jabuti](../jabuti.md).
+- **¿Vas a programar en C++, o quieres el compilador de GNU completo?** **GCC** (`gcc` y `g++`): [GCC](gcc.md).
 - **¿Quieres entender cómo funciona el sistema?** **C**. Es el lenguaje de SaguiOS: con `cc` escribes programas
   de consola y con `tcc` ventanas y juegos.
 - **¿Quieres automatizar tareas en la terminal?** **sagsh** (el lenguaje del shell): guiones que llaman a los
@@ -28,6 +29,7 @@ Cada lenguaje tiene su guía con el primer programa paso a paso.
 | **sagsh** | automatizar, guiones del sistema | `sh guion.sh` | no | con órdenes (`curl`, `ssh`) | [sagsh](sagsh.md) |
 | **C** (`cc`) | programas de consola rápidos | `cc a.c -o a` y `./a` | no | no tratada aquí | [C](c.md) |
 | **C** (`tcc`) | ventanas, juegos, errores de memoria (`-b`) | `tcc -run a.c` | sí (libsagui, SDL 2, OpenGL ES) | no tratada aquí | [C](c.md), [TCC](../tcc.md) |
+| **C y C++** (`gcc`, `g++`) | programas grandes, C++ y las herramientas de GNU | `gcc -o a a.c` y `./a` | sin probar (usa tcc) | no tratada aquí | [GCC](gcc.md) |
 | **Python** | scripts, datos, ventanas, red | `python a.py` | sí (`sagui`, tkinter) | sí (`socket`, `requests`) | [Python](python.md) |
 | **Java** | programas de clase, ventanas `sagui.gui` | `java A.java` | sí (`sagui.gui`) | sí (`java.net`) | [Java](java.md) |
 | **Go** (TinyGo) | programas con goroutines | se compila en el PC; en SaguiOS, `/apps/go/` | no | aún no | [Go](go.md) |
@@ -57,6 +59,7 @@ Cada lenguaje tiene su guía con el primer programa paso a paso.
 ## Guías de esta sección
 
 - [C: tu primer programa](c.md)
+- [GCC: C y C++ con el compilador de GNU](gcc.md)
 - [Go con TinyGo](go.md)
 - [Python con MicroPython](python.md)
 - [Java con miniJVM](java.md)

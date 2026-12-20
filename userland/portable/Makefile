@@ -24,7 +24,7 @@ LDLIBS := $(SDL_LIBS) -lm
 # La libsagui: solo lo que usan estas aplicaciones (el archivo .a deja fuera lo que nadie pide).
 LIB_NOMES ?= presentacion presentacion_io presentacion_pptx compressao deflado_continuo difer edicao_rica edicao_rica_dialogos edicao_rica_obj formatacao formatar gui \
   gui_arquivos gui_arvore gui_barras gui_cinta gui_componentes gui_desfazer gui_explorador gui_inspetor gui_moderno gui_pestanas gui_revisar gui_selcor gui_vista \
-  hora icones iconos98 idioma json_mini imagem imagem_gif imagem_idct imagem_jpeg imagem_png_escribir inflado_continuo \
+  hora icones iconos98 idioma json_mini imagem imagem_gif imagem_idct imagem_jpeg imagem_webp imagem_png_escribir inflado_continuo \
   pdf_escribir regex rtf texto texto_rico utilitarios wordart entrada zonas sincronia http sonidos conf_maquina contas empacotar dialogos_cf dialogos_objeto \
   gui_grafico grafico_calc gui_progreso unidades_red galeria galeria_dialogo
 KLIB_NOMES := fuso catalogo sha256

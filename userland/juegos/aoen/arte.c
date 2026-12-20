@@ -13,7 +13,7 @@
 
 /* los PNG dentro del ejecutable. TCC no admite .incbin: para compilar dentro de SaguiOS (/apps/aoen/fuentes) los trae
  * arte/arte_png.h, que genera el Makefile (tcc.mk) con los mismos bytes como tablas de C. */
-#ifdef __TINYC__
+#if defined(__TINYC__) || defined(__ANDROID__)   /* D665: en Android, también las tablas (el NDK no ve la ruta del .incbin) */
 #include "arte/arte_png.h"
 #else
 #define INCBIN(sym, fichero) \
@@ -119,6 +119,12 @@ static int abrir_aoe2(Drs *g, Drs *ifz) {
 	if (env && !strcmp(env, "-")) return 0;
 	static const char *carpetas[] = { "/jogos/AOE2/Data", "/jogos/AOE2/DATA", "/jogos/AOE2", "/jogos/aoe2/Data", "/jogos/aoe2" };
 	static const char *nombres_g[] = { "graphics.drs", "GRAPHICS.DRS", "Graphics.drs" }, *nombres_i[] = { "interfac.drs", "INTERFAC.DRS", "Interfac.drs" };
+#ifdef __ANDROID__
+	/* D665: en Android, en la carpeta de la app (Android/data/org.saguios.aoen/files/AOE2/Data) */
+	char android2[1100] = "";
+	{ const char *ext = SDL_AndroidGetExternalStoragePath(); if (ext) snprintf(android2, sizeof android2, "%s/AOE2/Data", ext); }
+	if (!env || !*env) env = android2;
+#endif
 	for (int c = env && *env ? -1 : 0; c < (int)ARRAY_LEN(carpetas); ++c) {
 		const char *dir = c < 0 ? env : carpetas[c];
 		int og = 0, oi = 0;

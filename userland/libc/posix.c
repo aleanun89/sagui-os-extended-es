@@ -119,10 +119,13 @@ void __ns_assert_falhou(const char *expr, const char *arq, int linha)
 
 /* «Número de nodo» por resumen de la ruta (stat) y, para fstat, el de la ruta con que se abrió el descriptor (D627: Vim
  * compara st_ino de stat y de fstat antes de escribir y, si no coinciden, da E949). Una tabla pequeña por proceso. */
+static int ruta_absoluta(const char *caminho, char *saida);
 unsigned __ino_de_ruta(const char *caminho)
 {
+    /* D648: de la ruta absoluta y sin «.» ni «..»: «a», «./a» y «/x/a» son el mismo fichero y dan el mismo número. */
+    char abs[PATH_MAX];
     unsigned h = 5381;
-    for (const char *p = caminho; *p; p++) h = h * 33 + (unsigned char)*p;
+    for (const char *p = ruta_absoluta(caminho, abs) == 0 ? abs : caminho; *p; p++) h = h * 33 + (unsigned char)*p;
     return h;
 }
 #define INO_FD_MAX 256
@@ -141,7 +144,15 @@ int open(const char *caminho, int flags, ...)
         info_arquivo_t inf;
         if (info_arquivo(caminho, &inf) == 0) { errno = EEXIST; return -1; }
     }
-    int fd = abrir(caminho, m);
+    int fd;
+    if (flags & O_DIRECTORY) {   /* D648 */
+        if (acc != O_RDONLY || (flags & (O_CREAT | O_TRUNC))) { errno = EINVAL; return -1; }
+        fd = abrir(caminho, ABRIR_PASTA);
+    } else {
+        fd = abrir(caminho, m);
+        /* D648: POSIX deja abrir una carpeta para leer (read da EISDIR): sirve para fchdir, openat y fstat. */
+        if (fd == ERRO_E_PASTA && m == ABRIR_LER) fd = abrir(caminho, ABRIR_PASTA);
+    }
     if (fd < 0) return falha(fd);
     if (flags & O_CLOEXEC) descritor_op(fd, DESC_FIXAR_FD, DESC_FD_FECHAR_EXEC);   /* D401 */
     if (flags & O_NONBLOCK) descritor_op(fd, DESC_FIXAR_FL, DESC_FL_NAO_BLOQUEAR);
@@ -149,10 +160,12 @@ int open(const char *caminho, int flags, ...)
     return fd;
 }
 
+static int ruta_em(int pasta, const char *nome, char *saida, size_t max);
 int openat(int pasta, const char *caminho, int flags, ...)
 {
-    (void)pasta;
-    return open(caminho, flags);
+    char c[PATH_MAX];
+    if (ruta_em(pasta, caminho, c, sizeof c) < 0) return -1;   /* D648: antes se abría desde la carpeta actual */
+    return open(c, flags);
 }
 
 int creat(const char *caminho, mode_t modo)
@@ -161,6 +174,7 @@ int creat(const char *caminho, mode_t modo)
     return open(caminho, O_WRONLY | O_CREAT | O_TRUNC);
 }
 
+void __sock_olvidar(int fd);   /* sockets.c: lo que recordaba de ese número ya no vale */
 int __sock_fcntl(int fd, int op, int arg);   /* sockets.c: F_GETFL/F_SETFL de los sockets (D374) */
 /* D401: FD_CLOEXEC del descriptor; O_NONBLOCK y O_APPEND del fichero abierto (en el kernel);
  * F_DUPFD. Los sockets guardan además su O_NONBLOCK en la tabla de sockets.c. */
@@ -196,10 +210,16 @@ int fcntl(int fd, int op, ...)
     case F_DUPFD_CLOEXEC:
         r = descritor_op(fd, DESC_DUPLICAR, (unsigned)arg);
         if (r < 0) return falha(r);
+        __sock_olvidar(r);   /* D648 */
         if (op == F_DUPFD_CLOEXEC) descritor_op(r, DESC_FIXAR_FD, DESC_FD_FECHAR_EXEC);
         return r;
+    case F_GETLK:
+    case F_SETLK:
+    case F_SETLKW:
+        errno = ENOSYS;   /* D648 */
+        return -1;
     }
-    return 0;   /* lo demás (bloqueos de registros...) no existe: se da por bueno */
+    return 0;   /* lo demás no existe: se da por bueno */
 }
 
 ssize_t read(int fd, void *buf, size_t n)
@@ -258,7 +278,6 @@ ssize_t pwrite(int fd, const void *buf, size_t n, off_t desloc)
     return r < 0 ? falha(r) : r;
 }
 
-void __sock_olvidar(int fd);
 int close(int fd)
 {
     __sock_olvidar(fd);
@@ -269,21 +288,30 @@ int close(int fd)
 
 int dup(int fd)
 {
-    /* SIS_DUPLICAR copia a un número dado: se busca uno libre a partir de 3. */
-    for (int novo = 3; novo < 64; novo++) {
-        if (tipo_descritor(novo) < 0) {
-            int r = duplicar(fd, novo);
-            return r < 0 ? falha(r) : novo;
-        }
-    }
-    errno = EMFILE;
-    return -1;
+    int r = descritor_op(fd, DESC_DUPLICAR, 0);   /* D648: el primero libre (antes, uno de 3 a 63) */
+    if (r < 0) return falha(r);
+    __sock_olvidar(r);
+    if (fd >= 0 && fd < INO_FD_MAX && r < INO_FD_MAX) ino_fd[r] = ino_fd[fd];
+    return r;
 }
 
 int dup2(int fd, int novo)
 {
     int r = duplicar(fd, novo);
-    return r < 0 ? falha(r) : novo;
+    if (r < 0) return falha(r);
+    if (fd != novo) {
+        __sock_olvidar(novo);
+        if (fd < INO_FD_MAX && novo < INO_FD_MAX) ino_fd[novo] = ino_fd[fd];
+    }
+    return novo;
+}
+
+int dup3(int fd, int novo, int flags)
+{
+    if (fd == novo || (flags & ~O_CLOEXEC)) { errno = EINVAL; return -1; }
+    if (dup2(fd, novo) < 0) return -1;
+    if (flags & O_CLOEXEC) descritor_op(novo, DESC_FIXAR_FD, DESC_FD_FECHAR_EXEC);
+    return novo;
 }
 
 int isatty(int fd) { return tipo_descritor(fd) == TIPO_TERMINAL; }
@@ -299,6 +327,9 @@ int fsync(int fd)
     int r = sincronizar(fd);
     return r < 0 ? falha(r) : 0;
 }
+
+/* El kernel guarda los datos y las fechas en la misma orden: no hay una más barata. */
+int fdatasync(int fd) { return fsync(fd); }
 
 /* ------------------------------------------------------------- stat */
 
@@ -341,12 +372,16 @@ int fstat(int fd, struct stat *st)
     memset(st, 0, sizeof *st);
     if (tipo == TIPO_ARQUIVO) {
         int antes = posicionar(fd, 0, POS_ATUAL);
-        int fim = posicionar(fd, 0, POS_FIM);
+        int fim = antes < 0 ? antes : posicionar(fd, 0, POS_FIM);
         if (antes >= 0) posicionar(fd, antes, POS_INICIO);
-        st->st_mode = S_IFREG | 0644;
+        st->st_mode = (antes < 0 && descritor_op(fd, DESC_TIPO_SOCKET, 0) > 0 ? S_IFSOCK : S_IFREG) | 0644;   /* D648 */
         st->st_size = fim < 0 ? 0 : fim;
         if (fd >= 0 && fd < INO_FD_MAX) st->st_ino = ino_fd[fd];
-    } else if (tipo == TIPO_PIPE) st->st_mode = S_IFIFO | 0644;
+    } else if (tipo == TIPO_PASTA) {   /* D648: una carpeta abierta: lo de su ruta */
+        char c[PATH_MAX];
+        int r = descritor_caminho(fd, c, sizeof c);
+        return r < 0 ? falha(r) : preencher_stat(c, st);
+    } else if (tipo == TIPO_PIPE) st->st_mode = (descritor_op(fd, DESC_TIPO_SOCKET, 0) > 0 ? S_IFSOCK : S_IFIFO) | 0644;
     else st->st_mode = S_IFCHR | 0644;
     st->st_nlink = 1;
     st->st_blksize = 4096;
@@ -394,13 +429,24 @@ struct ns_pasta {
     int indice;
     int fd;              /* el número que da dirfd() */
     struct dirent atual;
+    /* D671: la lista de la carpeta, tomada en el primer readdir (ver lista_tomar). */
+    int lista;           /* 0 = aún no; 1 = tomada; -1 = sin memoria: se lee por índice, como antes */
+    int n;
+    char *nomes;         /* los nombres, uno detrás de otro con su 0 */
+    int *pos;            /* dónde empieza cada nombre en nomes */
+    unsigned char *tipos;
 };
 
-/* dirfd(): el SaguiOS no abre carpetas como descriptores. Se dan números
- * desde 1000 que solo entienden fstatat() y unlinkat() de esta libc. */
-#define DIRFD_BASE 1000
-#define MAX_PASTAS 16
-static DIR *pastas_abertas[MAX_PASTAS];
+/* D648: la ruta se guarda absoluta (un chdir a mitad no cambia lo que se lee) y dirfd() da un descriptor de verdad
+ * (ABRIR_PASTA), que se abre solo si alguien lo pide. Antes eran números inventados desde 1000. */
+static DIR *pasta_nova(const char *caminho, int fd)
+{
+    DIR *d = calloc(1, sizeof *d);
+    if (!d) { errno = ENOMEM; return NULL; }
+    if (ruta_absoluta(caminho, d->caminho) < 0) { free(d); return NULL; }
+    d->fd = fd;
+    return d;
+}
 
 DIR *opendir(const char *caminho)
 {
@@ -408,42 +454,106 @@ DIR *opendir(const char *caminho)
     int r = info_arquivo(caminho, &inf);
     if (r < 0) { falha(r); return NULL; }
     if (inf.tipo != TIPO_PASTA) { errno = ENOTDIR; return NULL; }
-    DIR *d = malloc(sizeof *d);
-    if (!d) { errno = ENOMEM; return NULL; }
-    memset(d, 0, sizeof *d);
-    strlcpy(d->caminho, caminho, sizeof d->caminho);
-    d->fd = -1;
-    for (int i = 0; i < MAX_PASTAS; i++)
-        if (!pastas_abertas[i]) { pastas_abertas[i] = d; d->fd = DIRFD_BASE + i; break; }
-    return d;
+    return pasta_nova(caminho, -1);
+}
+
+DIR *fdopendir(int fd)
+{
+    char c[PATH_MAX];
+    int r = descritor_caminho(fd, c, sizeof c);
+    if (r < 0) { falha(r); return NULL; }
+    return pasta_nova(c, fd);
+}
+
+static void lista_soltar(DIR *d)
+{
+    free(d->nomes);
+    free(d->pos);
+    free(d->tipos);
+    d->nomes = NULL;
+    d->pos = NULL;
+    d->tipos = NULL;
+    d->n = 0;
+    d->lista = 0;
+}
+
+/* D671: el kernel da las entradas por su número de orden (listar), y borrar una mueve las de detrás. Leer por
+ * número mientras se borra (lo que hacen «rm -r», std::filesystem::remove_all y tantos otros) se saltaba una de
+ * cada dos. Por eso la lista entera se toma en el primer readdir y se sirve de ahí: las que no se borran salen
+ * exactamente una vez, como pide POSIX. rewinddir la vuelve a tomar. Sin memoria, se lee por número, como antes. */
+static void lista_tomar(DIR *d)
+{
+    int cap = 0, usado = 0, cap_n = 0;
+    entrada_pasta_t e;
+    d->lista = -1;
+    for (int i = 0; listar(d->caminho, i, &e) == 1; i++) {
+        size_t l = strlen(e.nome) + 1;
+        if (usado + (int)l > cap) {
+            int nc = cap ? cap * 2 : 1024;
+            while (nc < usado + (int)l) nc *= 2;
+            char *t = realloc(d->nomes, nc);
+            if (!t) { lista_soltar(d); d->lista = -1; return; }
+            d->nomes = t;
+            cap = nc;
+        }
+        if (d->n >= cap_n) {
+            int nc = cap_n ? cap_n * 2 : 64;
+            int *p = realloc(d->pos, nc * sizeof *p);
+            if (p) d->pos = p;
+            unsigned char *t = p ? realloc(d->tipos, nc) : NULL;
+            if (t) d->tipos = t;
+            if (!p || !t) { lista_soltar(d); d->lista = -1; return; }
+            cap_n = nc;
+        }
+        memcpy(d->nomes + usado, e.nome, l);
+        d->pos[d->n] = usado;
+        d->tipos[d->n] = e.tipo == TIPO_PASTA ? DT_DIR : DT_REG;
+        d->n++;
+        usado += (int)l;
+    }
+    d->lista = 1;
 }
 
 struct dirent *readdir(DIR *d)
 {
     if (!d) { errno = EBADF; return NULL; }
-    entrada_pasta_t e;
-    if (listar(d->caminho, d->indice, &e) != 1) return NULL;
-    d->indice++;
+    if (d->lista == 0) lista_tomar(d);
     memset(&d->atual, 0, sizeof d->atual);
-    strlcpy(d->atual.d_name, e.nome, sizeof d->atual.d_name);
-    d->atual.d_type = e.tipo == TIPO_PASTA ? DT_DIR : DT_REG;
+    if (d->lista == 1) {
+        if (d->indice >= d->n) return NULL;
+        strlcpy(d->atual.d_name, d->nomes + d->pos[d->indice], sizeof d->atual.d_name);
+        d->atual.d_type = d->tipos[d->indice];
+    } else {
+        entrada_pasta_t e;
+        if (listar(d->caminho, d->indice, &e) != 1) return NULL;
+        strlcpy(d->atual.d_name, e.nome, sizeof d->atual.d_name);
+        d->atual.d_type = e.tipo == TIPO_PASTA ? DT_DIR : DT_REG;
+    }
+    d->indice++;
     d->atual.d_ino = (ino_t)d->indice;
     return &d->atual;
 }
 
-void rewinddir(DIR *d) { if (d) d->indice = 0; }
+void rewinddir(DIR *d)
+{
+    if (!d) return;
+    lista_soltar(d);
+    d->indice = 0;
+}
 
 int closedir(DIR *d)
 {
     if (!d) { errno = EBADF; return -1; }
-    if (d->fd >= DIRFD_BASE) pastas_abertas[d->fd - DIRFD_BASE] = NULL;
+    if (d->fd >= 0) close(d->fd);
+    lista_soltar(d);
     free(d);
     return 0;
 }
 
 int dirfd(DIR *d)
 {
-    if (!d || d->fd < 0) { errno = ENOTSUP; return -1; }
+    if (!d) { errno = EINVAL; return -1; }
+    if (d->fd < 0) d->fd = open(d->caminho, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     return d->fd;
 }
 
@@ -451,9 +561,10 @@ int dirfd(DIR *d)
 static int ruta_em(int pasta, const char *nome, char *saida, size_t max)
 {
     if (nome[0] == '/' || pasta == AT_FDCWD) { strlcpy(saida, nome, max); return 0; }
-    int i = pasta - DIRFD_BASE;
-    if (i < 0 || i >= MAX_PASTAS || !pastas_abertas[i]) { errno = EBADF; return -1; }
-    snprintf(saida, max, "%s/%s", pastas_abertas[i]->caminho, nome);
+    char c[PATH_MAX];
+    int r = descritor_caminho(pasta, c, sizeof c);
+    if (r < 0) return falha(r);
+    if ((size_t)snprintf(saida, max, "%s/%s", c[1] ? c : "", nome) >= max) { errno = ENAMETOOLONG; return -1; }
     return 0;
 }
 
@@ -591,15 +702,20 @@ int chdir(const char *caminho)
     return r < 0 ? falha(r) : 0;
 }
 
+int fchdir(int fd)
+{
+    int r = descritor_op(fd, DESC_MUDAR_PASTA, 0);
+    return r < 0 ? falha(r) : 0;
+}
+
 /* realpath: absoluta y sin "." ni ".." (el SaguiOS no tiene enlaces
  * simbólicos, así que no hay nada más que resolver); tiene que existir. */
-char *realpath(const char *caminho, char *resolvido)
+static int ruta_absoluta(const char *caminho, char *saida)   /* saida: PATH_MAX bytes; no mira si existe */
 {
-    char tmp[PATH_MAX], saida[PATH_MAX];
-    if (!caminho) { errno = EINVAL; return NULL; }
+    char tmp[PATH_MAX];
     if (caminho[0] == '/') strlcpy(tmp, caminho, sizeof tmp);
     else {
-        if (!getcwd(tmp, sizeof tmp)) return NULL;
+        if (!getcwd(tmp, sizeof tmp)) return -1;
         strlcat(tmp, "/", sizeof tmp);
         strlcat(tmp, caminho, sizeof tmp);
     }
@@ -615,13 +731,21 @@ char *realpath(const char *caminho, char *resolvido)
             continue;
         }
         size_t l = strlen(parte);
-        if (n + l + 2 > sizeof saida) { errno = ENAMETOOLONG; return NULL; }
+        if (n + l + 2 > PATH_MAX) { errno = ENAMETOOLONG; return -1; }
         saida[n++] = '/';
         memcpy(saida + n, parte, l);
         n += l;
         saida[n] = 0;
     }
     if (n == 0) { saida[0] = '/'; saida[1] = 0; }
+    return 0;
+}
+
+char *realpath(const char *caminho, char *resolvido)
+{
+    char saida[PATH_MAX];
+    if (!caminho) { errno = EINVAL; return NULL; }
+    if (ruta_absoluta(caminho, saida) < 0) return NULL;
     struct stat st;
     if (stat(saida, &st) < 0) return NULL;
     if (!resolvido) {

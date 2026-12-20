@@ -469,6 +469,7 @@ bool sinais_chamada_interrompivel(uint32_t n)
     switch (n) {
     case SIS_LER: case SIS_ESCREVER: case SIS_ESPERAR: case SIS_ESPERAR_PID: case SIS_SONDAR:
     case SIS_SINAL: case SIS_ACEITAR: case SIS_CONECTAR: case SIS_RECEBER_DE: case SIS_ENVIAR_PARA:
+    case SIS_PAR:
         return true;
     /* Revisión D401: SIS_HILO_ESPERAR no: pthread_join nunca da EINTR (POSIX); se repite siempre. */
     }

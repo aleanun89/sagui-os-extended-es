@@ -1,0 +1,348 @@
+diff -ruN -x .preparado a/src/openrct2/Context.cpp b/src/openrct2/Context.cpp
+--- a/src/openrct2/Context.cpp	2026-12-14 20:45:19.262353109 +0100
++++ b/src/openrct2/Context.cpp	2026-12-20 13:10:51.535084842 +0100
+@@ -43,6 +43,7 @@
+ #include "core/Timer.hpp"
+ #include "drawing/ColourMap.h"
+ #include "drawing/Drawing.Sprite.h"
++#include "drawing/Drawing.Screen.h"
+ #include "drawing/Drawing.h"
+ #include "drawing/Font.h"
+ #include "drawing/IDrawingEngine.h"
+@@ -83,12 +84,17 @@
+ 
+ #include <chrono>
+ #include <cmath>
++#include <cstdlib>
+ #include <exception>
+ #include <future>
+ #include <memory>
+ #include <string>
+ #ifdef __SAGUIOS__
+     #include "sagui_orct.h" // D671: marcas en la serie para las pruebas
++    #include "escala_sdl.h" // D682
++    #include "interface/WindowBase.h" // D682: WindowGetMain en Draw (SAGUI_ORCT_DESPLAZAR)
++#else
++    #define ORCT_ESCALA_GEOM (Config::Get().general.windowScale) // D682: fuera de SaguiOS, la escala de siempre
+ #endif
+ 
+ using namespace OpenRCT2;
+@@ -1306,11 +1312,26 @@
+             // y en máquinas reales (los cuenta Draw y Tick)
+             {
+                 static float sgTempo = 0;
++                static uint64_t sgTsc0 = 0;
++                if (sgTsc0 == 0)
++                    sgTsc0 = SaguiOrct::Ciclos();
+                 sgTempo += deltaTime;
+                 if (sgTempo >= 5.0f)
+                 {
+                     SaguiOrct::Registro(
+                         "estado fps=%d tics=%d", int(_sgQuadros / sgTempo + 0.5f), int(_sgTics / sgTempo + 0.5f));
++                    // D682: microsegundos por fotograma de cada fase (el TSC se calibra con los 5 s de este tramo)
++                    uint64_t sgCiclos = SaguiOrct::Ciclos() - sgTsc0;
++                    if (_sgQuadros > 0 && sgCiclos > 0)
++                    {
++                        double usCiclo = double(sgTempo) * 1e6 / double(sgCiclos) / _sgQuadros;
++                        auto& c = SaguiOrct::gCiclos;
++                        SaguiOrct::Registro(
++                            "fase us/fotograma: pintar=%d conv=%d copiar=%d presentar=%d", int(c.pintar * usCiclo),
++                            int(c.conv * usCiclo), int(c.copiar * usCiclo), int(c.presentar * usCiclo));
++                    }
++                    SaguiOrct::gCiclos = {};
++                    sgTsc0 = SaguiOrct::Ciclos();
+                     sgTempo = 0.0f;
+                     _sgQuadros = 0;
+                     _sgTics = 0;
+@@ -1423,8 +1444,30 @@
+             _sgQuadros++;
+ #endif
+ 
++#ifdef __SAGUIOS__
++            // D682: tiempo de pintar (BeginDraw y Paint); lo de EndDraw lo mide el motor de dibujo por fases
++            const auto sgT0 = SaguiOrct::Ciclos();
++            // D682: SAGUI_ORCT_REDIBUJAR=1 repinta la pantalla entera en cada fotograma (el peor caso, para medir)
++            static const bool sgRedibujar = getenv("SAGUI_ORCT_REDIBUJAR") != nullptr;
++            if (sgRedibujar)
++                Drawing::GfxInvalidateScreen();
++            // SAGUI_ORCT_DESPLAZAR=1 mueve la vista 6 px por fotograma, 80 fotogramas a un lado y 80 al otro: el caso de
++            // quien se desplaza por el parque (la imagen cambia entera en cada fotograma)
++            static const bool sgDesplazar = getenv("SAGUI_ORCT_DESPLAZAR") != nullptr;
++            if (sgDesplazar)
++            {
++                static int sgPaso = 0;
++                if (auto* sgMain = WindowGetMain())
++                {
++                    sgMain->savedViewPos.x += ((sgPaso++ / 80) & 1) ? -6 : 6;
++                }
++            }
++#endif
+             _drawingEngine->BeginDraw();
+             _painter->Paint(*_drawingEngine);
++#ifdef __SAGUIOS__
++            SaguiOrct::gCiclos.pintar += SaguiOrct::Ciclos() - sgT0;
++#endif
+             _drawingEngine->EndDraw();
+         }
+ 
+@@ -1665,8 +1708,8 @@
+     {
+         auto cursorCoords = ContextGetCursorPosition();
+         // Compensate for window scaling.
+-        return { static_cast<int32_t>(std::ceil(cursorCoords.x / Config::Get().general.windowScale)),
+-                 static_cast<int32_t>(std::ceil(cursorCoords.y / Config::Get().general.windowScale)) };
++        return { static_cast<int32_t>(std::ceil(cursorCoords.x / ORCT_ESCALA_GEOM)),
++                 static_cast<int32_t>(std::ceil(cursorCoords.y / ORCT_ESCALA_GEOM)) };
+     }
+ 
+     void ContextSetCursorPosition(const ScreenCoordsXY& cursorPosition)
+diff -ruN -x .preparado a/src/openrct2/platform/Platform.Common.cpp b/src/openrct2/platform/Platform.Common.cpp
+--- a/src/openrct2/platform/Platform.Common.cpp	2026-12-14 20:45:19.262353109 +0100
++++ b/src/openrct2/platform/Platform.Common.cpp	2026-12-20 13:02:42.631243204 +0100
+@@ -31,6 +31,10 @@
+ #include "../localisation/Currency.h"
+ #include "Platform.h"
+ 
++#ifdef __SAGUIOS__
++    #include "sagui_orct.h" // D682
++#endif
++
+ #include <algorithm>
+ #include <array>
+ #include <chrono>
+@@ -192,7 +196,12 @@
+ #ifndef __ANDROID__
+     float GetDefaultScale()
+     {
++    #ifdef __SAGUIOS__
++        // D682: según la CPU (un banco de pruebas corto) y la pantalla; el juego pinta menos píxeles y la SDL amplía
++        return SaguiOrct::EscalaPorDefectoDeLaMaquina();
++    #else
+         return 1;
++    #endif
+     }
+ #endif
+ 
+diff -ruN -x .preparado a/src/openrct2-ui/UiContext.cpp b/src/openrct2-ui/UiContext.cpp
+--- a/src/openrct2-ui/UiContext.cpp	2026-12-14 20:45:19.266352854 +0100
++++ b/src/openrct2-ui/UiContext.cpp	2026-12-20 13:10:51.535084842 +0100
+@@ -55,6 +55,9 @@
+ 
+ #ifdef __SAGUIOS__
+     #include "sagui_orct.h"
++    #include "escala_sdl.h" // D682
++#else
++    #define ORCT_ESCALA_GEOM (Config::Get().general.windowScale) // D682: fuera de SaguiOS, la escala de siempre
+ #endif
+ 
+ using namespace OpenRCT2;
+@@ -403,8 +406,8 @@
+                     }
+                     break;
+                 case SDL_MOUSEMOTION:
+-                    _cursorState.position = { static_cast<int32_t>(e.motion.x / Config::Get().general.windowScale),
+-                                              static_cast<int32_t>(e.motion.y / Config::Get().general.windowScale) };
++                    _cursorState.position = { static_cast<int32_t>(e.motion.x / ORCT_ESCALA_GEOM),
++                                              static_cast<int32_t>(e.motion.y / ORCT_ESCALA_GEOM) };
+                     break;
+                 case SDL_MOUSEWHEEL:
+                     if (_inGameConsole.IsOpen())
+@@ -420,8 +423,8 @@
+                     {
+                         break;
+                     }
+-                    ScreenCoordsXY mousePos = { static_cast<int32_t>(e.button.x / Config::Get().general.windowScale),
+-                                                static_cast<int32_t>(e.button.y / Config::Get().general.windowScale) };
++                    ScreenCoordsXY mousePos = { static_cast<int32_t>(e.button.x / ORCT_ESCALA_GEOM),
++                                                static_cast<int32_t>(e.button.y / ORCT_ESCALA_GEOM) };
+                     switch (e.button.button)
+                     {
+                         case SDL_BUTTON_LEFT:
+@@ -456,8 +459,8 @@
+                     {
+                         break;
+                     }
+-                    ScreenCoordsXY mousePos = { static_cast<int32_t>(e.button.x / Config::Get().general.windowScale),
+-                                                static_cast<int32_t>(e.button.y / Config::Get().general.windowScale) };
++                    ScreenCoordsXY mousePos = { static_cast<int32_t>(e.button.x / ORCT_ESCALA_GEOM),
++                                                static_cast<int32_t>(e.button.y / ORCT_ESCALA_GEOM) };
+                     switch (e.button.button)
+                     {
+                         case SDL_BUTTON_LEFT:
+@@ -609,6 +612,21 @@
+      */
+     void TriggerResize() override
+     {
++#ifdef __SAGUIOS__
++        // D682: la escala la aplica la SDL al presentar (vecino más próximo, ruta rápida del x2): el lienzo que ve el motor
++        // es la ventana entre la escala, así que el motor pinta menos píxeles. Sin la mezcla lineal de la escala
++        // fraccionaria (la SDL del SaguiOS no la tiene y costaba dos ampliaciones más).
++        if (SaguiOrct::EscalaEnSdl())
++        {
++            _scaleQuality = ScaleQuality::nearestNeighbour;
++            SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
++            ApplySaguiScale();
++            int32_t sgWidth, sgHeight;
++            SDL_GetWindowSize(_window, &sgWidth, &sgHeight);
++            OnResize(sgWidth, sgHeight);
++            return;
++        }
++#endif
+         char scaleQualityBuffer[4];
+         _scaleQuality = ScaleQuality::smoothNearestNeighbour;
+         if (Config::Get().general.windowScale == std::floor(Config::Get().general.windowScale))
+@@ -788,8 +806,21 @@
+         LOG_VERBOSE("SDL2 version: %d.%d.%d", version.major, version.minor, version.patch);
+     }
+ 
++#ifdef __SAGUIOS__
++    // D682: la escala entre 1 y 4 (la SDL no amplía más; por debajo de 1 no hay nada que ampliar) y puesta en la SDL.
++    void ApplySaguiScale()
++    {
++        auto& scale = Config::Get().general.windowScale;
++        scale = std::clamp(scale, 1.0f, 4.0f);
++        sagui_sdl2_escala_presentacion(_window, static_cast<int>(std::lround(scale * 100.0f)));
++    }
++#endif
++
+     void InferDisplayDPI()
+     {
++#ifdef __SAGUIOS__
++        return; // D682: rWidth / wWidth es siempre 1 aquí y pisaba la escala del config.ini
++#endif
+         auto& config = Config::Get().general;
+         if (!config.inferDisplayDPI)
+             return;
+@@ -852,6 +883,13 @@
+         _platformUiContext->SetWindowIcon(_window);
+ 
+         // Initialise the surface, palette and draw buffer
++#ifdef __SAGUIOS__
++        if (SaguiOrct::EscalaEnSdl())
++        {
++            ApplySaguiScale(); // D682: el lienzo, antes de que el motor de dibujo lo conozca
++            SDL_GetWindowSize(_window, &width, &height);
++        }
++#endif
+         DrawingEngineInit();
+         InferDisplayDPI();
+         OnResize(width, height);
+@@ -870,8 +908,8 @@
+     void OnResize(int32_t width, int32_t height)
+     {
+         // Scale the native window size to the game's canvas size
+-        _width = static_cast<int32_t>(width / Config::Get().general.windowScale);
+-        _height = static_cast<int32_t>(height / Config::Get().general.windowScale);
++        _width = static_cast<int32_t>(width / ORCT_ESCALA_GEOM);
++        _height = static_cast<int32_t>(height / ORCT_ESCALA_GEOM);
+ 
+         DrawingEngineResize();
+ 
+@@ -893,6 +931,10 @@
+ 
+         if (!(flags & nonWindowFlags))
+         {
++#ifdef __SAGUIOS__
++            // D682: se guarda la ventana del sistema, no el lienzo (que es menor con escala): si no, cada arranque la achicaría
++            sagui_sdl2_tamanio_ventana(_window, &width, &height);
++#endif
+             if (width != Config::Get().general.windowWidth || height != Config::Get().general.windowHeight)
+             {
+                 Config::Get().general.windowWidth = width;
+diff -ruN -x .preparado a/src/openrct2-ui/drawing/engines/HardwareDisplayDrawingEngine.cpp b/src/openrct2-ui/drawing/engines/HardwareDisplayDrawingEngine.cpp
+--- a/src/openrct2-ui/drawing/engines/HardwareDisplayDrawingEngine.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2-ui/drawing/engines/HardwareDisplayDrawingEngine.cpp	2026-12-20 13:10:51.535084842 +0100
+@@ -25,6 +25,12 @@
+ #include <openrct2/paint/Paint.h>
+ #include <openrct2/ui/UiContext.h>
+ #include <vector>
++#ifdef __SAGUIOS__
++    #include "sagui_orct.h" // D682: tiempos por fase
++    #include "escala_sdl.h" // D682
++#else
++    #define ORCT_ESCALA_GEOM (Config::Get().general.windowScale) // D682: fuera de SaguiOS, la escala de siempre
++#endif
+ 
+ using namespace OpenRCT2;
+ using namespace OpenRCT2::Drawing;
+@@ -155,7 +161,7 @@
+ 
+             SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, scaleQualityBuffer);
+ 
+-            uint32_t scale = std::ceil(Config::Get().general.windowScale);
++            uint32_t scale = std::ceil(ORCT_ESCALA_GEOM);
+             _scaledScreenTexture = SDL_CreateTexture(
+                 _sdlRenderer, pixelFormat, SDL_TEXTUREACCESS_TARGET, width * scale, height * scale);
+ 
+@@ -250,9 +256,18 @@
+         }
+         else
+         {
++#ifdef __SAGUIOS__
++            const auto sgT0 = SaguiOrct::Ciclos();
++#endif
+             CopyBitsToTexture(
+                 _screenTexture, _bits, static_cast<int32_t>(_width), static_cast<int32_t>(_height), _paletteHWMapped);
++#ifdef __SAGUIOS__
++            SaguiOrct::gCiclos.conv += SaguiOrct::Ciclos() - sgT0;
++#endif
+         }
++#ifdef __SAGUIOS__
++        const auto sgT1 = SaguiOrct::Ciclos();
++#endif
+         if (smoothNN)
+         {
+             SDL_SetRenderTarget(_sdlRenderer, _scaledScreenTexture);
+@@ -271,7 +286,14 @@
+             RenderDirtyVisuals();
+         }
+ 
++#ifdef __SAGUIOS__
++        const auto sgT2 = SaguiOrct::Ciclos();
++        SaguiOrct::gCiclos.copiar += sgT2 - sgT1;
++#endif
+         SDL_RenderPresent(_sdlRenderer);
++#ifdef __SAGUIOS__
++        SaguiOrct::gCiclos.presentar += SaguiOrct::Ciclos() - sgT2;
++#endif
+     }
+ 
+     void CopyBitsToTexture(SDL_Texture* texture, PaletteIndex* src, int32_t width, int32_t height, const uint32_t* palette)
+@@ -323,8 +345,8 @@
+         SDL_GetWindowSize(_window, &windowX, &windowY);
+         SDL_GetRendererOutputSize(_sdlRenderer, &renderX, &renderY);
+ 
+-        float scaleX = Config::Get().general.windowScale * renderX / static_cast<float>(windowX);
+-        float scaleY = Config::Get().general.windowScale * renderY / static_cast<float>(windowY);
++        float scaleX = ORCT_ESCALA_GEOM * renderX / static_cast<float>(windowX);
++        float scaleY = ORCT_ESCALA_GEOM * renderY / static_cast<float>(windowY);
+ 
+         SDL_SetRenderDrawBlendMode(_sdlRenderer, SDL_BLENDMODE_BLEND);
+         for (uint32_t y = 0; y < _invalidationGrid.getRowCount(); y++)
+diff -ruN -x .preparado a/src/openrct2-ui/input/MouseInput.cpp b/src/openrct2-ui/input/MouseInput.cpp
+--- a/src/openrct2-ui/input/MouseInput.cpp	2026-12-20 13:10:43.085213868 +0100
++++ b/src/openrct2-ui/input/MouseInput.cpp	2026-12-20 13:10:51.539058588 +0100
+@@ -33,6 +33,12 @@
+ #include <openrct2/world/Map.h>
+ #include <optional>
+ 
++#ifdef __SAGUIOS__
++    #include "escala_sdl.h" // D682
++#else
++    #define ORCT_ESCALA_GEOM (Config::Get().general.windowScale) // D682: fuera de SaguiOS, la escala de siempre
++#endif
++
+ namespace OpenRCT2
+ {
+     using namespace OpenRCT2::Ui;
+@@ -227,8 +233,8 @@
+         windowMgr->InvalidateByNumber(w->classification, w->number);
+ 
+         ScreenCoordsXY fixedCursorPosition = {
+-            static_cast<int32_t>(std::ceil(gInputDragLast.x * Config::Get().general.windowScale)),
+-            static_cast<int32_t>(std::ceil(gInputDragLast.y * Config::Get().general.windowScale))
++            static_cast<int32_t>(std::ceil(gInputDragLast.x * ORCT_ESCALA_GEOM)),
++            static_cast<int32_t>(std::ceil(gInputDragLast.y * ORCT_ESCALA_GEOM))
+         };
+ 
+         ContextSetCursorPosition(fixedCursorPosition);

@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# specs - el SaguiOS para el gcc de dentro (D647): cabeceras de la libc común, programa.ld, crt1.o y enlace
+# estático. Es el fichero de specs principal (lib/gcc/.../specs): no admite %rename ni %include.
+
+*sagui_inc:
+/apps/gcc/sagui/include
+
+*sagui_cxx:
+/apps/include/c++/13.3.0
+
+*cpp:
+-nostdinc %{,c++|,c++-header|,c++-cpp-output|,c++-system-header|,c++-user-header:-isystem %(sagui_cxx)/i686-pc-linux-gnu -isystem %(sagui_cxx) -isystem %(sagui_inc)/cxx} -isystem %(sagui_inc) -isystem /apps/lib/gcc/i686-pc-linux-gnu/13.3.0/include -idirafter %(sagui_inc)/sagui -idirafter %(sagui_inc)/kernel -U__linux__ -U__linux -Ulinux -U__gnu_linux__ -U__unix__ -U__unix -Uunix -D__SAGUIOS__ -DSAGUI_LIBC_COMPLETA %{posix:-D_POSIX_SOURCE} %{pthread:-D_REENTRANT}
+
+*cc1:
++ %{!mfpmath*:-mfpmath=387} %{!fexcess-precision*:-fexcess-precision=standard}
+
+*link:
+-m elf_i386 %{!T*:-T /apps/gcc/sagui/programa.ld} %{!r:--gc-sections} -z max-page-size=4096 -z noexecstack --no-warn-rwx-segments
+
+*startfile:
+%{!nostartfiles:crt1.o%s}
+
+*endfile:
+
+
+*lib:
+%{!nolibc:-lc}
+
+*libgcc:
+-lgcc
+
+*link_gcc_c_sequence:
+--start-group %G %{!nolibc:%L} --end-group
+

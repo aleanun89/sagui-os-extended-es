@@ -28,6 +28,10 @@ static void present_frame(void) {
 	if (use_renderer && rnd) {
 		if (!rtex || rtex_w != fb.w || rtex_h != fb.h) {
 			if (rtex) SDL_DestroyTexture(rtex);
+#ifdef __ANDROID__
+			SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
+			SDL_RenderSetLogicalSize(rnd, fb.w, fb.h);
+#endif
 			rtex = SDL_CreateTexture(rnd, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, fb.w, fb.h);
 			rtex_w = fb.w; rtex_h = fb.h;
 		}
@@ -47,11 +51,25 @@ static void present_frame(void) {
 
 static int win_w = 1024, win_h = 720;   /* tamaño de la ventana fuera de la pantalla completa */
 static void resize_fb(int w, int h);
+#ifdef __ANDROID__
+/* D665: en el móvil el búfer se dibuja a 600 px de alto (lo mínimo para las tres filas de órdenes; así los botones son
+ * del tamaño de un dedo) y el renderizador lo amplía a la pantalla; con el tamaño lógico, la SDL pasa también los toques
+ * a coordenadas del búfer */
+static void android_tam_fb(int *w, int *h) {
+	float k = *h / 600.0f;
+	if (k < 1) k = 1;
+	*w = ((int)(*w / k)) & ~1;
+	*h = (int)(*h / k);
+}
+#endif
 
 /* Pone o quita la pantalla completa según app.fullscreen. En SaguiOS el lienzo no cambia solo con la ventana (la SDL del
  * sistema lo escala): se pide el tamaño del escritorio (o el de la ventana al salir) y el búfer se rehace a ese tamaño,
  * así se dibuja a la resolución real y no se amplía un lienzo pequeño. */
 void apply_fullscreen(void) {
+#ifdef __ANDROID__
+	return;   /* D665: en Android siempre es pantalla completa */
+#endif
 	SDL_SetWindowFullscreen(win, app.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
 #ifdef SAGUI_AOEN
 	int w = win_w, h = win_h;
@@ -83,8 +101,11 @@ void start_game_setup(const Setup *s) {
 	AOEN_LOG("[AOEN] partida iniciada: %d jugadores, mapa %dx%d, semilla %d, victoria %s, población %d, dificultad %d, civilización %s, color %d",
 		s->players, s->width, s->height, s->seed, vic[CLAMP(s->victory, 0, 4)], s->popcap, s->players > 1 ? s->ai_diff[1] : -1, civ_def[CLAMP(s->civ[0], 0, NUM_CIVS - 1)].name, pcolor(0));
 	app.last_autosave = 0;
+	int centrada = 0;
 	for (int i = 0; i < W.nents; ++i)
-		if (W.ents[i].alive && W.ents[i].type == E_TOWN_CENTER && W.ents[i].owner == W.human) view_center_on(W.ents[i].x, W.ents[i].y);
+		if (W.ents[i].alive && W.ents[i].type == E_TOWN_CENTER && W.ents[i].owner == W.human) { view_center_on(W.ents[i].x, W.ents[i].y); centrada = 1; }
+	for (int i = 0; !centrada && i < W.nents; ++i)   /* D644: un escenario puede empezar sin centro urbano */
+		if (W.ents[i].alive && W.ents[i].owner == W.human) { view_center_on(W.ents[i].x, W.ents[i].y); centrada = 1; }
 	V.zoom = default_zoom();
 	app.game_speed = 1;
 	app.paused = 0;
@@ -251,6 +272,9 @@ int main(int argc, char **argv) {
 		else if (argv[i][0] != '-') snprintf(cmd_data, sizeof cmd_data, "%s", argv[i]);
 		else if (!strcmp(argv[i], "--help")) { printf("Uso: aoen [carpeta de datos]\n\n%s", cfg_instructions()); return 0; }
 
+#ifdef __ANDROID__
+	android_datos_privados();        /* D665: el APK completo trae los datos; se copian la primera vez */
+#endif
 	int have_data = cfg_find_data(cmd_data, app.data_dir, sizeof app.data_dir);
 
 	if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) != 0) {
@@ -265,8 +289,18 @@ int main(int argc, char **argv) {
 	if (ww > 1000) ww = 1000;
 	if (wh > 700) wh = 700;
 #endif
+#ifdef __ANDROID__
+	/* D665: pantalla completa inmersiva y solo en horizontal; el búfer, más pequeño que la pantalla (android_tam_fb) */
+	SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+	win = SDL_CreateWindow("AoEN", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ww, wh, SDL_WINDOW_FULLSCREEN);
+	if (!win) { AOEN_LOG("[AOEN] ventana falló: %s", SDL_GetError()); return 1; }
+	SDL_GetWindowSize(win, &ww, &wh);
+	if (ww < wh) { int t = ww; ww = wh; wh = t; }   /* aún puede llegar en vertical: el giro llega luego como cambio de tamaño */
+	android_tam_fb(&ww, &wh);
+#else
 	win = SDL_CreateWindow("AoEN", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ww, wh, SDL_WINDOW_RESIZABLE);
 	if (!win) { AOEN_LOG("[AOEN] ventana falló: %s", SDL_GetError()); return 1; }
+#endif
 	win_w = ww; win_h = wh;
 	SDL_SetWindowMinimumSize(win, 640, 480);
 	int full_pendiente = getenv("AOEN_FULL") || cfg_get_int("fullscreen", 0);   /* se activa en el cuarto cuadro: antes la ventana aún no existe del todo */
@@ -289,6 +323,9 @@ int main(int argc, char **argv) {
 	perf_activo = getenv("AOEN_PERFIL") && atoi(getenv("AOEN_PERFIL")) > 0;
 	{
 		int want = getenv("AOEN_RENDER") ? atoi(getenv("AOEN_RENDER")) : cfg_get_int("render2d", 0);
+#ifdef __ANDROID__
+		want = 1;   /* D665: el renderizador es el que amplía el búfer a la pantalla */
+#endif
 		/* D436: dibujo por la GPU (Opciones > Gráficos o AOEN_GPU=1): pide también el renderizador acelerado */
 		gpu_pedido = getenv("AOEN_GPU") ? atoi(getenv("AOEN_GPU")) > 0 : cfg_get_int("dibujo_gpu", 0) > 0;
 		hud_rend_visible = getenv("AOEN_HUD") ? atoi(getenv("AOEN_HUD")) > 0 : cfg_get_int("hud_rendimiento", 0) > 0;
@@ -309,8 +346,14 @@ int main(int argc, char **argv) {
 	music_set_volume(cfg_get_int("volume_music", 50) / 100.0f);
 	music_setup(app.data_dir);
 	app.scroll_speed = CLAMP(cfg_get_int("scroll_speed", 2), 1, 3);
+#ifdef __ANDROID__
+	/* D665: con el dedo no hay cursor ni nada «bajo el ratón» */
+	app.cursor_propio = cfg_get_int("cursor_propio", 0);
+	app.nombres_raton = cfg_get_int("nombres_raton", 0);
+#else
 	app.cursor_propio = getenv("AOEN_CURSOR") ? atoi(getenv("AOEN_CURSOR")) : cfg_get_int("cursor_propio", 1);
 	app.nombres_raton = cfg_get_int("nombres_raton", 1);
+#endif
 	app.fps_max = fps_max_valido(getenv("AOEN_FPS_MAX") ? atoi(getenv("AOEN_FPS_MAX")) : cfg_get_int("fps_max", 60));   /* D476 */
 	AOEN_LOG("[AOEN] límite de FPS: %d", app.fps_max);
 	app.escala_dibujo = getenv("AOEN_DIBUJO") ? atoi(getenv("AOEN_DIBUJO")) : cfg_get_int("escala_dibujo", 100);
@@ -564,7 +607,8 @@ int main(int argc, char **argv) {
 	}
 
 	if (scene && !strcmp(scene, "saves")) { start_game(); do_save(2); do_save(1); world_free(); refresh_slots(); app.saves_mode = 0; app.screen = SC_SAVES; }
-	else if (scene && !strcmp(scene, "setup")) app.screen = SC_SETUP;
+	else if (scene && !strcmp(scene, "setup")) { app.screen = SC_SETUP; if (getenv("AOEN_MAPA_ED")) su.mapa = atoi(getenv("AOEN_MAPA_ED")); }
+	else if (scene && !strcmp(scene, "editor")) editor_abrir();   /* D644 */
 	else if (scene && !strcmp(scene, "options")) { app.screen = SC_OPTIONS; if (getenv("AOEN_PAG")) opciones_pagina(atoi(getenv("AOEN_PAG"))); }
 	else if (scene && !strcmp(scene, "game")) {
 		if (getenv("AOEN_PLAYERS")) su.players = atoi(getenv("AOEN_PLAYERS"));
@@ -633,7 +677,9 @@ int main(int argc, char **argv) {
 		for (int i = 0; i < W.nents; ++i) if (W.ents[i].alive && W.ents[i].type == E_TOWN_CENTER && W.ents[i].owner == W.human) { view_center_on(W.ents[i].x + dx, W.ents[i].y + dy); break; }
 		if (getenv("AOEN_ZOOM")) V.zoom = (float)atof(getenv("AOEN_ZOOM"));
 	}
+#ifndef __ANDROID__
 	SDL_StartTextInput();
+#endif
 	Uint32 last = SDL_GetTicks();
 	float accum = 0;
 	int frame = 0;
@@ -655,12 +701,18 @@ int main(int argc, char **argv) {
 		SDL_Event ev;
 		unsigned long long t_eventos = perf_activo ? perf_reloj() : 0;
 		while (SDL_PollEvent(&ev)) {
+#ifdef __ANDROID__
+			if (tactil_evento(&ev, win)) continue;
+#endif
 			switch (ev.type) {
 			case SDL_QUIT: app.running = 0; break;
 			case SDL_WINDOWEVENT:
 				if (ev.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || ev.window.event == SDL_WINDOWEVENT_RESIZED) {
 					int w, h;
 					SDL_GetWindowSize(win, &w, &h);
+#ifdef __ANDROID__
+					if (w > 0 && h > 0) android_tam_fb(&w, &h);
+#endif
 					if (w > 0 && h > 0 && (w != fb.w || h != fb.h)) resize_fb(w, h);
 				}
 				break;
@@ -675,6 +727,7 @@ int main(int argc, char **argv) {
 			case SDL_MOUSEWHEEL: in.wheel += ev.wheel.y; break;
 			case SDL_KEYDOWN:
 				if (app.screen == SC_SETUP && setup_tecla(ev.key.keysym.sym)) break;
+				if (app.screen == SC_EDITOR && editor_tecla(ev.key.keysym.sym)) break;   /* D644: el nombre del mapa */
 				if ((app.screen == SC_MP || app.screen == SC_SALA || app.screen == SC_GAME) && ui_red_tecla(ev.key.keysym.sym)) break;   /* D461 */
 				if (!ev.key.repeat && ev.key.keysym.scancode < 512) in.key[ev.key.keysym.scancode] = 1;
 				if (ev.key.keysym.sym == SDLK_f && (ev.key.keysym.mod & KMOD_CTRL) && !ev.key.repeat) { hud_rend_alternar(); break; }   /* D436 */
@@ -685,10 +738,14 @@ int main(int argc, char **argv) {
 				break;
 			case SDL_TEXTINPUT:
 				if (app.screen == SC_SETUP) setup_tecla_texto(ev.text.text);
+				else if (app.screen == SC_EDITOR) editor_texto(ev.text.text);
 				else if (app.screen == SC_MP || app.screen == SC_SALA || app.screen == SC_GAME) ui_red_texto(ev.text.text);   /* D461 */
 				break;
 			}
 		}
+#ifdef __ANDROID__
+		tactil_cuadro();
+#endif
 		if (perf_activo) perf_sumar(PERF_EVENTOS, t_eventos);
 		if (full_pendiente && frame >= 3) { full_pendiente = 0; app.fullscreen = 1; apply_fullscreen(); }
 		in.keys = SDL_GetKeyboardState(NULL);
@@ -738,7 +795,7 @@ int main(int argc, char **argv) {
 		/* la música sigue lo que hace el jugador */
 		{
 			static int music_mode = -1;
-			int want = W.nents ? (W.over ? 3 : 2) : 1;
+			int want = W.nents && app.screen != SC_EDITOR ? (W.over ? 3 : 2) : 1;   /* D644: el editor, con la del menú */
 			if (want != music_mode) {
 				music_mode = want;
 				if (want == 1) music_play_menu();
@@ -766,6 +823,14 @@ int main(int argc, char **argv) {
 		case SC_SAVES: gfx_ui_begin(app.us); draw_saves(); break;
 		case SC_MP: gfx_ui_begin(app.us); draw_mp(); break;     /* D461 */
 		case SC_SALA: gfx_ui_begin(app.us); draw_sala(); break;
+		case SC_EDITOR:   /* D644 */
+			if (!W.w) { app.screen = SC_MENU; gfx_ui_begin(app.us); break; }
+			editor_entrada(dt);
+			render_world(ED_TOP * app.us, ED_BOT * app.us);
+			editor_mundo();
+			gfx_ui_begin(app.us);
+			draw_editor();
+			break;
 		case SC_GAME:
 			if (!W.nents) { app.screen = SC_MENU; gfx_ui_begin(app.us); break; }
 			if (!app.paused && !W.over && !ui_red_chat_activo()) game_input(dt);

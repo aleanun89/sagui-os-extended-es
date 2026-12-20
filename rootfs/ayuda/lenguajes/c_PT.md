@@ -5,12 +5,13 @@ O **C** é a linguagem em que o próprio SaguiOS é escrito: o núcleo, as janel
 É uma linguagem pequena e rápida. Aprendê-la aqui ajuda a entender o sistema por dentro e permite escrever
 programas de console, jogos e programas com janelas sem instalar mais nada.
 
-O SaguiOS tem **dois compiladores de C**:
+O SaguiOS tem **três compiladores de C**:
 
 | Comando | O que é | Quando usar |
 |---------|---------|-------------|
 | `cc` | o compilador próprio do SaguiOS: compila em uma só passagem, sem montador | para começar, programas de console |
 | `tcc` | o Tiny C Compiler: quase todo o C, mais a **libsagui** (janelas), a SDL 2 e o OpenGL ES | janelas, jogos, verificar erros de memória (`-b`) |
+| `gcc` | o GCC completo do GNU, com C++ (`g++`): maior e mais lento | programas grandes, C++, e as demais ferramentas GNU; veja [GCC](gcc_PT.md) |
 
 Os dois comandos geram um programa **executável** que roda sozinho, sem peças extras. Para janelas, use `tcc`
 (o `cc` não as tem). Guia de cada compilador: [TCC](../tcc.md). Outras linguagens: [Programar no SaguiOS](indice_PT.md).

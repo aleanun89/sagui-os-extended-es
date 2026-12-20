@@ -137,6 +137,7 @@ void sgl2_destruir(sgl2_ctx_t *c)
     for (int i = 0; i < c->ntex; i++) if (c->tex[i]) sgl2_gpu_soltar(&c->tex[i]->g);
     for (int i = 0; i < c->nrb; i++) if (c->rb[i]) sgl2_gpu_soltar(&c->rb[i]->g);
     for (int i = 0; i < c->nfbo; i++) if (c->fbo[i]) sgl2_gpu_soltar(&c->fbo[i]->gz);
+    for (int i = 0; i < c->nbuf; i++) if (c->buf[i]) sgl2_gpu_bufer_soltar(c->buf[i]);   /* D675 */
     sgl2_gpu_soltar(&c->gdef); sgl2_gpu_soltar(&c->gdef_z);
     for (int i = 0; i < c->ntex; i++) if (c->tex[i]) { tex_soltar_niveis(c->tex[i]); libera(c->tex[i]); }
     for (int i = 0; i < c->nbuf; i++) if (c->buf[i]) { if (c->buf[i]->dados) libera(c->buf[i]->dados); libera(c->buf[i]); }
@@ -438,6 +439,7 @@ void sgl2_glDeleteBuffers(GLsizei n, const GLuint *ids)
         }
         for (int k = 0; k < S2_MAX_ATRIB; k++) if (C->vao0.at[k].buf == ids[i]) C->vao0.at[k].buf = 0;
         if (C->vao0.elem == ids[i]) C->vao0.elem = 0;
+        sgl2_gpu_bufer_soltar(b);       /* D675 */
         if (b->dados) libera(b->dados);
         libera(b); C->buf[ids[i]] = NULL;
     }
@@ -458,6 +460,7 @@ void sgl2_glBufferData(GLenum alvo, GLsizeiptr tam, const void *dados, GLenum us
     if (b->dados) libera(b->dados);
     b->dados = d; b->tam = (int)tam; b->uso = uso;
     b->mapeado = 0;      /* D486: glBufferData rehace el almacén y lo desmapea */
+    b->sujo_ini = 0; b->sujo_fim = (int)tam;     /* D675: la copia de la GPU, entera por rehacer */
 }
 void sgl2_glBufferSubData(GLenum alvo, GLintptr desl, GLsizeiptr tam, const void *dados)
 {
@@ -469,6 +472,10 @@ void sgl2_glBufferSubData(GLenum alvo, GLintptr desl, GLsizeiptr tam, const void
     if (b->mapeado) { ERRO(GL_INVALID_OPERATION); return; }
     if (desl < 0 || tam < 0 || desl + tam > b->tam) { ERRO(GL_INVALID_VALUE); return; }
     if (tam && dados) memcpy(b->dados + desl, dados, (size_t)tam);
+    if (tam > 0) {      /* D675: lo que la copia de la GPU tiene que volver a recibir */
+        if (b->sujo_fim <= b->sujo_ini) { b->sujo_ini = (int)desl; b->sujo_fim = (int)(desl + tam); }
+        else { if ((int)desl < b->sujo_ini) b->sujo_ini = (int)desl; if ((int)(desl + tam) > b->sujo_fim) b->sujo_fim = (int)(desl + tam); }
+    }
 }
 void sgl2_glGetBufferParameteriv(GLenum alvo, GLenum p, GLint *r)
 {
@@ -496,6 +503,7 @@ void *sgl2_glMapBufferOES(GLenum alvo, GLenum acesso)
     if (!b) { ERRO(GL_INVALID_OPERATION); return NULL; }
     if (b->mapeado) { ERRO(GL_INVALID_OPERATION); return NULL; }
     b->mapeado = 1;
+    b->sujo_ini = 0; b->sujo_fim = b->tam;      /* D675: el programa puede escribir cualquier parte */
     return b->dados;
 }
 GLboolean sgl2_glUnmapBufferOES(GLenum alvo)
@@ -659,6 +667,9 @@ void sgl2_glTexImage2D(GLenum alvo, GLint nivel, GLint ifmt, GLsizei l, GLsizei 
     if (!bpp) return;
     s2_tex_t *t = tex_ligada(tt);
     if (!t) { ERRO(GL_INVALID_OPERATION); return; }
+    /* D677: lo que dibujó la GPU sigue allí hasta que la CPU lo pida (sgl2_gpu_sincronizar_tela): el nivel 0 entero se
+     * sustituye ahora (ya no hay que traerlo); otro nivel, se trae antes (la subida siguiente lleva todos los niveles) */
+    if (t->g.sujo) { if (nivel == 0 && face == 0) t->g.sujo = 0; else sgl2_gpu_sincronizar(C); }
     s2_nivel_t *n = &t->niv[face][nivel];
     uint32_t *px = NULL;
     if (fmt_profundidad(fmt)) {          /* D486: una textura de profundidad no es de cubo ni tiene px */
@@ -694,6 +705,7 @@ void sgl2_glTexSubImage2D(GLenum alvo, GLint nivel, GLint x, GLint y, GLsizei l,
     if (nivel < 0 || nivel >= S2_NIVEIS) { ERRO(GL_INVALID_VALUE); return; }
     s2_tex_t *t = tex_ligada(tt);
     if (!t) { ERRO(GL_INVALID_OPERATION); return; }
+    if (t->g.sujo) sgl2_gpu_sincronizar(C);   /* D677: lo que dibujó la GPU, antes de cambiar una parte en la CPU */
     s2_nivel_t *n = &t->niv[face][nivel];
     if (!nivel_con_datos(n) && (n->larg || n->alt)) { ERRO(GL_INVALID_OPERATION); return; }
     if (x < 0 || y < 0 || l < 0 || a < 0 || x + l > n->larg || y + a > n->alt) { ERRO(GL_INVALID_VALUE); return; }
@@ -788,6 +800,7 @@ void sgl2_glGenerateMipmap(GLenum alvo)
     if (alvo != GL_TEXTURE_2D && alvo != GL_TEXTURE_CUBE_MAP) { ERRO(GL_INVALID_ENUM); return; }
     s2_tex_t *t = tex_ligada(alvo);
     if (!t) return;
+    if (t->g.sujo) sgl2_gpu_sincronizar(C);   /* D677: el nivel 0 que dibujó la GPU */
     int nf = alvo == GL_TEXTURE_CUBE_MAP ? 6 : 1;
     for (int f = 0; f < nf; f++) {
         s2_nivel_t *n0 = &t->niv[f][0];
@@ -900,6 +913,7 @@ void glRenderbufferStorage(GLenum alvo, GLenum fmt, GLsizei l, GLsizei a)
     s2_rb_t *r = sgl2_rb(C->rb_ligado);
     if (!r) { ERRO(GL_INVALID_OPERATION); return; }
     rb_soltar(r);
+    r->g.sujo = 0;                       /* D677: el contenido nuevo no está definido: nada que traer de la GPU */
     r->ver++;
     size_t n = (size_t)l * a;
     if (n) {
@@ -1079,21 +1093,45 @@ int sgl2_alvo_x(sgl2_ctx_t *c, s2_alvo_t *a, int para_gpu)
         a->g = &r->g; a->ver = &r->ver; a->gpu_ok = 1;
     }
     a->gz = &f->gz;
-    /* D486: el Z y el esténcil pueden ser renderbuffers (de 16 o 24 bits; el esténcil, de 8) o texturas de profundidad; con una textura el
-     * dibujo va por la CPU (la GPU guarda el Z en su propio recurso, que no se puede muestrear: ver docs/saguigl2.md) */
+    /* D486: el Z y el esténcil pueden ser renderbuffers (de 16 o 24 bits; el esténcil, de 8) o texturas de profundidad; la GPU guarda el
+     * Z en su propio recurso (el del FBO, gz), que no se puede muestrear (ver docs/saguigl2.md).
+     * D677: una textura de profundidad (nivel 0, cara 0) que se limpia entera cuadro tras cuadro y que ningún dibujo muestrea pasa a
+     * tratarse como un renderbuffer (z_gpu: el Z vive en la GPU). Lo decide sgl2_ztex_limpeza en una limpieza entera de su Z, cuando
+     * han pasado dos cuadros desde la primera sin muestrearla: en ese momento la CPU y la GPU tienen el mismo Z (el limpio) y lo de
+     * un solo cuadro (las pruebas de conformidad: dibujar y muestrear enseguida) sigue por la CPU y sale bien. Es lo que hace Luanti
+     * con undersampling: el mundo en un FBO con una textura DEPTH_STENCIL que nunca lee. Si después algo la muestrea (tex_gpu), vuelve
+     * a la CPU para siempre y ese primer muestreo ve el Z de la CPU (el de la última limpieza, sin lo que dibujó la GPU), como pasa
+     * con un renderbuffer (docs/saguigl2.md). SGL2_ZTEX_CPU=1 en el entorno lo apaga (siempre por la CPU, como antes). */
     if (f->z.tipo == GL_TEXTURE) {
         s2_tex_t *t = sgl2_tex(f->z.nome); s2_nivel_t *n = &t->niv[f->z.face][f->z.nivel];
-        a->z = n->z; a->passo_z = n->larg; a->larg = n->larg; a->alt = n->alt; a->zbits = n->zb == 16 ? 16 : 24; a->gpu_ok = 0;
+        a->z = n->z; a->passo_z = n->larg; a->larg = n->larg; a->alt = n->alt; a->zbits = n->zb == 16 ? 16 : 24;
+        if (f->z.nivel || f->z.face || !t->z_gpu || t->z_amostrada) a->gpu_ok = 0;
     } else if (f->z.tipo) {
         s2_rb_t *r = sgl2_rb(f->z.nome); a->z = r->z; a->passo_z = r->larg; a->larg = r->larg; a->alt = r->alt; a->zbits = r->fmt == GL_DEPTH_COMPONENT16 ? 16 : 24;
     }
     if (f->est.tipo == GL_TEXTURE) {
         s2_tex_t *t = sgl2_tex(f->est.nome); s2_nivel_t *n = &t->niv[f->est.face][f->est.nivel];
-        a->est = n->est; a->passo_e = n->larg; a->larg = n->larg; a->alt = n->alt; a->estbits = 8; a->gpu_ok = 0;
+        a->est = n->est; a->passo_e = n->larg; a->larg = n->larg; a->alt = n->alt; a->estbits = 8;
+        if (f->est.nivel || f->est.face || !t->z_gpu || t->z_amostrada) a->gpu_ok = 0;     /* D677: como el Z */
     } else if (f->est.tipo) {
         s2_rb_t *r = sgl2_rb(f->est.nome); a->est = r->est; a->passo_e = r->larg; a->larg = r->larg; a->alt = r->alt; a->estbits = 8;
     }
     return 1;
+}
+
+/* D677: glClear con el Z de un FBO que es una textura de profundidad: si la limpieza es entera (sin tijera que recorte ni máscara de
+ * Z cerrada), cuenta para pasar ese Z a la GPU (ver sgl2_alvo_x). Se llama antes de limpiar. */
+void sgl2_ztex_limpeza(sgl2_ctx_t *c, GLbitfield m)
+{
+    s2_fbo_t *f = sgl2_fbo(c->fbo_ligado);
+    if (!f || f->z.tipo != GL_TEXTURE || f->z.nivel || f->z.face || !(m & GL_DEPTH_BUFFER_BIT) || !c->masc_z) return;
+    s2_tex_t *t = sgl2_tex(f->z.nome);
+    if (!t || t->z_gpu || t->z_amostrada || !sgl2_gpu_ztex()) return;
+    if (f->est.tipo && (f->est.tipo != GL_TEXTURE || f->est.nome != f->z.nome || !(m & GL_STENCIL_BUFFER_BIT))) return;
+    s2_nivel_t *n = &t->niv[0][0];
+    if (c->tij_on && (c->tij[0] > 0 || c->tij[1] > 0 || c->tij[0] + c->tij[2] < n->larg || c->tij[1] + c->tij[3] < n->alt)) return;
+    if (!t->z_visto) t->z_visto = sgl2_trocas + 1u;
+    else if (sgl2_trocas + 1u >= t->z_visto + 2u) t->z_gpu = 1;
 }
 
 /* copiar del framebuffer a una textura */

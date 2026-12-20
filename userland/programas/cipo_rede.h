@@ -45,12 +45,14 @@ typedef struct {
     unsigned t0, t1;                /* tempo_ms() al empezar y al acabar */
     uint8_t  estado;                /* RL_* */
     bool     cache;
+    uint8_t  proto;                 /* D676: 1 = HTTP/1.1, 2 = HTTP/2 (0: no salió a la red) */
 } rlog_t;
 static rlog_t rlog[RLOG_MAX];
 static uint32_t rlog_total;                 /* entradas desde el principio; la k vive en rlog[k % RLOG_MAX] */
 static mutex_t rlog_trava = MUTEX_INICIAL;
 static volatile uint32_t rlog_versao;       /* cambia con cada novedad (el panel se repinta) */
 static volatile int pag_gen;                /* la navegación de la pestaña visible */
+static bool usar_h2 = true;                 /* D676: HTTP/2 por ALPN (--http1 lo quita) */
 static uint32_t nav_gen_cont;               /* contador de navegaciones (solo el hilo principal) */
 
 static bool termina_em(const char *s, int n, const char *suf)
@@ -113,6 +115,14 @@ static void rlog_fechar(uint32_t k, int codigo, int bytes, const char *mime, int
     }
     mutex_largar(&rlog_trava);
     atomico_inc32(&rlog_versao);
+}
+
+/* D676: el protocolo con el que fue la petición (h1/h2), para el panel Red. */
+static void rlog_proto(uint32_t k, int proto)
+{
+    mutex_tomar(&rlog_trava);
+    if (rlog_total - k <= RLOG_MAX) rlog[k % RLOG_MAX].proto = (uint8_t)proto;
+    mutex_largar(&rlog_trava);
 }
 
 /* Cambia el estado HTTP y los bytes de una fila que sigue en curso (un WebSocket abierto). */
@@ -191,10 +201,13 @@ typedef struct {
     int      tipo, prio;            /* prio: 0 el documento, 1 CSS, 3 lo demás */
     uint32_t seq;                   /* orden de entrada en la cola */
     volatile int estado;
-    uint8_t *dados; unsigned n;     /* los bytes (NULL si ya se decodificó la imagen) */
+    uint8_t *dados; unsigned n;     /* los bytes del recurso (también con la imagen decodificada: D681) */
     uint32_t *px; int l, a;         /* la imagen ya decodificada por el hijo */
     bool     falhou;
 } gent_t;
+
+/* Lo que ocupa un recurso listo en la cola: los píxeles (si el hilo la decodificó) y los bytes. */
+static uint32_t ges_bytes(const gent_t *e) { return (e->px ? (uint32_t)e->l * (uint32_t)e->a * 4u : 0) + e->n; }
 
 typedef struct gestor {
     struct gestor *prox;            /* en la lista de los muertos */
@@ -268,7 +281,8 @@ static int ges_escolher(gestor_t *g)
         gent_t *e = &g->e[i];
         if (e->estado != GE_PEDIDO) continue;
         ges_servidor(e->url, srv, sizeof srv);
-        if (ges_no_servidor(g, srv) >= GE_POR_SERVIDOR) continue;   /* ese servidor ya está lleno: otro pedido */
+        /* D676: con HTTP/2 todo va por una sola conexión multiplexada; el tope de 6 es de HTTP/1.1 */
+        if (ges_no_servidor(g, srv) >= GE_POR_SERVIDOR && !h2_servidor_ativo(e->url)) continue;   /* ese servidor ya está lleno: otro pedido */
         if (!g->ativo && e->prio > 1) continue;
         if (e->prio > 1 && g->bytes_espera >= GE_ESPERA_MAX) continue;
         if (k < 0 || e->prio < g->e[k].prio || (e->prio == g->e[k].prio && e->seq < g->e[k].seq)) k = i;
@@ -336,7 +350,8 @@ static void ges_baixar(gestor_t *g, int k)
         unsigned t0 = tempo_ms();
         if (motor_imagem((const uint8_t *)b->corpo, (unsigned)b->tam, &px, &l, &a)) {
             registrar("cipo: imagen decodificada en el hilo %d en %u ms (%dx%d)\n", thread_id(), tempo_ms() - t0, l, a);
-            libera(b->corpo); b->corpo = NULL; b->tam = 0;
+            /* D681: los bytes del archivo van también al motor: con ellos reduce o libera los píxeles y
+             * los decodifica de nuevo cuando vuelven a verse */
         } else px = NULL;
     }
     mutex_tomar(&g->trava);
@@ -344,7 +359,7 @@ static void ges_baixar(gestor_t *g, int k)
     e->dados = ok ? (uint8_t *)b->corpo : NULL;
     e->n = ok ? (unsigned)b->tam : 0;
     e->px = px; e->l = l; e->a = a;
-    g->bytes_espera += px ? (uint32_t)l * (uint32_t)a * 4u : e->n;
+    g->bytes_espera += ges_bytes(e);
     e->estado = GE_LISTO;
     mutex_largar(&g->trava);
     if (!ok && b) libera(b->corpo);
@@ -630,7 +645,7 @@ static int ges_tomar(gestor_t *g, const char *url, uint8_t **d, unsigned *n)
         if (e->estado != GE_LISTO) { r = -1; break; }
         *d = e->dados; *n = e->n;
         r = e->dados ? 1 : 0;
-        g->bytes_espera -= e->n;
+        g->bytes_espera -= ges_bytes(e);
         e->dados = NULL;
         libera(e->px); e->px = NULL;
         e->estado = GE_LIVRE;
@@ -650,7 +665,7 @@ static bool ges_colher(gestor_t *g, char *url, uint8_t **d, unsigned *n, uint32_
         if (e->estado != GE_LISTO || e->tipo == RT_DOC || e->tipo == RT_FAV || e->tipo == RT_JS) continue;   /* los scripts los toma motor_baixar, en orden */
         copia_texto(url, e->url, URL_MAX);
         *d = e->dados; *n = e->n; *px = e->px; *l = e->l; *a = e->a; *falhou = e->falhou;
-        g->bytes_espera -= e->px ? (uint32_t)e->l * (uint32_t)e->a * 4u : e->n;
+        g->bytes_espera -= ges_bytes(e);
         e->dados = NULL; e->px = NULL;
         e->estado = GE_LIVRE;
         ok = true;

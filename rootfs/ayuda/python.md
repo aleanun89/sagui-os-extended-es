@@ -1,3 +1,4 @@
+<!-- categoria: Programación/Python; orden: 9; titulo: Python en SaguiOS -->
 # Python en SaguiOS: red, procesos y señales al estilo CPython
 
 El `python` del sistema es MicroPython 1.24, pero con módulos escritos sobre lo nativo de
@@ -7,8 +8,7 @@ SaguiOS que se usan como los de CPython: `socket`, `ssl`, `select`, `selectors`,
 
     python /testes/python_posix.py        # las pruebas del sistema: todas deben dar "ok"
 
-Los textos van en UTF-8 dentro de Python y en Latin-1 hacia los programas y los archivos
-(D068): lo que escribe un hijo en modo texto se lee como `str` correctamente.
+Los textos van en UTF-8 dentro de Python y en Latin-1 hacia los programas y los archivos: lo que escribe un hijo en modo texto se lee como `str` correctamente.
 
 ## socket
 

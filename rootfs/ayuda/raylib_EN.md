@@ -1,3 +1,4 @@
+<!-- categoria: Programación/C; orden: 13; titulo: raylib -->
 # raylib
 
 **raylib** (Start > Programming > "raylib: examples") is a C library for making games and graphical tools (window, shapes,
@@ -20,9 +21,7 @@ mouse is captured (Ctrl+Alt releases it).
 
 ## Programming with raylib
 
-The sources of the library and the examples are in `userland/terceros/raylib`. A new program is built like the others: with
-`raylib.mk`, linking `libraylib.a`, SaguiGL 2.0 and the libsagui. Not there yet: gamepads and touch screens. More details and
-licenses: `docs/decisoes.md` (D639) and `docs/terceros.md`.
+A new program is built like the system examples, linking the raylib library, SaguiGL 2.0 and the libsagui. Not there yet: gamepads and touch screens. License of the library: zlib.
 
 ## Tools made with raylib
 

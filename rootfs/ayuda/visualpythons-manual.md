@@ -4,7 +4,7 @@ Para quien empieza: aquí se aprende a hacer ventanas con botones, cuadros de te
 usando **Python**, sin más herramientas que las del propio SaguiOS. Cada ejemplo está probado y vive en
 `/ejemplos/vps/<nombre>/`: se puede abrir en el diseñador (`python /lib/python/vps/disenador.py /ejemplos/vps/calculadora`)
 o lanzar tal cual (`python /ejemplos/vps/calculadora/lanzador.py`). El código de este manual **es** el de esos
-ejemplos (lo comprueba la prueba `tests/h303_vps_manual.py`). La referencia corta está en
+ejemplos. La referencia corta está en
 [visualpythons.md](visualpythons.md); aquí se explica con calma y con capturas.
 
 ## Índice
@@ -276,7 +276,7 @@ el formulario no tiene `soltar_archivo` por ahora.
 
 ### Eventos de cada control
 
-La tabla sale del código (`tools/vps_manual.py`). A los propios se suman los comunes de arriba.
+La tabla sale del código. A los propios se suman los comunes de arriba.
 
 <!-- eventos-tabla -->
 | Control | Eventos propios | Comunes |
@@ -793,7 +793,7 @@ Trucos:
 - Un `Temporizador` o un `Reloj` con `activo = False` se paran; con `True` siguen.
 - Para una tecla rápida en cualquier parte: `def Formulario_tecla():` y mira `Formulario.tecla`.
 
-Más: [visualpythons.md](visualpythons.md) (referencia), decisiones D297, D299 y D303, mejoras 123 y 124.
+Más: [visualpythons.md](visualpythons.md) (referencia).
 
 ## Bases de datos
 

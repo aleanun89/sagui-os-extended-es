@@ -1,0 +1,49 @@
+Música de fondo de Micropolis en SaguiOS (D669)
+================================================
+
+Seis piezas para piano en MIDI, todas del Mutopia Project (https://www.mutopiaproject.org), que publica
+partituras de música en dominio público tipografiadas con LilyPond junto con su MIDI. Las seis llevan en su
+ficha la licencia «Public Domain» (Mutopia la marca «CC: No rights reserved»): ni la composición (los
+autores murieron en 1917 y 1925) ni la edición de Mutopia tienen derechos. No hay ninguna con licencia
+BY-SA ni NC. Aun así se cita a compositores y a quienes las tipografiaron, por cortesía.
+
+Los ficheros son los MIDI de Mutopia sin cambios (solo renombrados). Descargados el 2026-12-13.
+
+satie_gymnopedie_1.mid
+    Erik Satie, «Gymnopédie n.º 1» (1888). Tipografía: Evin Robertson.
+    Ficha:  https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=37
+    MIDI:   https://www.mutopiaproject.org/ftp/SatieE/gymnopedie_1/gymnopedie_1.mid
+    Licencia: dominio público.
+
+satie_gymnopedie_3.mid
+    Erik Satie, «Gymnopédie n.º 3» (1888). Tipografía: Evin Robertson.
+    Ficha:  https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=39
+    MIDI:   https://www.mutopiaproject.org/ftp/SatieE/gymnopedie_3/gymnopedie_3.mid
+    Licencia: dominio público.
+
+joplin_bethena.mid
+    Scott Joplin, «Bethena» (vals de concierto, 1905). Tipografía: Magnus Lewis-Smith.
+    Ficha:  https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=463
+    MIDI:   https://www.mutopiaproject.org/ftp/JoplinS/bethena/bethena.mid
+    Licencia: dominio público.
+
+joplin_wall_street_rag.mid
+    Scott Joplin, «Wall Street Rag» (1909). Tipografía: Benjamin Bloomfield.
+    Ficha:  https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1543
+    MIDI:   https://www.mutopiaproject.org/ftp/JoplinS/WallStreetRag/WallStreetRag.mid
+    Licencia: dominio público.
+
+joplin_elite_syncopations.mid
+    Scott Joplin, «Elite Syncopations» (1902). Tipografía: Benjamin Bloomfield.
+    Ficha:  https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1540
+    MIDI:   https://www.mutopiaproject.org/ftp/JoplinS/EliteSyncopations/EliteSyncopations.mid
+    Licencia: dominio público.
+
+joplin_pineapple_rag.mid
+    Scott Joplin, «Pineapple Rag» (1908). Tipografía: Coyau.
+    Ficha:  https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1899
+    MIDI:   https://www.mutopiaproject.org/ftp/JoplinS/PineappleRag/PineappleRag.mid
+    Licencia: dominio público.
+
+Para añadir más: un MIDI con licencia CC0, CC BY o CC BY-SA, o de dominio público (nunca NC ni ND), su
+línea en lista.txt y su entrada aquí y en docs/terceros.md (con BY o BY-SA, la atribución es obligatoria).

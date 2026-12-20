@@ -31,7 +31,7 @@ typedef struct sistema_arquivos {
     int  (*escrever)(void *priv, void *arq, uint32_t pos, const void *buf, uint32_t n, uint32_t *tamanho);
     int  (*truncar)(void *priv, void *arq, uint32_t tamanho);
     void (*fechar)(void *priv, void *arq);
-    int  (*sincronizar)(void *priv, void *arq);   /* D116; NULL = nada que hacer */
+    int  (*sincronizar)(void *priv, void *arq);   /* D116; NULL = nada que hacer. arq == NULL (D648): una carpeta, o sea los metadatos del volumen */
     int  (*criar_pasta)(void *priv, const char *rel);
     int  (*remover_pasta)(void *priv, const char *rel);
     int  (*apagar)(void *priv, const char *rel);

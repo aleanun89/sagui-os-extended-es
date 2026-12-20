@@ -46,8 +46,8 @@ def abrir_pelo_menu(m, capturar=None):
     m.clique(40, 12)
     p = painel(m, marca)
     sub = submenu_pelo_mouse(m, p, "Juegos", "OpenTyrian")
-    verificar("OpenTyrian" in sub["linhas"] and "Solitario Spider" in sub["linhas"],
-              "Juegos contiene OpenTyrian y Solitario Spider (%s)" % ", ".join(sub["linhas"]))
+    verificar("OpenTyrian" in sub["linhas"] and "OpenTyrian (pantalla completa)" in sub["linhas"],
+              "Juegos > Acción y aventura contiene OpenTyrian (%s)" % ", ".join(sub["linhas"]))
     time.sleep(0.4)
     if capturar:
         m.captura(capturar)

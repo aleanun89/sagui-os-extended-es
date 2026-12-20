@@ -44,10 +44,25 @@ La ventana no espera a la red: cada pestaña tiene un gestor con su hilo que baj
 - Respuestas **gzip, deflate y brotli**; **caché HTTP** en memoria (`Cache-Control`, `ETag`, `Last-Modified`); User-Agent `Mozilla/5.0 (X11; SaguiOS i686) Cipo/8.5 (like Gecko)`.
 - `sobre:red` muestra el estado de la red; `sobre:red?recargar` (escrito en la barra) relee cookies y almacenamiento del disco.
 
+## HTTP/2 (D676)
+- Por **ALPN** se ofrece `h2` y `http/1.1`: si el servidor elige `h2`, el Cipó habla **HTTP/2** (cliente propio, RFC 9113, con **HPACK**
+  propio, RFC 7541); si no, HTTP/1.1 como siempre. `cipo --http1` lo desactiva (para comparar).
+- **Una conexión por servidor** y varias peticiones a la vez por ella (los hilos de descarga de D522 comparten la conexión): sin
+  apretón de manos TLS por recurso y sin el tope de 6 conexiones por servidor de D635 (que sigue para HTTP/1.1).
+- Cookies, redirecciones, gzip/deflate/brotli, caché, `fetch`/`XMLHttpRequest` y formularios van igual: por dentro la respuesta
+  HTTP/2 se entrega como una de HTTP/1.1. Sin *server push* y sin prioridades.
+- Robustez: tramas de hasta 16 KB, cabeceras de hasta 64 KB, tabla HPACK de 4 KB, ventana de 256 KB por petición; si el servidor
+  rechaza una petición (REFUSED_STREAM, GOAWAY) o manda algo mal formado, la petición se repite por HTTP/1.1, y tras un error de
+  protocolo ese servidor va por HTTP/1.1 diez minutos. Ninguna espera es sin plazo.
+- El **panel Red** (F12) tiene la columna «Prot» (`h1`/`h2`) y el detalle dice «HTTP/2» o «HTTP/1.1»; `sobre:red` lista las
+  conexiones HTTP/2 vivas, los servidores «solo HTTP/1.1» y los contadores.
+- Medidas (QEMU con KVM): página local con 48 recursos y 12 hilos, 1720 ms por HTTP/1.1 y 820 ms por HTTP/2; es.wikipedia.org
+  1460 -> 750 ms, github.com 1130 -> 200 ms, google.com 290 -> 70 ms.
+
 ## JavaScript y DOM (D488)
 DOM mutable con remaquetado incremental, eventos completos, bucle de eventos, medidas e historial: ver la ayuda «Cipó: JavaScript y DOM» (`rootfs/ayuda/cipo-javascript.md`).
 
 ## Pendiente
-Modo de compatibilidad; HTTP/2; `<input type=file>` en formularios; `<script src>` externos; los `@import` y el `fetch` de los scripts aún se bajan en el hilo principal; Web Workers.
+Modo de compatibilidad; HTTP/3 (QUIC); `<input type=file>` en formularios; `<script src>` externos; los `@import` y el `fetch` de los scripts aún se bajan en el hilo principal; Web Workers.
 
-Pruebas: `tests/h373_cipo_ui.py` (`ui` o `hilos` para una parte), `tests/h487_rede.py` (red), `tests/h488_cipo_js_dom.py` (JavaScript y DOM), `tests/h489_cipo_css_medios.py` (zoom, overflow, tablas, CSS y medios), `tests/h522_cipo_red.py` (panel Red y ventana que responde). Decisiones: D373, D487, D488, D489, D522.
+Pruebas: `tests/h373_cipo_ui.py` (`ui` o `hilos` para una parte), `tests/h487_rede.py` (red), `tests/h488_cipo_js_dom.py` (JavaScript y DOM), `tests/h489_cipo_css_medios.py` (zoom, overflow, tablas, CSS y medios), `tests/h522_cipo_red.py` (panel Red y ventana que responde), `tests/h676_http2.py` (HTTP/2: HPACK en el PC, servidor h2 local, vuelta a HTTP/1.1 y medidas). Decisiones: D373, D487, D488, D489, D522, D676.

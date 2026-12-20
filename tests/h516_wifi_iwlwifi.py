@@ -143,10 +143,26 @@ def parte_fuentes():
               and "cb_busca(q" not in drv and "cb_rx(q" not in drv,
               "fase C: las tramas se entregan solo desde el atender() de fuera (los anidados las aplazan: iwl_repartidor_t)")
     rx = drv[drv.index("static void rx_atender(void)"):drv.index("static volatile bool v_sw_err")]
-    verificar("iwl_rb_pacote(" in rx and "iwl_pacote_ler(" not in rx and "rx_cur = (i + 1) % IWL_RX_N;" in rx
+    verificar("iwl_rb_pacote(" in rx and "rx_cur = (i + 1) % IWL_RX_N;" in rx
               and rx.index("rx_cur = (i + 1)") < rx.index("tratar(&p)") and "rx_cur != (hw = rx_indice_hw())" in rx,
-              "RX multicola: un paquete por búfer, el índice se reclama antes de tratar y el del hardware se relee (U7411)")
+              "RX multicola: el índice se reclama antes de tratar y el del hardware se relee (U7411)")
+    # U7411 (2026-12-20): en la 22000 se leen todos los paquetes del búfer (el que diga el rbid) y se borra al acabar
+    verificar("if (ax210())" in rx and "while ((off = iwl_pacote_ler(b, IWL_RBUF, off, &p)) != 0)" in rx
+              and "uint8_t *b = (uint8_t *)rxb[vid];" in rx and "memset(b, 0, IWL_RBUF);" in rx
+              and rx.index("iwl_pacote_ler(b,") < rx.index("memset(b, 0, IWL_RBUF);")
+              and rx.index("if (ax210())") < rx.index("iwl_pacote_ler(b,"),
+              "RX 22000: todos los paquetes del búfer (como Linux), el búfer lo dice el rbid y se borra después (U7411)")
     verificar("cb_rx = antigo;" in drv, "fase C: iwl_receber deja cb_rx como estaba (por si se llama desde una entrega)")
+    # U7411 (2026-12-20): con la raíz en un pincho USB, la tarea arranca la Intel antes de montarse /sistema/conf y
+    # /home: el fichero de ajustes no se veía y la AX201 se quedaba apagada aunque llevase «iwlwifi 3».
+    ai = wifi[wifi.index("static void arrancar_iwl(void)"):wifi.index("static void arrancar_chip(void)")]
+    tw = wifi[wifi.index("static void tarefa_wifi(void *arg)"):]
+    verificar("if (!apagada && !existe)" in ai and "W->iwl_ajuste_espera = true;" in ai and "120 * TIQUES_POR_SEGUNDO" in ai
+              and "W->iwl_ajuste_espera && W->estado == WIFI_FALHOU && passou(W->iwl_ajuste_prox)" in tw
+              and "W->iwl_ajuste_espera = false;" in tw and "passou(W->iwl_ajuste_ate)" in tw,
+              "wifi.c: sin fichero de ajustes, la Intel vuelve a mirarlo cada segundo durante 2 minutos (raíz en un pincho USB)")
+    verificar("sizeof W->erro);" in ai and "iwlwifi 3» en wifi-desempenho.conf" in ai,
+              "wifi.c: el aviso corto de la Intel apagada cabe en W->erro (80 bytes)")
     verificar('registrar_placa("iwlwifi"' in wifi, "wifi.c: con «iwlwifi 3» la Intel se da de alta en la pila IP (wlanN, DHCP)")
     mk = ler("Makefile")
     verificar("FIRMWARE_IWLWIFI = $(if $(INPUT_SHARE)" in mk and "FIRMWARE_IWLWIFI :=" in mk,

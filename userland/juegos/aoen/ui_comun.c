@@ -10,7 +10,11 @@ App app = { SC_MENU, SC_MENU, SC_MENU, 0, 1, 0, 0, 2, 1, 0, 1 };
 Entrada in;
 
 int tecla(int sc) { return sc >= 0 && sc < 512 && in.key[sc]; }
+#ifdef __ANDROID__
+int mayus(void) { return tactil_mayus || (in.keys && (in.keys[SDL_SCANCODE_LSHIFT] || in.keys[SDL_SCANCODE_RSHIFT])); }
+#else
 int mayus(void) { return in.keys && (in.keys[SDL_SCANCODE_LSHIFT] || in.keys[SDL_SCANCODE_RSHIFT]); }
+#endif
 int ctrl(void) { return in.keys && (in.keys[SDL_SCANCODE_LCTRL] || in.keys[SDL_SCANCODE_RCTRL]); }
 int mod_down(void) { return mayus() || ctrl(); }
 

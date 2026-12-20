@@ -31,7 +31,7 @@ TzRect tz_ui_neg_rect(const TzUi *u)
 	static const struct { int j, w, h; } t[] = {
 		{ TZ_UJ_TABERNA, 620, 430 }, { TZ_UJ_DADOS, 440, 340 }, { TZ_UJ_PRESTAMOS, 480, 300 }, { TZ_UJ_INTERCAMBIO, 480, 340 },
 		{ TZ_UJ_COMERCIO, 540, 380 }, { TZ_UJ_OBJETOS, 640, 470 }, { TZ_UJ_CRUZADA, 460, 320 }, { TZ_UJ_TRIBUTO, 480, 320 },
-		{ TZ_UJ_RENDICION, 440, 170 }, { TZ_UJ_FABRICA, 500, 390 }, { TZ_UJ_MERCADO, 620, 430 }, { TZ_UJ_MISSOES, 540, 360 },
+		{ TZ_UJ_RENDICION, 440, 170 }, { TZ_UJ_FABRICA, 500, 390 }, { TZ_UJ_MERCADO, 620, 430 }, { TZ_UJ_MISSOES, 540, 360 }, { TZ_UJ_TRUCOS, 460, 300 },
 	};
 	int w = 500, h = 340;
 	for (unsigned i = 0; i < sizeof t / sizeof *t; ++i) if (t[i].j == u->janela) { w = t[i].w; h = t[i].h; }
@@ -861,6 +861,33 @@ static void rendicion(TzUi *u, TzTela *t, TzRect j)
 	btn(u, t, (TzRect){ j.x + j.w - 200, j.y + j.h - 50, 160, 30 }, TZ_W_FECHAR, tz_ui_txt(u->skin, "diplomacy", "cancel", "CANCELAR"), 1);
 }
 
+/* ------------------------------------------------------------------ panel de trucos (D667, hud/cheat_panel.rs y gameplay/cheats.rs) */
+static const char *const TRUCO_ROT[] = { "Recursos +10 000", "Sin niebla", "Revelar el mapa", "Población sin tope", "Terminar las obras", "Todas las tecnologías", "Dios (lo elegido)" };
+#define TRUCO_N 7
+
+static void trucos(TzUi *u, TzTela *t, TzRect j)
+{
+	titulo(u, t, j, "TRUCOS");
+	texto_c(u, t, (TzRect){ j.x + 10, j.y + 38, j.w - 20, 18 }, COR_APAGADO, "Valen solo para tu reino. Se guardan con la partida.");
+	for (int i = 0; i < TRUCO_N; ++i) {
+		TzRect r = { j.x + 20 + (i & 1) * ((j.w - 50) / 2 + 10), j.y + 68 + (i / 2) * 40, (j.w - 50) / 2, 30 };
+		btn(u, t, r, TZ_W_LINHA + i, TRUCO_ROT[i], i != 6 || u->sel.n > 0);
+	}
+	btn(u, t, (TzRect){ j.x + (j.w - 140) / 2, j.y + j.h - 40, 140, 27 }, TZ_W_FECHAR, tz_ui_txt(u->skin, "tribute", "cancel", "Cerrar"), 1);
+}
+
+static void trucos_clique(TzUi *u, int id)
+{
+	static const int cod[TRUCO_N] = { 1, 4, 2, 5, 3, 6, 7 };
+	int i = id - TZ_W_LINHA;
+	if (i < 0 || i >= TRUCO_N) return;
+	TzComando c;
+	memset(&c, 0, sizeof c);
+	c.tipo = TZ_C_TRUCO; c.arg = (int16_t)cod[i]; c.valor = 10000;
+	for (int q = 0; q < u->sel.n && c.nids < TZ_CMD_IDS; ++q) c.ids[c.nids++] = u->sel.id[q];
+	if (enviar(u, &c)) aviso_neg(u, "%s: hecho", TRUCO_ROT[i]);
+}
+
 /* ------------------------------------------------------------------ fábrica mágica (D_build) */
 static const int FAB_N[3] = { 21, 5, 3 };
 static const char *const FAB_POCOES[5] = { "Poción de vida", "Poción de experiencia", "Poción de maná", "Poción de ataque", "Poción de defensa" };
@@ -1072,6 +1099,7 @@ void tz_ui_neg_desenhar(TzUi *u, TzTela *t, TzRect j)
 	case TZ_UJ_FABRICA: fabrica(u, t, j); break;
 	case TZ_UJ_MERCADO: mercado(u, t, j); break;
 	case TZ_UJ_MISSOES: missoes(u, t, j); break;
+	case TZ_UJ_TRUCOS: trucos(u, t, j); break;
 	default: break;
 	}
 	if (t && u->jan.msg[0] && u->agora_ms < u->jan.msg_ate)
@@ -1102,6 +1130,7 @@ static void clique(TzUi *u, int id, int direita, int shift)
 		break;
 	case TZ_UJ_FABRICA: fabrica_clique(u, id, shift); break;
 	case TZ_UJ_MERCADO: mercado_clique(u, id); break;
+	case TZ_UJ_TRUCOS: trucos_clique(u, id); break;
 	case TZ_UJ_MISSOES: if (id == TZ_W_ANTES && u->jan.aba > 0) u->jan.aba--; else if (id == TZ_W_SEGUINTE) u->jan.aba++; break;
 	default: break;
 	}

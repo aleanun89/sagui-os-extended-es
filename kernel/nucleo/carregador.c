@@ -569,6 +569,7 @@ int32_t sis_substituir(uint32_t ptr_caminho, uint32_t ptr_argv, uint32_t ptr_env
 
     /* 3. Sin vuelta atrás. */
     l->exec_sem_volta = false;
+    uso_medir_residente(l);   /* D648: las cuentas siguen tras el exec, como en POSIX */
     janelas_do_processo_fechar(l);
     espaco_t velho = l->espaco;
     l->espaco = cg.e;

@@ -1,7 +1,7 @@
 <!-- categoria: Juegos y aplicaciones/Cipó; orden: 20; titulo: Cipó: JavaScript y DOM -->
 # Cipó: JavaScript y DOM en las páginas
 
-El navegador **Cipó** ejecuta el JavaScript de las páginas con **QuickJS**. Desde la versión 8.5.6.3 (D488) el
+El navegador **Cipó** ejecuta el JavaScript de las páginas con **QuickJS**. Desde la versión 8.5.6.3 el
 script ve un **DOM de verdad**, que puede cambiar de forma, recibe los eventos del ratón y del teclado, mide la
 página y maneja el historial. Esta guía resume lo que funciona, para quien escribe páginas que se abren en SaguiOS.
 

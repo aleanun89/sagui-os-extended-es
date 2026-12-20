@@ -33,7 +33,7 @@ static void modelos(void)
     confere(e1000e_modelo(0x8086, 0x550A) == 0, "8086:550a (MTP: K1 distinto) no se reclama");
     confere(e1000e_modelo(0x8086, 0x153A) == 0, "8086:153a (I217) no se reclama");
     confere(e1000e_modelo(0x10EC, 0x15FB) == 0, "otro fabricante con el mismo modelo: no");
-    confere(!e1000e_confirmado(0x15FB) && !e1000e_confirmado(0x10D3), "ningún modelo confirmado aún: todos experimentales");
+    confere(e1000e_confirmado(0x15FB) && !e1000e_confirmado(0x10D3) && !e1000e_confirmado(0x15FC), "solo la I219-LM 15fb del U7411 confirmada; las demás, experimentales");
     int dup = 0;
     int n = (int)(sizeof e1000e_modelos / sizeof e1000e_modelos[0]);
     for (int i = 0; i < n; i++)
@@ -78,6 +78,51 @@ static void phy(void)
     confere((e1000e_ulp_config1_limpo(0x1D75) | E1E_ULP_CONFIG1_START) == 0x0001, "ULP_CONFIG1: solo START al aplicar");
     confere(e1000e_anar() == 0x01E1, "ANAR: 10/100 half y full, sin pausa");
     confere(e1000e_gtcr(0x0000) == 0x0300 && e1000e_gtcr(0x1C00) == 0x1F00, "GTCR: 1000 full y half, resto intacto");
+    /* U7411 (2026-12-20): PHY_CTRL 0004000c (LPLU y «sin gigabit» solo fuera de D0): en D0 se quitan los dos */
+    confere(e1000e_oem_d0(0x0044, 0x0004000cu, true) == 0x0400, "OEM D0: sin LPLU ni «sin gigabit», reinicio de la autonegociación");
+    confere(e1000e_oem_d0(0x0044, 0x0004000cu, false) == 0x0000, "OEM D0: sin reiniciar si el PHY está bloqueado");
+    confere(e1000e_oem_d0(0x0000, 0x00000042u, false) == 0x0044, "OEM D0: PHY_CTRL con LPLU y «sin gigabit» de D0 los pone");
+    confere(e1000e_oem_d0(0x1201, 0x0000000cu, false) == 0x1201, "OEM D0: el resto de bits se conserva");
+    confere(e1000e_reintentar_sem_nond0a(10, 1000, 0x0004000cu), "D0a: 10 Mb/s con la UEFI a 1000 y PHY_CTRL con LPLU: se reintenta");
+    confere(!e1000e_reintentar_sem_nond0a(1000, 1000, 0x0004000cu), "D0a: a 1000 no");
+    confere(!e1000e_reintentar_sem_nond0a(100, 100, 0x0004000cu), "D0a: igual que la UEFI no");
+    confere(!e1000e_reintentar_sem_nond0a(10, 1000, 0x00040000u), "D0a: sin los bits no");
+}
+
+/* U7411 (2026-12-20, depurador-drivers): los bits OEM están en la página 768 (dirección 1, página escrita como 0); con la
+ * página 0 (dirección 2) el driver tocaba otro registro y el I219 enlazaba a 10 Mb/s. Y la configuración del PHY desde la
+ * región extendida de la NVM (LCD por software). */
+static void oem_y_nvm(void)
+{
+    confere(E1E_PHY_PAGINA(E1E_HV_OEM_BITS) == 768 && E1E_PHY_NUM(E1E_HV_OEM_BITS) == 25, "OEM: PHY_REG(768, 25), como em(4)");
+    confere(e1000e_phy_dir(E1E_FAM_PCH_TGP, E1E_HV_OEM_BITS) == 1, "OEM: en la dirección 1 del MDIO (no en la 2)");
+    confere(e1000e_phy_precisa_pagina(E1E_FAM_PCH_TGP, E1E_HV_OEM_BITS) && e1000e_phy_valor_pagina(E1E_HV_OEM_BITS) == 0,
+            "OEM: página escrita como 0");
+    confere(e1000e_phy_dir(E1E_FAM_PCH_TGP, E1E_HV_SMB_ADDR) == 1 && e1000e_phy_dir(E1E_FAM_PCH_TGP, E1E_HV_LED_CONFIG) == 1,
+            "SMBus y LED del PHY en la dirección 1");
+    /* STRAP: bits 5:1 = 7 -> 8 trozos de 4 KB = 32 KB de región, dos bancos de 8192 palabras */
+    confere(e1000e_nvm_banco_palavras(7u << 1) == 8192, "NVM: STRAP 5:1 = 7 -> bancos de 8192 palabras");
+    confere(e1000e_nvm_banco_palavras(0) == 1024, "NVM: STRAP 5:1 = 0 -> bancos de 1024 palabras");
+    confere(e1000e_nvm_assinatura_ok(0x8000) && e1000e_nvm_assinatura_ok(0xBFFF), "NVM: firma 10b en los bits 15:14");
+    confere(!e1000e_nvm_assinatura_ok(0xC000) && !e1000e_nvm_assinatura_ok(0x4000) && !e1000e_nvm_assinatura_ok(0xFFFF),
+            "NVM: sin firma (11b, 01b o flash borrada)");
+    confere(e1000e_lcd_palavra_inicial(0x00300089u) == 0x60, "LCD: EXTCNF_CTRL del U7411 (puntero 0x30) -> palabra 0x60");
+    confere(E1E_EXTCNF_SIZE_ENTRADAS(0x000A0000u) == 10, "LCD: EXTCNF_SIZE bits 23:16 = entradas");
+    uint32_t pag = 0, r = 0;
+    confere(!e1000e_lcd_entrada(769u << 5, 0x1F, &pag, &r) && pag == (769u << 5), "LCD: 0x1F elige la página (valor * 32)");
+    confere(e1000e_lcd_entrada(0x1234, 0x0011, &pag, &r) && r == E1E_PHY_REG(769, 17), "LCD: la entrada va a página | registro");
+    confere(e1000e_lcd_entrada(0x1234, 0x00F1, &pag, &r) && r == E1E_PHY_REG(769, 17), "LCD: solo los 5 bits bajos de la dirección");
+    pag = 0;
+    confere(e1000e_lcd_entrada(0x0001, 25, &pag, &r) && r == E1E_PHY_REG(0, 25) && !e1000e_phy_pagina_depuracao(r),
+            "LCD: página 0 sin selección previa");
+    confere(e1000e_phy_pagina_depuracao(E1E_PHY_REG(1, 16)) && e1000e_phy_pagina_depuracao(E1E_PHY_REG(767, 16)) &&
+            !e1000e_phy_pagina_depuracao(E1E_PHY_REG(768, 16)), "LCD: páginas 1-767 de depuración");
+    confere(e1000e_phy_pagina_despertar(E1E_PHY_REG(800, 1)) && !e1000e_phy_pagina_despertar(E1E_PHY_REG(769, 1)), "LCD: la 800 es la de despertar");
+    /* SMBus: dirección 0x64 en STRAP 23:17, frecuencia 2 (-> 1: bit 8) */
+    uint32_t strap = 0x64u << 17 | 2u << 12;
+    confere(e1000e_smb_addr(0x0000, strap) == (0x64 | 0x0200 | 0x0080 | 0x0100), "SMBus: dirección, PEC, válida y frecuencia baja");
+    confere(e1000e_smb_addr(0x1100, 0x64u << 17 | 3u << 12) == (0x64 | 0x0280 | 0x1000), "SMBus: frecuencia 3 -> bit 12");
+    confere(e1000e_smb_addr(0x1100, 0x64u << 17) == (0x64 | 0x0280 | 0x1100), "SMBus: sin frecuencia en STRAP se deja la que hay");
 }
 
 static void enlace(void)
@@ -166,6 +211,7 @@ int main(void)
 {
     modelos();
     phy();
+    oem_y_nvm();
     enlace();
     registros();
     descriptores();

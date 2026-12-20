@@ -13,7 +13,11 @@
  *   - saltos solo al principio de una instrucción del programa, que acaba en s_endpgm;
  *   - con tabla, las cargas de los descriptores y su s_waitcnt lgkmcnt(0) van antes de cualquier salto y antes del
  *     primer muestreo, que solo usa descriptores ya cargados: si no, los SGPR 52 en adelante tendrían lo que dejó otra
- *     onda (o una carga a medias) y el muestreo leería de cualquier dirección (revisión de la D642).
+ *     onda (o una carga a medias) y el muestreo leería de cualquier dirección (revisión de la D642);
+ *   - D685, con la tabla de atributos (G4V4_F_ATAB): los V# de los atributos (s24-s87) se cargan de la tabla del driver al
+ *     principio, se esperan (lgkmcnt 0), se leen los atributos y se espera (vmcnt 0), todo antes de la primera instrucción
+ *     escalar que pueda escribir un SGPR, de cualquier salto y de las cargas de la tabla de texturas («el prólogo»); y
+ *     ningún salto puede caer dentro del prólogo: esos SGPR son después del control de flujo, que el programa sí escribe.
  * Un bucle sin fin no se puede descartar aquí: lo corta la valla del driver (anillo parado y 3D apagado, D244).
  * Números: el manual «AMD GCN3 ISA» y aco_opcodes.py de Mesa 23.1.9 (MIT; la columna de gfx8). Código propio. */
 #include "gcn_v4d.h"
@@ -35,9 +39,22 @@ static void motivo(char *m, int nm, const char *t, unsigned i)
 
 typedef struct {
     const g4v4_cab_t *c;
-    int fs, tab;
+    int fs, tab, atab;
     unsigned cf_lim;             /* los SGPR del control de flujo: de G4V4_S_VIVO a cf_lim - 1 */
+    /* D685: el prólogo de los atributos (con atab): 0 cargando los V#, 1 listos (se pueden leer los atributos), 2 cerrado */
+    unsigned at_fase, at_carr, at_pend, at_fim;
 } ctx_t;
+
+/* D685: se cierra el prólogo de los atributos (lo que viene puede escribir SGPR o saltar). 0 si quedan atributos sin
+ * esperar (una carga en vuelo con un V# que se va a pisar) o sin cargar alguno. */
+static int at_fechar(ctx_t *x, unsigned i)
+{
+    if (!x->atab || x->at_fase == 2u) return 1;
+    if (x->at_fase != 1u || x->at_pend) return 0;
+    x->at_fase = 2u;
+    x->at_fim = i;
+    return 1;
+}
 
 /* Un operando de 9 bits de una instrucción vectorial: un VGPR declarado o una constante (el literal, si se admite). */
 static int op9(const ctx_t *x, unsigned s, int literal)
@@ -78,14 +95,15 @@ int g4v4_validar(const void *blob, unsigned bytes, int tipo, char *m, int nm)
     if (!c->ndw || c->ndw > G4V4_MAX_DW || bytes != sizeof *c + 4u * c->ndw + 4u) NAO("tamano que no cuadra");
     if (c->nvgpr < 2u || c->nvgpr > G4V4_MAX_VGPR || c->nuni > G4V4_MAX_UNI || c->natrib > G4V4_MAX_ATRIB || c->nparam > G4V4_MAX_VARY ||
         c->namost > G4V4_MAX_AMOST || c->cubo) NAO("cabecera fuera de rango");
-    ctx_t X = { c, tipo != 0, (c->flags & G4V4_F_TAB) != 0, 0 }, *x = &X;
+    ctx_t X = { c, tipo != 0, (c->flags & G4V4_F_TAB) != 0, (c->flags & G4V4_F_ATAB) != 0, 0, 0, 0, 0, 0 }, *x = &X;
     if (x->fs) {
         if ((c->flags & ~(G4V4_F_KILL | G4V4_F_POS | G4V4_F_FACE | G4V4_F_TAB)) || c->natrib) NAO("banderas de fragmentos que no valen");
         if (c->nparam < 32u && (c->ent_masc >> c->nparam)) NAO("entradas fuera de las declaradas");
         if (c->namost > 1u && !x->tab) NAO("varias texturas sin tabla");
     } else {
-        if ((c->flags & ~G4V4_F_TAB) || !c->nparam || c->ent_masc) NAO("banderas de vertices que no valen");
+        if ((c->flags & ~(G4V4_F_TAB | G4V4_F_ATAB)) || !c->nparam || c->ent_masc) NAO("banderas de vertices que no valen");
         if (c->namost && !x->tab) NAO("texturas en vertices sin tabla");
+        if (x->atab && !c->natrib) NAO("tabla de atributos sin atributos");
     }
     if (x->tab && !c->namost) NAO("tabla sin texturas");
     x->cf_lim = x->tab ? G4V4_S_TAB : G4V4_S_FIM;
@@ -117,6 +135,7 @@ int g4v4_validar(const void *blob, unsigned bytes, int tipo, char *m, int nm)
             }
         } else if ((a >> 23) == 0x17Du) {                       /* SOP1 */
             unsigned sdst = (a >> 16) & 0x7Fu, op = (a >> 8) & 0xFFu, s0 = a & 0xFFu;
+            if (!at_fechar(x, i)) NAO("instruccion escalar antes de cargar y esperar los atributos");
             if (op == 0x00u) {                                  /* s_mov_b32: M0 = máscara de primitivas, o un contador = literal */
                 if (sdst == 124u && s0 == G4V4_S_USER && x->fs) { }
                 else if (s_cont(x, sdst) && s0 == 255u) tam = 2;
@@ -127,6 +146,7 @@ int g4v4_validar(const void *blob, unsigned bytes, int tipo, char *m, int nm)
             else if (op == 0x20u) { if (!s_masc(x, sdst) || s0 != 106u) NAO("s_and_saveexec_b64 que no se admite"); }
             else NAO("SOP1 que no se admite");
         } else if ((a >> 23) == 0x17Eu) {                       /* SOPC */
+            if (!at_fechar(x, i)) NAO("instruccion escalar antes de cargar y esperar los atributos");
             if (((a >> 16) & 0x7Fu) != 0x01u || !s_cont(x, a & 0xFFu) || ((a >> 8) & 0xFFu) != 128u) NAO("SOPC que no se admite");
         } else if ((a >> 23) == 0x17Fu) {                       /* SOPP */
             unsigned op = (a >> 16) & 0x7Fu;
@@ -134,13 +154,20 @@ int g4v4_validar(const void *blob, unsigned bytes, int tipo, char *m, int nm)
                 int alvo = (int)i + 1 + (int)(int16_t)(a & 0xFFFFu);
                 if (alvo < 0 || (unsigned)alvo >= n || nsaltos >= 256u) NAO("salto fuera del programa");
                 if (x->tab && !pronta) NAO("salto antes de cargar la tabla");
+                if (!at_fechar(x, i)) NAO("salto antes de cargar y esperar los atributos");
                 salto_de[nsaltos] = (uint16_t)i; salto_a[nsaltos++] = (uint16_t)alvo;
             } else if (op == 0x0Cu) {
                 /* s_waitcnt con lgkmcnt(0) (bits 11:8) tras cargar todas las entradas de la tabla: ya se pueden usar */
                 if (x->tab && !pronta && !((a >> 8) & 0xFu) && carregado == (1u << (2u * c->namost)) - 1u) pronta = 1;
-            } else if (op != 0x01u) NAO("SOPP que no se admite");
+                /* D685: lo mismo con los V# de los atributos; y vmcnt(0) (bits 3:0): las lecturas de los atributos terminaron */
+                if (x->atab && x->at_fase == 0u && !((a >> 8) & 0xFu) && x->at_carr == (1u << c->natrib) - 1u) x->at_fase = 1u;
+                if (!(a & 0xFu)) x->at_pend = 0;
+            } else if (op == 0x01u) {
+                if (!at_fechar(x, i)) NAO("fin del programa antes de cargar y esperar los atributos");
+            } else NAO("SOPP que no se admite");
         } else if ((a >> 30) == 2u) {                           /* SOP2 */
             unsigned op = (a >> 23) & 0x7Fu, sdst = (a >> 16) & 0x7Fu, s1 = (a >> 8) & 0xFFu, s0 = a & 0xFFu;
+            if (!at_fechar(x, i)) NAO("instruccion escalar antes de cargar y esperar los atributos");
             if (op == 0x02u) { if (!s_cont(x, sdst) || s0 != sdst || s1 != 193u) NAO("s_add_i32 que no se admite"); }
             else if (op == 0x0Fu || op == 0x11u || op == 0x13u) {
                 if (!s_masc_ou_exec(x, sdst) || !s_masc_ou_exec(x, s0) || !s_masc_ou_exec(x, s1)) NAO("operacion de mascaras que no se admite");
@@ -171,6 +198,16 @@ int g4v4_validar(const void *blob, unsigned bytes, int tipo, char *m, int nm)
                 else if (compr || vm || !((dest == 12u && done) || (dest >= 32u && dest < 32u + c->nparam && !done))) NAO("exportacion de vertices que no se admite");
             } else if (f == 0x30u) {                            /* SMEM: los descriptores de la tabla */
                 unsigned op = (a >> 18) & 0xFFu, imm = (a >> 17) & 1u, sdata = (a >> 6) & 0x7Fu, sbase = (a & 0x3Fu) << 1, k;
+                if (!x->fs && x->atab && sbase == G4V4_S_VERT) {
+                    /* D685: el V# del atributo k, de la tabla de atributos, a s[24 + 4 k : ...], solo al principio */
+                    if (x->at_fase != 0u || op != 2u || !imm || (a & 0x0001E000u) || sdata < G4V4_S_ATR || (sdata - G4V4_S_ATR) % 4u ||
+                        (k = (sdata - G4V4_S_ATR) / 4u) >= c->natrib || b != G4V4_ATR_BYTES * k) NAO("carga de un V# que no es de la tabla de atributos");
+                    x->at_carr |= 1u << k;
+                    if (i + tam > n) NAO("instruccion cortada");
+                    i += tam;
+                    continue;
+                }
+                if (!at_fechar(x, i)) NAO("tabla de texturas antes de cargar y esperar los atributos");
                 if (!x->tab || pronta || !imm || (a & 0x0001E000u) || sbase != (x->fs ? G4V4_S_TEX_PS : G4V4_S_TAB_VS) || (b >> 20)) NAO("SMEM que no se admite");
                 if (op == 3u && sdata >= G4V4_S_TAB && !((sdata - G4V4_S_TAB) % 12u) && (k = (sdata - G4V4_S_TAB) / 12u) < c->namost && b == G4V4_TAB_BYTES * k)
                     carregado |= 1u << (2u * k);
@@ -182,7 +219,13 @@ int g4v4_validar(const void *blob, unsigned bytes, int tipo, char *m, int nm)
                 unsigned op = (a >> 18) & 0x7Fu, desl = a & 0xFFFu, vaddr = b & 0xFFu, vdata = (b >> 8) & 0xFFu, rs = ((b >> 16) & 0x1Fu) << 2, so = b >> 24;
                 if (op != 3u || (a & 0x0203F000u) != 0x2000u || ((b >> 21) & 7u) || so != 128u || !vg(x, vdata, 4) || !vg(x, vaddr, 1)) NAO("MUBUF que no se admite");
                 if (x->fs) { if (rs != G4V4_S_UNI_PS || desl) NAO("carga de fragmentos que no es de los uniformes"); }
-                else if (rs == G4V4_S_VERT) { if ((desl & 15u) || desl / 16u >= c->natrib || vaddr != 0u) NAO("carga de un atributo fuera de los declarados"); }
+                else if (x->atab && rs >= G4V4_S_ATR && rs < G4V4_S_ATR + 4u * G4V4_MAX_ATRIB) {
+                    /* D685: un atributo con su V# ya cargado, en el prólogo */
+                    unsigned k = (rs - G4V4_S_ATR) / 4u;
+                    if (x->at_fase != 1u || k >= c->natrib || desl || vaddr != 0u) NAO("carga de un atributo fuera del prologo o de los declarados");
+                    x->at_pend = 1;
+                }
+                else if (rs == G4V4_S_VERT) { if (x->atab || (desl & 15u) || desl / 16u >= c->natrib || vaddr != 0u) NAO("carga de un atributo fuera de los declarados"); }
                 else if (rs != G4V4_S_UNI_VS || desl) NAO("carga de vertices que no se admite");
             } else if (f == 0x3Cu) {                            /* MIMG: solo muestreos */
                 unsigned op = (a >> 18) & 0x7Fu, vaddr = b & 0xFFu, vdata = (b >> 8) & 0xFFu, rs = ((b >> 16) & 0x1Fu) << 2, ss = ((b >> 21) & 0x1Fu) << 2;
@@ -201,7 +244,9 @@ int g4v4_validar(const void *blob, unsigned bytes, int tipo, char *m, int nm)
     for (unsigned k = 0; k < nsaltos; k++) {
         i = salto_de[k];
         if (!((ini[salto_a[k] >> 3] >> (salto_a[k] & 7u)) & 1u)) NAO("salto al medio de una instruccion");
+        if (x->atab && salto_a[k] < x->at_fim) NAO("salto dentro del prologo de los atributos");
     }
+    if (x->atab && x->at_fase != 2u) { i = ult; NAO("el prologo de los atributos no se cierra"); }
     if (m && nm > 0) m[0] = 0;
     return 1;
 }
@@ -307,6 +352,73 @@ void g4v4_sdesc(uint32_t d[4], uint32_t env_s, uint32_t env_t, bool lin_mag, boo
     d[3] = 0;
 }
 
+/* ------------------------------------------------------------------------------------------------ D685: los atributos */
+
+uint32_t g4v4_atrib_bytes(uint32_t comps, uint32_t fmt)
+{
+    if (comps < 1u || comps > 4u) return 0;
+    return fmt == G4V4_AT_UNORM8 ? (comps == 3u ? 4u : comps) : 4u * comps;
+}
+
+bool g4v4_vdesc_atrib(uint32_t d[4], uint64_t mc, uint32_t bytes, uint32_t passo, uint32_t comps, uint32_t fmt)
+{
+    /* SQ_BUF_RSRC_WORD3 (gfx8): DST_SEL x, y, z, w (4-7 = el canal; 0 = 0, 1 = 1), NUM_FORMAT (0 UNORM, 7 FLOAT) y
+     * DATA_FORMAT (1 = 8, 3 = 8_8, 10 = 8_8_8_8; 4 = 32, 11 = 32_32, 13 = 32_32_32, 14 = 32_32_32_32), como gcn3d_vdesc. */
+    static const uint8_t df_f[5] = { 0, 4, 11, 13, 14 }, df_u[5] = { 0, 1, 3, 10, 10 };
+    if (!mc || (mc >> 48) || comps < 1u || comps > 4u || fmt > G4V4_AT_UNORM8 || passo > 0x3FFFu) return false;
+    /* alineación al tamaño del formato (1, 2 o 4 bytes; 8_8_8_8 y los de 32 bits, a 4), como pide la ISA para los
+     * buffer_load_format: los de bytes desalineados los convierte la libsgl (ativo 1) */
+    uint32_t al = fmt == G4V4_AT_FLOAT || comps >= 3u ? 4u : comps;
+    if ((mc & (al - 1u)) || (passo & (al - 1u))) return false;
+    uint32_t sel = 4u | (comps > 1u ? 5u : 0u) << 3 | (comps > 2u ? 6u : 0u) << 6 | (comps > 3u ? 7u : 1u) << 9;
+    d[0] = (uint32_t)mc;
+    d[1] = ((uint32_t)(mc >> 32) & 0xFFFFu) | passo << 16;
+    d[2] = bytes;
+    d[3] = sel | (fmt == G4V4_AT_FLOAT ? 7u : 0u) << 12 | (uint32_t)(fmt == G4V4_AT_FLOAT ? df_f[comps] : df_u[comps]) << 15;
+    return true;
+}
+
+/* ------------------------------------------------------------------------------------------------ D685: huecos libres */
+
+void g4v4_livres_iniciar(g4v4_livres_t *L, g4v4_faixa_t *mem, uint32_t max, uint32_t total)
+{
+    L->l = mem; L->max = max; L->n = 0;
+    if (total && max) { L->l[0] = (g4v4_faixa_t){ 0, total }; L->n = 1; }
+}
+
+bool g4v4_livres_tomar(g4v4_livres_t *L, uint32_t tam, uint32_t *off)
+{
+    if (!tam) return false;
+    for (uint32_t i = 0; i < L->n; i++) {
+        if (L->l[i].tam < tam) continue;
+        *off = L->l[i].off;
+        L->l[i].off += tam; L->l[i].tam -= tam;
+        if (!L->l[i].tam) { for (uint32_t k = i; k + 1u < L->n; k++) L->l[k] = L->l[k + 1u]; L->n--; }
+        return true;
+    }
+    return false;
+}
+
+bool g4v4_livres_por(g4v4_livres_t *L, uint32_t off, uint32_t tam)
+{
+    if (!tam) return true;
+    uint32_t i = 0;
+    while (i < L->n && L->l[i].off < off) i++;
+    bool antes = i > 0 && L->l[i - 1u].off + L->l[i - 1u].tam == off, depois = i < L->n && off + tam == L->l[i].off;
+    if (antes && depois) {
+        L->l[i - 1u].tam += tam + L->l[i].tam;
+        for (uint32_t k = i; k + 1u < L->n; k++) L->l[k] = L->l[k + 1u];
+        L->n--;
+    } else if (antes) L->l[i - 1u].tam += tam;
+    else if (depois) { L->l[i].off = off; L->l[i].tam += tam; }
+    else if (L->n < L->max) {
+        for (uint32_t k = L->n; k > i; k--) L->l[k] = L->l[k - 1u];
+        L->l[i] = (g4v4_faixa_t){ off, tam };
+        L->n++;
+    } else return false;
+    return true;
+}
+
 /* ------------------------------------------------------------------------------------------------ el dibujo */
 
 #define RSRC1_V4(nvgpr) (0x002C0000u | 12u << 6 | ((((nvgpr) < 4u ? 4u : (nvgpr)) - 1u) / 4u))   /* 104 SGPR */
@@ -352,7 +464,11 @@ bool g4v4_desenho(gcn_pm4_t *b, const g4v4_des_t *q, bool tem_z)
     if (!ok) return false;
     /* Los SGPR de usuario del VS: vértices, uniformes y la tabla de texturas. */
     for (uint32_t k = 0; k < 16u; k++) d[k] = 0;
-    if (q->vs->natrib) gcn3d_vdesc(d + G4V4_S_VERT, q->vert_mc, q->vert_bytes, 16u * q->vs->natrib, GCN3D_FMT_FLOAT4);
+    if (q->vs->natrib && (q->vs->flags & G4V4_F_ATAB)) {
+        /* D685: la dirección de la tabla de V# de los atributos (el programa los carga con s_load_dwordx4) */
+        if ((q->vert_mc & 15u) || q->vert_bytes < G4V4_ATR_BYTES * q->vs->natrib) { b->erro = true; return false; }
+        d[G4V4_S_VERT] = (uint32_t)q->vert_mc; d[G4V4_S_VERT + 1u] = (uint32_t)(q->vert_mc >> 32);
+    } else if (q->vs->natrib) gcn3d_vdesc(d + G4V4_S_VERT, q->vert_mc, q->vert_bytes, 16u * q->vs->natrib, GCN3D_FMT_FLOAT4);
     if (q->uni_bytes[0]) { if (!mc_ok(q->uni_mc[0], 4)) { b->erro = true; return false; } gcn3d_vdesc(d + G4V4_S_UNI_VS, q->uni_mc[0], q->uni_bytes[0], 16, GCN3D_FMT_FLOAT4); }
     if (q->vs->flags & G4V4_F_TAB) {
         if (!mc_ok(q->tab_mc[0], 4)) { b->erro = true; return false; }

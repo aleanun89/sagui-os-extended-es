@@ -64,6 +64,8 @@ void      _Unwind_SetIP(struct _Unwind_Context *ctx, uintptr_t valor);
 uintptr_t _Unwind_GetLanguageSpecificData(struct _Unwind_Context *ctx);
 uintptr_t _Unwind_GetRegionStart(struct _Unwind_Context *ctx);
 uintptr_t _Unwind_GetCFA(struct _Unwind_Context *ctx);
+uintptr_t _Unwind_GetTextRelBase(struct _Unwind_Context *ctx);
+uintptr_t _Unwind_GetDataRelBase(struct _Unwind_Context *ctx);
 
 /* Lo que el desenrollador necesita del sistema (cxxrt_sistema.c, o el de la
  * prueba en el PC): un aviso de una línea antes de parar el programa. */

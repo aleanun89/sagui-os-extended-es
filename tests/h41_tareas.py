@@ -23,9 +23,12 @@ ABAS = {"procesos": 10 + 50, "rendimiento": 112 + 58, "ventanas": 230 + 48, "det
 ABA_Y = 20
 LINHA0_Y = 65 + 9           # centro da primeira linha da tabela
 LIN_A = 18
-COL_X = {"PID": 13 + 24, "Nombre": 61 + 64, "CPU %": 313 + 32, "Núcleo": 585 + 28}
-PAUSA = (12 + 55, 430 + 14)
-ACAO = (482 + 85, 430 + 14)
+# D658: la ventana nace de 880x580 y las columnas se reparten el ancho: Nombre se lleva lo que sobra de los 636 px de
+# columnas fijas (ancho de la tabla = l - 24 - 12 - 2). Los botones de abajo van pegados al pie y a la derecha.
+EXTRA = 880 - 674
+COL_X = {"PID": 13 + 24, "Nombre": 61 + 64, "CPU %": 313 + EXTRA + 32, "Núcleo": 585 + EXTRA + 28}
+PAUSA = (12 + 55, 580 - 26)
+ACAO = (880 - 12 - 170 + 85, 580 - 26)
 LISTA_JAN_Y = 66 + 2 + 10   # centro do primeiro item da lista de janelas
 
 
@@ -118,7 +121,9 @@ def main():
         lista = ultima_lista(m)
 
         def selecionar(pid):
-            i = [p for p, _ in lista].index(pid)
+            # D658: la lista se agrupa por tipo (cabeceras «G0-:2»): la fila sale del último log «filas»
+            filas = re.findall(r"tareas: filas \d+ orden .*? agrupar \d+: ([^\r\n]*)", m.serial())[-1].split(" ")
+            i = filas.index(str(pid))
             k = contar(m, r"tareas: seleccionado pid")
             m.clique(ox + COL_X["Nombre"], oy + LINHA0_Y + i * LIN_A)
             s = esperar_novo(m, r"tareas: seleccionado pid (\d+)", k)

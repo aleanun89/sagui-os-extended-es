@@ -260,9 +260,15 @@ static int estado(void)
         return 1;
     }
     static adaptador_wifi_t ads_[WIFI_MAX_ADAPTADORES];
-    if (wifi(WIFI_ADAPTADORES, ads_, WIFI_MAX_ADAPTADORES) > 1 || iface) imprimir("Interfaz:  %s\n", nome_if());   /* D604 */
+    int nads = wifi(WIFI_ADAPTADORES, ads_, WIFI_MAX_ADAPTADORES);
+    if (nads > 1 || iface) imprimir("Interfaz:  %s\n", nome_if());   /* D604 */
     imprimir("Adaptador: %s\n", v.chip[0] ? v.chip : "Realtek RTL8188EU");
-    if (contem_texto(v.chip, "experimental"))   /* D409: RTL8188CU/8192CU y RT2870/RT3070/RT5370 */
+    bool tarjeta = false;   /* D516: tarjeta interna (PCIe): sin colas USB */
+    for (int i = 0; i < nads; i++)
+        if (!compara_texto(ads_[i].nome, nome_if()) && !ads_[i].usb) tarjeta = true;
+    if (contem_texto(v.chip, "iwlwifi") && contem_texto(v.chip, "experimental"))   /* D516: la AX201 y las demás Intel sin confirmar */
+        avisa(false, _("AVISO: esta tarjeta Intel es experimental: probada solo en algunas máquinas y apagada de serie (D516).\n"));
+    else if (contem_texto(v.chip, "experimental"))   /* D409: RTL8188CU/8192CU y RT2870/RT3070/RT5370 */
         avisa(false, _("AVISO: este pincho es experimental: el driver se escribió sin tener el dispositivo y no se ha probado en hardware (D409).\n"));
     imprimir("MAC:       %02x:%02x:%02x:%02x:%02x:%02x\n", v.mac[0], v.mac[1], v.mac[2], v.mac[3], v.mac[4], v.mac[5]);
     if (v.firmware[0]) imprimir("Firmware:  %s\n", v.firmware);
@@ -302,9 +308,10 @@ static int estado(void)
                  v.rx_quadros, v.tx_quadros, v.balizas, v.respostas_sondeo);
     /* D238: para medir el rendimiento (también en el registro serie, [WIFI] cada 10 s con tráfico) */
     imprimir("Datos:     %u KB recibidos, %u KB enviados\n", v.rx_bytes / 1024, v.tx_bytes / 1024);
-    imprimir("USB:       %u lecturas (cola de %u, %u en vuelo, hasta %u tramas por lectura), "
-             "%u envíos (cola de %u, %u en vuelo)\n",
-             v.rx_usb, v.rx_cola, v.rx_en_vuelo, v.rx_agregadas_max, v.tx_usb, v.tx_cola, v.tx_en_vuelo);
+    if (!tarjeta || v.rx_usb || v.tx_usb)   /* D516: una tarjeta PCIe no tiene colas USB (salía «USB: 0 lecturas») */
+        imprimir("USB:       %u lecturas (cola de %u, %u en vuelo, hasta %u tramas por lectura), "
+                 "%u envíos (cola de %u, %u en vuelo)\n",
+                 v.rx_usb, v.rx_cola, v.rx_en_vuelo, v.rx_agregadas_max, v.tx_usb, v.tx_cola, v.tx_en_vuelo);
     if (v.tx_cola_llena || v.tx_perdidas)
         imprimir("Envío:     cola llena %u veces, %u tramas perdidas\n", v.tx_cola_llena, v.tx_perdidas);
     if (v.addba_rechazados) imprimir("Block Ack: %u pedidos rechazados (sin A-MPDU)\n", v.addba_rechazados);
@@ -570,6 +577,9 @@ static int compatibles(int argc, char **argv)
         const wpci_chip_t *pc = wpci_buscar((uint16_t)vid, (uint16_t)pid);
         if (pc) {   /* D516: una Wi-Fi integrada PCIe del catálogo (sin driver salvo la AR9485 y la AR5008) */
             imprimir("%04x:%04x: %s (PCI, %s)\n", vid, pid, pc->nome,
+                     pc->fabricante == WPCI_V_INTEL && (pc->modelo == 0x095a || pc->modelo == 0x095b) ? "con driver, probado en hardware" :   /* D612 */
+                     pc->fabricante == WPCI_V_INTEL ? "experimental, apagado de serie" :   /* D516 */
+                     pc->fam == WPCI_FAM_ATH_5008 ? "experimental, sin probar en hardware" :
                      pc->estado == WPCI_ESTADO_ACTIVO ? "con driver" : "sin soporte todavia");
             return 0;
         }
@@ -585,11 +595,11 @@ static int compatibles(int argc, char **argv)
     imprimir("  %-30s %3d  experimental, sin probar en hardware\n", wusb_nome_familia(WUSB_RTL8192CU), WUSB_N(wusb_ids_rtl8192cu));
     imprimir("  %-30s %3d  experimental, sin probar en hardware\n", wusb_nome_familia(WUSB_RT2870), WUSB_N(wusb_ids_rt2870));
     imprimir("  %-30s %3d  reconocido, todavía sin driver\n", wusb_nome_familia(WUSB_AR9271), WUSB_N(wusb_ids_ar9271));
-    imprimir("  %-30s %3d  experimental: carga del firmware probada, Wi-Fi y Bluetooth sin probar (D499)\n",
+    imprimir("  %-30s %3d  experimental: Wi-Fi probado en un equipo\n",
              wusb_nome_familia(WUSB_AIC8800), 5);
     int intel = 0;
     for (int i = 0; i < WPCI_N_CATALOGO; i++) if (wpci_catalogo[i].fabricante == WPCI_V_INTEL) intel++;
-    imprimir("  %-30s %3d  Intel iwlwifi (AX201/AX200/AX210 y familia So): reconocidas por PCI, sin soporte todavia (D516)\n",
+    imprimir("  %-30s %3d  Intel: la 7265 funciona; AX201, AX200, AX210 y familia So, experimentales y apagadas de serie\n",
              "Wi-Fi PCIe (Intel)", intel);
     imprimir("Varios adaptadores a la vez, uno de cada driver (D604: wifi adaptadores). Comprueba el tuyo con: wifi compatibles VID:PID (el VID:PID lo ves con el programa usb).\n");
     return 0;

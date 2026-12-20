@@ -11,7 +11,12 @@
  *
  * La cabecera se lee entera a memoria (en el LFM3 1.7B son 8 MB, casi todo el
  * vocabulario y las fusiones del tokenizador) y los textos se quedan dentro de ella:
- * no se copian. Los pesos se cargan después, con gguf_carregar, en un mapa de páginas. */
+ * no se copian. Los pesos se cargan después, con gguf_carregar, en un mapa de páginas.
+ *
+ * D659 (pesos por ventanas): un tensor puede quedarse en el disco (no_disco) y leerse a trozos
+ * cuando hace falta (gguf_ler_tensor), y un F32 que solo tiene valores de bf16 puede guardarse
+ * en memoria en bf16 (compacto). Así un modelo de 3 GB (Gemma 4 E2B) cabe en el proceso de 32
+ * bits: la tabla de embeddings por capa (1,6 GB) se lee por filas, una por token. */
 #include "llm.h"
 
 #define ERRO(...) do { llm_formatar(g->erro, sizeof g->erro, __VA_ARGS__); return -1; } while (0)
@@ -66,6 +71,8 @@ static bool bloco_tipo(uint32_t tipo, int *elems, int *bytes)
     case T_Q8_0: *elems = 32; *bytes = 34; return true;
     case T_Q4_0: *elems = 32; *bytes = 18; return true;
     case T_Q4_K: *elems = 256; *bytes = 144; return true;
+    case T_Q5_K: *elems = 256; *bytes = 176; return true;   /* D659 */
+    case T_BF16: *elems = 1;  *bytes = 2; return true;     /* D659 */
     case T_Q6_K: *elems = 256; *bytes = 210; return true;
     case T_Q8_K: *elems = 256; *bytes = 292; return true;
     default: return false;
@@ -83,7 +90,7 @@ const char *gguf_nome_tipo(uint32_t tipo)
 {
     switch (tipo) {
     case T_F32: return "F32"; case T_F16: return "F16"; case T_Q8_0: return "Q8_0";
-    case T_Q4_0: return "Q4_0"; case T_Q4_K: return "Q4_K"; case T_Q6_K: return "Q6_K"; case T_Q8_K: return "Q8_K";
+    case T_Q4_0: return "Q4_0"; case T_Q4_K: return "Q4_K"; case T_Q5_K: return "Q5_K"; case T_BF16: return "BF16"; case T_Q6_K: return "Q6_K"; case T_Q8_K: return "Q8_K";
     default: return "?";
     }
 }
@@ -97,6 +104,10 @@ static bool texto_igual(llm_texto_t t, const char *s)
 int gguf_abrir(gguf_t *g, const char *caminho)
 {
     llm_memset(g, 0, sizeof *g);
+    g->fd_linhas = -1;
+    size_t lc = llm_strlen(caminho);
+    if (lc >= sizeof g->caminho) { g->fd = -1; ERRO("ruta demasiado larga"); }
+    llm_memcpy(g->caminho, caminho, lc + 1);
     g->fd = llm_abrir(caminho);
     if (g->fd < 0) ERRO("no se puede abrir %s", caminho);
     long long tam = llm_tamanho_fd(g->fd);
@@ -186,36 +197,118 @@ int gguf_abrir(gguf_t *g, const char *caminho)
         t->bytes = elems / (uint64_t)be * (uint64_t)bb;   /* elems < 2^62 y bb < 512: no da la vuelta */
         if (t->desloc % g->alinhamento || t->bytes > g->dados_n || t->desloc > g->dados_n - t->bytes)
             ERRO("tensor %.*s fuera del fichero", nn, t->nome.s);
+        t->tipo_fich = t->tipo;
+        t->bytes_fich = t->bytes;
     }
     return 0;
 }
 
+void gguf_planear_reiniciar(gguf_t *g)
+{
+    for (uint64_t i = 0; i < g->n_tensores; i++) {
+        gguf_tensor_t *t = &g->t[i];
+        t->no_disco = t->compacto = t->sem_uso = false;
+        t->tipo = t->tipo_fich;
+        t->bytes = t->bytes_fich;
+    }
+}
+
+/* Lo que ocupa un tensor en memoria, alineado a 32 (0 si se queda en el disco). */
+static uint64_t bytes_memoria(const gguf_tensor_t *t)
+{
+    return t->no_disco ? 0 : (t->bytes + 31) / 32 * 32;
+}
+
+/* F32 -> bf16 de un trozo; cuenta los valores que no eran exactos (no debería haber). */
+static void compactar(gguf_t *g, const float *x, uint16_t *y, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        uint32_t u;
+        llm_memcpy(&u, &x[i], 4);
+        if (u & 0xFFFF) g->compacto_perdas++;
+        y[i] = llm_f32_bf16(x[i]);
+    }
+}
+
+/* Los pesos que van a memoria, cada tensor en su sitio (alineado a 32), en el orden del fichero: los que
+ * se quedan en el disco se saltan y los compactos se pasan a bf16 por trozos de 1 MB. */
 int gguf_carregar(gguf_t *g, void (*progresso)(unsigned pct))
 {
-    size_t n = (size_t)g->dados_n;
-    if ((uint64_t)n != g->dados_n) ERRO("el modelo no cabe en la memoria del proceso");
-    g->dados = llm_mapa(n);
+    uint64_t total = 0, lidos = 0;
+    for (uint64_t i = 0; i < g->n_tensores; i++) {
+        total += bytes_memoria(&g->t[i]);
+        g->t[i].dados = NULL;
+    }
+    size_t n = (size_t)total;
+    if ((uint64_t)n != total || total > (3ull << 30)) ERRO("el modelo no cabe en la memoria del proceso");
+    g->mem_n = total;
+    g->dados = llm_mapa(n ? n : 4096);
     if (!g->dados) ERRO("no hay memoria para los pesos (%u MB)", (unsigned)(n >> 20));
+    uint64_t a_ler = 0;
+    for (uint64_t i = 0; i < g->n_tensores; i++) if (!g->t[i].no_disco) a_ler += g->t[i].bytes_fich;
     const size_t trozo = 8u << 20;
     unsigned ult = 101;
-    for (size_t feito = 0; feito < n; feito += trozo) {
-        size_t m = n - feito < trozo ? n - feito : trozo;
-        if (llm_ler_em(g->fd, g->dados_ini + feito, g->dados + feito, m)) ERRO("error al leer los pesos");
-        unsigned pct = (unsigned)((unsigned long long)(feito + m) * 100 / n);
-        if (progresso && pct != ult) progresso(pct);
-        ult = pct;
+    float *tmp = NULL;
+    uint64_t pos_mem = 0;
+    for (uint64_t i = 0; i < g->n_tensores; i++) {
+        gguf_tensor_t *t = &g->t[i];
+        if (t->no_disco) continue;
+        uint8_t *dst = g->dados + pos_mem;
+        pos_mem += bytes_memoria(t);
+        uint64_t ini = g->dados_ini + t->desloc;
+        if (t->compacto) {
+            if (!tmp && !(tmp = llm_aloca(1u << 20))) ERRO("no hay memoria para compactar los pesos");
+            for (uint64_t f = 0; f < t->bytes_fich; f += 1u << 20) {
+                size_t m = t->bytes_fich - f < (1u << 20) ? (size_t)(t->bytes_fich - f) : (1u << 20);
+                if (llm_ler_em(g->fd, ini + f, tmp, m)) { llm_libera(tmp); ERRO("error al leer los pesos"); }
+                compactar(g, tmp, (uint16_t *)(dst + f / 2), m / 4);
+            }
+        } else {
+            for (uint64_t f = 0; f < t->bytes_fich; f += trozo) {
+                size_t m = t->bytes_fich - f < trozo ? (size_t)(t->bytes_fich - f) : trozo;
+                if (llm_ler_em(g->fd, ini + f, dst + f, m)) { llm_libera(tmp); ERRO("error al leer los pesos"); }
+                lidos += m;
+                unsigned pct = a_ler ? (unsigned)(lidos * 100 / a_ler) : 100;
+                if (progresso && pct != ult) progresso(pct);
+                ult = pct;
+            }
+            continue;
+        }
+        lidos += t->bytes_fich;
     }
-    for (uint64_t i = 0; i < g->n_tensores; i++) g->t[i].dados = g->dados + g->t[i].desloc;
+    llm_libera(tmp);
+    if (progresso && ult != 100) progresso(100);
+    pos_mem = 0;
+    for (uint64_t i = 0; i < g->n_tensores; i++) {
+        gguf_tensor_t *t = &g->t[i];
+        if (t->no_disco) continue;
+        t->dados = g->dados + pos_mem;
+        pos_mem += bytes_memoria(t);
+    }
     return 0;
+}
+
+int gguf_ler_tensor(gguf_t *g, const gguf_tensor_t *t, uint64_t desloc, void *buf, size_t n, int canal)
+{
+    if (desloc > t->bytes_fich || n > t->bytes_fich - desloc) return -1;
+    int fd = g->fd;
+    if (canal == 1) {
+        if (g->fd_linhas < 0) g->fd_linhas = llm_abrir(g->caminho);
+        if (g->fd_linhas < 0) return -1;
+        fd = g->fd_linhas;
+    }
+    return llm_ler_em(fd, g->dados_ini + t->desloc + desloc, buf, n);
 }
 
 void gguf_fechar(gguf_t *g)
 {
-    if (g->dados) llm_mapa_libera(g->dados, (size_t)g->dados_n);
+    if (g->dados) llm_mapa_libera(g->dados, (size_t)(g->mem_n ? g->mem_n : 4096));
     llm_libera(g->cab); llm_libera(g->kv); llm_libera(g->t);
     if (g->fd >= 0) llm_fechar(g->fd);
+    if (g->fd_linhas >= 0) llm_fechar(g->fd_linhas);
     llm_memset(g, 0, sizeof *g);
     g->fd = -1;
+    g->fd_linhas = -1;
 }
 
 const gguf_kv_t *gguf_kv(const gguf_t *g, const char *nome)

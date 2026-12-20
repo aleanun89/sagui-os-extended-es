@@ -9,6 +9,12 @@
 #define DT_UNKNOWN 0
 #define DT_DIR     4
 #define DT_REG     8
+/* D671: los demás tipos de POSIX (el SaguiOS solo da DT_DIR y DT_REG; la libstdc++ los nombra). */
+#define DT_FIFO    1
+#define DT_CHR     2
+#define DT_BLK     6
+#define DT_LNK     10
+#define DT_SOCK    12
 struct dirent {
     ino_t d_ino;
     unsigned char d_type;
@@ -18,9 +24,10 @@ typedef struct ns_pasta DIR;
 DIR           *opendir(const char *caminho);
 struct dirent *readdir(DIR *d);
 int            closedir(DIR *d);
-/* dirfd: un descriptor "de carpeta" que solo entienden fstatat/unlinkat de
- * esta libc (el SaguiOS no abre carpetas como ficheros). */
+/* D648: dirfd da un descriptor de verdad (ABRIR_PASTA), que se abre la primera vez que se pide y cierra closedir;
+ * fdopendir se queda con el suyo. */
 int            dirfd(DIR *d);
+DIR           *fdopendir(int fd);
 void           rewinddir(DIR *d);
 int scandir(const char *caminho, struct dirent ***lista,
             int (*filtro)(const struct dirent *),

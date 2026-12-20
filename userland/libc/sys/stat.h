@@ -33,6 +33,17 @@ struct stat {
 #define S_ISCHR(m)  (((m) & S_IFMT) == S_IFCHR)
 #define S_ISFIFO(m) (((m) & S_IFMT) == S_IFIFO)
 #define S_ISLNK(m)  (((m) & S_IFMT) == S_IFLNK)
+/* D671: los demás tipos de POSIX (no existen en el SaguiOS; la libstdc++ los nombra). */
+#ifndef S_IFBLK
+#define S_IFBLK  0060000
+#define S_IFSOCK 0140000
+#define S_ISBLK(m)  (((m) & S_IFMT) == S_IFBLK)
+#define S_ISSOCK(m) (((m) & S_IFMT) == S_IFSOCK)
+#endif
+/* D648: setuid, setgid y el pegajoso. El kernel guarda el pegajoso (D282) y no tiene programas setuid. */
+#define S_ISUID 04000
+#define S_ISGID 02000
+#define S_ISVTX 01000
 #define S_IRWXU 0700
 #define S_IRUSR 0400
 #define S_IWUSR 0200

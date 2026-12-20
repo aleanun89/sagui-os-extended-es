@@ -56,8 +56,6 @@ it is almost immediate.
 
 The system examples are in `/apps/java/ejemplos/` (console: `Hola`, `Argumentos`, `Ficheros`, `Colecciones`,
 `Hilos`, `Excepciones`, `Adivinar`, `Acentos`, `Bucle`; with windows: `Calculadora`, `BlocNotas`, `Serpiente`).
-The sources are in `userland/java/ejemplos/` if you want to read them.
-
 `System.exit(n)` ends with the code `n` (check it with `echo $?`). If the program throws an exception that is not
 caught, it exits with code 1 and shows the call stack.
 
@@ -153,7 +151,7 @@ public class Colecciones {
 ```
 
 The example does not use generics (`List<Integer>`, `Map<String, Integer>`): SaguiOS's `javac` (Janino) fails on them.
-Compile programs that use generics on the PC (`tools/javac-sagui`), which accepts them.
+Compile programs that use generics on the PC, which accepts them.
 
 ### Classes
 

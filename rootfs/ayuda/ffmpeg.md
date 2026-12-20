@@ -1,3 +1,4 @@
+<!-- categoria: Juegos y aplicaciones; orden: 42; titulo: FFmpeg -->
 # ffmpeg y ffprobe: convertir y examinar audio y vídeo
 
 **ffmpeg** (`/apps/bin/ffmpeg`) y **ffprobe** (`/apps/bin/ffprobe`) son FFmpeg 8.1.3, el de verdad, compilado dentro de
@@ -23,7 +24,7 @@ unos 110; en un equipo antiguo irá bastante más lento (mide con `ffmpeg -bench
     ffmpeg -i entrada.mkv -f md5 -                 decodifica todo y da su suma (comprobar que se lee bien)
     ffmpeg -benchmark -i entrada.mp4 -f null -     cuánto tarda en decodificar (línea «bench: ... rtime=»)
 
-**Convertir para el Reproductor de SaguiOS** (como `tools/conversor_video_pc.py`, sin H.264 de salida):
+**Convertir para el Reproductor de SaguiOS** (en el PC, sin H.264 de salida):
 
     # AVI con MJPEG y sonido PCM: el más ligero de decodificar
     ffmpeg -i peli.mp4 -vf "scale='min(640,iw)':-2,fps=20" -c:v mjpeg -pix_fmt yuvj420p -q:v 5 \
@@ -48,4 +49,4 @@ unos 110; en un equipo antiguo irá bastante más lento (mide con `ffmpeg -bench
 - Un vídeo a tamaño de DVD tarda mucho: baja el ancho con `scale` y los cuadros con `fps` antes de codificar.
 - La salida va a donde se indique; `/tmp` está en memoria. Usa `-y` para sobrescribir.
 - Los decodificadores usan un solo hilo salvo que se pida `-threads N`; con una sola CPU no acelera nada.
-- La configuración (qué códecs y filtros hay) está en `userland/terceros/ffmpeg/configurar.args`; ver `docs/ffmpeg.md`.
+- Qué códecs y filtros trae el FFmpeg del sistema se puede ver con la orden de ayuda de `ffmpeg`.

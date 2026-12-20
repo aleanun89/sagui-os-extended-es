@@ -19,12 +19,10 @@ o con la orden `sonidos`. Sin tarjeta de sonido no hace nada.
 
 | Esquema | De dónde | Licencia |
 |---|---|---|
-| **SaguiOS** | Generado por código (`tools/gerar_sonidos.py`): acordes y campanas sintetizadas | Generado por SaguiOS-Extended, GPL v3 |
+| **SaguiOS** | Generado por código: acordes y campanas sintetizadas | Generado por SaguiOS-Extended, GPL v3 |
 | **Kenney** | «Interface Sounds» de Kenney (www.kenney.nl, https://kenney.nl/assets/interface-sounds) | CC0 (dominio público); créditos en `/sistema/sonidos/kenney/CREDITOS.txt` |
 
-Los esquemas del sistema están en `/sistema/sonidos/<id>`. Quien compila con `INPUT_SHARE` puede tener además
-**esquemas privados** en `/apps/sonidos/<id>` (jingles de arranque de Windows, sonidos de Pixabay): salen con
-«(privado)» y **no se distribuyen** (ver `docs/decisoes.md`, D421).
+Los esquemas del sistema están en `/sistema/sonidos/<id>`.
 
 ## La orden `sonidos`
 

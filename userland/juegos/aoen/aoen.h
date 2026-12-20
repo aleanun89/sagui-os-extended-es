@@ -24,6 +24,8 @@ int dibujo_tam(int dw, int dh, int escala, int *w, int *h);   /* escala.c */
 /* Registro de sucesos (D382): en SaguiOS va al registro del sistema (serie), donde lo leen las pruebas; en el PC, a stderr. */
 #ifdef SAGUI_AOEN
 void aoen_registro(const char *texto);
+#elif defined(__ANDROID__)
+#define aoen_registro(t) SDL_Log("%s", (t))   /* D665: a logcat */
 #else
 #define aoen_registro(t) fprintf(stderr, "%s\n", (t))
 #endif

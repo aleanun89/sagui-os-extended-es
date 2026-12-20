@@ -1,3 +1,4 @@
+<!-- categoria: Conoce SaguiOS; orden: 22; titulo: Unidades de red -->
 # Unidades de red (WebDAV)
 
 Una **unidad de red** es una carpeta de un servidor WebDAV (Nextcloud, ownCloud, un NAS, `rclone serve webdav`...) que se ve en
@@ -12,7 +13,7 @@ SaguiOS como **`/red/<nombre>`**. Las aplicaciones abren y guardan en ella como 
 
 ## Desde Configuración o Archivos
 
-**Configuración > Unidades de red** (o **Archivos > Conectar unidad de red…**): nombre, dirección (`https://servidor/remote.php/dav/files/ana/`),
+**Configuración > Red > Unidades de red** (o **Archivos > Conectar unidad de red...**): nombre, dirección (`https://servidor/remote.php/dav/files/ana/`),
 usuario, contraseña y «conectar al iniciar la sesión». **Probar** comprueba la conexión antes de guardar.
 
 ## Desde la terminal
@@ -40,4 +41,3 @@ AES-256-GCM con una clave que sale de **la contraseña de tu cuenta** y que solo
 - Si cambias la contraseña de la cuenta, el llavero pide la anterior la primera vez (`dav llavero abrir`) y se vuelve a cifrar.
 - `dav llavero estado` dice cómo está; `dav llavero cerrar` lo cierra hasta que lo abras otra vez.
 
-Más detalles: decisión D485.

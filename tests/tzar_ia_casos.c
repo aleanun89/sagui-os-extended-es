@@ -229,6 +229,36 @@ static void caso_rendicao(void)
 	}
 }
 
+/* D667: un grupo para un lugar con enemigos va por el programa Approach: anda hasta el radio del ancla, espera a los otros y avanza */
+static void caso_marcha(void)
+{
+	TzIa *ia = mundo_novo(0, 1, NULL, 2);
+	TzId pro[6];
+	for (int j = 0; j < 6; ++j) pro[j] = criar(3, 1, 8 + j, 8);
+	for (int j = 0; j < 8; ++j) criar(3, 2, 20 + (j & 3), 20 + (j >> 2));
+	int visto = 0, esperou = 0, avancou = 0, maximo = 0;
+	for (int t = 0; t < 20 * 240 && !avancou; t += 10) {
+		tics(10);
+		uint32_t c[4];
+		tz_ia_contas_marcha(ia, c);
+		visto = c[0] > 0; esperou |= c[1] > 0; avancou = c[2] > 0;
+		if (ia->nmarchas > maximo) maximo = ia->nmarchas;
+	}
+	uint32_t c[4];
+	tz_ia_contas_marcha(ia, c);
+	CHK(visto && maximo >= 1, "el grupo de guerra entra en Approach (%u marchas, hasta %d a la vez)", c[0], maximo);
+	CHK(c[2] > 0 || c[3] > 0, "y acaba avanzando al punto o desistiendo (%u avances, %u desistidas, %u esperas)", c[2], c[3], c[1]);
+	if (avancou) {
+		int movendo = 0;
+		tics(2);   /* el comando de la mirada se aplica en el tic siguiente */
+		for (TzId i = 0; i < m.nobj; ++i)
+			if (m.obj[i].dono == 1 && tz_obj_vivo(&m.obj[i]) && m.obj[i].classe != TZC_PEON && tz_obj_unidade(&m.obj[i])) movendo += ordem(i) == TZ_O_MOVER || ordem(i) == TZ_O_ATACAR;
+		(void)pro;
+		CHK(movendo >= 1, "al avanzar los soldados mueven o atacan (%d)", movendo);
+	}
+	tz_ia_liberar(ia);
+}
+
 int main(int argc, char **argv)
 {
 	if (argc < 2) { fprintf(stderr, "uso: %s <instalación sintética>\n", argv[0]); return 2; }
@@ -250,6 +280,7 @@ int main(int argc, char **argv)
 	caso_metas();
 	caso_captura();
 	caso_rendicao();
+	caso_marcha();
 	tz_mundo_liberar(&m);
 	tz_ia_bib_liberar(&bib);
 	tz_catalogo_liberar(&cat);

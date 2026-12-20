@@ -3247,3 +3247,39 @@ msgstr "%d per second"
 #: userland/programas/configuracion.c
 msgid "Repetición de teclas"
 msgstr "Key repeat"
+
+#: userland/programas/configuracion.c
+msgid "Cristal"
+msgstr "Glass"
+
+#: userland/programas/configuracion.c
+msgid "Transparencia: el título deja ver lo de detrás, desenfocado"
+msgstr "Transparency: the title bar shows what is behind it, blurred"
+
+#: userland/programas/configuracion.c
+msgid "Desenfoque:"
+msgstr "Blur:"
+
+#: userland/programas/configuracion.c
+msgid "Suave"
+msgstr "Soft"
+
+#: userland/programas/configuracion.c
+msgid "Medio"
+msgstr "Medium"
+
+#: userland/programas/configuracion.c
+msgid "Fuerte"
+msgstr "Strong"
+
+#: userland/programas/configuracion.c
+msgid "Transparencia activada."
+msgstr "Transparency on."
+
+#: userland/programas/configuracion.c
+msgid "Transparencia desactivada: cristal opaco, más rápido."
+msgstr "Transparency off: opaque glass, faster."
+
+#: userland/programas/configuracion.c
+msgid "Desenfoque aplicado."
+msgstr "Blur applied."

@@ -1,8 +1,8 @@
 # Bases de datos en SaguiOS: `basedatos`, VisualPythonS y el Explorador
 
-SaguiOS trae dos motores de bases de datos: **SQLite** (relacional, un fichero `.db`; D116, `docs/sqlite.md`) y
-**lite-monkey** (de documentos, un servidor en el puerto 7979; D117, `docs/litemonkey.md`). Esta guía cuenta las tres
-piezas que los manejan por igual (mejora 127, D304):
+SaguiOS trae dos motores de bases de datos: **SQLite** (relacional, un fichero `.db`) y
+**lite-monkey** (de documentos, un servidor en el puerto 7979). Esta guía cuenta las tres
+piezas que los manejan por igual :
 
 1. la biblioteca de Python **`basedatos`**: una API pequeña y la misma para los dos motores;
 2. los componentes de **VisualPythonS**: `ConectorBD`, `RejillaDatos` y los controles enlazados;
@@ -19,7 +19,7 @@ bd = basedatos.conectar("litemonkey://127.0.0.1:7979/mibase")    # lite-monkey
 
 La cadena de conexión: `sqlite:/ruta/fichero.db` (también `sqlite:///ruta`, `:memory:` o una ruta que acabe en `.db`) y
 `litemonkey://[usuario:clave@]host[:puerto]/base` (por defecto `127.0.0.1:7979` y la base `test`). Funciona en el
-`python` de SaguiOS y en CPython (para probar en el PC: pon `rootfs/lib/python` y `litemonkey/python` en el `sys.path`).
+`python` de SaguiOS y en CPython.
 
 ### La API, en diez líneas
 
@@ -184,12 +184,12 @@ Los componentes tienen su icono en la caja de herramientas; `origen` abre su di�
 en la base (el diseñador se conecta un momento para leerlo) y `fuente` uno con los conectores del formulario. El autocompletado
 conoce los métodos (`ConectorBD1.` ofrece `abrir`, `guardar`, `siguiente`...). La rejilla se dibuja en el diseño como una maqueta.
 
-## 3. Los dos exploradores (v8.4.4, D333)
+## 3. Los dos exploradores
 
-Desde la v8.4.4 el Explorador de la 127 son **dos aplicaciones**, una por tipo de base, en **Inicio > Accesorios** con iconos
+Desde la v8.4.4 el Explorador son **dos aplicaciones**, una por tipo de base, en **Inicio > Accesorios** con iconos
 distintos: **Explorador SQLite** (cilindro azul, relacional) y **Explorador lite-monkey** (cara de mono, documental).
 `explorador.py` queda como alias (una dirección `litemonkey://` abre el de lite-monkey; lo demás, el de SQLite). Un doble clic en un
-`.db`, `.sqlite` o `.sqlite3` en Archivos abre el de SQLite. Los textos van con `_()` (D313, `basedatos/_idioma.py`).
+`.db`, `.sqlite` o `.sqlite3` en Archivos abre el de SQLite. Los textos van con `_()`.
 
 ### 3.1. Explorador SQLite
 
@@ -220,7 +220,7 @@ distintos: **Explorador SQLite** (cilindro azul, relacional) y **Explorador lite
 - **Archivo:** abrir y crear bases, **Importar CSV...** (la primera fila son los nombres de columna; entra en la tabla elegida o crea
   una nueva), **Exportar tabla a CSV...** (con el filtro; ofrece abrirlo en Macaco), **Exportar base a SQL (volcado)...** y
   **Ejecutar archivo SQL...**. **Herramientas:** comprobar integridad (`PRAGMA integrity_check`) y compactar (`VACUUM`).
-- **Seguridad (D304):** `DROP` y `DELETE`/`UPDATE` sin `WHERE` (en la pestaña SQL o en un archivo SQL) piden confirmación con el
+- **Seguridad:** `DROP` y `DELETE`/`UPDATE` sin `WHERE` (en la pestaña SQL o en un archivo SQL) piden confirmación con el
   botón por defecto en **«No»**; igual el borrado de una fila, de las filas filtradas, de una tabla o de un índice. Abrir un fichero no
   ejecuta nada.
 
@@ -247,21 +247,10 @@ distintos: **Explorador SQLite** (cilindro azul, relacional) y **Explorador lite
   lo tienen y cuántos no (huecos)** y sus **valores más frecuentes**.
 - **Índices:** listar, crear (campo, único, descendente) y borrar (el de `_id` no).
 - **Agregación:** constructor de etapas **`$match`, `$group`, `$sort`, `$project`, `$limit`, `$skip`, `$unwind` y `$count`** (las
-  que el motor soporta, D117) con **vista previa tras cada etapa** (al elegir una etapa en la lista se ve el resultado hasta ella,
+  que el motor soporta) con **vista previa tras cada etapa** (al elegir una etapa en la lista se ve el resultado hasta ella,
   50 documentos como mucho). El motor **no tiene** `$lookup`, `$facet`, `$bucket` ni expresiones de fecha: eso sería una mejora del motor.
 - **Importar y exportar:** Importar JSON... (una lista JSON o un documento por línea) y Exportar a JSON, JSON por líneas y CSV
   (aplanando los campos de primer nivel), con el filtro y el orden de la barra.
 
   ![Esquema por muestreo](capturas/H336-9-esquema.png)
 
-## 4. Pruebas
-
-- `python3 tests/basedatos_unidad.py`: pruebas de unidad de `basedatos` en el PC (CPython, `sqlite3` y el servidor
-  `litemonkey` de `make -C litemonkey`): CRUD, filtros, parámetros hostiles, transacciones, conversiones, análisis de SQL peligroso.
-- `tests/h304_bd_visual.py` (QEMU): la autoprueba de `basedatos` y de los componentes dentro de SaguiOS
-  (`python /lib/python/basedatos/autoprueba.py`), el Explorador con el ratón (abrir, árbol, editar una celda y comprobarla en la
-  base, estructura, consulta, confirmación, CSV y Macaco), lite-monkey (arrancar el servicio y ver los documentos) y la agenda de
-  VisualPythonS. Capturas en `docs/capturas/H304-*.png`.
-- `tests/h335_explorador_sqlite.py` y `tests/h336_explorador_lmk.py` (QEMU, v8.4.4): los dos exploradores con ratón y teclado (asistente de
-  columnas, cambios pendientes, NULL y filtro, SQL con autocompletado y plan, confirmaciones, índices; documentos en árbol, tabla y JSON,
-  consulta, edición validada, insertar y borrar, esquema, índices y agregación). Capturas `docs/capturas/H335-*.png` y `H336-*.png`.

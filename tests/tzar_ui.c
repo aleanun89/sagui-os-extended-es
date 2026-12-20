@@ -443,6 +443,29 @@ static void prueba_menu_aleatorio(void)
 	VER(m.aleat.c.tipo == 1, "aleatorio (pantalla): el tipo de partida tiene dos valores (%d)", m.aleat.c.tipo);
 	for (int i = 0; i < 4; ++i) mclic(&m, ox + 270 + 180 - 13, oy + 487 + 13);
 	VER(m.aleat.c.recursos >= 0 && m.aleat.c.recursos <= 2, "aleatorio (pantalla): los recursos iniciales van de 0 a 2 (%d)", m.aleat.c.recursos);
+	/* D667: el límite de la victoria por tiempo (30 a 180 de 30 en 30) o por puntos (200 a 2000 de 200 en 200) */
+	{
+		m.aleat.c.vitoria = 0;
+		mclic(&m, ox + 66 + 180 - 13, oy + 541 + 13);
+		VER(m.aleat.c.vitoria_limite == 30, "limite: sin victoria por tiempo o puntos, su casilla no responde (%d)", m.aleat.c.vitoria_limite);
+		mclic(&m, ox + 66 + 180 - 13, oy + 487 + 13); mclic(&m, ox + 66 + 180 - 13, oy + 487 + 13);
+		VER(m.aleat.c.vitoria == 2 && m.aleat.c.vitoria_limite == 30, "limite: la victoria por tiempo empieza en 30 minutos (%d, %d)", m.aleat.c.vitoria, m.aleat.c.vitoria_limite);
+		mclic(&m, ox + 66 + 180 - 13, oy + 541 + 13);
+		VER(m.aleat.c.vitoria_limite == 60, "limite: la flecha derecha pasa de 30 a 60 (%d)", m.aleat.c.vitoria_limite);
+		for (int i = 0; i < 5; ++i) mclic(&m, ox + 66 + 180 - 13, oy + 541 + 13);
+		VER(m.aleat.c.vitoria_limite == 30, "limite: da la vuelta tras 180 (%d)", m.aleat.c.vitoria_limite);
+		mclic(&m, ox + 66 + 13, oy + 541 + 13);
+		VER(m.aleat.c.vitoria_limite == 180, "limite: y hacia atrás desde 30 llega a 180 (%d)", m.aleat.c.vitoria_limite);
+		mclic(&m, ox + 66 + 180 - 13, oy + 487 + 13);
+		VER(m.aleat.c.vitoria == 3 && m.aleat.c.vitoria_limite == 200, "limite: por puntos empieza en 200 (%d)", m.aleat.c.vitoria_limite);
+		mclic(&m, ox + 66 + 13, oy + 541 + 13);
+		VER(m.aleat.c.vitoria_limite == 2000, "limite: por puntos, hacia atrás desde 200 llega a 2000 (%d)", m.aleat.c.vitoria_limite);
+		char tl[500]; TzMnAleat al2;
+		VER(!tz_mn_aleat_texto(&m.aleat, tl, sizeof tl) && strstr(tl, " V 2000") && !tz_mn_aleat_de_texto(tl, &al2) && al2.c.vitoria == 3 && al2.c.vitoria_limite == 2000,
+		    "limite: el límite va a la línea de tzar.cfg y vuelve");
+		VER(!tz_mn_aleat_de_texto("ALEAT2 2 0 0 1 1 1 1 1 5 2 0 2 200 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 V 95", &al2) && al2.c.vitoria_limite == 90, "limite: un valor suelto se mete en su paso (95 -> 90)");
+		m.aleat.c.vitoria = 0; m.aleat.c.vitoria_limite = 30;
+	}
 	/* D470: el comportamiento de la IA de un reino («COMPORTAMIENTO IA») y la rendición de la IA; los guiones, como si los diera
 	 * DATA/AI/AI.INI */
 	m.ia_lido = 1; m.nia = 3; m.rendicao_oferecida = 1;
@@ -808,6 +831,55 @@ static void prueba_v8552(void)
 	tz_ui_skin_liberar(&s);
 }
 
+static uint32_t heroi_px[48 * 48];
+static TzImg heroi_img = { 48, 48, heroi_px };
+static const TzImg *heroi_fn(void *dados, const TzObj *o) { (void)dados; return o->classe == TZC_PEON ? &heroi_img : NULL; }
+
+/* D667: botones de pausa y ayuda, Espacio, panel de trucos y la trayectoria en cola con Mayús */
+static void prueba_d667(void)
+{
+	Cena c;
+	cena_iniciar(&c, 1024, 768);
+	TzUi *u = &c.u;
+	/* el retrato propio del héroe (.objext) sustituye al icono en la vista de selección */
+	for (int i = 0; i < 48 * 48; ++i) heroi_px[i] = 0xffc01234u;
+	clic_unidade(u, 20, 20, 1, 0);
+	{
+		TzTela t0;
+		tz_tela_criar(&t0, u->w, u->h);
+		tz_ui_desenhar_hud(u, &t0);
+		int antes = checksum(&t0);
+		u->retrato_heroi_fn = heroi_fn;
+		tz_ui_desenhar_hud(u, &t0);
+		VER(u->sel.n == 1 && t0.px[(size_t)(u->selecao_rect.y + 5 + 24) * t0.w + u->selecao_rect.x + 6 + 24] == 0xffc01234u && checksum(&t0) != antes, "d667: el retrato del héroe sale en la vista de selección");
+		u->retrato_heroi_fn = NULL;
+		free(t0.px);
+	}
+	TzRect rp = tz_ui_rect(u, TZ_UR_PAUSA), ra = tz_ui_rect(u, TZ_UR_AJUDA);
+	VER(rp.w > 0 && ra.w > 0 && rp.x + rp.w <= ra.x && ra.x + ra.w <= tz_ui_rect(u, TZ_UR_RECURSO0).x, "d667: los botones de pausa y ayuda caben entre el chat y los recursos");
+	clic(u, rp.x + 3, rp.y + 3, 1, 0);
+	VER(u->pausa == 1, "d667: el botón de pausa pone la pausa");
+	tecla(u, ' ', 0);
+	VER(u->pausa == 0, "d667: Espacio la quita");
+	clic(u, ra.x + 3, ra.y + 3, 1, 0);
+	VER(u->pedir_ajuda == 1, "d667: el botón «?» pide la ayuda");
+	u->trucos_on = 0;
+	tecla(u, 't', TZ_MOD_CTRL);
+	VER(u->janela == 0, "d667: sin la opción, Ctrl+T no abre los trucos");
+	u->trucos_on = 1;
+	tecla(u, 't', TZ_MOD_CTRL);
+	VER(u->janela == TZ_UJ_TRUCOS, "d667: con la opción, Ctrl+T abre los trucos");
+	TzTela t;
+	tz_tela_criar(&t, u->w, u->h);
+	tz_ui_desenhar_hud(u, &t);
+	free(t.px);
+	limpar_log();
+	TzRect j = tz_ui_neg_rect(u);
+	clic(u, j.x + 40, j.y + 80, 1, 0);
+	VER(stub_nlog == 1 && stub_log[0].tipo == TZ_C_TRUCO && stub_log[0].arg == 1, "d667: el primer botón manda el truco de recursos");
+	cena_liberar(&c);
+}
+
 int main(int argc, char **argv)
 {
 	if (argc >= 3 && !strcmp(argv[1], "unidad")) {
@@ -820,6 +892,7 @@ int main(int argc, char **argv)
 		prueba_menus();
 		prueba_menu_aleatorio();
 		prueba_v8552();
+		prueba_d667();
 		printf("%s: %d fallos\n", fallos ? "FALLO" : "OK", fallos);
 		return fallos != 0;
 	}

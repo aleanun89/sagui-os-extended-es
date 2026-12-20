@@ -66,9 +66,9 @@ Isto é o produtor e consumidor do capítulo 7 (seção 1.8), mas **sem semáfor
 consumidor, e cada ponteiro com um único escritor, não há condição de corrida. A CPU vê um `rptr` que pode estar **atrasado** (a GPU já
 avançou, mas a CPU não o leu de novo), e isso só a deixa prudente: acha que há menos espaço do que há. Como o ponteiro só
 cresce, um valor velho é sempre um **limite inferior** e é seguro. O SaguiOS aproveita isso para não pagar uma leitura cara por pacote
-(`kernel/dispositivos/acel_gcn_sdma.c:212-215`).
+(`kernel/dispositivos/acel_gcn_sdma.c:218-221`).
 
-O código real, sem comentários (`kernel/dispositivos/acel_gcn_sdma.c:269-289`):
+O código real, sem comentários (`kernel/dispositivos/acel_gcn_sdma.c:275-295`):
 
 ```
 static uint32_t rptr_lido(void)
@@ -101,13 +101,13 @@ Três detalhes que são sistemas operacionais puros:
   GPU; seção 4); se não esvaziasse as escritas pendentes antes de tocar `wptr`, a GPU poderia ver o ponteiro novo e ler um anel velho. É o
   mesmo problema de ordem de memória do capítulo 7, entre dois processadores diferentes.
 - **`rptr` pela memória.** O motor escreve seu ponteiro de leitura em uma página de controle nossa (`RPTR_WRITEBACK`, D608) porque ler o
-  registrador pelo barramento custa um esvaziamento e uma leitura sem cache, de 1 a 2 us (comentário em `kernel/dispositivos/acel_gcn_sdma.c:212-214`).
+  registrador pelo barramento custa um esvaziamento e uma leitura sem cache, de 1 a 2 us (comentário em `kernel/dispositivos/acel_gcn_sdma.c:218-220`).
 
 ### 2.1 A cerca
 
 Como a CPU sabe que a GPU terminou? **Não sabe:** põe uma **cerca** (*fence*) no anel, um pacote que, ao ser executado, escreve um
 número em um endereço de memória. Quando esse número aparece, tudo o que veio antes terminou. É um semáforo que o hardware levanta
-(`kernel/dispositivos/gcn_sdma.c:199-207` é o pacote; a espera, `kernel/dispositivos/acel_gcn_sdma.c:325-337`):
+(`kernel/dispositivos/gcn_sdma.c:199-207` é o pacote; a espera, `kernel/dispositivos/acel_gcn_sdma.c:334-346`):
 
 ```
 static bool esperar_valla(uint32_t ms)
@@ -131,7 +131,7 @@ confundir a cerca de agora com a de antes, como um carimbo de tempo.
 
 **A cerca do motor gráfico é mais sutil.** No pipeline 3D há trabalho pela metade em muitas etapas e caches de escrita. O pacote PM4
 `EVENT_WRITE_EOP` com `CACHE_FLUSH_AND_INV_TS` escreve o número só quando tudo o que veio antes **terminou e seus caches foram esvaziados para a memória**
-(`kernel/dispositivos/gcn_pm4.c:98-108`): se a CPU lesse a imagem logo depois de uma cerca que não esvaziasse caches, veria pixels velhos.
+(`kernel/dispositivos/gcn_pm4.c:116-126`): se a CPU lesse a imagem logo depois de uma cerca que não esvaziasse caches, veria pixels velhos.
 
 **Os pacotes** são palavras com um cabeçalho que diz que ordem é e quanto mede. No SDMA, o código da operação vai nos 8 bits
 baixos, um subcódigo nos seguintes e dados extras nos 16 altos (`SDMA_CABECA`, `kernel/inc/gcn_sdma.h:91`); um `COPY` linear ocupa 7
@@ -144,7 +144,7 @@ tem seu próprio formato: por isso há um driver por família (capítulo 11).
 Os motores não são circuitos fixos: o SDMA e o CP são **microcontroladores** (na AMD, «F32») que executam um programa interno, o
 **microcódigo**, que interpreta os pacotes do anel. Esse programa é carregado **pelo driver** ao iniciar, para que se possa corrigir
 um defeito do motor ou ampliá-lo distribuindo um arquivo novo, sem mudar a placa. Sem ele, o anel fica sem ser lido: o motor
-«não lê o anel» (mensagem do teste, `kernel/dispositivos/acel_gcn_sdma.c:653-657`).
+«não lê o anel» (mensagem do teste, `kernel/dispositivos/acel_gcn_sdma.c:662-666`).
 
 A carga direta do SaguiOS (D608, ponto 3) é: parar o motor (`HALT`), escrever 0 em `SDMA0_UCODE_ADDR`, despejar o programa palavra a
 palavra por `SDMA0_UCODE_DATA`, escrever a versão em `ADDR` e iniciar. Como na inicialização (capítulo 2), é preciso trazê-lo de algum lugar antes
@@ -277,14 +277,14 @@ ponto de partida), embora o motor copie a ~4,5 GB/s. Uma CPU moderna escreve na 
 É um critério grosseiro: enquanto a cópia não passar de uns 48 KB, o custo fixo domina o tempo total e a CPU, que não o tem, costuma
 ganhar (o exercício 5 faz a conta exata). As cópias da área de trabalho (um botão, um cursor, uma linha de texto) costumam ficar abaixo disso.
 
-**O autoteste comum** faz duas coisas **antes de dar o acelerador por bom** (`kernel/gui/acel2d.c:1174-1182`): primeiro, que a GPU dê
+**O autoteste comum** faz duas coisas **antes de dar o acelerador por bom** (`kernel/gui/acel2d.c:1232-1242`): primeiro, que a GPU dê
 **os mesmos pixels** que a CPU em muitas ordens (D195; o completo lança 160 ao acaso); segundo, que **compense**:
 
 ```
 lenta = us_gpu_boot > us_cpu_boot + us_cpu_boot / 2;
 ```
 
-`comparar_velocidade` (`kernel/gui/acel2d.c:817-852`) faz 8 cópias pela GPU e as mesmas pela CPU (escrevendo o retângulo com a
+`comparar_velocidade` (`kernel/gui/acel2d.c:829-909`) faz 8 cópias pela GPU e as mesmas pela CPU (escrevendo o retângulo com a
 cópia rápida) e compara os tempos. Se a GPU é mais de 50 % mais lenta, fica a CPU e o motivo é anotado (`[ACEL2D] velocidad: ...
 la GPU es mas lenta, se queda la CPU`). Não é uma lista de placas: é uma **medida na máquina de verdade**, porque a mesma coisa dará
 diferente em uma máquina virtual com KVM, em uma APU e em uma dedicada. A decisão D244 acrescenta que uma placa *não confirmada* passa pelo autoteste
@@ -317,7 +317,7 @@ Outros formatos (VOP2, VOP3, SMEM, MUBUF, MIMG) têm 32 ou 64 bits, mais uma con
 como no x86 do anexo de assembly, só que aqui não há prefixos a decodificar.
 
 **Como saber que o codificador está correto sem uma GPU à frente?** O oráculo é um compilador já existente: o teste
-`tests/gcn3d_unidad.c:438-451` (branch r3) compara o codificador **byte a byte** com 44 casos dos testes de montador do **LLVM 17** (para
+`tests/gcn3d_unidad.c:546-559` (branch r3) compara o codificador **byte a byte** com 44 casos dos testes de montador do **LLVM 17** (para
 `s_endpgm`, `00 00 81 bf`, em little-endian). É um **teste diferencial**: duas implementações independentes (LLVM e a nossa) têm que
 dar o mesmo. Os dois sombreadores do triângulo de teste (um VS de 10 palavras e um PS de 12) terminam igual. Depois, os autotestes do
 SaguiGL (D490, D491, D518) comparam o que a GPU desenha com o que a CPU desenha, para os sombreadores de verdade.

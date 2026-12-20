@@ -1,0 +1,828 @@
+diff -ruN -x .preparado a/src/openrct2/Context.cpp b/src/openrct2/Context.cpp
+--- a/src/openrct2/Context.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2/Context.cpp	2026-12-13 21:43:28.916468684 +0100
+@@ -87,6 +87,9 @@
+ #include <future>
+ #include <memory>
+ #include <string>
++#ifdef __SAGUIOS__
++    #include "sagui_orct.h" // D671: marcas en la serie para las pruebas
++#endif
+ 
+ using namespace OpenRCT2;
+ using namespace OpenRCT2::Ui;
+@@ -124,6 +127,10 @@
+         std::unique_ptr<Network::DiscordService> _discordService;
+ #endif
+         StdInOutConsole _stdInOutConsole;
++#ifdef __SAGUIOS__
++        int _sgQuadros = 0; // D671: fotogramas y tics desde el último registro
++        int _sgTics = 0;
++#endif
+ #ifdef ENABLE_SCRIPTING
+         Scripting::ScriptEngine _scriptEngine;
+ #endif
+@@ -1132,6 +1139,14 @@
+                 }
+             }
+ 
++#ifdef __SAGUIOS__
++            if (nextScene == _sceneManager->getGameScene())
++                SaguiOrct::Registro("parque cargado: %s", gOpenRCT2StartupActionPath);
++            else if (nextScene == _sceneManager->getTitleScene())
++                SaguiOrct::Registro("pantalla de titulo");
++            else
++                SaguiOrct::Registro("escena de inicio");
++#endif
+             _sceneManager->setActiveScene(nextScene);
+             InitNetworkGame(nextScene == _sceneManager->getGameScene());
+             if (message != kStringIdNone)
+@@ -1286,6 +1301,22 @@
+             }
+ 
+             UpdateTimeAccumulators(deltaTime);
++#ifdef __SAGUIOS__
++            // D671: fotogramas dibujados y tics del juego por segundo cada 5 s, para las pruebas y para medir en QEMU
++            // y en máquinas reales (los cuenta Draw y Tick)
++            {
++                static float sgTempo = 0;
++                sgTempo += deltaTime;
++                if (sgTempo >= 5.0f)
++                {
++                    SaguiOrct::Registro(
++                        "estado fps=%d tics=%d", int(_sgQuadros / sgTempo + 0.5f), int(_sgTics / sgTempo + 0.5f));
++                    sgTempo = 0.0f;
++                    _sgQuadros = 0;
++                    _sgTics = 0;
++                }
++            }
++#endif
+ 
+             Network::Update();
+ 
+@@ -1388,6 +1419,9 @@
+         void Draw()
+         {
+             PROFILED_FUNCTION();
++#ifdef __SAGUIOS__
++            _sgQuadros++;
++#endif
+ 
+             _drawingEngine->BeginDraw();
+             _painter->Paint(*_drawingEngine);
+@@ -1397,6 +1431,9 @@
+         void Tick()
+         {
+             PROFILED_FUNCTION();
++#ifdef __SAGUIOS__
++            _sgTics++;
++#endif
+ 
+             // TODO: This variable has been never "variable" in time, some code expects
+             // this to be 40Hz (25 ms). Refactor this once the UI is decoupled.
+diff -ruN -x .preparado a/src/openrct2/Diagnostic.cpp b/src/openrct2/Diagnostic.cpp
+--- a/src/openrct2/Diagnostic.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2/Diagnostic.cpp	2026-12-13 21:23:01.997611070 +0100
+@@ -19,6 +19,9 @@
+ #ifdef __ANDROID__
+     #include <android/log.h>
+ #endif
++#ifdef __SAGUIOS__
++    #include "sagui_orct.h"
++#endif
+ 
+ using namespace OpenRCT2;
+ 
+@@ -96,6 +99,11 @@
+ 
+ static void DiagnosticPrint(DiagnosticLevel level, const std::string& msg)
+ {
++    #ifdef __SAGUIOS__
++    // D671: los avisos y errores también van al registro del sistema (la serie)
++    if (level != DiagnosticLevel::verbose && level != DiagnosticLevel::information)
++        SaguiOrct::Registro("%s", msg.c_str());
++    #endif
+     auto stream = diagnostic_get_stream(level);
+     if (stream == stdout)
+         Console::WriteLine(msg);
+@@ -105,6 +113,10 @@
+ 
+ static void DiagnosticPrint(DiagnosticLevel level, const std::string& prefix, const std::string& msg)
+ {
++    #ifdef __SAGUIOS__
++    if (level != DiagnosticLevel::verbose && level != DiagnosticLevel::information)
++        SaguiOrct::Registro("%s%s", prefix.c_str(), msg.c_str());
++    #endif
+     auto stream = diagnostic_get_stream(level);
+     if (stream == stdout)
+         Console::WriteLine("%s%s", prefix.c_str(), msg.c_str());
+diff -ruN -x .preparado a/src/openrct2/Version.h b/src/openrct2/Version.h
+--- a/src/openrct2/Version.h	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2/Version.h	2026-12-13 21:07:49.754781176 +0100
+@@ -48,6 +48,10 @@
+ #endif
+ 
+ // Platform
++#ifdef __SAGUIOS__
++    // SaguiOS (D671): se compila como un unix (__unix__) sin ser Linux.
++    #define OPENRCT2_PLATFORM "SaguiOS"
++#endif
+ #ifdef _WIN32
+     #define OPENRCT2_PLATFORM "Windows"
+ #endif
+diff -ruN -x .preparado a/src/openrct2/config/Config.cpp b/src/openrct2/config/Config.cpp
+--- a/src/openrct2/config/Config.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2/config/Config.cpp	2026-12-13 21:47:15.040945228 +0100
+@@ -917,6 +917,14 @@
+             auto& uiContext = GetContext()->GetUiContext();
+             if (!uiContext.HasFilePicker())
+             {
++#ifdef __SAGUIOS__
++                // D671: en SaguiOS los datos van a /jogos/RCT2 (también se puede poner game_path en config.ini)
++                uiContext.ShowMessageBox(
++                    "OpenRCT2 necesita los datos del juego original RollerCoaster Tycoon 2, que no vienen con SaguiOS. "
++                    "Copia su instalación (las carpetas Data, ObjData, Scenarios y Tracks) a /jogos/RCT2 "
++                    "y vuelve a abrir OpenRCT2. Más detalles en la Ayuda del sistema (OpenRCT2).");
++                return false;
++#endif
+                 uiContext.ShowMessageBox(LanguageGetString(STR_NEEDS_RCT2_FILES_MANUAL));
+                 return false;
+             }
+diff -ruN -x .preparado a/src/openrct2/core/Imaging.cpp b/src/openrct2/core/Imaging.cpp
+--- a/src/openrct2/core/Imaging.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2/core/Imaging.cpp	2026-12-13 21:08:57.692510532 +0100
+@@ -20,7 +20,12 @@
+ 
+ #include <algorithm>
+ #include <fstream>
+-#include <png.h>
++#ifdef __SAGUIOS__
++    // SaguiOS (D671): sin libpng; el PNG va en sagui_orct.h (userland/terceros/openrct2/sagui/png.cpp).
++    #include "sagui_orct.h"
++#else
++    #include <png.h>
++#endif
+ #include <stdexcept>
+ #include <unordered_map>
+ 
+@@ -36,6 +41,30 @@
+ 
+     static std::unordered_map<ImageFormat, ImageReaderFunc> _readerImplementations;
+ 
++#ifdef __SAGUIOS__
++    static Image ReadPng(std::istream& istream, bool expandTo32)
++    {
++        auto lida = SaguiOrct::LerPng(istream, expandTo32);
++        Image img;
++        img.Width = lida.largura;
++        img.Height = lida.altura;
++        img.Depth = lida.profundidade;
++        img.Pixels = std::move(lida.pixels);
++        img.Stride = lida.largura * (lida.profundidade == 32 ? 4 : 1);
++        return img;
++    }
++
++    static void WritePng(std::ostream& ostream, const ImageView& image)
++    {
++        if (image.Depth == 8 && image.Palette == nullptr)
++        {
++            throw std::runtime_error("Expected a palette for 8-bit image.");
++        }
++        SaguiOrct::EscreverPng(
++            ostream, image.Width, image.Height, image.Depth, image.Pixels.data(), image.Stride,
++            image.Depth == 8 ? reinterpret_cast<const uint8_t*>(image.Palette->data()) : nullptr, gVersionInfoFull);
++    }
++#else
+     static void PngReadData(png_structp png_ptr, png_bytep data, png_size_t length)
+     {
+         auto istream = static_cast<std::istream*>(png_get_io_ptr(png_ptr));
+@@ -265,6 +294,7 @@
+             throw;
+         }
+     }
++#endif // __SAGUIOS__
+ 
+     ImageFormat GetImageFormatFromPath(std::string_view path)
+     {
+diff -ruN -x .preparado a/src/openrct2/core/JobPool.cpp b/src/openrct2/core/JobPool.cpp
+--- a/src/openrct2/core/JobPool.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2/core/JobPool.cpp	2026-12-13 21:11:05.636083064 +0100
+@@ -20,6 +20,11 @@
+ JobPool::JobPool(size_t maxThreads)
+ {
+     maxThreads = std::min<size_t>(maxThreads, std::max(1u, std::thread::hardware_concurrency()));
++#ifdef __SAGUIOS__
++    // SaguiOS (D671): sin TLS, los thread_local son estáticos y no se pueden compartir entre hilos:
++    // los trabajos se hacen en el hilo que los pide (AddTask), sin hilos de la bolsa.
++    maxThreads = 0;
++#endif
+     for (size_t n = 0; n < maxThreads; n++)
+     {
+         _threads.emplace_back(&JobPool::ProcessQueue, this);
+@@ -43,6 +48,15 @@
+ 
+ void JobPool::AddTask(std::function<void()> workFn, std::function<void()> completionFn)
+ {
++#ifdef __SAGUIOS__
++    workFn();
++    {
++        std::lock_guard lock(_mutex);
++        _completed.emplace_back(workFn, completionFn);
++    }
++    _condComplete.notify_one();
++    return;
++#endif
+     {
+         std::lock_guard lock(_mutex);
+         _pending.emplace_back(workFn, completionFn);
+diff -ruN -x .preparado a/src/openrct2/core/RTL.ICU.cpp b/src/openrct2/core/RTL.ICU.cpp
+--- a/src/openrct2/core/RTL.ICU.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2/core/RTL.ICU.cpp	2026-12-13 21:08:14.665655186 +0100
+@@ -7,7 +7,7 @@
+  * OpenRCT2 is licensed under the GNU General Public License version 3.
+  *****************************************************************************/
+ 
+-#ifndef _WIN32
++#if !defined(_WIN32) && !defined(__SAGUIOS__)
+     #include "RTL.h"
+ 
+     #include <algorithm>
+diff -ruN -x .preparado a/src/openrct2/core/String.cpp b/src/openrct2/core/String.cpp
+--- a/src/openrct2/core/String.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2/core/String.cpp	2026-12-13 21:15:06.920407458 +0100
+@@ -18,7 +18,10 @@
+ #include <stdexcept>
+ #include <vector>
+ 
+-#ifndef _WIN32
++#if defined(__SAGUIOS__)
++    // SaguiOS (D671): sin ICU; las conversiones van en sagui_orct.h (userland/terceros/openrct2/sagui).
++    #include "sagui_orct.h"
++#elif !defined(_WIN32)
+     #if defined(__linux__) || defined(__sun)
+         #include <alloca.h>
+     #endif
+@@ -56,6 +59,8 @@
+         auto result = std::string(sizeReq, 0);
+         WideCharToMultiByte(EnumValue(CodePage::utf8), 0, src.data(), srcLen, result.data(), sizeReq, nullptr, nullptr);
+         return result;
++#elif defined(__SAGUIOS__)
++        return SaguiOrct::AmploParaUtf8(src);
+ #else
+     // Which constructor to use depends on the size of wchar_t...
+     // UTF-32 is the default on most POSIX systems; Windows uses UTF-16.
+@@ -84,6 +89,8 @@
+         auto result = std::wstring(sizeReq, 0);
+         MultiByteToWideChar(EnumValue(CodePage::utf8), 0, src.data(), srcLen, result.data(), sizeReq);
+         return result;
++#elif defined(__SAGUIOS__)
++        return SaguiOrct::Utf8ParaAmplo(src);
+ #else
+         icu::UnicodeString str = icu::UnicodeString::fromUTF8(std::string(src));
+ 
+@@ -458,7 +465,14 @@
+     bool isWhiteSpace(codepoint_t codepoint)
+     {
+         // 0x3000 is the 'ideographic space', a 'fullwidth' character used in CJK languages.
++#ifdef __SAGUIOS__
++        // SaguiOS (D671): sin <wctype.h>; los espacios de Unicode que daría iswspace en la glibc.
++        return (codepoint >= 0x09 && codepoint <= 0x0D) || codepoint == 0x20 || codepoint == 0x85
++            || codepoint == 0x1680 || (codepoint >= 0x2000 && codepoint <= 0x2006) || (codepoint >= 0x2008 && codepoint <= 0x200A)
++            || codepoint == 0x2028 || codepoint == 0x2029 || codepoint == 0x205F || codepoint == 0x3000;
++#else
+         return iswspace(static_cast<wchar_t>(codepoint)) || codepoint == 0x3000;
++#endif
+     }
+ 
+     utf8* trim(utf8* str)
+@@ -559,7 +573,7 @@
+         return std::string(startSubstr, stringLength);
+     }
+ 
+-#ifndef _WIN32
++#if !defined(_WIN32) && !defined(__SAGUIOS__)
+     static const char* getIcuCodePage(OpenRCT2::CodePage codePage)
+     {
+         switch (codePage)
+@@ -610,6 +624,8 @@
+         }
+ 
+         return dst;
++#elif defined(__SAGUIOS__)
++        return SaguiOrct::ParaUtf8(src, static_cast<int>(EnumValue(srcCodePage)));
+ #else
+         const char* codepage = getIcuCodePage(srcCodePage);
+         icu::UnicodeString convertString(src.data(), codepage);
+@@ -647,6 +663,8 @@
+         }
+ 
+         return toUtf8(dstW);
++#elif defined(__SAGUIOS__)
++        return SaguiOrct::Maiusculas(src);
+ #else
+         icu::UnicodeString str = icu::UnicodeString::fromUTF8(std::string(src));
+         str.toUpper();
+diff -ruN -x .preparado a/src/openrct2/core/Zip.cpp b/src/openrct2/core/Zip.cpp
+--- a/src/openrct2/core/Zip.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2/core/Zip.cpp	2026-12-13 21:10:05.071742075 +0100
+@@ -11,7 +11,7 @@
+ 
+ #include "IStream.hpp"
+ 
+-#ifndef __ANDROID__
++#if !defined(__ANDROID__) && !defined(__SAGUIOS__) // SaguiOS (D671): sin libzip, sagui/zip.cpp
+     #include <zip.h>
+ #endif
+ 
+@@ -64,7 +64,7 @@
+     return GetIndexFromPath(path).has_value();
+ }
+ 
+-#ifndef __ANDROID__
++#if !defined(__ANDROID__) && !defined(__SAGUIOS__) // SaguiOS (D671): sin libzip, sagui/zip.cpp
+ 
+ class ZipArchive final : public IZipArchive
+ {
+diff -ruN -x .preparado a/src/openrct2/drawing/Drawing.Sprite.cpp b/src/openrct2/drawing/Drawing.Sprite.cpp
+--- a/src/openrct2/drawing/Drawing.Sprite.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2/drawing/Drawing.Sprite.cpp	2026-12-13 21:11:00.444294028 +0100
+@@ -44,7 +44,7 @@
+  * rct2: 0x0009ABE0C
+  */
+ // clang-format off
+-static thread_local uint8_t kSecondaryRemapPalette[256] = {
++static ORCT_TLS /* D671 */ uint8_t kSecondaryRemapPalette[256] = {
+     0x00, 0xF3, 0xF4, 0xF5, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
+     0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F,
+     0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F,
+@@ -64,7 +64,7 @@
+ };
+ 
+ /** rct2: 0x009ABF0C */
+-static thread_local uint8_t kTertiaryRemapPalette[256] = {
++static ORCT_TLS /* D671 */ uint8_t kTertiaryRemapPalette[256] = {
+     0x00, 0xF3, 0xF4, 0xF5, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
+     0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F,
+     0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F,
+diff -ruN -x .preparado a/src/openrct2/drawing/Drawing.String.cpp b/src/openrct2/drawing/Drawing.String.cpp
+--- a/src/openrct2/drawing/Drawing.String.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2/drawing/Drawing.String.cpp	2026-12-13 21:10:55.161811303 +0100
+@@ -89,7 +89,7 @@
+         }
+ 
+         // Append each character 1 by 1 with an ellipsis on the end until width is exceeded
+-        thread_local std::string buffer;
++        static ORCT_TLS /* D671 */ std::string buffer;
+         buffer.clear();
+ 
+         size_t bestLength = 0;
+diff -ruN -x .preparado a/src/openrct2/drawing/ScrollingText.cpp b/src/openrct2/drawing/ScrollingText.cpp
+--- a/src/openrct2/drawing/ScrollingText.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2/drawing/ScrollingText.cpp	2026-12-13 21:10:55.157796237 +0100
+@@ -1534,7 +1534,7 @@
+             return;
+         }
+ 
+-        thread_local std::string ttfBuffer;
++        static ORCT_TLS /* D671 */ std::string ttfBuffer;
+         ttfBuffer.clear();
+ 
+         auto fmt = FmtString(text);
+diff -ruN -x .preparado a/src/openrct2/drawing/TTF.cpp b/src/openrct2/drawing/TTF.cpp
+--- a/src/openrct2/drawing/TTF.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2/drawing/TTF.cpp	2026-12-13 21:10:55.161811303 +0100
+@@ -340,14 +340,14 @@
+ 
+ static bool TTFGetSize(TTF_Font* font, std::string_view text, int32_t* outWidth, int32_t* outHeight)
+ {
+-    thread_local std::string buffer;
++    static ORCT_TLS /* D671 */ std::string buffer;
+     buffer.assign(text);
+     return TTF_SizeUTF8(font, buffer.c_str(), outWidth, outHeight);
+ }
+ 
+ static TTFSurface* TTFRender(TTF_Font* font, std::string_view text)
+ {
+-    thread_local std::string buffer;
++    static ORCT_TLS /* D671 */ std::string buffer;
+     buffer.assign(text);
+     return TTF_RenderUTF8(font, buffer.c_str(), TTF_GetFontHinting(font) != 0);
+ }
+diff -ruN -x .preparado a/src/openrct2/localisation/Formatting.cpp b/src/openrct2/localisation/Formatting.cpp
+--- a/src/openrct2/localisation/Formatting.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2/localisation/Formatting.cpp	2026-12-13 21:10:55.157796237 +0100
+@@ -673,7 +673,7 @@
+ 
+     FormatBuffer& GetThreadFormatStream()
+     {
+-        thread_local FormatBuffer ss;
++        static ORCT_TLS /* D671 */ FormatBuffer ss;
+         ss.clear();
+         return ss;
+     }
+@@ -850,7 +850,7 @@
+ 
+     static void FormatMonthYear(FormatBuffer& ss, int32_t month, int32_t year, bool inSentence)
+     {
+-        thread_local std::vector<FormatArg_t> tempArgs;
++        static ORCT_TLS /* D671 */ std::vector<FormatArg_t> tempArgs;
+         tempArgs.clear();
+ 
+         auto stringId = inSentence ? STR_DATE_FORMAT_MY_SENTENCE : STR_DATE_FORMAT_MY;
+@@ -866,7 +866,7 @@
+ 
+     size_t FormatStringLegacy(char* buffer, size_t bufferLen, StringId id, const void* args)
+     {
+-        thread_local std::vector<FormatArg_t> anyArgs;
++        static ORCT_TLS /* D671 */ std::vector<FormatArg_t> anyArgs;
+         anyArgs.clear();
+         auto fmt = GetFmtStringById(id);
+         BuildAnyArgListFromLegacyArgBuffer(fmt, anyArgs, args);
+diff -ruN -x .preparado a/src/openrct2/network/NetworkBase.cpp b/src/openrct2/network/NetworkBase.cpp
+--- a/src/openrct2/network/NetworkBase.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2/network/NetworkBase.cpp	2026-12-13 21:10:55.161811303 +0100
+@@ -3612,7 +3612,7 @@
+         const auto& greeting = GetServerGreeting();
+         if (!greeting.empty())
+         {
+-            thread_local std::string greeting_formatted;
++            static ORCT_TLS /* D671 */ std::string greeting_formatted;
+             greeting_formatted.assign("{OUTLINE}{GREEN}");
+             greeting_formatted += greeting;
+             ChatAddHistory(greeting_formatted);
+diff -ruN -x .preparado a/src/openrct2/object/ImageTable.cpp b/src/openrct2/object/ImageTable.cpp
+--- a/src/openrct2/object/ImageTable.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2/object/ImageTable.cpp	2026-12-13 21:11:00.444294028 +0100
+@@ -29,7 +29,7 @@
+ 
+ namespace OpenRCT2
+ {
+-    static thread_local std::map<u8string, std::unique_ptr<Object>> _objDataCache = {};
++    static ORCT_TLS /* D671 */ std::map<u8string, std::unique_ptr<Object>> _objDataCache = {};
+ 
+     struct ImageTable::RequiredImage
+     {
+diff -ruN -x .preparado a/src/openrct2/platform/Platform.Common.cpp b/src/openrct2/platform/Platform.Common.cpp
+--- a/src/openrct2/platform/Platform.Common.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2/platform/Platform.Common.cpp	2026-12-13 21:12:07.349693502 +0100
+@@ -239,7 +239,21 @@
+ 
+     bool AVX2Available()
+     {
+-#ifdef OPENRCT2_X86
++#if defined(OPENRCT2_X86) && defined(__SAGUIOS__) && defined(OpenRCT2_CPUID_GNUC_X86)
++        // SaguiOS (D671): sin libgcc no hay __builtin_cpu_supports. CPUID 7 (subhoja 0) y, antes de
++        // usar YMM, que el sistema lo haya encendido (OSXSAVE y XCR0 con SSE y AVX; kconf «avx», D381).
++        uint32_t a, b, c, d;
++        if (!__get_cpuid(1, &a, &b, &c, &d) || !(c & (1u << 27)))
++            return false;
++        uint32_t xcr0, xcr0Alto;
++        __asm__ volatile("xgetbv" : "=a"(xcr0), "=d"(xcr0Alto) : "c"(0));
++        if ((xcr0 & 0x6) != 0x6)
++            return false;
++        if (__get_cpuid_max(0, nullptr) < 7)
++            return false;
++        __cpuid_count(7, 0, a, b, c, d);
++        return (b & (1u << 5)) != 0;
++#elif defined(OPENRCT2_X86)
+         // For GCC and similar use the builtin function, as cpuid changed its semantics in
+         // https://github.com/gcc-mirror/gcc/commit/132fa33ce998df69a9f793d63785785f4b93e6f1
+         // which causes it to ignore subleafs, but the new function is unavailable on
+diff -ruN -x .preparado a/src/openrct2/platform/Platform.Linux.cpp b/src/openrct2/platform/Platform.Linux.cpp
+--- a/src/openrct2/platform/Platform.Linux.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2/platform/Platform.Linux.cpp	2026-12-13 21:26:54.605872845 +0100
+@@ -25,6 +25,8 @@
+     #if defined(__linux__)
+         // for PATH_MAX
+         #include <linux/limits.h>
++    #elif defined(__SAGUIOS__)
++        #include <limits.h> // SaguiOS (D671): PATH_MAX
+     #endif // __linux__
+     #ifndef DISABLE_TTF
+         #include <fontconfig/fontconfig.h>
+@@ -33,6 +35,7 @@
+     #include "../OpenRCT2.h"
+     #include "../core/Path.hpp"
+     #include "../drawing/Font.h"
++    #include "../localisation/CurrencyTypes.h"
+     #include "../localisation/Language.h"
+     #include "Platform.h"
+ 
+@@ -151,6 +154,9 @@
+             "/"
+         };
+         static constexpr u8string_view SearchLocations[] = {
++    #ifdef __SAGUIOS__
++            "/apps/openrct2", // SaguiOS (D671): los datos libres de OpenRCT2
++    #endif
+             "/data",
+             "../share/openrct2",
+             "/usr/local/share/openrct2",
+@@ -221,6 +227,9 @@
+         {
+             LOG_FATAL("failed to get process path");
+         }
++    #elif defined(__SAGUIOS__)
++        // SaguiOS (D671): no hay /proc; el programa se instala siempre aquí.
++        strlcpy(exePath, "/apps/bin/openrct2", sizeof(exePath));
+     #elif defined(__OpenBSD__)
+         // There is no way to get the path name of a running executable.
+         // If you are not using the port or package, you may have to change this line!
+@@ -243,6 +252,10 @@
+ 
+     uint16_t GetLocaleLanguage()
+     {
++    #ifdef __SAGUIOS__
++        // SaguiOS (D671): el sistema está en español y solo se instalan en-GB y es-ES.
++        return LANGUAGE_SPANISH;
++    #endif
+         const char* langString = setlocale(LC_MESSAGES, "");
+         if (langString != nullptr)
+         {
+@@ -308,6 +321,10 @@
+ 
+     CurrencyType GetLocaleCurrency()
+     {
++    #ifdef __SAGUIOS__
++        // SaguiOS (D671): la libc no tiene locales de moneda; el sistema va en español: euros.
++        return CurrencyType::euros;
++    #else
+         char* langstring = setlocale(LC_MONETARY, "");
+ 
+         if (langstring == nullptr)
+@@ -318,6 +335,7 @@
+         struct lconv* lc = localeconv();
+ 
+         return Platform::GetCurrencyValue(lc->int_curr_symbol);
++    #endif
+     }
+ 
+     MeasurementFormat GetLocaleMeasurementFormat()
+@@ -346,6 +364,10 @@
+         ret.nativeFolder = "steamapps/common";
+         ret.downloadDepotFolder = "ubuntu12_32/steamapps/content";
+         ret.manifests = "steamapps";
++#ifdef __SAGUIOS__
++        // D671: no hay Steam (y getpwuid no conoce usuarios: devuelve nullptr)
++        return ret;
++#endif
+ 
+         const char* steamRoot = getenv("STEAMROOT");
+         if (steamRoot != nullptr)
+@@ -413,6 +435,10 @@
+     {
+         auto userHome = GetFolderPath(SpecialFolder::userHome);
+         return {
++    #ifdef __SAGUIOS__
++            // SaguiOS (D671): los datos del RCT2, en la partición de juegos (imágenes privadas)
++            "/jogos/RCT2",
++    #endif
+             userHome + "/.wine/drive_c/GOG Games/RollerCoaster Tycoon 2 Triple Thrill Pack",
+             userHome + "/.wine/drive_c/Program Files/GalaxyClient/Games/RollerCoaster Tycoon 2 Triple Thrill Pack",
+             userHome + "/.wine/drive_c/Program Files (x86)/GalaxyClient/Games/RollerCoaster Tycoon 2 Triple Thrill Pack",
+diff -ruN -x .preparado a/src/openrct2/platform/Platform.Posix.cpp b/src/openrct2/platform/Platform.Posix.cpp
+--- a/src/openrct2/platform/Platform.Posix.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2/platform/Platform.Posix.cpp	2026-12-13 21:27:43.396984252 +0100
+@@ -361,7 +361,10 @@
+ 
+     bool ProcessIsElevated()
+     {
+-    #ifndef __EMSCRIPTEN__
++    #if defined(__SAGUIOS__)
++        // D671: en SaguiOS el usuario del escritorio suele ser root; el aviso solo estorbaría
++        return false;
++    #elif !defined(__EMSCRIPTEN__)
+         return (geteuid() == 0);
+     #else
+         return false;
+@@ -370,6 +373,10 @@
+ 
+     bool LockSingleInstance()
+     {
++    #ifdef __SAGUIOS__
++        // SaguiOS (D671): no hay bloqueos de ficheros (fcntl F_SETLK); el cerrojo no tiene efecto.
++        return true;
++    #else
+         // We will never close this file manually. The operating system will
+         // take care of that, because flock keeps the lock as long as the
+         // file is open and closes it automatically on file close.
+@@ -400,6 +407,7 @@
+             return false;
+         }
+         return true;
++    #endif
+     }
+ 
+     int32_t GetDrives()
+diff -ruN -x .preparado a/src/openrct2/profiling/Profiling.cpp b/src/openrct2/profiling/Profiling.cpp
+--- a/src/openrct2/profiling/Profiling.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2/profiling/Profiling.cpp	2026-12-13 21:11:00.444294028 +0100
+@@ -50,7 +50,7 @@
+             TimePoint EntryTime;
+         };
+ 
+-        static thread_local std::vector<StackEntry> _callStack;
++        static ORCT_TLS /* D671 */ std::vector<StackEntry> _callStack;
+ 
+         std::vector<Function*>& getRegistry()
+         {
+diff -ruN -x .preparado a/src/openrct2/util/Util.cpp b/src/openrct2/util/Util.cpp
+--- a/src/openrct2/util/Util.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2/util/Util.cpp	2026-12-13 21:10:55.157796237 +0100
+@@ -14,7 +14,7 @@
+ 
+ uint32_t UtilRand()
+ {
+-    thread_local std::mt19937 _prng(std::random_device{}());
++    static ORCT_TLS /* D671 */ std::mt19937 _prng(std::random_device{}());
+     return _prng();
+ }
+ 
+@@ -22,8 +22,8 @@
+ // TODO: In C++20 this can be templated, where the standard deviation is passed as a value template argument.
+ float UtilRandNormalDistributed()
+ {
+-    thread_local std::mt19937 _prng{ std::random_device{}() };
+-    thread_local std::normal_distribution<float> _distributor{ 0.0f, 1.0f };
++    static ORCT_TLS /* D671 */ std::mt19937 _prng{ std::random_device{}() };
++    static ORCT_TLS /* D671 */ std::normal_distribution<float> _distributor{ 0.0f, 1.0f };
+     return _distributor(_prng);
+ }
+ 
+diff -ruN -x .preparado a/src/openrct2/world/Banner.cpp b/src/openrct2/world/Banner.cpp
+--- a/src/openrct2/world/Banner.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2/world/Banner.cpp	2026-12-13 21:10:55.165826368 +0100
+@@ -45,10 +45,10 @@
+ 
+ void Banner::formatTextWithColourTo(Formatter& ft) const
+ {
+-    // Use thread_local buffer to avoid race conditions during multithreaded rendering.
++    // Use static ORCT_TLS /* D671 */ buffer to avoid race conditions during multithreaded rendering.
+     // Multiple threads can call this on the same Banner simultaneously when rendering
+     // different viewport columns in parallel.
+-    thread_local std::string formattedTextBuffer;
++    static ORCT_TLS /* D671 */ std::string formattedTextBuffer;
+ 
+     auto formatToken = FormatTokenFromTextColour(textColour);
+     formattedTextBuffer = FormatTokenToStringWithBraces(formatToken);
+diff -ruN -x .preparado a/src/openrct2-ui/UiContext.Linux.cpp b/src/openrct2-ui/UiContext.Linux.cpp
+--- a/src/openrct2-ui/UiContext.Linux.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2-ui/UiContext.Linux.cpp	2026-12-13 21:46:16.081269838 +0100
+@@ -32,6 +32,10 @@
+         #include <emscripten.h>
+     #endif
+ 
++#ifdef __SAGUIOS__
++    #include "sagui_orct.h"
++#endif
++
+ namespace OpenRCT2::Ui
+ {
+     enum class DialogType
+@@ -122,7 +126,13 @@
+                     break;
+                 }
+                 default:
++#ifdef __SAGUIOS__
++                    // D671: las ventanas del sistema son ISO-8859-1, no UTF-8
++                    SDL_ShowSimpleMessageBox(
++                        SDL_MESSAGEBOX_WARNING, "OpenRCT2", SaguiOrct::ParaLatin1(message).c_str(), window);
++#else
+                     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "OpenRCT2", message.c_str(), window);
++#endif
+                     break;
+             }
+         }
+@@ -403,6 +413,10 @@
+             // Prefer zenity as it offers more required features, e.g., overwrite
+             // confirmation and selecting only existing files.
+             // OpenRCT2 will fall back to an SDL pop-up if the user has neither.
++#ifdef __SAGUIOS__
++            // D671: ni zenity ni kdialog; sin probar a lanzarlos (cada intento es un fork y un exec que falla)
++            return DialogType::none;
++#endif
+             if (Platform::FindApp("zenity", executablePath))
+             {
+                 return DialogType::zenity;
+diff -ruN -x .preparado a/src/openrct2-ui/UiContext.cpp b/src/openrct2-ui/UiContext.cpp
+--- a/src/openrct2-ui/UiContext.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2-ui/UiContext.cpp	2026-12-13 21:46:16.081269838 +0100
+@@ -53,6 +53,10 @@
+     #include <emscripten/html5.h>
+ #endif
+ 
++#ifdef __SAGUIOS__
++    #include "sagui_orct.h"
++#endif
++
+ using namespace OpenRCT2;
+ using namespace OpenRCT2::Drawing;
+ using namespace OpenRCT2::Ui;
+@@ -669,18 +673,32 @@
+     int32_t ShowMessageBox(
+         const std::string& title, const std::string& message, const std::vector<std::string>& options) override
+     {
+-        auto message_box_button_data = std::make_unique<SDL_MessageBoxButtonData[]>(options.size());
+-        for (size_t i = 0; i < options.size(); i++)
++#ifdef __SAGUIOS__
++        // D671: las ventanas del sistema son ISO-8859-1, no UTF-8
++        std::vector<std::string> optionsL1;
++        for (const auto& o : options)
++            optionsL1.push_back(SaguiOrct::ParaLatin1(o));
++        const std::string titleL1 = SaguiOrct::ParaLatin1(title), messageL1 = SaguiOrct::ParaLatin1(message);
++        const auto& optionsMB = optionsL1;
++        const auto& titleMB = titleL1;
++        const auto& messageMB = messageL1;
++#else
++        const auto& optionsMB = options;
++        const auto& titleMB = title;
++        const auto& messageMB = message;
++#endif
++        auto message_box_button_data = std::make_unique<SDL_MessageBoxButtonData[]>(optionsMB.size());
++        for (size_t i = 0; i < optionsMB.size(); i++)
+         {
+             message_box_button_data[i].buttonid = static_cast<int>(i);
+-            message_box_button_data[i].text = options[i].c_str();
++            message_box_button_data[i].text = optionsMB[i].c_str();
+         }
+ 
+         SDL_MessageBoxData message_box_data{};
+         message_box_data.window = _window;
+-        message_box_data.title = title.c_str();
+-        message_box_data.message = message.c_str();
+-        message_box_data.numbuttons = static_cast<int>(options.size());
++        message_box_data.title = titleMB.c_str();
++        message_box_data.message = messageMB.c_str();
++        message_box_data.numbuttons = static_cast<int>(optionsMB.size());
+         message_box_data.buttons = message_box_button_data.get();
+ 
+         int buttonid{};
+@@ -842,6 +860,11 @@
+ 
+         SetFullscreenMode(static_cast<FullscreenMode>(Config::Get().general.fullscreenMode));
+         TriggerResize();
++#ifdef __SAGUIOS__
++        // D671: el cursor del juego empieza en (0,0) hasta el primer movimiento del ratón, y eso es un borde: la vista
++        // se desplazaba sola hasta la esquina del mapa. Empieza en el centro de la ventana.
++        _cursorState.position = { _width / 2, _height / 2 };
++#endif
+     }
+ 
+     void OnResize(int32_t width, int32_t height)
+diff -ruN -x .preparado a/src/openrct2-ui/interface/Chat.cpp b/src/openrct2-ui/interface/Chat.cpp
+--- a/src/openrct2-ui/interface/Chat.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2-ui/interface/Chat.cpp	2026-12-13 21:10:55.165826368 +0100
+@@ -92,7 +92,7 @@
+ 
+     void ChatDraw(RenderTarget& rt, ColourWithFlags chatBackgroundColor)
+     {
+-        thread_local std::string lineBuffer;
++        static ORCT_TLS /* D671 */ std::string lineBuffer;
+ 
+         if (!ChatAvailable())
+         {
+diff -ruN -x .preparado a/src/openrct2-ui/windows/Multiplayer.cpp b/src/openrct2-ui/windows/Multiplayer.cpp
+--- a/src/openrct2-ui/windows/Multiplayer.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2-ui/windows/Multiplayer.cpp	2026-12-13 21:10:55.165826368 +0100
+@@ -259,7 +259,7 @@
+ 
+                 if (screenCoords.y + kScrollableRowHeight + 1 >= rt.y)
+                 {
+-                    thread_local std::string _buffer;
++                    static ORCT_TLS /* D671 */ std::string _buffer;
+                     _buffer.reserve(512);
+                     _buffer.clear();
+ 
+@@ -342,7 +342,7 @@
+ 
+         void groupsPaint(RenderTarget& rt)
+         {
+-            thread_local std::string _buffer;
++            static ORCT_TLS /* D671 */ std::string _buffer;
+ 
+             Widget* widget = &widgets[WIDX_DEFAULT_GROUP];
+             int32_t group = Network::GetGroupIndex(Network::GetDefaultGroup());
+diff -ruN -x .preparado a/src/openrct2-ui/windows/NetworkStatus.cpp b/src/openrct2-ui/windows/NetworkStatus.cpp
+--- a/src/openrct2-ui/windows/NetworkStatus.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2-ui/windows/NetworkStatus.cpp	2026-12-13 21:10:55.169841433 +0100
+@@ -91,7 +91,7 @@
+         void onDraw(Drawing::RenderTarget& rt) override
+         {
+             WindowDrawWidgets(*this, rt);
+-            thread_local std::string _buffer;
++            static ORCT_TLS /* D671 */ std::string _buffer;
+ 
+             _buffer.assign("{WHITE}");
+             _buffer += _windowNetworkStatusText;
+diff -ruN -x .preparado a/src/openrct2-ui/windows/Player.cpp b/src/openrct2-ui/windows/Player.cpp
+--- a/src/openrct2-ui/windows/Player.cpp	2026-12-06 12:08:21.000000000 +0100
++++ b/src/openrct2-ui/windows/Player.cpp	2026-12-13 21:10:55.165826368 +0100
+@@ -427,7 +427,7 @@
+             {
+                 Widget* widget = &widgets[WIDX_GROUP];
+ 
+-                thread_local std::string _buffer;
++                static ORCT_TLS /* D671 */ std::string _buffer;
+                 _buffer.assign("{WINDOW_COLOUR_2}");
+                 _buffer += Network::GetGroupName(groupindex);
+ 

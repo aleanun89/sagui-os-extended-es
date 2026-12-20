@@ -32,5 +32,5 @@ El texto se trata por bytes (Latin-1, como el resto del terminal): `length("año
     cd /ejemplos/awk
     awk -f informe.awk ventas.txt
 
-Origen y licencia (permisiva, de Lucent): `docs/terceros.md`, D440. Manual completo: `man awk` del upstream
+Origen y licencia (permisiva, de Lucent). Manual completo: `man awk` del upstream
 (github.com/onetrueawk/awk).

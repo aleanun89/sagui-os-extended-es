@@ -17,6 +17,12 @@
  * comparables) o «DIF ...». La prueba tests/h638_gcn_v4.py lo compila con es20conf, es20demo, es20ext y los sombreadores
  * de glmark2.
  *
+ * D685: con la tabla de atributos (G4V4_F_ATAB) la prueba deja de usar etiquetas para los atributos: monta en una memoria
+ * simulada los atributos de cada prueba con formatos y pasos al azar (floats de 1 a 4 componentes, bytes normalizados,
+ * constantes con paso 0, intercalados con otros datos), sus V# con g4v4_vdesc_atrib (la función del driver) y la tabla;
+ * el simulador carga la tabla por SMEM y decodifica cada V# (dirección, paso, NUM_RECORDS en bytes, DST_SEL, NUM_FORMAT y
+ * DATA_FORMAT) sin usar nada del driver. Así se prueban juntos el traductor, el comprobador y los descriptores.
+ *
  * Lo que no puede saber: si la GPU entiende esas palabras igual (eso lo dice la autoprueba v4 en la máquina), la
  * precisión de las transcendentes del hardware, ni el orden de las vías dentro de un cuadrado. */
 #include <math.h>
@@ -35,6 +41,12 @@
 #define ET_T    0x74000000u      /* T# del sampler i (en sus 8 SGPR) */
 #define ET_S    0x73000000u      /* S# del sampler i */
 #define ET_PRIM 0x50524D31u
+/* D685: la memoria simulada de los atributos con tabla (dirección de GPU de 40 bits, como la zona grande del 745 G3) */
+#define MEM_BASE  0xF403A00000ull
+#define MEM_BYTES (64u * 1024u)
+#define G4V4_AT_FLOAT   0u
+#define G4V4_AT_UNORM8  1u
+bool g4v4_vdesc_atrib(uint32_t d[4], uint64_t mc, uint32_t bytes, uint32_t passo, uint32_t comps, uint32_t fmt);   /* gcn_v4.c (el driver) */
 
 typedef struct { float ent[RI_MAX_ENT][4][8]; float uni[256][4]; } entradas_t;
 
@@ -57,6 +69,7 @@ typedef struct {
     ri_amostrar_fn amostrar;
     char erro[160];
     long passos;
+    const uint8_t *mem;           /* D685: la memoria simulada (NULL: sin ella) */
 } sim_t;
 
 static void serro(sim_t *s, const char *m, int a, int b)
@@ -66,6 +79,49 @@ static void serro(sim_t *s, const char *m, int a, int b)
 }
 static float bf(uint32_t u) { float f; memcpy(&f, &u, 4); return f; }
 static uint32_t fb(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
+
+/* D685: lee «n» bytes de la memoria simulada en la dirección de GPU «end»; 0 si cae fuera */
+static int mem_ler(sim_t *s, uint64_t end, void *o, uint32_t n)
+{
+    if (!s->mem || end < MEM_BASE || end - MEM_BASE > MEM_BYTES || n > MEM_BYTES - (uint32_t)(end - MEM_BASE)) { serro(s, "lectura fuera de la memoria simulada", (int)(end >> 32), (int)end); return 0; }
+    memcpy(o, s->mem + (end - MEM_BASE), n);
+    return 1;
+}
+
+/* D685: buffer_load_format_xyzw con un V# de verdad (lo que hay en s[rs .. rs + 3]): dirección, paso, NUM_RECORDS en bytes
+ * (gfx8 sin swizzle: fuera de rango, el elemento entero vale 0), formato y DST_SEL. Escrito desde el manual, sin el driver. */
+static int vdesc_ler(sim_t *s, uint32_t rs, uint32_t idx, uint32_t desl, float out[4])
+{
+    uint32_t d0 = s->s[rs], d1 = s->s[rs + 1u], d2 = s->s[rs + 2u], d3 = s->s[rs + 3u];
+    uint64_t base = (uint64_t)d0 | (uint64_t)(d1 & 0xFFFFu) << 32;
+    uint32_t passo = (d1 >> 16) & 0x3FFFu, nfmt = (d3 >> 12) & 7u, dfmt = (d3 >> 15) & 0xFu, nc, tam;
+    if ((d1 >> 30) || (d3 >> 19)) { serro(s, "V# con swizzle o bits de mas", (int)d1, (int)d3); return 0; }
+    switch (dfmt) {
+    case 1: nc = 1; tam = 1; break; case 3: nc = 2; tam = 1; break; case 10: nc = 4; tam = 1; break;
+    case 4: nc = 1; tam = 4; break; case 11: nc = 2; tam = 4; break; case 13: nc = 3; tam = 4; break; case 14: nc = 4; tam = 4; break;
+    default: serro(s, "DATA_FORMAT sin simular", (int)dfmt, 0); return 0;
+    }
+    if ((tam == 1 && nfmt != 0u) || (tam == 4 && nfmt != 7u)) { serro(s, "NUM_FORMAT que no va con el DATA_FORMAT", (int)nfmt, (int)dfmt); return 0; }
+    float ch[4] = { 0, 0, 0, 0 };
+    uint64_t off = (uint64_t)idx * passo + desl;
+    if (off + nc * tam <= d2) {
+        uint8_t b[16];
+        if (!mem_ler(s, base + off, b, nc * tam)) return 0;
+        if (tam == 4 && ((base + off) & 3u)) { serro(s, "float sin alinear", (int)off, 0); return 0; }
+        for (uint32_t c = 0; c < nc; c++) {
+            if (tam == 1) ch[c] = (float)b[c] / 255.0f;
+            else { uint32_t u; memcpy(&u, b + 4 * c, 4); ch[c] = bf(u); }
+        }
+    }
+    for (uint32_t c = 0; c < 4u; c++) {
+        uint32_t sel = (d3 >> (3u * c)) & 7u;
+        if (sel == 0u) out[c] = 0.0f;
+        else if (sel == 1u) out[c] = 1.0f;
+        else if (sel >= 4u && sel - 4u < nc) out[c] = ch[sel - 4u];
+        else { serro(s, "DST_SEL de un canal que no existe", (int)c, (int)sel); return 0; }
+    }
+    return 1;
+}
 
 static uint32_t exec(const sim_t *s) { return s->s[126] & 0xFFu; }
 
@@ -237,6 +293,18 @@ static void carregar(sim_t *s, uint32_t a, uint32_t b)
     uint32_t op = (a >> 18) & 0x7Fu, desl = a & 0xFFFu, vaddr = b & 0xFFu, vdata = (b >> 8) & 0xFFu, rs = ((b >> 16) & 0x1Fu) << 2, so = b >> 24;
     if (op != 3u || !((a >> 13) & 1u) || ((a >> 12) & 1u) || so != 128u) { serro(s, "MUBUF sin simular", (int)op, (int)so); return; }
     uint32_t et = s->s[rs];
+    if (s->mem && rs >= G4V4_S_ATR && rs < G4V4_S_ATR + 4u * G4V4_MAX_ATRIB) {
+        /* D685: un atributo por su V# cargado de la tabla (memoria simulada) */
+        if (!(s->cab->flags & G4V4_F_ATAB)) { serro(s, "V# de atributo sin tabla", (int)rs, 0); return; }
+        for (int l = 0; l < VIAS; l++) {
+            if (!((exec(s) >> l) & 1u)) continue;
+            float o[4];
+            if (s->v[vaddr][l] != (uint32_t)l) { serro(s, "carga de un atributo con otro indice", (int)s->v[vaddr][l], l); return; }
+            if (!vdesc_ler(s, rs, s->v[vaddr][l], desl, o)) return;
+            for (uint32_t c = 0; c < 4u; c++) porv(s, vdata + c, l, fb(o[c]));
+        }
+        return;
+    }
     for (uint32_t k = 1; k < 4u; k++) if (s->s[rs + k] != et + k) { serro(s, "V# incompleto", (int)rs, (int)k); return; }
     for (int l = 0; l < VIAS; l++) {
         if (!((exec(s) >> l) & 1u)) continue;
@@ -286,6 +354,15 @@ static void exportar(sim_t *s, uint32_t a, uint32_t b)
 static void smem(sim_t *s, uint32_t a, uint32_t b)
 {
     uint32_t op = (a >> 18) & 0xFFu, imm = (a >> 17) & 1u, sdata = (a >> 6) & 0x7Fu, sbase = (a & 0x3Fu) << 1;
+    if (s->mem && !s->fs && sbase == G4V4_S_VERT && (s->cab->flags & G4V4_F_ATAB)) {
+        /* D685: un V# de la tabla de atributos, de la memoria simulada */
+        if (!imm || op != 2u) { serro(s, "SMEM de la tabla de atributos que no es s_load_dwordx4", (int)op, 0); return; }
+        uint64_t end = ((uint64_t)s->s[0] | (uint64_t)(s->s[1] & 0xFFFFu) << 32) + b;
+        uint32_t w[4];
+        if (!mem_ler(s, end, w, 16)) return;
+        for (uint32_t k = 0; k < 4u; k++) s->s[sdata + k] = w[k];
+        return;
+    }
     if (!imm || s->s[sbase] != ET_TAB || s->s[sbase + 1u] != ET_TAB + 1u) { serro(s, "SMEM sin la tabla del driver", (int)sbase, 0); return; }
     uint32_t i = b / G4V4_TAB_BYTES, r = b % G4V4_TAB_BYTES;
     if (i >= s->cab->namost) { serro(s, "SMEM fuera de la tabla", (int)b, 0); return; }
@@ -489,6 +566,51 @@ static void preparar(sim_t *S, const uint8_t *blob, const ri_prog_t *p, const en
     }
 }
 
+/* D685: los atributos de una prueba en la memoria simulada, con formatos y pasos que cambian con la prueba y el atributo,
+ * sus V# hechos por el driver (g4v4_vdesc_atrib) y la tabla al principio. Los valores de E se ajustan a lo que el formato
+ * puede guardar (bytes / 255; la constante, igual en todas las vías). 0 si el driver no supo hacer un V#. */
+static uint8_t memsim[MEM_BYTES];
+static uint32_t n_modos[6];
+static int montar_atributos(sim_t *S, const ri_prog_t *p, entradas_t *E, int prova, char *det, int nd)
+{
+    memset(memsim, 0xCD, sizeof memsim);
+    uint32_t pos = 1024u;
+    for (int r = 0; r < p->nent; r++) {
+        int comps = 1 + (prova + r) % 4, modo = (prova + 3 * r) % 6;
+        uint32_t fmt = (modo == 2 || modo == 4) ? G4V4_AT_UNORM8 : G4V4_AT_FLOAT, elem = fmt == G4V4_AT_UNORM8 ? (uint32_t)comps : 4u * (uint32_t)comps;
+        uint32_t leido = fmt == G4V4_AT_UNORM8 && comps == 3 ? 4u : elem;   /* no hay 8_8_8: se leen 4 bytes */
+        uint32_t passo = modo == 0 ? elem : modo == 1 ? elem + 4u * (uint32_t)(1 + prova % 3) : modo == 2 ? 4u + 4u * (uint32_t)(prova % 2) :
+                         modo == 3 ? 0u : modo == 4 ? leido : elem + 8u;
+        uint32_t ini = pos + (modo == 5 ? 4u : 0u);           /* modo 5: el atributo empieza dentro del registro */
+        n_modos[modo]++;
+        for (int l = 0; l < VIAS; l++) {
+            uint8_t *d = memsim + ini + (uint32_t)l * passo;
+            for (int c = 0; c < comps; c++) {
+                float x = modo == 3 ? E->ent[r][c][0] : E->ent[r][c][l];
+                if (fmt == G4V4_AT_UNORM8) {
+                    float y = x < -1 ? 0 : (x + 2.0f) / 4.0f;      /* de [-2, 2] a [0, 1] */
+                    uint8_t b = (uint8_t)(y * 255.0f + 0.5f);
+                    d[c] = b;
+                    x = (float)b / 255.0f;
+                } else memcpy(d + 4 * c, &x, 4);
+                E->ent[r][c][l] = x;
+            }
+            for (int c = comps; c < 4; c++) E->ent[r][c][l] = c == 3 ? 1.0f : 0.0f;
+        }
+        uint32_t bytes = passo ? 7u * passo + leido : leido, d[4];
+        if (!g4v4_vdesc_atrib(d, MEM_BASE + ini, bytes, passo, (uint32_t)comps, fmt)) {
+            snprintf(det, (size_t)nd, "el driver no hizo el V# del atributo %d (modo %d, %d comps, paso %u)", r, modo, comps, passo);
+            return 0;
+        }
+        memcpy(memsim + G4V4_ATR_BYTES * (uint32_t)r, d, 16);
+        pos = (ini + bytes + 63u + 16u) & ~63u;
+        if (pos > MEM_BYTES - 1024u) { snprintf(det, (size_t)nd, "la memoria simulada no da"); return 0; }
+    }
+    S->mem = memsim;
+    S->s[G4V4_S_VERT] = (uint32_t)MEM_BASE; S->s[G4V4_S_VERT + 1u] = (uint32_t)(MEM_BASE >> 32);
+    return 1;
+}
+
 static int comparar_vs(const ri_prog_t *p, const int *gen, const uint8_t *blob, char *det, int nd)
 {
     const g4v4_cab_t *cab = (const g4v4_cab_t *)(const void *)blob;
@@ -502,6 +624,7 @@ static int comparar_vs(const ri_prog_t *p, const int *gen, const uint8_t *blob, 
         }
         uniformes(&E, p, prova);
         preparar(&S, blob, p, &E, 0);
+        if ((cab->flags & G4V4_F_ATAB) && !montar_atributos(&S, p, &E, prova, det, nd)) return 1;
         float sai[RI_MAX_SAI][4][8];
         if (cpu_rodar(p, &E, sai) < 0) return -1;
         if (ri_exec_fora_array) { descartadas++; continue; }
@@ -646,7 +769,8 @@ void sgl_gcn_sim_programa(s2_prog_t *p, const char *fn)
     if (rv) { fprintf(f, "%s vs %s\n", rv == 2 ? "DESC" : "DIF", det); volcar(f, p->pv); fclose(f); return; }
     int rf = comparar_fs(p->pf, gen_fs, bfr, det, sizeof det);
     if (rf) { fprintf(f, "%s fs %s\n", rf == 2 ? "DESC" : "DIF", det); volcar(f, p->pf); fclose(f); return; }
-    fprintf(f, "OK vs %d palabras %d vgpr %d cargas; fs %d palabras %d vgpr %d cargas %d muestreos %d bucles %d cadenas\n", ev.palavras, ev.vgpr, ev.cargas,
+    fprintf(f, "OK vs %d palabras %d vgpr %d cargas%s; fs %d palabras %d vgpr %d cargas %d muestreos %d bucles %d cadenas\n", ev.palavras, ev.vgpr, ev.cargas,
+            (((const g4v4_cab_t *)(const void *)bv)->flags & G4V4_F_ATAB) ? " por la tabla de atributos" : "",
             ef.palavras, ef.vgpr, ef.cargas, ef.amostras, ef.saltos, ef.cadeias);
     fclose(f);
 }

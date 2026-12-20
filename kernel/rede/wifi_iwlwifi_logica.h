@@ -714,8 +714,8 @@ static inline uint32_t iwl_pacote_ler(const uint8_t *b, uint32_t n, uint32_t off
     return off + ((tam + IWL_RX_ALINHA - 1) & ~(IWL_RX_ALINHA - 1));
 }
 
-/* El paquete de un búfer de la RX multicola (22000 y AX210): solo el primero; lo que haya detrás es de usos anteriores
- * del búfer (iwl_pcie_rx_handle_rb: «multi-frame is only supported on legacy RX path»). */
+/* El paquete de un búfer de la RX de la AX210: solo el primero (iwl_pcie_rx_handle_rb corta ahí desde la AX210). La
+ * 22000 puede dejar varios: los lee rx_atender con iwl_pacote_ler. */
 static inline bool iwl_rb_pacote(const uint8_t *b, iwl_pacote_t *p)
 {
     return iwl_pacote_ler(b, IWL_RBUF, 0, p) != 0;
@@ -1127,6 +1127,17 @@ static inline uint8_t iwl_taxa_formato(const iwl_fw_t *f)
     return iwl_fw_notif_ver(f, 1, 0x1c, 0) >= 7 ? 2 : 1;
 }
 
+/* rxchain_info de la 22000 (PHY_CONTEXT v3/v4 y RLC_CONFIG): las antenas válidas (bit 1) y cuántas cadenas se usan en
+ * reposo (bits 10-11) y activas (bits 12-13). Como Linux (iwl_mvm_phy_ctxt_set_rxchain): con una sola corriente
+ * (asociaciones b/g, o HT de 1 corriente, que es lo nuestro) y dos antenas, las dos a la vez para tener diversidad.
+ * Antes iban 1 y 1: el firmware escuchaba por una sola antena (U7411, 2026-12-20: 20-40 % de huecos en la bajada). */
+static inline uint32_t iwl_rx_cadeias(uint8_t rx_ant)
+{
+    uint32_t n = (uint32_t)((rx_ant & 1) + ((rx_ant >> 1) & 1) + ((rx_ant >> 2) & 1));
+    uint32_t c = n >= 2 ? 2u : 1u;
+    return ((uint32_t)rx_ant << 1) | (c << 10) | (c << 12);
+}
+
 /* PHY_CONTEXT v3/v4 (iwx_phy_ctxt_cmd_v3_v4 y la variante UHB): canal a 20 MHz. Con RLC v2 las cadenas de RX van
  * aparte (RLC_CONFIG); si no, en rxchain_info. Devuelve los bytes (28, o 32 con uhb). */
 static inline uint32_t iwl_phy_montar(uint8_t *b, uint32_t acao, uint8_t canal, bool uhb, bool rlc_v2, uint8_t rx_ant)
@@ -1137,7 +1148,7 @@ static inline uint32_t iwl_phy_montar(uint8_t *b, uint32_t acao, uint8_t canal, 
     if (uhb) { iwl_p32(b + 8, canal); b[12] = iwl_banda(canal); b[13] = 0; b[14] = 0; o = 16; }
     else { b[8] = iwl_banda(canal); b[9] = canal; b[10] = 0; b[11] = 0; o = 12; }
     iwl_p32(b + o, 0);   /* lmac_id: LMAC 2,4 (sin CDB) */
-    if (!rlc_v2) iwl_p32(b + o + 4, ((uint32_t)rx_ant << 1) | (1u << 10) | (1u << 12));
+    if (!rlc_v2) iwl_p32(b + o + 4, iwl_rx_cadeias(rx_ant));
     return uhb ? 32u : 28u;
 }
 
@@ -1166,7 +1177,7 @@ static inline bool iwl_phy_usa_v3(uint8_t ver) { return ver == 0 || ver >= 3; }
 static inline uint32_t iwl_rlc_montar(uint8_t *b, uint8_t rx_ant)
 {
     memset(b, 0, 32);
-    iwl_p32(b + 4, ((uint32_t)rx_ant << 1) | (1u << 10) | (1u << 12));   /* phy 0; válidas, 1 estática, 1 dinámica */
+    iwl_p32(b + 4, iwl_rx_cadeias(rx_ant));   /* phy 0; válidas y, con dos antenas, dos cadenas (diversidad) */
     return 32;
 }
 
@@ -1305,14 +1316,16 @@ static inline uint32_t iwl_mcast_montar(uint8_t *b, const uint8_t bssid[6])
  * la banda (índices de la serie 11g: 1, 2, 5,5, 11, 6 ... 54). Por versión (iwx_rs_init_v3/v4, rs-fw.c de Linux):
  * v4 = ht_rates[2][3] y max_mpdu_len en 24 (28 bytes); v3 = ht_rates[2][2], max_mpdu_len en 20 y max_tx_op (28);
  * v2 = la v3 sin max_tx_op (24). Devuelve los bytes, o 0 si la versión no se sabe montar. */
-static inline uint32_t iwl_tlc_montar(uint8_t *b, uint8_t ver, bool ht, uint8_t mcs, uint8_t canal)
+static inline uint32_t iwl_tlc_montar(uint8_t *b, uint8_t ver, bool ht, uint8_t mcs, uint8_t canal, uint8_t tx_ant)
 {
     memset(b, 0, 28);
     if (ver < 2 || ver > 4) return 0;
     b[0] = 0;                              /* sta_id */
     b[4] = 0;                              /* 20 MHz */
     b[5] = ht ? 1 : 0;                     /* NON_HT / HT */
-    b[6] = 1;                              /* cadena A */
+    /* cadenas de TX: las válidas (Linux: iwl_mvm_get_valid_tx_ant; iwx: A y B); el firmware elige la mejor. Antes solo
+     * la A: en el U7411 (2026-12-20) muchos envíos fallaban tras 14 reintentos (estado 0x83). */
+    b[6] = (uint8_t)((tx_ant & 3u) ? (tx_ant & 3u) : 1u);
     iwl_p16(b + 10, canal <= 14 ? 0x0fffu : 0x0ff0u);
     if (ht) iwl_p16(b + 12, mcs ? mcs : 0xff);   /* [NSS 1][hasta 80 MHz]: el primer u16 en las dos */
     iwl_p16(b + (ver == 4 ? 24 : 20), ht ? 3839 : 2346);
@@ -1345,6 +1358,25 @@ static inline bool iwl_baliza_tim(const uint8_t *q, uint32_t n, uint64_t *tsf, u
         o += 2 + l;
     }
     return false;
+}
+
+/* ¿Tiene el punto de acceso tramas guardadas para nuestro AID? (bit del AID en el mapa virtual parcial del elemento TIM
+ * de la baliza, 802.11-2020 9.4.2.5). Si lo marca con la conexión hecha y la tarjeta despierta, el AP nos cree dormidos
+ * (ahorro de energía) y retiene la bajada. -1 = la baliza no trae TIM. */
+static inline int iwl_tim_aid(const uint8_t *q, uint32_t n, uint16_t aid)
+{
+    if (n < 36 || q[0] != 0x80) return -1;
+    for (uint32_t o = 36; o + 2 <= n;) {
+        uint32_t l = q[o + 1];
+        if (o + 2 + l > n) return -1;
+        if (q[o] == 5 && l >= 4) {
+            uint32_t n1 = q[o + 4] & 0xFEu, byte = (aid & 0x3fffu) / 8u;   /* N1: primer octeto del mapa (par) */
+            if (byte < n1 || byte >= n1 + (l - 3)) return 0;
+            return (q[o + 5 + (byte - n1)] >> (aid % 8u)) & 1;
+        }
+        o += 2 + l;
+    }
+    return -1;
 }
 
 /* La hora del dispositivo (GP2) a la que llegó una trama, del descriptor de RX (gp2_on_air_rise: 36 en la 22000,

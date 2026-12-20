@@ -156,3 +156,15 @@ void klog(const char *fmt, ...)
     spin_unlock(&console_lock);
     int_restaura(i);
 }
+
+/* D672: un texto ya hecho, sin formatear y sin el límite de 512 de klog (la línea del menú Inicio
+ * con todas sus entradas pasa de ese tamaño). Entero bajo el cerrojo, como klog. */
+void klog_texto(const char *s)
+{
+    bool i = int_salva_desliga();
+    spin_lock(&console_lock);
+    serial_texto(s);
+    log_guardar(s);
+    spin_unlock(&console_lock);
+    int_restaura(i);
+}

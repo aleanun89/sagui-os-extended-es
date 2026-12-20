@@ -1,3 +1,4 @@
+<!-- categoria: Programación/Python; orden: 43; titulo: Microdot y Bottle -->
 # Webs con Microdot y bottle.py
 
 MicroPython trae **asyncio** (`import asyncio`), **Microdot** (un servidor web pequeño) y **bottle.py**, una capa encima de Microdot para

@@ -124,6 +124,13 @@ C&C95 instalado (con `GENERAL.MIX` en la raíz o en `gdi/` y `nod/`).
   copia **solo esos dos** (unos 140 MB) a `/jogos/AOE2/Data` en las imágenes privadas; AoEN los lee al arrancar y dibuja con sus sprites el Castillo, la Torre de
   bombardeo y el Galeón cañonero (si no están, usa el arte libre CC0 de siempre). Son tuyos: nunca van a git, a las imágenes públicas ni a capturas. `docs/aoen.md`.
 
+## `games/RCT2/` y `mods_rct2/`: OpenRCT2 (D671)
+
+- **Datos del juego original:** `input_share/games/RCT2/` con `Data/`, `ObjData/`, `Scenarios/` y `Tracks/`; los saca de la ISO
+  propia `tools/openrct2_datos.sh`. Van a `/jogos/RCT2` solo en las imágenes privadas.
+- **Objetos de más:** los `.DAT` (sueltos o dentro de `.zip`) de `input_share/mods_rct2/` se copian a `/jogos/RCT2/ObjData`,
+  con el nombre en mayúsculas; OpenRCT2 los indexa al arrancar. Su licencia no está clara: solo imágenes privadas.
+
 ## Compilar
 
 Basta con poner los ficheros y hacer `make` (o la imagen que se quiera): el `Makefile` vigila lo que

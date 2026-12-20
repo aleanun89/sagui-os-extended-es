@@ -54,13 +54,13 @@ def parte_fuentes():
     verificar('0x8086 ? "Intel"' in rede, "la línea de arranque la llama Intel")
     verificar("bool e1000e_procurar(placa_t *p, bool ativar);" in ler("kernel/inc/rede.h"), "rede.h declara e1000e_procurar")
     infopc = ler("userland/programas/infopc.c")
-    verificar('{ 0x8086, 0x15FB, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" }' in infopc, "infopc: 8086:15fb experimental (e1000e)")
+    verificar('{ 0x8086, 0x15FB, 0, 0, 0, SUPORTADO, "e1000e (I219)" }' in infopc, "infopc: 8086:15fb soportada (e1000e, probada en el U7411)")
     verificar('{ 0x8086, 0x10D3, 0, 0, 0, EXPERIMENTAL, "e1000e (82574L)" }' in infopc, "infopc: 8086:10d3 experimental")
     verificar("0x808615FB" in ler("userland/inc/pcinomes.h"), "pcinomes: nombre de la I219-LM")
     drv = ler("kernel/rede/e1000e.c")
     logica = ler("kernel/rede/e1000e_logica.h")
     verificar("p->experimental = !e1000e_confirmado(mod->modelo);" in drv, "solo los modelos confirmados se encienden solos")
-    verificar("return false; }" in logica.split("e1000e_confirmado")[1][:120], "ningún modelo confirmado todavía")
+    verificar("{ return modelo == 0x15FB; }" in logica.split("e1000e_confirmado")[1][:120], "solo la I219-LM 15fb del U7411 confirmada")
     verificar('p->nome = "e1000e";' in drv and "p->irq = -1;" in drv, "se llama e1000e y funciona por sondeo")
     # Los e1000 viejos siguen en su driver: ninguna ID repetida entre los dos.
     viejos = set(re.findall(r"\{ 0x([0-9A-F]{4}), \"Intel", ler("kernel/rede/e1000.c")))
@@ -80,6 +80,15 @@ def parte_fuentes():
     ini = drv.index("static void ler_estado_bios(")
     lectura = drv[ini:drv.index("\n}\n", ini)]
     verificar("escreve(" not in lectura and "E1E_ICR" not in lectura, "ler_estado_bios solo lee (y no el ICR)")
+    # D619 (2026-12-20): la flash SPI del PCH solo se LEE (ciclo 0), para la configuración del PHY que pide la NVM.
+    usados = set(re.findall(r"E1E_HSFCTL_[A-Z0-9_]+", drv))
+    verificar(usados == {"E1E_HSFCTL_FLCGO", "E1E_HSFCTL_4_BYTES"}, f"flash: solo «adelante» y 4 bytes en HSFCTL ({sorted(usados)})")
+    ini = drv.index("static bool flash_leitura32(")
+    flash = drv[ini:drv.index("\n}\n", ini)]
+    verificar("~0x0306u" in flash and "~0x0006u" in flash, "flash: el tipo de ciclo se deja a 0 (leer) antes de «adelante»")
+    verificar(drv.count("E1E_FLASH_FADDR") == 1 and "E1E_FLASH_FDATA0" in flash and "escreve(E1E_FLASH_FDATA0" not in drv,
+              "flash: nunca se escriben datos (FDATA0 solo se lee)")
+    verificar("E1E_PHY_REG(768, 25)" in logica, "bits OEM en la página 768 (dirección 1 del MDIO), como em(4)")
     verificar("[E1000E]" in ler("docs/red.md") and "D619" in ler("docs/red.md"), "docs/red.md explica las líneas [E1000E]")
     verificar("## D619." in ler("docs/decisoes.md"), "D619 en docs/decisoes.md")
     verificar("D619" in ler("docs/terceros.md"), "D619 en docs/terceros.md (referencias de em(4))")

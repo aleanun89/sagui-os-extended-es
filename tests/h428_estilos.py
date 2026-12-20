@@ -29,7 +29,7 @@ import conf_arbol as ca  # noqa: E402
 
 NOMBRES = ("SaguiOS", "SaguiOS clásico", "Desierto", "Berenjena", "Pizarra", "Marino", "Ladrillo", "Lluvia", "Bosque",
            "Alto contraste negro", "Alto contraste blanco", "Oscuro", "Arce", "Lavanda", "Océano", "Cereza", "Grafito",
-           "Nórdico", "Terminal", "Solarizado claro", "Solarizado oscuro", "Alto contraste amarillo")
+           "Nórdico", "Terminal", "Solarizado claro", "Solarizado oscuro", "Alto contraste amarillo", "Cristal")
 ALTO_CONTRASTE = (9, 10, 21)
 KVM = os.environ.get("SAGUI_KVM") == "1"
 

@@ -27,7 +27,25 @@ demás estilos, elegir otro acento recolorea también los títulos y el estilo p
 
 Más estilos: **Arce** (otoñal), **Lavanda**, **Océano**, **Cereza**, **Grafito** (oscuro con acento naranja), **Nórdico**
 (azul grisáceo claro), **Terminal** (verde fósforo sobre negro), **Solarizado claro**, **Solarizado oscuro** y **Alto contraste amarillo**
-(amarillo sobre negro).
+(amarillo sobre negro) y **Cristal** (ventanas translúcidas, más abajo).
+
+## Cristal: ventanas translúcidas
+
+**Cristal** tiene los controles de «SaguiOS», pero la barra de título, los bordes y la barra de tareas son de
+**cristal**: dejan ver lo que hay detrás (el escritorio y las otras ventanas) **desenfocado** y teñido con el color de
+acento, con un reflejo claro arriba y las esquinas de arriba redondeadas. La ventana activa lleva más color y más
+brillo que las inactivas; el botón de cerrar se pone rojo al pasar el ratón por encima. Como en «SaguiOS», el acento que
+eliges en *Colores y fondo* es el color del cristal (con un acento claro, el texto del título pasa a oscuro).
+
+Al elegir **Cristal** aparecen dos opciones bajo la fuente:
+
+- **Transparencia**: sin marcar, el cristal es **opaco** (un degradado con el mismo reflejo, sin dejar ver lo de
+  detrás). Es más rápido: úsalo en equipos lentos.
+- **Desenfoque**: **Suave**, **Medio** (el de serie) o **Fuerte**. Solo se puede cambiar con la transparencia activada.
+
+Desde el terminal: `configuracion estilo cristal`, `configuracion estilo transparencia 0|1` y
+`configuracion estilo desenfoque 1-3`. Se recuerda con el estilo, en `estilo.conf`, en una línea `cristal=TD`: T es la transparencia (0 o 1) y D el desenfoque
+(1, 2 o 3). Por ejemplo, `cristal=12` es translúcido con desenfoque medio.
 
 ## Fuente del sistema
 
@@ -65,6 +83,8 @@ configuracion estilo desierto              # aplica un estilo incluido (clave en
 configuracion estilo color 19 123456       # cambia el elemento 19 (barra de tareas) a 123456 (0-25, como en la lista)
 configuracion estilo guardar "Mi estilo"   # guarda el vigente con ese nombre
 configuracion estilo inicio                # lo usa también en la pantalla de inicio de sesión
+configuracion estilo transparencia 0       # Cristal: cristal opaco (1 = translúcido)
+configuracion estilo desenfoque 3          # Cristal: desenfoque suave (1), medio (2) o fuerte (3)
 ```
 
 ## Cursor del ratón
@@ -74,12 +94,5 @@ En **Configuración > Escritorio > Cursor del ratón** se elige el **tema** de l
 útil en pantallas grandes o si cuesta ver el cursor). El cambio se ve al momento, hay una vista previa y se guarda en
 la configuración de la cuenta (`cursor_tema=` y `cursor_tamano=` en `sagui.conf`). Por la línea de órdenes:
 `configuracion cursor oscuro grande` (temas `clasico`, `oscuro`, `moderno`; tamaños `normal`, `grande`, `muygrande`) y
-`configuracion cursor mostrar`. Programas: `cursor_op(CURSOR_OP_FIJAR, tema, tamano)` (`kernel/inc/cursores.h`, D482).
+`configuracion cursor mostrar`. Programas: `cursor_op(CURSOR_OP_FIJAR, tema, tamano)` (..
 
-## Para programadores
-
-Los colores viven en una sola estructura (`esquema_t`, `kernel/inc/esquemas.h`): el kernel guarda el vigente
-(`SIS_ESQUEMA`) y la libsagui lo lee (`sagui_esq`): `COR_FUNDO`, `COR_TEXTO`, `COR_SELECAO`, `W98_FACE`... y `mod_tema`
-salen de él. Al cambiar el estilo, las ventanas reciben el evento `EV_TEMA`: la libsagui ya ha recargado los colores,
-y el programa solo tiene que repintarse (lo más sencillo es registrar su función de repintado con
-`tema_ao_mudar(f)`). Los programas que no lo atienden cogen el estilo nuevo al abrirse.

@@ -69,7 +69,7 @@ Los programas llevan dentro la libc y la libsagui de SaguiOS (y la SDL 2 si la u
 (solo la versión 3): si **distribuyes** un programa compilado así, tiene que ir bajo la GPL 3. Un programa GPL 2
 (solo la versión 2) o propietario no puede distribuirse enlazado con ellas; para uso propio no hay límite.
 `libtcc1.a` (TCC) tiene una excepción de enlace y `-b` y libtcc son LGPL 2.1 o posterior: no añaden nada.
-Está previsto (mejora 143) que la libsagui pase a licencia MIT.
+Está previsto que la libsagui pase a licencia MIT.
 
 ## Más
 

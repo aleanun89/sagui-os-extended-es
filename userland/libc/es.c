@@ -43,8 +43,9 @@ FILE *stdout = &f_saida;
 FILE *stderr = &f_erro;
 
 /* Los FILE abiertos (sin los tres estándar): exit() y fflush(NULL) los vacían
- * todos, como pide la C. */
+ * todos, como pide la C. La lista la tocan todos los hilos (D675): con cerrojo. */
 static FILE *abertos;
+static mutex_t abertos_trava = MUTEX_INICIAL;
 
 static FILE *novo_ficheiro(int fd, int ler_, int escr, int acresc)
 {
@@ -57,8 +58,10 @@ static FILE *novo_ficheiro(int fd, int ler_, int escr, int acresc)
     f->acrescentar = acresc;
     f->buf = f->buf_fixo;
     f->empurra = -1;
+    mutex_tomar(&abertos_trava);
     f->prox = abertos;
     abertos = f;
+    mutex_largar(&abertos_trava);
     return f;
 }
 
@@ -166,8 +169,10 @@ int fflush(FILE *f)
 {
     if (!f) {
         int r = 0;
+        mutex_tomar(&abertos_trava);
         for (FILE *g = abertos; g; g = g->prox)
             if (g->escritos && despejar(g) == EOF) r = EOF;
+        mutex_largar(&abertos_trava);
         if (fflush(stdout) == EOF) r = EOF;
         if (fflush(stderr) == EOF) r = EOF;
         return r;
@@ -180,8 +185,10 @@ int fclose(FILE *f)
     if (!f) return EOF;
     int r = fflush(f);
     if (f->padrao) return r;
+    mutex_tomar(&abertos_trava);
     for (FILE **p = &abertos; *p; p = &(*p)->prox)
         if (*p == f) { *p = f->prox; break; }
+    mutex_largar(&abertos_trava);
     if (fechar(f->fd) < 0) r = EOF;
     free(f);
     return r;
@@ -283,7 +290,14 @@ int fseek(FILE *f, long desloc, int origem)
 }
 
 int fseeko(FILE *f, off_t desloc, int origem) { return fseek(f, desloc, origem); }
-long ftell(FILE *f) { return f ? f->pos : -1; }
+/* stdin/stdout/stderr no se pueden mover (fseek da ESPIPE): ftell lo dice igual, como con una tubería. Así quien
+ * mira si puede volver atrás (GNU patch con «patch < x.patch», D647) copia la entrada en vez de fallar al mover. */
+long ftell(FILE *f)
+{
+    if (!f) return -1;
+    if (f->padrao) { errno = ESPIPE; return -1; }
+    return f->pos;
+}
 off_t ftello(FILE *f) { return ftell(f); }
 void rewind(FILE *f) { fseek(f, 0, SEEK_SET); clearerr(f); }
 

@@ -55,6 +55,16 @@ static int fisicas_ligadas(void)
     return n;
 }
 
+static bool contem_texto(const char *t, const char *frag)
+{
+    for (; *t; t++) {
+        const char *a = t, *b = frag;
+        while (*a && *b && *a == *b) { a++; b++; }
+        if (!*b) return true;
+    }
+    return false;
+}
+
 /* Tarjetas de red del PCI que no son ninguna de las interfaces: con los
  * números se sabe qué driver falta (por ejemplo, en el G470). */
 static void otras_tarjetas(void)
@@ -68,6 +78,23 @@ static void otras_tarjetas(void)
             if (eh_fisica(&ifs[k]) && !ifs[k].usb && v[i].fabricante == ifs[k].fabricante && v[i].modelo == ifs[k].modelo &&
                 v[i].barramento == ifs[k].barramento && v[i].dispositivo == ifs[k].dispositivo) conocida = true;
         if (conocida) continue;
+        /* D516 (U7411, 2026-12-20): la Intel con driver apagado (experimental) o con fallo es un adaptador Wi-Fi sin
+         * interfaz en la pila IP; «Sin driver» despistaba: se dice cuál es y cómo verlo. */
+        static adaptador_wifi_t ad[WIFI_MAX_ADAPTADORES];
+        int nad = 0;
+        __asm__ volatile("int $0x80" : "=a"(nad) : "a"(SIS_WIFI), "b"(WIFI_ADAPTADORES), "c"(ad), "d"(WIFI_MAX_ADAPTADORES), "S"(0), "D"(0)
+                         : "memory");
+        char idt[10];
+        formatar_texto(idt, sizeof idt, "%04x:%04x", v[i].fabricante, v[i].modelo);
+        const adaptador_wifi_t *w = 0;
+        for (int k = 0; k < nad; k++) if (!ad[k].usb && contem_texto(ad[k].chip, idt)) w = &ad[k];
+        for (int k = 0; k < nad && !w; k++)   /* ya arrancada (fases A y B), el nombre es el de la variante */
+            if (!ad[k].usb && v[i].fabricante == 0x8086 && contem_texto(ad[k].chip, "Intel")) w = &ad[k];
+        if (w) {
+            imprimir("%s: %s, PCI %02x:%02x.%x, sin interfaz de red: %s (wifi -i %s estado)\n", w->nome, w->chip, v[i].barramento,
+                     v[i].dispositivo, v[i].funcao, w->erro[0] ? w->erro : "driver sin arrancar", w->nome);
+            continue;
+        }
         const char *tipo = v[i].subclasse == 0x00 ? "Ethernet" : v[i].subclasse == 0x80 ? "red (¿inalámbrica?)" : "red";
         const char *fab = v[i].fabricante == 0x168C || v[i].fabricante == 0x1969 ? " (Atheros)" :
                           v[i].fabricante == 0x10EC ? " (Realtek)" : v[i].fabricante == 0x8086 ? " (Intel)" :
@@ -78,11 +105,11 @@ static void otras_tarjetas(void)
 }
 
 /* D215: el Wi-Fi (pincho RTL8188EU): red, señal y tasa, por SIS_WIFI. */
-static void linha_wifi(void)
+static void linha_wifi(const char *nome)
 {
     static info_wifi_t w;
     int r;
-    __asm__ volatile("int $0x80" : "=a"(r) : "a"(SIS_WIFI), "b"(WIFI_ESTADO), "c"(&w), "d"(sizeof w), "S"(0), "D"(0) : "memory");
+    __asm__ volatile("int $0x80" : "=a"(r) : "a"(SIS_WIFI), "b"(WIFI_ESTADO), "c"(&w), "d"(sizeof w), "S"(nome), "D"(0) : "memory");
     if (r < 0) return;
     if (w.estado == WIFI_CONECTADO)
         imprimir("      Wi-Fi: %s, canal %u, %d dBm (%u %%), %u Mb/s\n", w.ssid, w.canal, w.sinal, w.qualidade, w.taxa_mbps);
@@ -110,7 +137,7 @@ static void mostrar_inativa(const info_rede_t *v)
     imprimir("%s: %s, driver %s\n", v->nome, v->descricao, v->driver[0] ? v->driver : "-");
     imprimir("      MAC %02x:%02x:%02x:%02x:%02x:%02x   sin conectar\n", v->mac[0], v->mac[1], v->mac[2], v->mac[3], v->mac[4],
              v->mac[5]);
-    if (eh_wlan(v)) linha_wifi();
+    if (eh_wlan(v)) linha_wifi(v->nome);
 }
 
 /* Una interfaz física encendida o detectada sin driver. */
@@ -128,7 +155,7 @@ static void mostrar_uma(const info_rede_t *r, bool varias)
     imprimir("      MAC %02x:%02x:%02x:%02x:%02x:%02x   enlace: %s%s%s%s\n", r->mac[0], r->mac[1], r->mac[2], r->mac[3],
              r->mac[4], r->mac[5], !r->ativa ? "?" : r->cabo ? "conectado" : wlan ? "sin conectar" : "SIN CABLE",
              r->desativada ? "   DESACTIVADA (ifconfig " : "", r->desativada ? r->nome : "", r->desativada ? " up)" : "");
-    if (wlan) linha_wifi();
+    if (wlan) linha_wifi(r->nome);
     if (r->ip) {
         imprimir("      IPv4 %s/%d   máscara %s   (%s", ip_para_texto(r->ip, a), prefixo(r->mascara),
                  ip_para_texto(r->mascara, b), nome_metodo(r->metodo));

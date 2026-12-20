@@ -205,7 +205,7 @@ def arrancar_instalado(img, modo, rotulo, com_jogos, tudo=False):
 
 
 def parte1():
-    dest = vazio("h149-ide-dest", 1024)   # v8.5.8: SAGUI-RAIZ ronda 446 MB
+    dest = vazio("h149-ide-dest", 2048)   # la raíz (con las apps de main) pide ~1034 MB: 2 GB
     jogo = os.urandom(300000)
     jg, _ = criar_disco("h149-jogos", [dict(tipo="fat32", mb=40, rotulo="JUEGOS", arquivos={"tyrian1.lvl": jogo})])
     origem = imagem_console(apps=True)   # D194: con /apps, que el instalador copia
@@ -232,7 +232,7 @@ def parte1():
 
 
 def parte2():
-    dest = vazio("h149-usb-dest", 1024)   # D383: con Freedoom la raíz ronda 280 MB
+    dest = vazio("h149-usb-dest", 2048)   # la raíz pide ~1034 MB con las apps de main
     origem = imagem_console(apps=True)
     extras = ["-device", "usb-ehci,id=ehci"] + pendrive_qemu(dest)
     with Maquina("h149-usbinst", "ide", imagem=origem, extras=extras) as m:
@@ -247,7 +247,7 @@ def parte3():
     # D318: el asistente nuevo (ocho pasos); se maneja con las zonas que escribe en el registro
     # (la clase de h318). Camino corto: disco hdb, usar todo el disco y lo que propone.
     from h318_instalador import Asistente
-    dest = vazio("h149-gui-dest", 1100)   # v8.5.4.2: Java; D383: Freedoom (la raíz x2 de margen ya no cabe en 400)
+    dest = vazio("h149-gui-dest", 2048)   # v8.5.4.2: Java; D383: Freedoom; v8.5.9.3: la raíz pide ~1090 MB con las apps de main
     extras = ["-drive", f"file={dest},if=ide,index=1,format=raw"]
     with Maquina("h149-gui", "ide", extras=extras) as m:
         m.esperar_serial("sagui:/$", 180)
@@ -274,7 +274,7 @@ def parte3():
         a.esperar_pagina(4)
         a.escribir("clave-root", "clave149")   # D371 (P1 b): la de root es obligatoria
         a.escribir("clave-root2", "clave149")
-        for pagina in (5, 6):
+        for pagina in (5, 6, 7):   # D683: 6 = Aplicaciones
             a.pulsar("siguiente")
             a.esperar_pagina(pagina)
         a.pulsar("siguiente")                  # «Instalar»

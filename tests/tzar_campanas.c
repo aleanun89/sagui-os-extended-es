@@ -799,6 +799,28 @@ static void prueba_som(const char *raiz)
 		tz_som_chuva(s2, 1, 5000);
 		tz_som_chuva(s2, 0, 6000);
 		VER(!tz_som_chovendo(s2), "sonido: deja de llover (el clip de acabar)");
+		/* D667: la naturaleza: cada 10-25 s suena un clip del hábitat; parada solo se sortea el plazo; sin explorar (-1) no suena */
+		tz_som_parar_todos(s2);
+		VER(tz_habitat_casilla(0x0000) == 0 && tz_habitat_casilla(0x0400 | 0x10) == 2 && tz_habitat_casilla(0x0400 | 0x0800) == 1 && tz_habitat_casilla(0x0400 | 0x1 | (1 << 4) | (1 << 7)) == 2,
+		    "naturaleza: el hábitat de una casilla (mar, bosque, llanura)");
+		VER(!tz_noite_do_relogio(0) && tz_noite_do_relogio(3750u * 245u) && !tz_noite_do_relogio(3750u * 100u) && tz_noite_do_relogio(3750u * 280u + 1),
+		    "naturaleza: el reloj de Tzar marca noche entre las 22:00 y las 6:15");
+		int sono = 0, sono_noite = 0, sono_parado = 0, sono_sem = 0;
+		for (uint32_t ms = 0; ms <= 600000; ms += 1000) {
+			int antes = tz_som_ativas(s2);
+			if (tz_som_natureza(s2, ms, 0, 2, 0, "grass")) sono++;
+			(void)antes;
+			tz_som_parar_todos(s2);
+		}
+		VER(sono >= 600000 / 25000 - 1 && sono <= 600000 / 10000 + 1, "naturaleza: en 10 minutos suenan entre 24 y 60 llamadas (%d)", sono);
+		TzSom *s3 = tz_som_criar(&r, NULL, 0);
+		for (uint32_t ms = 0; ms <= 100000; ms += 1000) sono_parado += tz_som_natureza(s3, ms, 1, 2, 0, "grass");
+		for (uint32_t ms = 100000; ms <= 200000; ms += 1000) sono_sem += tz_som_natureza(s3, ms, 0, -1, 0, "grass");
+		for (uint32_t ms = 200000; ms <= 300000; ms += 1000) { sono_noite += tz_som_natureza(s3, ms, 0, 0, 1, "grass"); tz_som_parar_todos(s3); }
+		VER(sono_parado == 0 && sono_sem == 0, "naturaleza: con la partida parada o la casilla sin explorar no suena (%d, %d)", sono_parado, sono_sem);
+		VER(tz_som_ativas(s3) == 0, "naturaleza: sin sonar nada se queda callado");
+		VER(sono_noite >= 1, "naturaleza: el mar de noche, sin marca de hora, también suena (%d)", sono_noite);
+		tz_som_fechar(s3);
 		falso_liberar(m);
 		tz_som_fechar(s2);
 		tz_ini_liberar(&ini);

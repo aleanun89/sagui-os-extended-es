@@ -843,6 +843,9 @@ int tz_mapa_aleatorio(TzMapa *out, TzRecursos *r, const TzCatalogo *cat, const T
 		civs[i] = (uint8_t)k->civ;
 		for (int j = 0; j < 4; ++j) k->recursos[j] = (uint32_t)recursos[j];
 		snprintf(k->ia_guiao, sizeof k->ia_guiao, "%s", i < jog ? op->ia[i] : "");   /* D470: el comportamiento elegido */
+		/* D668: los reinos activos que no son el de la persona los lleva la IA (sin esto, el rival del mapa aleatorio no jugaba:
+		 * tz_ia_criar_todas solo crea la IA de los reinos con la marca, como en los mapas del original) */
+		k->ia = i < jog && i != op->humano;
 	}
 
 	/* los objetos, en el orden del original */

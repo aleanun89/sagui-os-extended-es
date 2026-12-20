@@ -4,7 +4,9 @@
 batería: el modelo no es libre y no va a git ni a las imágenes). El modelo va en un pendrive
 virtual FAT32 que se crea en build/testes (y se borra al acabar).
 
-  python3 tools/llm_medir_qemu.py MODELO.gguf [--contexto 12k] [--kvm] [-n 64]
+  python3 tools/llm_medir_qemu.py MODELO.gguf [--contexto 12k] [--kvm] [-n 64] [--memoria 2G]
+
+--memoria: la RAM de la máquina (D659: Gemma 4 E2B, con 4G, para que la caché de disco guarde lo que se lee).
 
 Escribe la salida de `llm` (con los tok/s de lectura y de generación) y la deja en
 build/testes/llm-medida.txt. Con --kvm hace falta el grupo kvm (sg kvm -c "...")."""
@@ -27,7 +29,9 @@ def main():
     if "--kvm" in args:
         os.environ["SAGUI_KVM"] = "1"
         args.remove("--kvm")
-    ctx, n = "12k", "64"
+    ctx, n, mem = "12k", "64", "2G"
+    if "--memoria" in args:
+        i = args.index("--memoria"); mem = args[i + 1]; del args[i:i + 2]
     if "--contexto" in args:
         i = args.index("--contexto"); ctx = args[i + 1]; del args[i:i + 2]
     if "-n" in args:
@@ -42,8 +46,9 @@ def main():
     extras = ["-device", "usb-ehci,id=ehci"] + pendrive_qemu(pen)
     saida = []
     try:
-        with Maquina("llm-medida", "ide", memoria="2G", extras=extras) as m:
+        with Maquina("llm-medida", "ide", memoria=mem, extras=extras) as m:
             m.esperar_serial("sagui:/$", 240)
+            saida.append(m.comando("mem", 30))
             time.sleep(1)
             saida.append(m.comando("montar usb0", 60))
             saida.append(m.comando("llm --info -m /usb/modelo.gguf --contexto %s" % ctx, 120))

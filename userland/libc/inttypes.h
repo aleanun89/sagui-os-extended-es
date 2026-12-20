@@ -43,4 +43,9 @@
 typedef struct { long long quot, rem; } imaxdiv_t;
 intmax_t  strtoimax(const char *s, char **fim, int base);
 uintmax_t strtoumax(const char *s, char **fim, int base);
+/* D671: lo de C99 que pide la libstdc++ (completa/complementos_c99.c), con SAGUI_LIBC_COMPLETA. */
+#ifdef SAGUI_LIBC_COMPLETA
+intmax_t  imaxabs(intmax_t v);
+imaxdiv_t imaxdiv(intmax_t a, intmax_t b);
+#endif
 #endif

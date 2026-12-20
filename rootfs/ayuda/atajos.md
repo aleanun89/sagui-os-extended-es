@@ -10,6 +10,8 @@ ventana.
 | **Alt+F4** | Cierra la ventana activa, igual que la X: si hay cambios sin guardar, el programa pregunta. |
 | **Windows** | Sola (pulsar y soltar), abre o cierra el menú Inicio. También **Ctrl+Esc**. |
 | **Windows+D** | Minimiza todas las ventanas y muestra el escritorio. Repetido, las restaura. |
+| **Windows+L** | Bloquea la pantalla. |
+| **Windows+Mayús+S** | Recorte de pantalla (ver Capturas de pantalla). |
 | **Ctrl+Alt+Supr** | Abre el Administrador de tareas (o lo trae al frente). También **Ctrl+Mayús+Esc**. |
 | **F11** | Pantalla completa, si el programa la admite. **Esc** sale de ella. |
 
@@ -20,7 +22,7 @@ de cada ventana, ordenadas por uso (la actual primero; las minimizadas al final,
 gris). Cada **Tab** avanza (también las flechas), **Mayús+Tab** retrocede y **Esc** cancela. Al
 soltar Alt se activa la ventana elegida; si estaba minimizada, se restaura.
 
-## Capturas de pantalla (D125)
+## Capturas de pantalla
 
 - **Impr Pant**: toda la pantalla, en `/home/capturas/captura-AAAAMMDD-HHMMSS.png` (o en
   `/tmp/capturas` si /home no deja escribir), con un aviso.
@@ -36,7 +38,7 @@ En el terminal: `captura [archivo] [-v] [-r x,y,ancho,alto] [-t segundos]`.
 ## La tecla Windows
 
 El menú se abre al **soltar** la tecla, y sólo si no se pulsó otra mientras tanto: así
-**Windows+D** no abre el menú. Las demás combinaciones con Windows están reservadas para más
+**Windows+D** no abre el menú. Las demás combinaciones con Windows (salvo Windows+Mayús+S, Windows+D y Windows+L) están reservadas para más
 adelante y no llegan a los programas.
 
 ## AltGr
@@ -44,7 +46,7 @@ adelante y no llegan a los programas.
 **AltGr** (Alt de la derecha) no es Alt: sigue escribiendo **@ # | \ [ ] { } ~ ¬** y no
 dispara Alt+Tab ni Alt+F4.
 
-## El Terminal: pestañas y preferencias (D231)
+## El Terminal: pestañas y preferencias
 
 Estos atajos los trata el propio Terminal (no el gestor de ventanas). Con una sola pestaña no
 se ve la barra de pestañas; aparece con la segunda (o siempre, en Preferencias).
@@ -69,3 +71,26 @@ puede editar a mano): tema (Oscuro, Claro, Verde fósforo, Ámbar, Mar, Papel o 
 tamaño), columnas y filas iniciales, líneas de historial, forma y parpadeo del cursor y campana
 (ninguna, visual o sonora). El Terminal entiende colores ANSI (`ESC [ 31 m`...), cursor
 (`ESC [ f;c H`...) y borrado.
+
+## Atajos de los programas
+
+Cada programa tiene sus teclas. Esta tabla recoge las principales; la lista completa está en cada guía.
+
+| Programa | Atajos principales | Guía |
+|----------|--------------------|------|
+| Calculadora | dígitos, `+` `-` `*` `/`, `=` o Intro; `C` o Esc borra todo | [Accesorios](accesorios.md) |
+| Editor de texto | Ctrl+S guardar; Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+A | [Accesorios](accesorios.md) |
+| Recortes | Windows+Mayús+S empieza; Intro, toda la pantalla; Esc cancela | [Accesorios](accesorios.md) |
+| Paint | Mayús: línea a 0, 45 o 90 grados | [Imágenes](imagenes.md) |
+| Visor de imágenes | flechas, AvPág y RePág, Inicio y Fin; `+` y `-` | [Imágenes](imagenes.md) |
+| Visor de PDF | Ctrl+F buscar | [PDF](pdf.md) |
+| Pluma | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+P (PDF), Ctrl+Z, Ctrl+Y, Ctrl+B, Ctrl+I, Ctrl+U | [Oficina](oficina.md) |
+| Música | espacio pausa; flechas -/+ 5 s; N y P; S parar; `+` y `-`; Ctrl+O abrir | [Multimedia](multimedia.md) |
+| Reproductor de vídeo | Ctrl+L muestra u oculta la lista | [Multimedia](multimedia.md) |
+| Grabadora | `<` y `>` eligen la entrada | [Multimedia](multimedia.md) |
+| Sagui Atrapa Bananas | flechas | [Juegos clásicos](juegos-clasicos.md) |
+| Solitario Spider | F2 partida nueva; Ctrl+Z deshacer; H o P pista; D o espacio reparte; Esc | [Juegos clásicos](juegos-clasicos.md) |
+| Buscaminas | 1, 2, 3 y 4 nivel; F o M bandera; F2 partida nueva; R récords; Q marca «?» | [Juegos clásicos](juegos-clasicos.md) |
+| Sagui 3D | flechas; Ctrl, espacio o clic disparan; Shift corre; B cáscara; Esc pausa | [Juegos clásicos](juegos-clasicos.md) |
+| GNUBoy | F5 guarda y F7 carga el estado; F11 pantalla completa; Esc sale | [Emuladores](emuladores.md) |
+

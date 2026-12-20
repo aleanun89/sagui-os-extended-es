@@ -109,16 +109,19 @@ int esq_para_texto(const esquema_t *e, char *buf, int max)
     esquema_t ref;
     int n = 0;
     if (e->id < ESQ_QTD) {
-        esq_incluido(&ref, (int)e->id, e->id == ESQ_SAGUIOS ? e->acento : 0xFFFFFFFFu);
+        esq_incluido(&ref, (int)e->id, esq_usa_acento(e->id) ? e->acento : 0xFFFFFFFFu);
         if (ref.id == e->id && memcmp(ref.v, e->v, sizeof ref.v) == 0) {
             n = formatar_texto(buf, (size_t)max, "estilo=%s\n", esq_claves[e->id]);
-            if (e->id == ESQ_SAGUIOS && e->acento != 0x0B7A3E) n += formatar_texto(buf + n, (size_t)max - (size_t)n, "acento=%06x\n", e->acento);
+            if (esq_usa_acento(e->id) && e->acento != 0x0B7A3E) n += formatar_texto(buf + n, (size_t)max - (size_t)n, "acento=%06x\n", e->acento);
             if (e->fonte) n += formatar_texto(buf + n, (size_t)max - (size_t)n, "fonte=%u\n", e->fonte);
+            if (e->marco) n += formatar_texto(buf + n, (size_t)max - (size_t)n, "cristal=%u%u\n", e->transparencia ? 1u : 0u, e->desenfoque);   /* D662 */
             return n;
         }
     }
-    n = formatar_texto(buf, (size_t)max, "estilo=personal\nnombre=%s\nbase=%u\nfonte=%u\nbanderas=%u%u%u\nvalores=", e->nome, e->base, e->fonte,
+    n = formatar_texto(buf, (size_t)max, "estilo=personal\nnombre=%s\nbase=%u\nfonte=%u\nbanderas=%u%u%u\n", e->nome, e->base, e->fonte,
                        e->escuro ? 1u : 0u, e->barra_propia ? 1u : 0u, e->escritorio_liso ? 1u : 0u);
+    if (e->marco) n += formatar_texto(buf + n, (size_t)max - (size_t)n, "marco=%u\ncristal=%u%u\n", e->marco, e->transparencia ? 1u : 0u, e->desenfoque);   /* D662 */
+    n += formatar_texto(buf + n, (size_t)max - (size_t)n, "valores=");
     for (int i = 0; i < ESQ_NC && n + 8 < max; i++)
         for (int sh = 20; sh >= 0; sh -= 4) buf[n++] = hexd[(e->v[i] >> sh) & 15];
     buf[n++] = '\n';
@@ -139,6 +142,8 @@ bool esq_de_texto(const char *txt, esquema_t *e)
     esquema_t personal;
     bool tiene_valores = false, es_personal = false;
     uint32_t fonte = 0;
+    uint32_t marco = 0, transp = 1, desenf = ESQ_DESENFOQUE_DEF;   /* D662 */
+    bool hay_cristal = false;
     memset(&personal, 0, sizeof personal);
     for (const char *p = txt; *p;) {
         const char *fin = acha_char(p, '\n');
@@ -161,6 +166,12 @@ bool esq_de_texto(const char *txt, esquema_t *e)
                 personal.nome[m] = 0;
             } else if (tk == 4 && memcmp(p, "base", 4) == 0) personal.base = (uint32_t)texto_para_int(v);
             else if (tk == 5 && memcmp(p, "fonte", 5) == 0) { int f = texto_para_int(v); fonte = f >= 0 && f <= 3 ? (uint32_t)f : 0; }
+            else if (tk == 5 && memcmp(p, "marco", 5) == 0) marco = texto_para_int(v) == 1 ? ESQ_MARCO_CRISTAL : ESQ_MARCO_CLASICO;
+            else if (tk == 7 && memcmp(p, "cristal", 7) == 0 && tv >= 2) {   /* D662: «cristal=TD» (transparencia 0/1, desenfoque 1-3) */
+                transp = v[0] == '1';
+                desenf = v[1] >= '1' && v[1] <= '3' ? (uint32_t)(v[1] - '0') : ESQ_DESENFOQUE_DEF;
+                hay_cristal = true;
+            }
             else if (tk == 8 && memcmp(p, "banderas", 8) == 0 && tv >= 3) {
                 personal.escuro = v[0] == '1'; personal.barra_propia = v[1] == '1'; personal.escritorio_liso = v[2] == '1';
             } else if (tk == 7 && memcmp(p, "valores", 7) == 0 && tv == ESQ_NC * 6) {
@@ -182,11 +193,18 @@ bool esq_de_texto(const char *txt, esquema_t *e)
         if (personal.base >= ESQ_QTD) personal.base = ESQ_SAGUIOS;
         if (!personal.nome[0]) copia_texto(personal.nome, "Personal", sizeof personal.nome);
         personal.fonte = fonte;
+        personal.marco = marco;
+        personal.transparencia = transp; personal.desenfoque = desenf;
         *e = personal;
         return true;
     }
     for (int i = 0; i < ESQ_QTD; i++)
-        if (compara_texto(clave, esq_claves[i]) == 0) { esq_incluido(e, i, i == ESQ_SAGUIOS ? (acento == 0xFFFFFFFFu ? 0x0B7A3E : acento) : 0xFFFFFFFFu); e->fonte = fonte; return true; }
+        if (compara_texto(clave, esq_claves[i]) == 0) {
+            esq_incluido(e, i, esq_usa_acento((uint32_t)i) ? (acento == 0xFFFFFFFFu ? 0x0B7A3E : acento) : 0xFFFFFFFFu);
+            e->fonte = fonte;
+            if (e->marco && hay_cristal) { e->transparencia = transp; e->desenfoque = desenf; }
+            return true;
+        }
     return false;
 }
 
@@ -208,7 +226,11 @@ static void prev_ventana(jan_t *j, int x, int y, int l, int a, const esquema_t *
 {
     uint32_t marco = activa ? e->marco_a : e->marco_i;
     g_retangulo(j, x, y, l, a, marco);
-    prev_grad(j, x, y, l, 16, activa ? e->titulo_a1 : e->titulo_i1, activa ? e->titulo_a2 : e->titulo_i2, false);
+    if (e->marco == ESQ_MARCO_CRISTAL) {   /* D662: el cristal en miniatura: brillo arriba, el tinte abajo */
+        uint32_t c1 = activa ? e->titulo_a1 : e->titulo_i1;
+        prev_grad(j, x, y, l, 8, esq_mix(c1, 0xFFFFFF, 45), esq_mix(c1, 0xFFFFFF, 20), true);
+        prev_grad(j, x, y + 8, l, 8, c1, esq_mix(c1, 0, 15), true);
+    } else prev_grad(j, x, y, l, 16, activa ? e->titulo_a1 : e->titulo_i1, activa ? e->titulo_a2 : e->titulo_i2, false);
     g_moldura(j, x - 1, y - 1, l + 2, a + 2, e->contorno);
     g_texto(j, x + 4, y, titulo, activa ? e->titulo_a_texto : e->titulo_i_texto);
     int bx = x + l - 14;

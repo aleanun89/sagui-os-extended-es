@@ -96,6 +96,11 @@ static void tecla(TzUi *u, const TzUiEntrada *e)
 		return;
 	}
 	if ((k == 'i' || k == 'I') && (e->mods & TZ_MOD_CTRL)) { tz_ui_janela_abrir(u, TZ_UJ_OBJETOS, TZ_NENHUM); return; }   /* inventario de la unidad */
+	if (k == ' ') { u->pausa = !u->pausa; return; }   /* D667: Espacio, pausa (el manual) */
+	if ((k == 't' || k == 'T') && (e->mods & TZ_MOD_CTRL)) {   /* D667: panel de trucos (solo si la opción lo permite) */
+		if (u->trucos_on) tz_ui_janela_abrir(u, TZ_UJ_TRUCOS, TZ_NENHUM); else tz_ui_aviso(u, "Los trucos están apagados (opción «trucos» de tzar.cfg)");
+		return;
+	}
 	if (k == TZ_TC_BORRAR) { tz_ui_usar_padrao(u, e->mods); return; }   /* Retroceso: el objeto por defecto */
 	if (u->ncel && (k == '.' || k == ',')) {   /* páginas del inventario */
 		if (k == '.' && (u->pagina + 1) * TZ_UI_BOTOES < u->ntotal_botoes) { u->pagina++; tz_ui_menu_atualizar(u); }
@@ -182,6 +187,8 @@ void tz_ui_entrada(TzUi *u, const TzUiEntrada *e, uint32_t ms)
 			} else if (tz_rect_dentro(tz_ui_rect(u, TZ_UR_MENU), e->x, e->y)) u->pedir_menu = 1;
 			else if (tz_rect_dentro(tz_ui_rect(u, TZ_UR_DIPLOMACIA), e->x, e->y)) u->janela = TZ_UJ_DIPLOMACIA;
 			else if (tz_rect_dentro(tz_ui_rect(u, TZ_UR_CHAT), e->x, e->y)) { u->janela = TZ_UJ_CHAT; u->chat[0] = 0; }
+			else if (tz_rect_dentro(tz_ui_rect(u, TZ_UR_PAUSA), e->x, e->y)) u->pausa = !u->pausa;   /* D667 */
+			else if (tz_rect_dentro(tz_ui_rect(u, TZ_UR_AJUDA), e->x, e->y)) u->pedir_ajuda = 1;
 			else if (u->sel.n == 1 && tz_mundo_capacidade_itens(u->m, u->sel.id[0]) && u->m->obj[u->sel.id[0]].dono == u->m->jogador &&
 			         tz_rect_dentro((TzRect){ u->selecao_rect.x + 6, u->selecao_rect.y + 5, 48, 60 }, e->x, e->y))
 				tz_ui_janela_abrir(u, TZ_UJ_OBJETOS, u->sel.id[0]);   /* el retrato abre los objetos */
@@ -290,6 +297,7 @@ void tz_ui_tic(TzUi *u, uint32_t ms)
 					char nm[80], dt[160];
 					tz_ui_item_texto(u, &u->m->obj[e->alvo], nm, sizeof nm, dt, sizeof dt);
 					tz_ui_aviso(u, "%s: %s", verbo[e->valor], nm);
+					if (e->alvo == u->item_padrao && (e->valor == 2 || e->valor == 4)) { u->item_padrao = TZ_NENHUM; tz_ui_aviso(u, "%s: %s (ya no es el objeto por defecto)", verbo[e->valor], nm); }   /* D667 */
 				}
 				break;
 			case TZ_EV_PERGAMINHO: u->pergaminho_pedido = e->alvo; u->pergaminho_ao_chegar = e->valor; break;

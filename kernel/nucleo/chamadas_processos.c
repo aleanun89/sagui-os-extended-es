@@ -74,6 +74,7 @@ int32_t sis_esperar(uint32_t pid, uint32_t ptr_codigo, uint32_t sem_bloquear, ui
         if (p->estado == P_ZUMBI && !grupo_na_cpu(p)) {   /* D167: ni un hilo suyo en una CPU */
             int r = p->pid;
             if (codigo) *codigo = p->codigo_saida;
+            uso_somar_filho(eu, p);   /* D648 */
             processo_liberar(p);
             return r;
         }
@@ -486,6 +487,10 @@ int32_t sis_memoria(uint32_t op, uint32_t ini, uint32_t n, uint32_t d, uint32_t 
     }
     if (op != MEM_DEVOLVER) return ERRO_INVALIDO;
     if (!espaco_pode_tirar()) return SIS_REPETIR;   /* D351 */
+    if (l->residente_medido != relogio_tiques()) {   /* D648: el máximo, antes de encoger; como mucho una vez por tic */
+        l->residente_medido = relogio_tiques();
+        uso_medir_residente(l);
+    }
     /* D378 (fase 3): las páginas compartidas del rango (espaco_tirar no quita las prestadas). */
     uint32_t compartidas = imagens_desmapear(l->espaco, ini, ini + n);
     fis_t fisicas[MEM_LOTE];

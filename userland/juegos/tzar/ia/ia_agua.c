@@ -21,7 +21,7 @@
 #define PERTO_PORTO 20        /* navy.rs NEAR_HARBOR */
 #define PERTO_CASA 64         /* navy.rs NEAR_HOME */
 #define ILHA_PEQUENA 3000     /* think.rs SMALL_ISLAND */
-#define PACIENCIA 30          /* transport.rs PATIENCE (aquí en miradas) */
+#define PACIENCIA 60          /* transport.rs PATIENCE (aquí en miradas; D667: 60 como ReTzar, antes 30; el original espera siempre) */
 #define ENCONTRO 1            /* el barco va hasta dejar esta casilla vacía con el pasajero (sube desde dos: transport.rs MEET) */
 #define BUSCA_PORTO 64        /* radio de la busca del sitio del puerto */
 #define MAX_AGUAS 1023

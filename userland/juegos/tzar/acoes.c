@@ -1332,7 +1332,7 @@ static void casilla_grupo(const TzMundo *m, int capa, int dono, int x, int y, in
 		}
 }
 
-void tz_aplicar_comando(TzMundo *m, const TzComando *c)
+static void aplicar_comando_1(TzMundo *m, const TzComando *c)
 {
 	int k = c->reino;
 	if (k < 1 || k > 8 || m->reino[k].derrotado) return;
@@ -1440,7 +1440,34 @@ void tz_aplicar_comando(TzMundo *m, const TzComando *c)
 		/* cheats.rs (lo básico): 1 recursos, 2 mapa a la vista, 3 terminar las obras del reino */
 		if (c->arg == 1) for (int j = 0; j < TZ_NREC; ++j) m->reino[k].recursos[j] += c->valor;
 		else if (c->arg == 2) memset(m->reino[k].nevoa, 2, (size_t)m->lado * m->lado);
-		else if (c->arg == 3) for (int q = 0; q < m->nobj; ++q) if (m->obj[q].dono == k && (m->obj[q].flags & TZ_F_OBRA) && tz_obj_vivo(&m->obj[q])) tz_obra_pronta(m, q);
+		else if (c->arg == 3) { for (int q = 0; q < m->nobj; ++q) if (m->obj[q].dono == k && (m->obj[q].flags & TZ_F_OBRA) && tz_obj_vivo(&m->obj[q])) tz_obra_pronta(m, q); }
+		/* D667 (cheats.rs): 4 sin niebla solo para este reino (una visión que no caduca), 5 población sin tope, 6 todas las tecnologías,
+		 * 7 dios (alterna TZ_F_DEUS en lo elegido), 8 crear la clase «valor» en (x, y) para este reino */
+		else if (c->arg == 4) tz_mundo_guiao_revelar_temp(m, k, m->lado / 2, m->lado / 2, m->lado, 0x3fffffffu);
+		else if (c->arg == 5) m->reino[k].populacao_limite = 1000;
+		else if (c->arg == 6) { for (int t = 0; t < m->cat->ntec; ++t) if (!m->cat->tec[t].mejora && !m->reino[k].pesquisas[t]) tz_mundo_guiao_pesquisa(m, k, t); }
+		else if (c->arg == 7) {
+			for (int q = 0; q < c->nids; ++q) {
+				TzId i = c->ids[q];
+				if (i >= 0 && i < m->nobj && tz_obj_vivo(&m->obj[i]) && m->obj[i].dono == k) m->obj[i].flags ^= TZ_F_DEUS;
+			}
+		}
+		else if (c->arg == 8) {
+			if (c->valor >= 0 && c->valor < TZ_NCLASSES && c->x >= 0 && c->y >= 0 && c->x < m->lado && c->y < m->lado)
+				tz_mundo_guiao_criar(m, c->valor, m->reino[k].civ, k, c->x, c->y);
+		}
 		return;
 	}
+}
+
+/* D667 (frontend/gameplay.rs 0x4900b0): cualquier comando del jugador que se cumple, salvo los trucos, hace que el primer objeto elegido
+ * conteste con su voz de orden; las órdenes y las obras ya emiten su propio TZ_EV_ORDEM. Un comando que falla (tz_falha) no suena. */
+void tz_aplicar_comando(TzMundo *m, const TzComando *c)
+{
+	unsigned antes = tz_nfalhas;
+	aplicar_comando_1(m, c);
+	if (c->reino != m->jogador || c->nids < 1 || c->tipo == TZ_C_ORDEM || c->tipo == TZ_C_CONSTRUIR || c->tipo == TZ_C_TRUCO || tz_nfalhas != antes) return;
+	TzId p = c->ids[0];
+	if (p < 0 || p >= m->nobj || !tz_obj_vivo(&m->obj[p]) || m->obj[p].dono != c->reino) return;
+	tz_ev(m, TZ_EV_ORDEM, c->reino, p, TZ_NENHUM, m->obj[p].cx, m->obj[p].cy, m->obj[p].classe, 0);
 }

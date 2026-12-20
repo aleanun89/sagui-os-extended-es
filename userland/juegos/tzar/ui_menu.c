@@ -30,7 +30,7 @@ enum {
 };
 enum {   /* campos de los spins */
 	C_JOG, C_TIPO, C_VITORIA, C_POP, C_DIF, C_REC, C_RACA, C_VOL_SOM, C_VOL_MUS, C_VELOC, C_DIF_CAMP,
-	C_TELA, C_RESOL, C_ESCALA, C_FILTRO, C_INTERF, C_PAINEL, C_CURSOR,   /* opciones de pantalla (tzar.cfg) */
+	C_TELA, C_RESOL, C_ESCALA, C_FILTRO, C_INTERF, C_PAINEL, C_CURSOR, C_TRUCOS, C_LIMITE,   /* opciones de pantalla (tzar.cfg) */
 	C_A_LADO, C_A_TERRENO, C_A_TIPO, C_A_RMAPA,                          /* mapa aleatorio */
 };
 
@@ -140,7 +140,16 @@ void tz_mn_aleat_padrao(TzMnAleat *a)
 	memset(a, 0, sizeof *a);
 	a->lado = 2; a->recursos_mapa = 1; a->guardado = a->animais = a->itens = a->portas = 1;
 	a->semente = 417;
-	a->c.jogadores = 2; a->c.populacao = 200; a->c.dificuldade = 1; a->c.recursos = 1;
+	a->c.jogadores = 2; a->c.populacao = 200; a->c.dificuldade = 1; a->c.recursos = 1; a->c.vitoria_limite = 30;
+}
+
+/* D667: el límite de la victoria por tiempo (30 a 180 minutos, de 30 en 30) o por puntos (200 a 2000, de 200 en 200); en las demás, 30 */
+static void limite_normalizar(TzMnConfig *c)
+{
+	int paso = c->vitoria == 3 ? 200 : 30, max = c->vitoria == 3 ? 2000 : 180;
+	if (c->vitoria_limite < paso) c->vitoria_limite = c->vitoria == 3 ? 200 : 30;
+	if (c->vitoria_limite > max) c->vitoria_limite = max;
+	c->vitoria_limite = c->vitoria_limite / paso * paso;
 }
 
 void tz_mn_aleat_normalizar(TzMnAleat *a)
@@ -156,6 +165,7 @@ void tz_mn_aleat_normalizar(TzMnAleat *a)
 	if (c->jogadores > tz_mn_aleat_limite(a->lado)) c->jogadores = tz_mn_aleat_limite(a->lado);
 	if (c->tipo < 0 || c->tipo > 1) c->tipo = 0;
 	if (c->vitoria < 0 || c->vitoria > 3) c->vitoria = 0;
+	limite_normalizar(c);
 	if (c->populacao < 50 || c->populacao > 500) c->populacao = 200;
 	if (c->dificuldade < 0 || c->dificuldade > 2) c->dificuldade = 1;
 	if (c->recursos < 0 || c->recursos > 2) c->recursos = 1;
@@ -177,6 +187,7 @@ int tz_mn_aleat_texto(const TzMnAleat *a, char *out, size_t n)
 	/* D470: «IA rendición guion[8]» («-» = el de siempre) */
 	if (k > 0 && (size_t)k < n) k += snprintf(out + k, n - (size_t)k, " IA %d", a->rendicao != 0);
 	for (int i = 0; i < 8 && k > 0 && (size_t)k < n; ++i) k += snprintf(out + k, n - (size_t)k, " %s", a->ia[i][0] ? a->ia[i] : "-");
+	if (k > 0 && (size_t)k < n) k += snprintf(out + k, n - (size_t)k, " V %d", c->vitoria_limite);   /* D667: opcional al leer */
 	return k > 0 && (size_t)k < n ? 0 : -1;
 }
 
@@ -219,6 +230,10 @@ int tz_mn_aleat_de_texto(const char *t, TzMnAleat *a)
 			if (!k) return -1;
 			if (strcmp(g, "-") && guiao_ok(g)) snprintf(x.ia[i], sizeof x.ia[i], "%s", g);
 		}
+	}
+	{   /* D667: «V límite» opcional al final, con o sin la cola de IA */
+		while (*p == ' ') ++p;
+		if (p[0] == 'V' && p[1] == ' ') { char *fim; long q = strtol(p + 2, &fim, 10); if (fim != p + 2) x.c.vitoria_limite = (int)q; }
 	}
 	tz_mn_aleat_normalizar(&x);
 	*a = x;
@@ -264,6 +279,7 @@ static void valor_cfg(const TzMenu *m, int campo, int idx, char *b, size_t n)
 	case C_TIPO: snprintf(b, n, "%s", txt(m, sc, (char[]){ 'g', '_', 't', 'y', 'p', 'e', '_', (char)('0' + c->tipo), 0 }, "", t, sizeof t)); break;
 	case C_VITORIA: snprintf(b, n, "%s", txt(m, sc, (char[]){ 'v', 'c', 'o', 'n', 'd', '_', (char)('0' + c->vitoria), 0 }, "", t, sizeof t)); break;
 	case C_POP: snprintf(b, n, "%d", c->populacao); break;
+	case C_LIMITE: snprintf(b, n, "%d", c->vitoria_limite); break;
 	case C_DIF: case C_DIF_CAMP: snprintf(b, n, "%s", txt(m, sc, (char[]){ 'd', 'i', 'f', 'f', 'l', 'v', 'l', '_', (char)('0' + c->dificuldade), 0 }, "", t, sizeof t)); break;
 	case C_REC: snprintf(b, n, "%s", txt(m, sc, (char[]){ 'r', 'e', 's', 'u', 'r', 'c', 's', '_', (char)('0' + c->recursos), 0 }, "", t, sizeof t)); break;
 	case C_RACA: snprintf(b, n, "%s", txt(m, sc, (char[]){ 'r', 'a', 'c', 'e', '_', (char)('0' + c->raca[idx & 7]), 0 }, "", t, sizeof t)); break;
@@ -276,6 +292,7 @@ static void valor_cfg(const TzMenu *m, int campo, int idx, char *b, size_t n)
 	case C_INTERF: if (m->op.interface) snprintf(b, n, "x%d", m->op.interface); else snprintf(b, n, "Automática"); break;
 	case C_PAINEL: snprintf(b, n, "%s", m->op.painel_direita ? "Derecha" : "Izquierda"); break;
 	case C_CURSOR: snprintf(b, n, "%s", m->op.cursor_jogo ? "Del juego" : "Del sistema"); break;
+	case C_TRUCOS: snprintf(b, n, "%s", m->op.trucos ? "Sí (Ctrl+T)" : "No"); break;
 	default: b[0] = 0;
 	}
 }
@@ -301,7 +318,10 @@ static void mudar(TzMenu *m, int campo, int idx, int d)
 	switch (campo) {
 	case C_JOG: c->jogadores += d; if (c->jogadores < minj) c->jogadores = minj; if (c->jogadores > maxj) c->jogadores = maxj; if (c->jogadores > 8) c->jogadores = 8; break;
 	case C_TIPO: CICLO(c->tipo, aleat ? 2 : 3); break;
-	case C_VITORIA: CICLO(c->vitoria, 4); break;
+	case C_VITORIA: CICLO(c->vitoria, 4); c->vitoria_limite = c->vitoria == 3 ? 200 : 30; break;
+	case C_LIMITE:
+		if (c->vitoria >= 2) { int paso = c->vitoria == 3 ? 200 : 30, cuenta = c->vitoria == 3 ? 10 : 6, i = c->vitoria_limite / paso - 1; CICLO(i, cuenta); c->vitoria_limite = (i + 1) * paso; }
+		break;
 	case C_POP: c->populacao = escolher_pop(c->populacao, d); break;
 	case C_DIF: case C_DIF_CAMP: CICLO(c->dificuldade, 3); break;
 	case C_REC: CICLO(c->recursos, aleat ? 3 : 4); break;
@@ -324,6 +344,7 @@ static void mudar(TzMenu *m, int campo, int idx, int d)
 	case C_INTERF: CICLO(m->op.interface, 4); m->op_mudou = 1; break;
 	case C_PAINEL: m->op.painel_direita ^= 1; m->op_mudou = 1; break;
 	case C_CURSOR: m->op.cursor_jogo ^= 1; m->op_mudou = 1; break;
+	case C_TRUCOS: m->op.trucos ^= 1; m->op_mudou = 1; break;
 	default: break;
 	}
 	if (aleat && (campo <= C_RACA || campo >= C_A_LADO)) m->aleat_mudou = 1;
@@ -452,6 +473,11 @@ static int construir(TzMenu *m, Wd *w)
 			wd_spin(w, &n, (TzRect){ sp[i].x, sp[i].y, 180, 27 }, "", sp[i].campo, 1, 0);
 			valor_cfg(m, sp[i].campo, 0, w[n - 2].rot, sizeof w[0].rot);
 		}
+		if ((m->tela == TZ_MN_ALEAT ? m->aleat.c.vitoria : m->cfg.vitoria) >= 2) {   /* D667: el límite de la victoria por tiempo o por puntos (menu.rs VictoryLimit) */
+			wd_add(w, &n, (TzRect){ 68, 527, 190, 13 }, txt(m, m->tela == TZ_MN_ALEAT ? "sp_setuprnd" : "sp_setupmap", "t_value", "Límite", t, sizeof t), E_TEXTO, A_NADA, 0);
+			wd_spin(w, &n, (TzRect){ 66, 541, 180, 27 }, "", C_LIMITE, 1, 0);
+			valor_cfg(m, C_LIMITE, 0, w[n - 2].rot, sizeof w[0].rot);
+		}
 		wd_add(w, &n, (TzRect){ 268, 539, 30, 30 }, txt(m, "sp_setupmap", "t_fog", "Sin niebla", t, sizeof t), E_CHECK, A_CHECK, 0);
 		ultimo(w, n)->marcado = m->cfg.sem_nevoa;
 		wd_add(w, &n, (TzRect){ 268, 569, 30, 30 }, txt(m, "sp_setupmap", "t_expolre", "Explorar", t, sizeof t), E_CHECK, A_CHECK, 1);
@@ -493,6 +519,11 @@ static int construir(TzMenu *m, Wd *w)
 		for (int i = 0; i < 6; ++i) {
 			wd_spin(w, &n, (TzRect){ sp[i].x, sp[i].y, 180, 27 }, "", sp[i].campo, 1, 0);
 			valor_cfg(m, sp[i].campo, 0, w[n - 2].rot, sizeof w[0].rot);
+		}
+		if ((m->tela == TZ_MN_ALEAT ? m->aleat.c.vitoria : m->cfg.vitoria) >= 2) {   /* D667: el límite de la victoria por tiempo o por puntos (menu.rs VictoryLimit) */
+			wd_add(w, &n, (TzRect){ 68, 527, 190, 13 }, txt(m, m->tela == TZ_MN_ALEAT ? "sp_setuprnd" : "sp_setupmap", "t_value", "Límite", t, sizeof t), E_TEXTO, A_NADA, 0);
+			wd_spin(w, &n, (TzRect){ 66, 541, 180, 27 }, "", C_LIMITE, 1, 0);
+			valor_cfg(m, C_LIMITE, 0, w[n - 2].rot, sizeof w[0].rot);
 		}
 		static const struct { int y, campo; } sm[4] = { { 56, C_A_LADO }, { 111, C_A_TIPO }, { 169, C_A_TERRENO }, { 228, C_A_RMAPA } };
 		for (int i = 0; i < 4; ++i) {
@@ -563,13 +594,13 @@ static int construir(TzMenu *m, Wd *w)
 		wd_spin(w, &n, (TzRect){ 550, 82, 182, 27 }, "", C_VOL_MUS, 1, 0); valor_cfg(m, C_VOL_MUS, 0, w[n - 2].rot, sizeof w[0].rot);
 		wd_add(w, &n, (TzRect){ 125, 338, 95, 16 }, txt(m, "options", "t_gs", "Velocidad", t, sizeof t), E_TEXTO, A_NADA, 0);
 		/* pantalla (tzar.cfg): ventana o pantalla completa (F11, Alt+Intro), resolución, escalado, filtro, interfaz, panel, cursor */
-		static const struct { const char *rot; int campo; } pt[7] = {
+		static const struct { const char *rot; int campo; } pt[8] = {
 			{ "Modo", C_TELA }, { "Resolución", C_RESOL }, { "Escalado", C_ESCALA }, { "Filtro", C_FILTRO }, { "Interfaz", C_INTERF },
-			{ "Panel", C_PAINEL }, { "Cursor", C_CURSOR } };
+			{ "Panel", C_PAINEL }, { "Cursor", C_CURSOR }, { "Trucos", C_TRUCOS } };
 		/* dentro del recuadro «ELEMENTOS DE PANTALLA» (sus casillas originales no se usan: se tapan) */
 		wd_add(w, &n, (TzRect){ 450, 318, 300, 186 }, "", E_AREA, A_NADA, 1);
-		for (int i = 0; i < 7; ++i) {
-			int y = 322 + 26 * i;
+		for (int i = 0; i < 8; ++i) {
+			int y = 321 + 23 * i;
 			wd_add(w, &n, (TzRect){ 458, y + 4, 88, 16 }, pt[i].rot, E_TEXTO, A_NADA, 0);
 			wd_spin_proprio(w, &n, (TzRect){ 548, y, 196, 23 }, pt[i].campo);
 			valor_cfg(m, pt[i].campo, 0, w[n - 2].rot, sizeof w[0].rot);

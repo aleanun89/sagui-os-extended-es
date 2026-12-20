@@ -86,6 +86,8 @@ int32_t sis_acento(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);   /* D112 
 int32_t sis_bandeja_app(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);   /* D542 */
 int32_t sis_cursor(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);   /* D482 */
 int32_t sis_tv_tamanho(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);   /* D627 */
+int32_t sis_par(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);   /* D648: arquivos.c */
+int32_t sis_uso(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);   /* D648: uso.c */
 int32_t sis_arrastre(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);   /* D590 */
 int32_t sis_esquema(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);   /* D428 */
 int32_t sis_ponte(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);     /* D485: unidades de red (ponte.c) */

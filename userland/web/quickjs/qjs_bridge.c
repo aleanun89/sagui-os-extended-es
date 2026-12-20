@@ -16,6 +16,7 @@
 #include "quickjs.h"
 #include "qjs_bridge.h"
 #include "qjs_prelude.h"   /* D271: o que se monta em JavaScript por cima do DOM nativo */
+#include "qjs_extra.h"     /* Intl, MessageChannel, crypto, structuredClone... (qjs_extra.js) */
 #include "qjs_dom.h"       /* D488: o DOM em JavaScript (gerado de qjs_dom.js por tools/js2h.py) */
 /* D487: la red del JavaScript (qjs_rede.c); solo el Cipó la liga, por eso son débiles */
 void qjs_rede_url(const char *url) __attribute__((weak));
@@ -823,6 +824,20 @@ static void qjs_preparar(qjs_ponte_t *p)
         JSValue exc = JS_GetException(ctx);
         const char *msg = JS_ToCString(ctx, exc);
         registrar("qjs: erro no DOM: %s\n", msg ? msg : "?");
+        JSValue pil = JS_GetPropertyStr(ctx, exc, "stack");
+        const char *ps = JS_IsString(pil) ? JS_ToCString(ctx, pil) : NULL;
+        if (ps) { registrar("qjs: pilha: %s\n", ps); JS_FreeCString(ctx, ps); }
+        JS_FreeValue(ctx, pil);
+        if (msg) JS_FreeCString(ctx, msg);
+        JS_FreeValue(ctx, exc);
+    }
+    JS_FreeValue(ctx, pv);
+    /* las APIs extra (Intl, MessageChannel, crypto...), con el DOM ya montado */
+    pv = JS_Eval(ctx, qjs_extra_js, sizeof qjs_extra_js - 1, "<extra>", JS_EVAL_TYPE_GLOBAL);
+    if (JS_IsException(pv)) {
+        JSValue exc = JS_GetException(ctx);
+        const char *msg = JS_ToCString(ctx, exc);
+        registrar("qjs: erro nas APIs extra: %s\n", msg ? msg : "?");
         JSValue pil = JS_GetPropertyStr(ctx, exc, "stack");
         const char *ps = JS_IsString(pil) ? JS_ToCString(ctx, pil) : NULL;
         if (ps) { registrar("qjs: pilha: %s\n", ps); JS_FreeCString(ctx, ps); }

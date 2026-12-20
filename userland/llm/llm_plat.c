@@ -64,7 +64,15 @@ bool llm_cpu_avx2(void) { return __builtin_cpu_supports("avx2"); }   /* la libgc
 int  llm_cpus(void) { long n = sysconf(_SC_NPROCESSORS_ONLN); return n < 1 ? 1 : (int)n; }
 unsigned long long llm_ram_fisica(void) { struct sysinfo si; return sysinfo(&si) ? 0 : (unsigned long long)si.totalram * si.mem_unit; }
 unsigned long long llm_memoria_livre(void) { return 0; }   /* en el PC no se comprueba */
-unsigned long long llm_espaco_processo(void) { return 1ull << 40; }
+/* D659: LLM_ESPACO_MB hace como el hueco del proceso de SaguiOS (1448 MB), para probar los pesos por ventanas en el PC;
+ * LLM_ESPACO_KB, lo mismo más fino (los modelos sintéticos miden pocos MB). */
+unsigned long long llm_espaco_processo(void)
+{
+    const char *v = getenv("LLM_ESPACO_KB");
+    if (v && *v) return strtoull(v, NULL, 10) << 10;
+    v = getenv("LLM_ESPACO_MB");
+    return v && *v ? strtoull(v, NULL, 10) << 20 : 1ull << 40;
+}
 uint32_t llm_aleatorio(void) { return (uint32_t)time(NULL) ^ (uint32_t)getpid() * 2654435761u; }
 
 /* Hilos con pthread: trabajadores fijos que esperan una tarea. */
@@ -129,16 +137,12 @@ void  llm_libera(void *p) { if (p) libera(p); }
 void *llm_mapa(size_t n) { return mapear_memoria(n); }
 void  llm_mapa_libera(void *p, size_t n) { if (p) desmapear_memoria(p, n); }
 int   llm_abrir(const char *c) { return abrir(c, ABRIR_LER); }
-long long llm_tamanho_fd(int fd)
-{
-    int fim = posicionar(fd, 0, POS_FIM);
-    posicionar(fd, 0, POS_INICIO);
-    return fim < 0 ? -1 : (long long)(unsigned)fim;
-}
+/* D659: los modelos de 2 a 4 GB (Gemma 4 E2B: 3 GB) se leen con las posiciones largas de la libsagui. */
+long long llm_tamanho_fd(int fd) { return tamanho_fd(fd); }
 int llm_ler_em(int fd, unsigned long long desloc, void *buf, size_t n)
 {
-    if (desloc > 0x7FFFFFFFull) return -1;
-    if (posicionar(fd, (int)desloc, POS_INICIO) < 0) return -1;
+    if (desloc > 0xFFFEFFFFull || n > 0xFFFEFFFFull - desloc) return -1;
+    if (posicionar_longo(fd, (unsigned)desloc) < 0) return -1;
     uint8_t *b = buf;
     while (n) {
         unsigned pedaco = n > (1u << 20) ? (1u << 20) : (unsigned)n;

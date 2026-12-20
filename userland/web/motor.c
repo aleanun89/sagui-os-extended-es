@@ -133,17 +133,21 @@ typedef struct {
 
 typedef struct atr { char *nome, *valor; struct atr *prox; } atr_t;
 
-typedef struct var_m { char *nome, *valor; struct var_m *prox; } var_m_t;
+/* D680: propiedades personalizadas de un nodo en una tabla hash (direccionamiento abierto, nome == NULL = libre).
+ * Guarda solo la declaración ganadora de la cascada para cada nombre; antes era una lista que crecía en cada
+ * cascada (no se vaciaba) y se recorría entera con un strlen por entrada en cada var(). */
+typedef struct var_m { const char *nome, *valor; const void *d; unsigned h; int tn, espec, ordem; } var_m_t;
 
 typedef struct no_m {
     uint8_t texto;                  /* 1 = nó de texto */
+    uint8_t txt_oculto;             /* texto suelto de un <details> cerrado: no se maqueta (D680; un texto sin cascada tiene display 0) */
     char tag[12];
     char *t; int nt;                /* texto */
     atr_t *atr;
     const char *id, *classe;
     struct no_m *pai, *filho, *ult, *prox, *ant;
     estilo_t e;
-    var_m_t *vars;
+    var_m_t *vars; int n_vars, cap_vars;    /* propiedades personalizadas (D680) */
     int img;                        /* índice em imagens, -1 */
     int alvo;                       /* alvo de clique herdado (link) */
     /* layout: caixa de borda, em coordenadas da página */
@@ -230,9 +234,10 @@ typedef struct {
     seletor_t sel;
     decl_t *d; int nd;
     int ordem;
+    bool camada;           /* dentro de @layer: pierde frente a cualquier regla de autor sin capa (cascada de capas, simplificada) */
 } regra_m;
 
-typedef struct { const char *chave; int *regras; int n, cap; } balde_t;
+typedef struct { const char *chave; unsigned h; int *regras; int n, cap; } balde_t;
 
 /* ================================================================ pintura */
 
@@ -274,7 +279,15 @@ typedef struct { uint8_t fixo; int y0, topo, lim; } camada_t;
 
 #define MAX_IMGS_M 400   /* imágenes distintas por página (as.com pasa de 300; antes 96 y el fondo de la cabecera quedaba fuera) */
 typedef struct { char *url; uint32_t *px; int l, a; uint8_t tentou, alfa, prio;
-                 const char *svg; int svg_n, nl, na; } imagem_m;   /* SVG: o texto (rasteriza no tamanho exibido) e o tamanho natural */
+                 const char *svg; int svg_n, nl, na;   /* SVG: o texto (rasteriza no tamanho exibido) e o tamanho natural */
+                 /* D681: de un mapa de bits se guardan también los bytes del archivo; los píxeles (px, l x a) se
+                  * reducen al tamaño con que se muestran y se liberan cuando la imagen lleva lejos de la vista y
+                  * hace falta memoria: se vuelven a decodificar al pintarla. nl x na es el tamaño natural. */
+                 uint8_t *dados; unsigned n_dados; int quer_l, quer_a, dist; } imagem_m;
+/* D681: el tamaño natural (el de los píxeles si aún no se ha guardado) y si hay algo que pintar */
+static inline int img_nl(const imagem_m *im) { return im->nl > 0 ? im->nl : im->l; }
+static inline int img_na(const imagem_m *im) { return im->na > 0 ? im->na : im->a; }
+static inline bool img_tem(const imagem_m *im) { return im->px || im->dados; }
 bool svg_tamanho(const char *xml, int n, int *l, int *a);
 uint32_t *svg_rasterizar(const char *xml, int n, int l, int a, uint32_t cor);
 
@@ -292,7 +305,7 @@ struct motor {
     char url[600];
     char titulo[128];
     regra_m *regras; int n_regras, cap_regras;
-    balde_t *baldes; int cap_baldes;
+    balde_t *baldes; int cap_baldes, n_baldes;   /* índice de reglas por id, clase, etiqueta o atributo (crece, D680) */
     int *univ; int n_univ, cap_univ;
     cmd_t *cmds; int n_cmds, cap_cmds;
     regiao_t *regs; int n_regs, cap_regs;
@@ -332,6 +345,8 @@ struct motor {
     bool inc_ok, inc_desligado, faixa_toda;
     int ult_larg, ult_sig, inc_medidas, inc_ult_nos, inc_ult_medidas, faixa_y0, faixa_y1;
     dom_sujo_t sujos[DOM_SUJOS_MAX]; int n_sujos;
+    struct contexto_livre *ctx_livres;       /* D681: contextos de floats de fluxo() para reusar */
+    bloco_m *frag_blocos, *frag_atual;       /* D681: los fragmentos de línea, fuera de la arena (se reusan) */
 };
 
 /* ================================================================ arena */
@@ -964,7 +979,7 @@ static const struct { const char *n; uint32_t c; } cores_nome[] = {
     {"maroon",0x800000},{"olive",0x808000},{"lime",0x00FF00},{"aqua",0x00FFFF},{"cyan",0x00FFFF},{"fuchsia",0xFF00FF},
     {"magenta",0xFF00FF},{"pink",0xFFC0CB},{"brown",0xA52A2A},{"lightgray",0xD3D3D3},{"lightgrey",0xD3D3D3},{"darkgray",0xA9A9A9},
     {"darkgrey",0xA9A9A9},{"whitesmoke",0xF5F5F5},{"gainsboro",0xDCDCDC},{"dimgray",0x696969},{"darkblue",0x00008B},
-    {"darkgreen",0x006400},{"darkred",0x8B0000},{"gold",0xFFD700},{"beige",0xF5F5DC},{"ivory",0xFFFFF0},{"lightblue",0xADD8E6},
+    {"darkgreen",0x006400},{"darkred",0x8B0000},{"gold",0xFFD681},{"beige",0xF5F5DC},{"ivory",0xFFFFF0},{"lightblue",0xADD8E6},
     {"skyblue",0x87CEEB},{"steelblue",0x4682B4},{"royalblue",0x4169E1},{"dodgerblue",0x1E90FF},{"crimson",0xDC143C},{"tomato",0xFF6347},
     {"coral",0xFF7F50},{"salmon",0xFA8072},{"khaki",0xF0E68C},{"indigo",0x4B0082},{"violet",0xEE82EE},{"tan",0xD2B48C},
     {"lightyellow",0xFFFFE0},{"lightgreen",0x90EE90},{"aliceblue",0xF0F8FF},{"ghostwhite",0xF8F8FF},{"snow",0xFFFAFA},
@@ -1248,6 +1263,30 @@ static void por_nth2(composto_t *c, int a, int b, int modo)
     c->n_nth2++; c->espec_extra++;
 }
 
+static bool eh_hex(char c) { return eh_dig(c) || ((c | 32) >= 'a' && (c | 32) <= 'f'); }
+
+/* Un identificador de CSS (clase o id) sin sus escapes, como lo trae el atributo class del HTML: Tailwind
+ * escribe `.md\:flex`, `.w-1\/2` o `.\31 0` para las clases "md:flex", "w-1/2" y "10" (D680; antes se
+ * guardaba con la barra y no casaba nunca). */
+static char *ident_css(motor_t *m, const char *s, int n)
+{
+    char *d = m_novo(m, n * 2 + 4);
+    if (!d) return (char *)"";
+    int k = 0;
+    for (int i = 0; i < n;) {
+        if (s[i] != '\\' || i + 1 >= n) { d[k++] = s[i++]; continue; }
+        i++;
+        if (!eh_hex(s[i])) { d[k++] = s[i++]; continue; }
+        unsigned cp = 0; int dg = 0;
+        while (i < n && dg < 6 && eh_hex(s[i])) { cp = cp * 16 + (unsigned)(eh_dig(s[i]) ? s[i] - '0' : (s[i] | 32) - 'a' + 10); i++; dg++; }
+        if (i < n && eh_esp(s[i])) i++;
+        if (!cp || cp > 0x10FFFF) cp = 0xFFFD;
+        k += utf8_por(d + k, cp);
+    }
+    d[k] = 0;
+    return d;
+}
+
 static bool ler_composto(motor_t *m, const char **ps, const char *f, composto_t *c)
 {
     const char *s = *ps;
@@ -1263,8 +1302,14 @@ static bool ler_composto(motor_t *m, const char **ps, const char *f, composto_t 
         if (*s == '#' || *s == '.') {
             char t = *s++;
             const char *i0 = s;
-            while (s < f && (eh_letra(*s) || eh_dig(*s) || *s == '-' || *s == '_' || *s == '\\' || (uint8_t)*s >= 0x80)) { if (*s == '\\' && s + 1 < f) s++; s++; }
-            char *nm = m_dup(m, i0, (int)(s - i0));
+            while (s < f && (eh_letra(*s) || eh_dig(*s) || *s == '-' || *s == '_' || *s == '\\' || (uint8_t)*s >= 0x80)) {
+                if (*s == '\\' && s + 1 < f) {     /* \: \/ \. o \31 (con un espacio opcional detrás) */
+                    s++;
+                    if (eh_hex(*s)) { int dg = 0; while (s < f && dg < 6 && eh_hex(*s)) { s++; dg++; } if (s < f && eh_esp(*s)) s++; continue; }
+                }
+                s++;
+            }
+            char *nm = ident_css(m, i0, (int)(s - i0));
             if (t == '#') c->id = nm; else if (c->nc < 6) c->classes[c->nc++] = nm; else c->nunca = 1;
             algo = true; continue;
         }
@@ -1438,6 +1483,7 @@ static bool bate_estado(int est, no_m *n)
 }
 
 static int has_resto;   /* :has(): quantos nós ainda se podem visitar nesta página (a conta não pode explodir) */
+static unsigned cont_cand, cont_bate, cont_decl, cont_var, cont_var_pasos, cont_aplicar;   /* diagnóstico de la cascada (cipo-web-real.md) */
 static bool bate_has(const seletor_t *s, char comb, no_m *n)
 {
     if (comb == '+' || comb == '~') {
@@ -1524,35 +1570,65 @@ static bool bate_de(const seletor_t *s, int i, no_m *n)
 /* ================================================================ folhas */
 
 static unsigned hash_s(const char *s) { unsigned h = 2166136261u; while (*s) h = (h ^ (uint8_t)*s++) * 16777619u; return h; }
+static unsigned hash_n(const char *s, int n) { unsigned h = 2166136261u; while (n-- > 0) h = (h ^ (uint8_t)*s++) * 16777619u; return h; }
+
+/* D680: la tabla de baldes crece (se mantiene a menos de la mitad). Era fija de 4096 entradas: GitHub trae
+ * más claves distintas (clases), la tabla se llenaba, las reglas de las últimas hojas no se indexaban
+ * (se perdían: `.visuallyHidden` dejaba de valer) y cada búsqueda recorría las 4096 entradas. */
+static bool baldes_crecer(motor_t *m)
+{
+    int nc = m->cap_baldes ? m->cap_baldes * 2 : 1024;
+    balde_t *nb = m_novo(m, nc * (int)sizeof(balde_t));
+    if (!nb) return false;
+    for (int i = 0; i < m->cap_baldes; i++) {
+        balde_t *b = &m->baldes[i];
+        if (!b->chave) continue;
+        unsigned j = b->h & (unsigned)(nc - 1);
+        while (nb[j].chave) j = (j + 1) & (unsigned)(nc - 1);
+        nb[j] = *b;
+    }
+    m->baldes = nb; m->cap_baldes = nc;
+    return true;
+}
 
 static balde_t *balde(motor_t *m, const char *chave, bool criar)
 {
-    if (!m->cap_baldes) {
-        if (!criar) return NULL;
-        m->cap_baldes = 4096;
-        m->baldes = m_novo(m, m->cap_baldes * (int)sizeof(balde_t));
-        if (!m->baldes) { m->cap_baldes = 0; return NULL; }
-    }
-    unsigned h = hash_s(chave) & (unsigned)(m->cap_baldes - 1);
-    for (int i = 0; i < m->cap_baldes; i++) {
-        balde_t *b = &m->baldes[(h + (unsigned)i) & (unsigned)(m->cap_baldes - 1)];
+    if (!m->cap_baldes && !criar) return NULL;
+    if (criar && (m->n_baldes + 1) * 2 > m->cap_baldes && !baldes_crecer(m)) return NULL;
+    unsigned h = hash_s(chave), msk = (unsigned)(m->cap_baldes - 1);
+    for (unsigned i = h & msk;; i = (i + 1) & msk) {
+        balde_t *b = &m->baldes[i];
         if (!b->chave) {
             if (!criar) return NULL;
             b->chave = m_dup(m, chave, (int)tam_texto(chave));
+            b->h = h;
+            m->n_baldes++;
             return b;
         }
-        if (igual(b->chave, chave)) return b;
+        if (b->h == h && igual(b->chave, chave)) return b;
     }
-    return NULL;
 }
 
+/* ¿Algún compuesto del selector no puede casar nunca (:hover, ::placeholder...)? Esas reglas no se indexan. */
+static bool sel_nunca(const seletor_t *s)
+{
+    for (int i = 0; i < s->n; i++) if (s->c[i].nunca) return true;
+    return false;
+}
+
+/* Cada regla va a un solo balde, por el compuesto de más a la derecha (como los motores de verdad): id, primera
+ * clase, etiqueta, primer atributo ("[nombre") o :root ("html"); si no hay nada de eso, a la lista universal. */
 static void indexar(motor_t *m, int r)
 {
     composto_t *c = &m->regras[r].sel.c[0];
     char ch[80];
-    if (c->id) formatar_texto(ch, sizeof ch, "#%s", c->id);
-    else if (c->nc) formatar_texto(ch, sizeof ch, ".%s", c->classes[0]);
+    if (sel_nunca(&m->regras[r].sel)) return;
+    /* las claves de más de 76 caracteres no caben en ch: esas reglas van a la lista universal */
+    if (c->id && tam_texto(c->id) < 77) formatar_texto(ch, sizeof ch, "#%s", c->id);
+    else if (c->nc && tam_texto(c->classes[0]) < 77) formatar_texto(ch, sizeof ch, ".%s", c->classes[0]);
     else if (c->tag[0]) copia_texto(ch, c->tag, sizeof ch);
+    else if (!c->id && !c->nc && c->na && c->atr_nome[0][0] && tam_texto(c->atr_nome[0]) < 77) formatar_texto(ch, sizeof ch, "[%s", c->atr_nome[0]);
+    else if (!c->id && !c->nc && c->raiz) copia_texto(ch, "html", sizeof ch);
     else {
         crescer_v(m, (void **)&m->univ, &m->cap_univ, m->n_univ + 1, sizeof(int));
         m->univ[m->n_univ++] = r;
@@ -1784,6 +1860,8 @@ static char *sel_anid(motor_t *m, const char *par, int npar, const char *fil, in
     return o;
 }
 
+static int em_camada;   /* > 0 mientras se lee el interior de un @layer */
+
 static void ler_regra_plana(motor_t *m, const char *sel, int ns, const char *d, int nd);
 static void ler_regra(motor_t *m, const char *sel, int ns, const char *d, int nd)
 {
@@ -1863,8 +1941,9 @@ static void ler_regra(motor_t *m, const char *sel, int ns, const char *d, int nd
 
 static void ler_regra_plana(motor_t *m, const char *sel, int ns, const char *d, int nd)
 {
-    static decl_t tmp[256];
-    int k = ler_decls(m, d, nd, tmp, 256);
+    /* hasta 4096 declaraciones por regla: el tema de GitHub (Primer) trae ~1900 propiedades personalizadas en una sola (cipo-web-real.md) */
+    static decl_t tmp[4096];
+    int k = ler_decls(m, d, nd, tmp, 4096);
     if (!k) return;
     decl_t *dd = m_novo(m, k * (int)sizeof(decl_t));
     if (!dd) return;
@@ -1877,7 +1956,7 @@ static void ler_regra_plana(motor_t *m, const char *sel, int ns, const char *d, 
         if (!crescer_v(m, (void **)&m->regras, &m->cap_regras, m->n_regras + 1, sizeof(regra_m))) return;
         regra_m *r = &m->regras[m->n_regras];
         if (ler_seletor(m, a, b, &r->sel)) {
-            r->d = dd; r->nd = k; r->ordem = m->n_regras;
+            r->d = dd; r->nd = k; r->ordem = m->n_regras; r->camada = em_camada > 0;
             indexar(m, m->n_regras);
             m->n_regras++;
         }
@@ -2028,7 +2107,8 @@ static void ler_folha(motor_t *m, const char *s, int n, int prof)
             if (nc >= 10 && igual_n(cab, "@-webkit-keyframes", 17)) { ler_keyframes(m, cab + 17, nc - 17, s + b0, b1 - b0); continue; }
             if (prof < 4 && nc >= 6 && igual_n(cab, "@media", 6)) { if (media_ok(m, cab + 6, nc - 6)) ler_folha(m, s + b0, b1 - b0, prof + 1); }
             else if (prof < 4 && nc >= 9 && igual_n(cab, "@supports", 9)) { if (supports_ok(cab + 9, nc - 9, 0)) ler_folha(m, s + b0, b1 - b0, prof + 1); }
-            else if (prof < 4 && ((nc >= 6 && igual_n(cab, "@layer", 6)) || (nc >= 10 && igual_n(cab, "@container", 10))))
+            else if (prof < 4 && nc >= 6 && igual_n(cab, "@layer", 6)) { em_camada++; ler_folha(m, s + b0, b1 - b0, prof + 1); em_camada--; }
+            else if (prof < 4 && nc >= 10 && igual_n(cab, "@container", 10))
                 ler_folha(m, s + b0, b1 - b0, prof + 1);
             continue;
         }
@@ -2096,6 +2176,8 @@ static const char folha_padrao[] =
     "head,script,style,link,meta,title,template,noscript,base,datalist,param,source,track,area,map,[hidden],option{display:none}"
     "input[type=hidden],dialog:not([open]),audio:not([controls]),[data-sagui-fuera]{display:none !important}"   /* data-sagui-fuera: elemento.remove() (D271) */
     "dialog{position:absolute;left:0;right:0;margin:auto;width:fit-content;border:2px solid #000;padding:1em;background-color:#fff;color:#000}"
+    /* showModal() (qjs_dom.js) marca el diálogo: va fijo y centrado en la ventana, como dialog:modal en el html.css de los navegadores (D680) */
+    "dialog[data-sagui-modal]{position:fixed;top:0;bottom:0;max-width:calc(100% - 2em - 6px);max-height:calc(100% - 2em - 6px);overflow:auto;z-index:2147483647}"
     "li{display:list-item}table{display:table}thead,tbody,tfoot{display:table-row-group}tr{display:table-row}"
     "td,th{display:table-cell;padding:2px 4px}th{font-weight:bold;text-align:center}caption{display:table-caption;text-align:center}"
     "body{margin:8px;color:#000}p,dl,ul,ol,menu,pre,fieldset{margin:1em 0}blockquote,figure{margin:1em 40px}"
@@ -2120,6 +2202,55 @@ static const char folha_padrao[] =
 
 static void aplicar(motor_t *m, no_m *n, int prop, const char *v, const estilo_t *pai);
 
+typedef struct { const decl_t *d; int espec, ordem; } achado_t;
+static int comparar_achado(const achado_t *a, const achado_t *b);
+
+/* D680: la tabla de propiedades personalizadas de un nodo (ver var_m_t). */
+static const var_m_t *var_achar(const no_m *q, const char *nome, int tn, unsigned h)
+{
+    if (!q->n_vars) return NULL;
+    unsigned msk = (unsigned)(q->cap_vars - 1);
+    for (unsigned i = h & msk;; i = (i + 1) & msk) {
+        const var_m_t *x = &q->vars[i];
+        if (!x->nome) return NULL;
+        if (x->h == h && x->tn == tn && !memcmp(x->nome, nome, (size_t)tn)) return x;
+    }
+}
+
+/* Mete la declaración "--nombre:valor" de una regla casada; si el nombre ya está, gana la de más prioridad
+ * en la cascada (!important, especificidad, orden), como al ordenar el resto de las declaraciones. */
+static void var_por(motor_t *m, no_m *n, const decl_t *d, int espec, int ordem)
+{
+    if ((n->n_vars + 1) * 2 > n->cap_vars) {
+        int nc = n->cap_vars ? n->cap_vars * 2 : 16;
+        var_m_t *nv = m_novo(m, nc * (int)sizeof(var_m_t));
+        if (!nv) return;
+        for (int i = 0; i < n->cap_vars; i++) {
+            if (!n->vars[i].nome) continue;
+            unsigned j = n->vars[i].h & (unsigned)(nc - 1);
+            while (nv[j].nome) j = (j + 1) & (unsigned)(nc - 1);
+            nv[j] = n->vars[i];
+        }
+        n->vars = nv; n->cap_vars = nc;
+    }
+    const char *nome = d->valor;
+    int tn = (int)tam_texto(nome);
+    unsigned h = hash_n(nome, tn), msk = (unsigned)(n->cap_vars - 1);
+    for (unsigned i = h & msk;; i = (i + 1) & msk) {
+        var_m_t *x = &n->vars[i];
+        if (!x->nome) {
+            x->nome = nome; x->valor = nome + tn + 1; x->d = d; x->h = h; x->tn = tn; x->espec = espec; x->ordem = ordem;
+            n->n_vars++;
+            return;
+        }
+        if (x->h == h && x->tn == tn && !memcmp(x->nome, nome, (size_t)tn)) {
+            achado_t novo = { d, espec, ordem }, velho = { (const decl_t *)x->d, x->espec, x->ordem };
+            if (comparar_achado(&novo, &velho) >= 0) { x->valor = nome + tn + 1; x->d = d; x->espec = espec; x->ordem = ordem; }
+            return;
+        }
+    }
+}
+
 static const char *subst_vars(motor_t *m, no_m *n, const char *v)
 {
     const char *p = v;
@@ -2138,9 +2269,13 @@ static const char *subst_vars(motor_t *m, no_m *n, const char *v)
                 int prof = 1; const char *f = p + 4;
                 while (*f && prof) { if (*f == '(') prof++; else if (*f == ')') prof--; f++; }
                 const char *val = NULL;
-                for (no_m *q = n; q && !val; q = q->pai)
-                    for (var_m_t *x = q->vars; x; x = x->prox)
-                        if ((int)tam_texto(x->nome) == b - a && !memcmp(x->nome, a, (size_t)(b - a))) { val = x->valor; break; }
+                unsigned hv = hash_n(a, (int)(b - a));
+                cont_var++;
+                for (no_m *q = n; q && !val; q = q->pai) {
+                    cont_var_pasos++;
+                    const var_m_t *x = var_achar(q, a, (int)(b - a), hv);
+                    if (x) val = x->valor;
+                }
                 if (val) {    /* --x: var(--x, ...) refere-se a si mesma: não vale, fica a reserva (D271) */
                     for (const char *z = val; *z; z++)
                         if (z[0] == 'v' && z[1] == 'a' && z[2] == 'r' && z[3] == '(') {
@@ -2174,8 +2309,6 @@ static const char *subst_vars(motor_t *m, no_m *n, const char *v)
     }
     return v;
 }
-
-typedef struct { const decl_t *d; int espec, ordem; } achado_t;
 
 static int comparar_achado(const achado_t *a, const achado_t *b)
 {
@@ -3764,19 +3897,38 @@ static void estilizar(motor_t *m, no_m *n)
     no_m *pn = n->pai;
     const estilo_t *pe = pn ? &pn->e : NULL;
     estilo_inicial(&n->e, pe);
-    if (n->texto) { n->e.display = n->texto == 2 ? D_NONE : D_INLINE; return; }
-    if (!pn || igual(n->tag, "#anon")) { n->e.display = D_BLOCK; return; }
+    if (n->cap_vars) memset(n->vars, 0, sizeof(var_m_t) * (size_t)n->cap_vars);   /* la cascada se rehace entera (D680) */
+    n->n_vars = 0;
+    if (n->texto) {
+        n->e.display = n->texto == 2 ? D_NONE : D_INLINE;
+        /* el texto suelto de un <details> cerrado tampoco se ve, solo el <summary> (D680) */
+        n->txt_oculto = pn && igual(pn->tag, "details") && !atributo_m(pn, "open");
+        if (n->txt_oculto) n->e.display = D_NONE;
+        return;
+    }
+    if (!pn || igual(n->tag, "#anon")) {
+        n->e.display = D_BLOCK;
+        /* el bloque anónimo que envuelve el texto suelto de un <details> cerrado no se ve, salvo que lleve
+         * dentro el <summary> (D680; normalizar() mete ahí el texto que va al lado del <summary>) */
+        if (pn && igual(pn->tag, "details") && !atributo_m(pn, "open")) {
+            bool sum = false;
+            for (no_m *q = n->filho; q && !sum; q = q->prox) sum = !q->texto && igual(q->tag, "summary");
+            if (!sum) n->e.display = D_NONE;
+        }
+        return;
+    }
     if (igual(n->tag, "#linha")) { n->e.display = D_ROW; return; }
-    static achado_t ach[512];
+    static achado_t ach[4096];
     static achado_t achps[2][64]; int nps[2] = { 0, 0 };
     int na = 0;
-    /* regras candidatas */
-    int *listas[16]; int tams[16]; int nl = 0;
+    /* regras candidatas: los baldes de su id, de cada clase (Tailwind pone 20 o más por elemento; antes se
+     * miraban 12 y las reglas de las demás clases se perdían), de la etiqueta y de cada atributo (D680) */
+    int *listas[64]; int tams[64]; int nl = 0;
     char ch[80];
     balde_t *b;
-    if (n->id) { formatar_texto(ch, sizeof ch, "#%s", n->id); if ((b = balde(m, ch, false))) { listas[nl] = b->regras; tams[nl++] = b->n; } }
+    if (n->id && tam_texto(n->id) < 77) { formatar_texto(ch, sizeof ch, "#%s", n->id); if ((b = balde(m, ch, false))) { listas[nl] = b->regras; tams[nl++] = b->n; } }
     if (n->classe) {
-        for (const char *p = n->classe; *p && nl < 13;) {
+        for (const char *p = n->classe; *p && nl < 48;) {
             while (*p && eh_esp(*p)) p++;
             const char *i = p;
             while (*p && !eh_esp(*p)) p++;
@@ -3787,26 +3939,36 @@ static void estilizar(motor_t *m, no_m *n)
         }
     }
     if ((b = balde(m, n->tag, false))) { listas[nl] = b->regras; tams[nl++] = b->n; }
+    for (atr_t *a = n->atr; a && nl < 62; a = a->prox) {
+        int ta = (int)tam_texto(a->nome);
+        if (ta < 1 || ta > 76) continue;
+        ch[0] = '['; memcpy(ch + 1, a->nome, (size_t)ta + 1);
+        if ((b = balde(m, ch, false))) { listas[nl] = b->regras; tams[nl++] = b->n; }
+    }
     listas[nl] = m->univ; tams[nl++] = m->n_univ;
     for (int l = 0; l < nl; l++)
         for (int k = 0; k < tams[l]; k++) {
             regra_m *r = &m->regras[listas[l][k]];
+            cont_cand++;
             uint8_t ps = r->sel.c[0].pseudo;
             if (ps) r->sel.c[0].pseudo = 0;
             bool bate = bate_de(&r->sel, 0, n);
             r->sel.c[0].pseudo = ps;
             if (!bate) continue;
+            cont_bate++; cont_decl += (unsigned)r->nd;
             if (ps) {
                 for (int d = 0; d < r->nd && nps[ps - 1] < 64; d++) {
                     achado_t *a = &achps[ps - 1][nps[ps - 1]++];
-                    a->d = &r->d[d]; a->espec = (r->ordem < ua_fim ? 0 : 2000000) + r->sel.espec; a->ordem = r->ordem;
+                    a->d = &r->d[d]; a->espec = (r->ordem < ua_fim ? 0 : 2000000 + (r->camada ? 0 : 500000)) + r->sel.espec; a->ordem = r->ordem;
                 }
                 continue;
             }
             int origem = r->ordem < ua_fim ? 0 : 1;
-            for (int d = 0; d < r->nd && na < 512; d++) {
+            int espec = origem * 2000000 + (origem && !r->camada ? 500000 : 0) + r->sel.espec;
+            for (int d = 0; d < r->nd && na < 4096; d++) {
+                if (r->d[d].prop == PR_CUSTOM) { var_por(m, n, &r->d[d], espec, r->ordem); continue; }   /* no ocupan sitio en ach */
                 ach[na].d = &r->d[d];
-                ach[na].espec = origem * 2000000 + r->sel.espec;
+                ach[na].espec = espec;
                 ach[na].ordem = r->ordem;
                 na++;
             }
@@ -3815,7 +3977,14 @@ static void estilizar(motor_t *m, no_m *n)
     static decl_t inl[64];
     if (st) {
         int k = ler_decls(m, st, (int)tam_texto(st), inl, 64);
-        for (int d = 0; d < k && na < 512; d++) { ach[na].d = &inl[d]; ach[na].espec = 3000000; ach[na].ordem = 1 << 30; na++; }
+        for (int d = 0; d < k && na < 4096; d++) {
+            if (inl[d].prop == PR_CUSTOM) {   /* inl se reusa en el nodo siguiente: la variable lleva su propia copia */
+                decl_t *c = m_novo(m, sizeof(decl_t));
+                if (c) { *c = inl[d]; var_por(m, n, c, 3000000, 1 << 30); }
+                continue;
+            }
+            ach[na].d = &inl[d]; ach[na].espec = 3000000; ach[na].ordem = 1 << 30; na++;
+        }
     }
     /* ordena (estável) */
     for (int i = 1; i < na; i++) {
@@ -3824,13 +3993,6 @@ static void estilizar(motor_t *m, no_m *n)
         ach[j + 1] = x;
     }
     /* UA primeiro, depois atributos de apresentação, depois autor */
-    for (int i = 0; i < na; i++) if (ach[i].d->prop == PR_CUSTOM) {
-        var_m_t *v = m_novo(m, sizeof(var_m_t));
-        if (!v) break;
-        v->nome = (char *)ach[i].d->valor;
-        v->valor = (char *)ach[i].d->valor + tam_texto(ach[i].d->valor) + 1;
-        v->prox = n->vars; n->vars = v;
-    }
     int i = 0;
     for (; i < na && ach[i].espec < 2000000 && !ach[i].d->importante; i++) {
         if (ach[i].d->prop == PR_FSIZE || ach[i].d->prop == PR_FONT) aplicar(m, n, ach[i].d->prop, ach[i].d->valor, pe);
@@ -4132,6 +4294,10 @@ typedef struct { int y0, y1, x0, x1, lado; } flut_t;
 typedef struct {
     flut_t f[64]; int n;
 } contexto_t;
+/* D681: fluxo() pedía un contexto nuevo a la arena en cada bloque y en cada maquetación (unos 500 KB
+ * por maquetación en una página de 1200 nodos, que solo se devolvían al cerrar la página). El contexto
+ * no sale de fluxo(): al acabar vuelve a esta lista del motor y lo usa el siguiente. */
+struct contexto_livre { struct contexto_livre *prox; };
 
 static void por_frag(no_m *dono, frag_t *f);
 
@@ -4171,7 +4337,7 @@ static void tamanho_img(no_m *n, int *l, int *a)
     /* o tamanho natural (só se a imagem já chegou) */
     int nl = 0, na = 0;
     if (n->img >= 0 && mo->imgs[n->img].svg) { nl = mo->imgs[n->img].nl; na = mo->imgs[n->img].na; }
-    else if (n->img >= 0 && mo->imgs[n->img].px) { nl = mo->imgs[n->img].l; na = mo->imgs[n->img].a; }
+    else if (n->img >= 0 && img_tem(&mo->imgs[n->img])) { nl = img_nl(&mo->imgs[n->img]); na = img_na(&mo->imgs[n->img]); }
     /* os atributos do HTML (a não ser que o CSS mande na mesma dimensão) */
     const char *v;
     int u;
@@ -4435,7 +4601,7 @@ static void medir_inline(no_m *n, int *mx, int *mn, int *linha)
     /* percorre filhos inline acumulando a linha corrente (max) e o maior trecho inquebrável (min) */
     for (no_m *c = n->filho; c; c = c->prox) {
         if (c->texto) {
-            if (c->texto == 2) continue;
+            if (c->texto == 2 || c->txt_oculto) continue;
             const estilo_t *e = &c->pai->e;
             for (int i = 0; i < c->nt;) {
                 char ch = c->t[i];
@@ -4654,7 +4820,7 @@ static void coletar_no(no_m *c, no_m *n, int alvo, contexto_t *ctx, no_m *bloco_
 {
     do {
         if (c->texto) {
-            if (c->texto == 2 || !c->nt) return;
+            if (c->texto == 2 || !c->nt || c->txt_oculto) return;
             const estilo_t *e = &n->e;
             cw_coleta = cw;
             if (e->visivel) { item_t it = { c, e, NULL, 0, larg_texto(e, c->t, c->nt), altura_linha(e), 1, -1 }; it.l = 0; (void)it; }
@@ -4729,7 +4895,34 @@ static void bordas_flut(contexto_t *ctx, int y, int h, int x0, int x1, int *l, i
     }
 }
 
-static frag_t *novo_frag(void) { return m_novo(mo, sizeof(frag_t)); }
+/* D681: los fragmentos de línea eran el mayor gasto de cada maquetación (unos 800 KB en una portada de
+ * periódico) y se quedaban en la arena hasta cerrar la página. Ahora salen de bloques propios del motor
+ * que se reusan: cada maquetación borra los frags de todos los nodos (dom_limpar_layout) y vuelve a
+ * empezar por el primer bloque (frag_atual = NULL). Los bloques se recorren siempre en el mismo orden,
+ * así que un frag viejo que quedara colgado de un nodo suelto solo apunta a frags posteriores: la
+ * cadena acaba. */
+static frag_t *novo_frag(void)
+{
+    enum { FRAGS_BLOCO = 1024 };
+    motor_t *m = mo;
+    int sz = (int)sizeof(frag_t);
+    bloco_m *b = m->frag_atual;
+    if (!b || b->usado + sz > b->cap) {
+        bloco_m *prox = b ? b->prox : m->frag_blocos;
+        if (!prox) {
+            prox = aloca(sizeof(bloco_m) + (size_t)FRAGS_BLOCO * sizeof(frag_t));
+            if (!prox) return NULL;
+            prox->prox = NULL; prox->cap = FRAGS_BLOCO * sz;
+            if (b) b->prox = prox; else m->frag_blocos = prox;
+        }
+        prox->usado = 0;
+        m->frag_atual = b = prox;
+    }
+    frag_t *f = (frag_t *)(void *)((char *)(b + 1) + b->usado);
+    b->usado += sz;
+    memset(f, 0, sizeof *f);
+    return f;
+}
 
 /* Monta as linhas dos itens [i0, i1) no bloco; y relativo ao bloco. Devolve o novo y. */
 static int montar_linhas(no_m *bloco, int i0, int i1, int y, int cw, contexto_t *ctx, int *larg_usada)
@@ -5046,7 +5239,12 @@ static bool novo_contexto(no_m *c)
 /* Layout de fluxo (bloco com filhos bloco e inline). y começa no topo do conteúdo. */
 static int fluxo(no_m *n, int cw, int *usado)
 {
-    contexto_t *ctx = m_novo(mo, sizeof(contexto_t));
+    contexto_t *ctx;
+    if (mo->ctx_livres) {
+        ctx = (contexto_t *)mo->ctx_livres;
+        mo->ctx_livres = mo->ctx_livres->prox;
+        memset(ctx, 0, sizeof *ctx);
+    } else ctx = m_novo(mo, sizeof(contexto_t));
     if (!ctx) return 0;
     contexto_t *pai_ctx = ctx_herdado;
     int pdx = her_dx, pdy = her_dy, herdados = 0;
@@ -5139,6 +5337,9 @@ static int fluxo(no_m *n, int cw, int *usado)
     /* a caixa cresce para conter os floats */
     if (n->e.corta || n->e.display == D_IBLOCK || n->e.flutua || n->e.display == D_CELL || fora_do_fluxo(n) || n->e.display == D_FLEX || !n->pai || !n->pai->pai)
         for (int i = 0; i < ctx->n; i++) if (ctx->f[i].y1 > y) y = ctx->f[i].y1;
+    struct contexto_livre *livre = (struct contexto_livre *)ctx;   /* D681: de vuelta a la lista */
+    livre->prox = mo->ctx_livres;
+    mo->ctx_livres = livre;
     return y - (n->bl[0] + n->pl[0]);
 }
 
@@ -5602,8 +5803,25 @@ static int grid(no_m *n, int cw)
 typedef struct { no_m *c; int r, col, cs, rs; } cel_t;     /* una celda de tabla: fila, columna y huecos que ocupa (D489) */
 static int tabela(no_m *n, int cw, int ch)
 {
+    /* D681: primero se cuentan filas y celdas, y los vectores se piden de ese tamaño. Antes se pedían
+     * 88 KB a la arena en cada llamada, y el clearfix de Bootstrap (::before y ::after con
+     * display:table, vacíos) llama a tabela() cientos de veces por maquetación: 5,6 MB por
+     * maquetación en una tienda sencilla, que solo se devolvían al cerrar la página. */
+    enum { CEL_MAX = 4096 };
+    int nl_max = 0, cel_max = 0;
+    for (no_m *c = n->filho; c && nl_max < 1024; c = c->prox) {
+        if (c->texto || c->e.display == D_NONE || c->e.display == D_CAPTION) continue;
+        if (c->e.display == D_ROWGROUP) {
+            for (no_m *r = c->filho; r && nl_max < 1024; r = r->prox)
+                if (!r->texto && r->e.display == D_ROW) { nl_max++; for (no_m *q = r->filho; q; q = q->prox) if (!q->texto && q->e.display != D_NONE) cel_max++; }
+            continue;
+        }
+        nl_max++;
+        if (c->e.display == D_ROW) for (no_m *q = c->filho; q; q = q->prox) if (!q->texto && q->e.display != D_NONE) cel_max++;
+    }
+    if (cel_max > CEL_MAX) cel_max = CEL_MAX;
     /* linhas */
-    no_m **linhas = m_novo(mo, 1024 * (int)sizeof(no_m *)), **grupo_de = m_novo(mo, 1024 * (int)sizeof(no_m *)); int nl = 0;
+    no_m **linhas = m_novo(mo, (nl_max + 1) * (int)sizeof(no_m *)), **grupo_de = m_novo(mo, (nl_max + 1) * (int)sizeof(no_m *)); int nl = 0;
     if (!linhas || !grupo_de) return 0;
     no_m *legenda = NULL;
     for (no_m *c = n->filho; c && nl < 1024; c = c->prox) {
@@ -5626,8 +5844,7 @@ static int tabela(no_m *n, int cw, int ch)
     memset(cmax, 0, sizeof cmax); memset(cmin, 0, sizeof cmin); memset(cpct, 0, sizeof cpct);
     /* Las celdas, con su columna, su fila y cuánto ocupan (colspan, rowspan): una rejilla de ocupación
      * deja pasar las celdas de las filas siguientes por los huecos que dejan los rowspan (D489). */
-    enum { CEL_MAX = 4096 };
-    cel_t *cel = m_novo(mo, CEL_MAX * (int)sizeof(cel_t));
+    cel_t *cel = m_novo(mo, (cel_max + 1) * (int)sizeof(cel_t));
     uint8_t *occ = m_novo(mo, (nl + 1) * MAX_COLS);
     if (!cel || !occ) return 0;
     int ncel = 0;
@@ -5637,7 +5854,7 @@ static int tabela(no_m *n, int cw, int ch)
         for (no_m *c = linhas[r]->filho; c; c = c->prox) {
             if (c->texto || c->e.display == D_NONE) continue;
             while (col < MAX_COLS && occ[r * MAX_COLS + col]) col++;
-            if (col >= MAX_COLS || ncel >= CEL_MAX) break;
+            if (col >= MAX_COLS || ncel >= cel_max) break;
             const char *cs = atributo_m(c, "colspan"), *rsp = atributo_m(c, "rowspan");
             int u, span = cs ? num100(cs, (int)tam_texto(cs), &u) / 100 : 1;
             int rs = rsp ? num100(rsp, (int)tam_texto(rsp), &u) / 100 : 1;
@@ -6058,7 +6275,8 @@ static void posicionar_abs(no_m *c, int cb_x, int cb_y, int cb_l, int cb_a, int 
     int forca_l = -1;
     if (e->larg.u == U_AUTO && esq > -INF && dir > -INF) { forca_l = cb_l - esq - dir - c->ml - c->mr; if (forca_l < 0) forca_l = 0; }
     int forca_a = -1;
-    if (e->alt.u == U_AUTO && top > -INF && bai > -INF) { forca_a = cb_a - top - bai - c->mt - c->mb; if (forca_a < 0) forca_a = -1; }
+    bool alt_ajustada = igual(c->tag, "dialog");   /* el <dialog> lleva height:fit-content en el html.css de los navegadores (D680) */
+    if (e->alt.u == U_AUTO && top > -INF && bai > -INF && !alt_ajustada) { forca_a = cb_a - top - bai - c->mt - c->mb; if (forca_a < 0) forca_a = -1; }
     layout_no(c, cb_l, forca_l, forca_a);
     int x, y;
     if (esq > -INF) x = cb_x + esq + c->ml;
@@ -6068,6 +6286,8 @@ static void posicionar_abs(no_m *c, int cb_x, int cb_y, int cb_l, int cb_a, int 
     if (top > -INF) y = cb_y + top + c->mt;
     else if (bai > -INF) y = cb_y + cb_a - bai - c->a - c->mb;
     else y = static_y + c->mt;
+    /* top y bottom fijos con margin-top y margin-bottom auto: centrado en vertical (CSS 2.1, 10.6.4; el diálogo modal) */
+    if (e->marg[0].u == U_AUTO && e->marg[2].u == U_AUTO && top > -INF && bai > -INF) y = cb_y + top + (cb_a - top - bai - c->a) / 2;
     c->x = x; c->y = y;   /* absolutos: coordenadas da página */
 }
 
@@ -6372,13 +6592,14 @@ static void desenhar_caixa(no_m *n, int x, int y)
     estilo_t *e = &n->e;
     if (e->visivel || e->opaco0) return;
     if (e->sombra && n->l > 0 && n->a > 0) sombra_caixa(n, x, y, false);
-    if (e->fundo && e->mascara && n->mask_img >= 0 && mo->imgs[n->mask_img].px && n->l > 0 && n->a > 0) {
+    if (e->fundo && e->mascara && n->mask_img >= 0 && img_tem(&mo->imgs[n->mask_img]) && n->l > 0 && n->a > 0) {
         /* mask-image: a cor de fundo só onde a máscara é opaca (ajuste contain, centrada) */
         imagem_m *im = &mo->imgs[n->mask_img];
         cmd_t c; memset(&c, 0, sizeof c);
         c.tipo = C_MASK; c.img = n->mask_img; c.cor = e->fundo;
         int l = n->l, a = n->a;
-        if ((long long)im->l * n->a > (long long)im->a * n->l) a = im->a * n->l / (im->l ? im->l : 1); else l = im->l * n->a / (im->a ? im->a : 1);
+        int il = img_nl(im), ia = img_na(im);
+        if ((long long)il * n->a > (long long)ia * n->l) a = ia * n->l / (il ? il : 1); else l = il * n->a / (ia ? ia : 1);
         c.x = x + (n->l - l) / 2; c.y = y + (n->a - a) / 2; c.l = l; c.a = a;
         cmd_novo(&c);
     }
@@ -6396,7 +6617,7 @@ static void desenhar_caixa(no_m *n, int x, int y)
             cmd_novo(&c);
         }
     }
-    if (n->bg_img >= 0 && mo->imgs[n->bg_img].px && n->l > 0 && n->a > 0) fundo_imagem(n, x, y);
+    if (n->bg_img >= 0 && img_tem(&mo->imgs[n->bg_img]) && n->l > 0 && n->a > 0) fundo_imagem(n, x, y);
     if (e->sombra && n->l > 0 && n->a > 0) sombra_caixa(n, x, y, true);
     if (e->contorno > 0 && !e->contorno_sem && n->l > 0 && n->a > 0) {     /* outline: por fora da borda, sem ocupar espaço */
         int g = e->contorno, d = e->contorno_des + g;
@@ -6508,7 +6729,7 @@ static void fundo_imagem(no_m *n, int x, int y)
     int al = n->l - n->bl[3] - n->bl[1], aa = n->a - n->bl[0] - n->bl[2];
     if (al <= 0 || aa <= 0) { px0 = x; py0 = y; al = n->l; aa = n->a; }
     int l, a;
-    fundo_tamanho(e, al, aa, im->svg ? im->nl : im->l, im->svg ? im->na : im->a, &l, &a);
+    fundo_tamanho(e, al, aa, img_nl(im), img_na(im), &l, &a);
     int rx = e->bg_rep & 3, ry = e->bg_rep >> 2 & 3;
     /* round: ajusta o tamanho para caber um número inteiro de vezes */
     if (rx == 3 && l > 0) { int q = (al + l / 2) / l; if (q < 1) q = 1; int nl = al / q; if (ry != 3 && e->bg_size == NULL) a = muldiv(a, nl, l); l = nl; }
@@ -6578,12 +6799,12 @@ static void controle(no_m *n, int x, int y)
     int cx = x + n->bl[3] + n->pl[3], cy = y + n->bl[0] + n->pl[0];
     int cl = n->l - extra_h(n), ca = n->a - extra_v(n);
     if (igual(n->tag, "img")) {
-        if (n->img >= 0 && mo->imgs[n->img].px) {
+        if (n->img >= 0 && img_tem(&mo->imgs[n->img])) {
             cmd_t c; memset(&c, 0, sizeof c);
             svg_no_tamanho(&mo->imgs[n->img], cl, ca, 0xFF000000u | e->cor);
             c.tipo = C_IMG; c.x = cx; c.y = cy; c.l = cl; c.a = ca; c.img = n->img; c.raio = e->raio;
             imagem_m *im = &mo->imgs[n->img];
-            int il = im->svg ? im->nl : im->l, ia = im->svg ? im->na : im->a;
+            int il = img_nl(im), ia = img_na(im);
             if (e->encaixe && il > 0 && ia > 0 && cl > 0 && ca > 0) {     /* object-fit e object-position (D271) */
                 int dl = il, da = ia;       /* none: o tamanho natural */
                 bool larga = (int64_t)cl * ia > (int64_t)ca * il;   /* a caixa é mais larga que a imagem */
@@ -6688,12 +6909,12 @@ static void controle(no_m *n, int x, int y)
             return;
         }
         int vslot = igual(n->tag, "video") && mo->g.video ? video_slot(mo, n) : -1;   /* <video src> (D276) */
-        if (igual(n->tag, "video") && (vslot >= 0 || (n->img >= 0 && mo->imgs[n->img].px))) {     /* o póster (D271) */
-            if (vslot >= 0 && !(n->img >= 0 && mo->imgs[n->img].px) && !e->fundo && !e->grad && n->bg_img < 0) {   /* sin póster ni fondo del autor: negro */
+        if (igual(n->tag, "video") && (vslot >= 0 || (n->img >= 0 && img_tem(&mo->imgs[n->img])))) {     /* o póster (D271) */
+            if (vslot >= 0 && !(n->img >= 0 && img_tem(&mo->imgs[n->img])) && !e->fundo && !e->grad && n->bg_img < 0) {   /* sin póster ni fondo del autor: negro */
                 c.tipo = C_RET; c.x = cx; c.y = cy; c.l = cl; c.a = ca; c.cor = 0xFF000000;
                 cmd_novo(&c);
             }
-            if (n->img >= 0 && mo->imgs[n->img].px) {
+            if (n->img >= 0 && img_tem(&mo->imgs[n->img])) {
                 c.tipo = C_IMG; c.x = cx; c.y = cy; c.l = cl; c.a = ca; c.img = n->img;
                 cmd_novo(&c);
             }
@@ -7339,13 +7560,14 @@ static bool fonte_em_cache(fonte_t *f);
 void motor_fim(motor_t *m)
 {
     if (!m) return;
-    for (int i = 0; i < m->n_imgs; i++) if (m->imgs[i].px) libera(m->imgs[i].px);
+    for (int i = 0; i < m->n_imgs; i++) { if (m->imgs[i].px) libera(m->imgs[i].px); libera(m->imgs[i].dados); }
     for (int i = 0; i < m->n_faces; i++) {
         for (int j = 0; j < m->faces[i].n_inst; j++) if (m->faces[i].inst[j].f) fonte_fechar(m->faces[i].inst[j].f);
         if (m->faces[i].obl) fonte_fechar(m->faces[i].obl);
         if (m->faces[i].f && !fonte_em_cache(m->faces[i].f)) fonte_fechar(m->faces[i].f);
     }
     while (m->blocos) { bloco_m *b = m->blocos; m->blocos = b->prox; libera(b); }
+    while (m->frag_blocos) { bloco_m *b = m->frag_blocos; m->frag_blocos = b->prox; libera(b); }
     libera(m);
     n_folhas = 0;
 }
@@ -7362,7 +7584,7 @@ static no_m *proximo_no(no_m *n)
 static const char *srcset_escolher(motor_t *m, const char *ss, const char *tipo)
 {
     if (!ss || !ss[0]) return NULL;
-    if (tipo && (strstr_m(tipo, "webp") || strstr_m(tipo, "avif") || strstr_m(tipo, "jxl") || strstr_m(tipo, "heic"))) return NULL;
+    if (tipo && (strstr_m(tipo, "avif") || strstr_m(tipo, "jxl") || strstr_m(tipo, "heic"))) return NULL;   /* WebP sí (D681) */
     const char *melhor = NULL; int nm = 0, nota_m = -1;
     for (const char *p = ss; *p;) {
         while (*p && (eh_esp(*p) || *p == ',')) p++;
@@ -7383,7 +7605,7 @@ static const char *srcset_escolher(motor_t *m, const char *ss, const char *tipo)
     }
     if (!melhor) return NULL;
     char *r = m_dup(m, melhor, nm);
-    if (!r || strstr_m(r, ".webp") || strstr_m(r, ".avif")) return NULL;
+    if (!r || strstr_m(r, ".avif") || strstr_m(r, ".jxl")) return NULL;
     return r;
 }
 
@@ -7452,7 +7674,7 @@ static void importar_folhas(motor_t *m, const char *t, int n, const char *base)
         bool impressao = false;      /* @import "x.css" print; */
         for (int k = resto; k + 5 <= i; k++) if (igual_n(t + k, "print", 5)) impressao = true;
         for (int k = resto; k + 6 <= i; k++) if (igual_n(t + k, "screen", 6) || igual_n(t + k, "all", 3)) impressao = false;
-        if (len <= 0 || len >= 580 || impressao || !m->g.baixar || m->folhas >= 12) continue;
+        if (len <= 0 || len >= 580 || impressao || !m->g.baixar || m->folhas >= 48) continue;
         char rel[600], u[600];
         memcpy(rel, t + ini, (size_t)len); rel[len] = 0;
         juntar(base ? base : m->url, rel, u, sizeof u);
@@ -7500,7 +7722,7 @@ void motor_ler(motor_t *m, const char *html, int n, const char *url)
             const char *rel = atributo_m(q, "rel"), *h = atributo_m(q, "href");
             const char *lm = atributo_m(q, "media");
             bool so_impressao = lm && (strstr_m(lm, "print") || strstr_m(lm, "speech")) && !strstr_m(lm, "screen") && !strstr_m(lm, "all");
-            if (rel && h && strstr_m(rel, "stylesheet") && !strstr_m(rel, "alternate") && !so_impressao && m->g.baixar && m->folhas < 12) {
+            if (rel && h && strstr_m(rel, "stylesheet") && !strstr_m(rel, "alternate") && !so_impressao && m->g.baixar && m->folhas < 48) {
                 juntar(m->url, h, u, sizeof u);
                 unsigned tam = 0;
                 uint8_t *d = m->g.baixar(u, &tam);
@@ -7539,7 +7761,7 @@ void motor_ler(motor_t *m, const char *html, int n, const char *url)
             juntar(m->url, src, u, sizeof u);
             int idx = -1;
             for (int i = 0; i < m->n_imgs; i++) if (igual(m->imgs[i].url, u)) { idx = i; break; }
-            if (idx < 0 && m->n_imgs < 96) { idx = m->n_imgs++; m->imgs[idx].url = m_dup(m, u, (int)tam_texto(u)); }
+            if (idx < 0 && m->n_imgs < MAX_IMGS_M) { idx = m->n_imgs++; m->imgs[idx].url = m_dup(m, u, (int)tam_texto(u)); }   /* D681: antes 96 (elpais trae más) */
             q->img = idx;
         }
     }
@@ -7630,6 +7852,150 @@ int motor_urls_pendentes(motor_t *m, const char **urls, int max)
     return k;
 }
 
+/* ---- D681: memoria de las imágenes ----
+ * Los píxeles de una foto ocupan mucho más que el archivo (una de 800x600: 1,9 MB contra 60-150 KB de
+ * JPEG o WebP). Con los bytes del archivo guardados, los píxeles se pueden (1) reducir al tamaño con que se
+ * muestran, con media de área, y (2) liberar cuando la imagen queda lejos de la vista y se pasa del
+ * presupuesto, para decodificarlos otra vez al volver a pintarla. */
+#define IMG_DADOS_MAX (2u * 1024 * 1024)   /* archivos mayores: no se guardan (y sus píxeles no se liberan) */
+bool web_imagem_decodificar(const uint8_t *d, unsigned n, uint32_t **px, int *l, int *a);
+static unsigned est_reduzidas, est_liberadas, est_redecod;
+
+static void imagem_ver_alfa(imagem_m *im)
+{
+    im->alfa = 0;
+    for (size_t i = 0, t = (size_t)im->l * (size_t)im->a; i < t; i++)
+        if ((im->px[i] >> 24) != 255) { im->alfa = 1; break; }
+}
+
+/* Píxeles recién decodificados de un mapa de bits: tamaño natural, alfa y copia de los bytes. */
+static void imagem_guardar(imagem_m *im, uint32_t *px, int l, int a, const uint8_t *d, unsigned n)
+{
+    im->px = px; im->l = l; im->a = a;
+    if (im->nl <= 0) { im->nl = l; im->na = a; }
+    imagem_ver_alfa(im);
+    if (d && n && !im->dados && n <= IMG_DADOS_MAX && (uint64_t)n * 2 < (uint64_t)l * (uint64_t)a * 4) {
+        im->dados = aloca(n);
+        if (im->dados) { memcpy(im->dados, d, n); im->n_dados = n; }
+    }
+}
+
+/* El tamaño al que conviene tener los píxeles: el natural escalado para cubrir lo que se muestra
+ * (quer_l x quer_a, sin ampliar). 0 = no se sabe aún (el natural). */
+static void imagem_alvo(const imagem_m *im, int *l, int *a)
+{
+    int nl = img_nl(im), na = img_na(im);
+    *l = nl; *a = na;
+    if (im->quer_l <= 0 || im->quer_a <= 0 || nl <= 0 || na <= 0) return;
+    /* escala = max(quer_l / nl, quer_a / na), en 16.16 */
+    int64_t ex = ((int64_t)im->quer_l << 16) / nl, ey = ((int64_t)im->quer_a << 16) / na, e = ex > ey ? ex : ey;
+    if (e >= 65536) return;
+    int tl = (int)(((int64_t)nl * e + 65535) >> 16), ta = (int)(((int64_t)na * e + 65535) >> 16);
+    *l = tl < 1 ? 1 : tl; *a = ta < 1 ? 1 : ta;
+}
+
+/* Reduce los píxeles a l x a si así se ahorra al menos un 30 %. */
+static void imagem_reduzir(imagem_m *im, int l, int a)
+{
+    if (!im->px || l >= im->l || a >= im->a || (int64_t)l * a * 10 > (int64_t)im->l * im->a * 7) return;
+    uint32_t *n = imagem_reduzir_argb(im->px, im->l, im->a, l, a);
+    if (!n) return;
+    libera(im->px);
+    im->px = n; im->l = l; im->a = a;
+    est_reduzidas++;
+}
+
+/* Que haya píxeles para pintar: si se liberaron, se decodifican otra vez de los bytes guardados. */
+static bool img_garantir(imagem_m *im)
+{
+    if (im->px) return true;
+    if (!im->dados) return false;
+    uint32_t *px; int l, a;
+    if (!web_imagem_decodificar(im->dados, im->n_dados, &px, &l, &a) || l <= 0 || a <= 0) {
+        libera(im->dados); im->dados = NULL; im->n_dados = 0;
+        return false;
+    }
+    im->px = px; im->l = l; im->a = a;
+    est_redecod++;
+    int tl, ta;
+    imagem_alvo(im, &tl, &ta);
+    if (tl < im->l || ta < im->a) {
+        uint32_t *n = imagem_reduzir_argb(im->px, im->l, im->a, tl < im->l ? tl : im->l, ta < im->a ? ta : im->a);
+        if (n) { libera(im->px); im->px = n; im->l = tl < im->l ? tl : im->l; im->a = ta < im->a ? ta : im->a; est_reduzidas++; }
+    }
+    return true;
+}
+
+static int64_t img_bytes(const imagem_m *im) { return im->px ? (int64_t)im->l * im->a * 4 : 0; }
+
+bool motor_imagens_memoria(motor_t *m, int y0, int y1, unsigned orcamento_kb)
+{
+    if (!m || !m->n_imgs) return false;
+    /* lo que pide cada imagen (el mayor tamaño con que se dibuja) y lo cerca que está de la vista */
+    for (int i = 0; i < m->n_imgs; i++) { m->imgs[i].quer_l = m->imgs[i].quer_a = 0; m->imgs[i].dist = 0x7fffffff; }
+    for (int k = 0; k < m->n_cmds; k++) {
+        const cmd_t *c = &m->cmds[k];
+        if ((c->tipo != C_IMG && c->tipo != C_IMGR && c->tipo != C_MASK) || c->img < 0 || c->img >= m->n_imgs) continue;
+        imagem_m *im = &m->imgs[c->img];
+        int l = c->tipo == C_IMGR ? c->ol : c->l, a = c->tipo == C_IMGR ? c->oa : c->a;
+        if (l > im->quer_l) im->quer_l = l;
+        if (a > im->quer_a) im->quer_a = a;
+        int d = c->cam ? 0 : c->y + c->a < y0 ? y0 - (c->y + c->a) : c->y > y1 ? c->y - y1 : 0;
+        if (c->tipo == C_IMGR) d = 0;   /* transformadas: la caja puede no ser la pintada; como visibles */
+        if (d < im->dist) im->dist = d;
+    }
+    bool mudou = false;
+    int64_t total = 0;
+    int vh = y1 - y0 > 0 ? y1 - y0 : 600;
+    for (int i = 0; i < m->n_imgs; i++) {
+        imagem_m *im = &m->imgs[i];
+        if (im->svg || !im->dados) { total += img_bytes(im); continue; }
+        if (im->px) {
+            int tl, ta;
+            imagem_alvo(im, &tl, &ta);
+            /* se muestra más grande que los píxeles (zoom, ventana más ancha): de nuevo desde los bytes */
+            if ((im->l < tl * 9 / 10 || im->a < ta * 9 / 10) && im->l < img_nl(im)) { libera(im->px); im->px = NULL; mudou |= im->dist == 0; }
+            else imagem_reduzir(im, tl, ta);
+        }
+        total += img_bytes(im);
+    }
+    /* por encima del presupuesto: fuera lo más lejano (nunca lo visible) */
+    int64_t orc = (int64_t)orcamento_kb * 1024;
+    while (total > orc) {
+        imagem_m *pior = NULL;
+        for (int i = 0; i < m->n_imgs; i++) {
+            imagem_m *im = &m->imgs[i];
+            if (!im->px || !im->dados || im->svg || im->dist <= vh / 2) continue;
+            if (!pior || im->dist > pior->dist || (im->dist == pior->dist && img_bytes(im) > img_bytes(pior))) pior = im;
+        }
+        if (!pior) break;
+        total -= img_bytes(pior);
+        libera(pior->px); pior->px = NULL;
+        est_liberadas++;
+    }
+    /* lo que está a menos de una pantalla y no tiene píxeles: se adelanta (como mucho ~25 ms por vuelta) */
+    unsigned t0 = tempo_ms();
+    for (int i = 0; i < m->n_imgs && tempo_ms() - t0 < 25; i++) {
+        imagem_m *im = &m->imgs[i];
+        if (im->px || !im->dados || im->svg || im->dist > vh || total + (int64_t)img_nl(im) * img_na(im) * 4 > orc) continue;
+        if (img_garantir(im)) total += img_bytes(im);
+    }
+    return mudou;
+}
+
+void motor_imagens_estat(motor_t *m, motor_imgs_estat_t *e)
+{
+    memset(e, 0, sizeof *e);
+    if (!m) return;
+    for (int i = 0; i < m->n_imgs; i++) {
+        imagem_m *im = &m->imgs[i];
+        if (im->px) { e->com_px++; e->kb_px += (unsigned)(img_bytes(im) / 1024); }
+        if (im->dados) { e->com_dados++; e->kb_dados += im->n_dados / 1024; }
+        if (im->dados && !im->px) e->sem_px++;
+    }
+    e->reduzidas = est_reduzidas; e->liberadas = est_liberadas; e->redecod = est_redecod;
+}
+
 /* Lo que llega de una imagen: SVG (guarda el texto) o mapa de bits (lo decodifica el gancho).
  * No se queda con d. */
 static void imagem_receber(motor_t *m, imagem_m *im, const uint8_t *d, unsigned n)
@@ -7642,7 +8008,7 @@ static void imagem_receber(motor_t *m, imagem_m *im, const uint8_t *d, unsigned 
         svg_no_tamanho(im, l > 2048 ? 2048 : l, a > 2048 ? 2048 : a, 0xFF000000u);
         mo = antes;
     }
-    else if (m->g.imagem && m->g.imagem(d, n, &px, &l, &a)) { im->px = px; im->l = l; im->a = a; }
+    else if (m->g.imagem && m->g.imagem(d, n, &px, &l, &a)) imagem_guardar(im, px, l, a, d, n);
 }
 
 /* D522: el navegador baja los recursos con sus hilos y los entrega en el orden en que llegan, no en el
@@ -7663,7 +8029,7 @@ int motor_entregar(motor_t *m, const char *url, uint8_t *d, unsigned n, uint32_t
                 c = aloca((size_t)l * (size_t)a * 4);
                 if (c) memcpy(c, px, (size_t)l * (size_t)a * 4);
             }
-            if (c) { im->px = c; im->l = l; im->a = a; }
+            if (c) imagem_guardar(im, c, l, a, d, n);
         } else if (d) imagem_receber(m, im, d, n);
     }
     if (px && !k) libera(px);
@@ -7755,8 +8121,11 @@ int motor_layout(motor_t *m, int largura, int altura_tela)
     arg_m = m; arg_l = largura; arg_a = altura_tela;
     char *topo = pilha + PILHA_MOTOR - 16;
     void (*f)(void) = layout_na_pilha;
+    static int diag_layout;
+    unsigned t0 = tempo_ms();
     __asm__ volatile("movl %%esp, %%ebx\n\tmovl %0, %%esp\n\tcall *%1\n\tmovl %%ebx, %%esp"
                      :: "r"(topo), "r"(f) : "ebx", "eax", "ecx", "edx", "memory", "cc");
+    if (diag_layout < 40 && tempo_ms() - t0 >= 50) { diag_layout++; registrar("cipo: layout %u ms\n", tempo_ms() - t0); }   /* solo los lentos */
     return arg_r;
 #endif
 }
@@ -7773,6 +8142,7 @@ static void construir_cmds(motor_t *m, int largura, int altura_tela)
     ordenar_camadas();
 }
 
+static int diag_css;   /* líneas de diagnóstico de la cascada que quedan por escribir (cipo-web-real.md) */
 static int layout_interno(motor_t *m, int largura, int altura_tela)
 {
     mo = m;
@@ -7783,8 +8153,10 @@ static int layout_interno(motor_t *m, int largura, int altura_tela)
     m->vw = largura; m->vh = altura_tela;
     if (largura_regras != largura || !m->n_regras || forcar_regras) {
         forcar_regras = false;
+        unsigned t_css = tempo_ms();
         m->n_regras = 0; m->n_univ = 0; m->n_anims = 0;
         if (m->cap_baldes) memset(m->baldes, 0, sizeof(balde_t) * (size_t)m->cap_baldes);
+        m->n_baldes = 0;
         ler_folha(m, folha_padrao, (int)sizeof folha_padrao - 1, 0);
         ua_fim = m->n_regras;
         for (int i = 0; i < n_folhas; i++) {
@@ -7795,12 +8167,21 @@ static int layout_interno(motor_t *m, int largura, int altura_tela)
             ler_folha_sem_faces = 0; base_folha = NULL;
             if (largura_regras < 0) registrar("cipo: css %d regras\n", m->n_regras - antes);
         }
+        if (largura_regras < 0) registrar("cipo: css total %d regras, %d universales, %d claves en el indice\n", m->n_regras, m->n_univ, m->n_baldes);
+        bool primeira = largura_regras < 0;
         largura_regras = largura;
+        unsigned t_casc = tempo_ms();
+        cont_cand = cont_bate = cont_decl = cont_var = cont_var_pasos = 0;
         has_resto = 200000;
         estilizar_tudo(m, m->raiz);
         normalizar(m, m->raiz);
         has_resto = 200000;
         estilizar_tudo(m, m->raiz);
+        if (primeira || diag_css < 30) {
+            diag_css++;
+            registrar("cipo: css leer %u ms, cascada %u ms (%d nodos; candidatas %u, casan %u, decl %u, var %u en %u pasos, :has %d)\n", t_casc - t_css, tempo_ms() - t_casc, m->qtd_nos,
+                      cont_cand, cont_bate, cont_decl, cont_var, cont_var_pasos, 200000 - has_resto);
+        }
         m->ger_estilo++;      /* a cascata mudou: a base das animações é a nova */
         trans_detetar(m, m->ms_anim);   /* as transições começam aqui */
         css_analisar(m);      /* D488: com :has() a cascata do DOM mutável é sempre completa */
@@ -7809,6 +8190,7 @@ static int layout_interno(motor_t *m, int largura, int altura_tela)
         inc_medidas = false;
     } else if (m->recascata) {      /* as mesmas regras, a árvore mudou (motor_dom_atributo, motor_dom_texto) */
         if (m->inc_desligado || !dom_inc_estilo(m)) {   /* D488: só o marcado, se se pode */
+            unsigned t_casc = tempo_ms();
             has_resto = 200000;
             estilizar_tudo(m, m->raiz);
             normalizar(m, m->raiz);
@@ -7817,6 +8199,7 @@ static int layout_interno(motor_t *m, int largura, int altura_tela)
             dom_limpar_marcas(m->raiz);
             m->faixa_toda = true; m->inc_ult_nos = -1;
             inc_medidas = false;
+            if (diag_css < 30) { diag_css++; registrar("cipo: css recascada completa %u ms\n", tempo_ms() - t_casc); }
         } else m->inc_ult_nos = dom_inc_nos;
         m->ger_estilo++;
         trans_detetar(m, m->ms_anim);
@@ -7829,12 +8212,13 @@ static int layout_interno(motor_t *m, int largura, int altura_tela)
     /* D488: as medidas intrínsecas do que não mudou valem se a largura, os recursos e as animações são os mesmos */
     {
         int sig = m->n_imgs * 7 + m->n_faces;
-        for (int i = 0; i < m->n_imgs; i++) if (m->imgs[i].px || m->imgs[i].svg) sig += i + 1;
+        for (int i = 0; i < m->n_imgs; i++) if (img_tem(&m->imgs[i]) || m->imgs[i].svg) sig += i + 1;
         for (int i = 0; i < m->n_faces; i++) if (m->faces[i].f) sig += 1000 + i;
         if (sig != m->ult_sig || largura != m->ult_larg || m->n_trans || (m->tick_ativo && m->n_anims) || m->inc_desligado) inc_medidas = false;
         m->ult_sig = sig; m->ult_larg = largura;
         m->inc_medidas = 0;
         dom_limpar_layout(m, inc_medidas);
+        m->frag_atual = NULL;   /* D681: ningún nodo tiene ya frags: los bloques se reusan desde el primero */
         m->inc_ult_medidas = m->inc_medidas;
     }
     m->n_alvos = 0;
@@ -8313,7 +8697,7 @@ void motor_pintar(motor_t *m, uint32_t *px, int larg, int passo, int y, int a)
         }
         case C_MASK: {
             imagem_m *im = &m->imgs[c->img];
-            if (!im->px || c->l <= 0 || c->a <= 0) break;
+            if (!img_garantir(im) || c->l <= 0 || c->a <= 0) break;
             uint32_t ca = c->cor >> 24 ? c->cor >> 24 : 255, rgb = c->cor & 0xFFFFFF;
             int ya = c->y < t.c1 ? t.c1 : c->y, yb = c->y + c->a > t.c3 ? t.c3 : c->y + c->a;
             int xa = c->x < t.c0 ? t.c0 : c->x, xb = c->x + c->l > t.c2 ? t.c2 : c->x + c->l;
@@ -8331,7 +8715,7 @@ void motor_pintar(motor_t *m, uint32_t *px, int larg, int passo, int y, int a)
         }
         case C_IMGR: {
             imagem_m *im = &m->imgs[c->img];
-            if (!im->px || c->ol <= 0 || c->oa <= 0) break;
+            if (!img_garantir(im) || c->ol <= 0 || c->oa <= 0) break;
             int ya = c->y < t.c1 ? t.c1 : c->y, yb = c->y + c->a > t.c3 ? t.c3 : c->y + c->a;
             int xa = c->x < t.c0 ? t.c0 : c->x, xb = c->x + c->l > t.c2 ? t.c2 : c->x + c->l;
             for (int yy = ya; yy < yb; yy++) {
@@ -8380,7 +8764,7 @@ void motor_pintar(motor_t *m, uint32_t *px, int larg, int passo, int y, int a)
         }
         case C_IMG: {
             imagem_m *im = &m->imgs[c->img];
-            if (!im->px || c->l <= 0 || c->a <= 0) break;
+            if (!img_garantir(im) || c->l <= 0 || c->a <= 0) break;
             /* peso: bit 0 ladrilha em x, bit 1 em y (background-repeat); o recorte limita */
             bool tx = c->peso & 1, ty = (c->peso & 2) != 0;
             int ya = ty ? t.c1 : (c->y < t.c1 ? t.c1 : c->y), yb = ty ? t.c3 : (c->y + c->a > t.c3 ? t.c3 : c->y + c->a);
@@ -8564,7 +8948,7 @@ void motor_numeros(motor_t *m, int *nos, int *cmds, int *imgs)
 {
     *nos = m->qtd_nos; *cmds = m->n_cmds;
     int k = 0;
-    for (int i = 0; i < m->n_imgs; i++) if (m->imgs[i].px) k++;
+    for (int i = 0; i < m->n_imgs; i++) if (img_tem(&m->imgs[i])) k++;
     *imgs = k;
 }
 

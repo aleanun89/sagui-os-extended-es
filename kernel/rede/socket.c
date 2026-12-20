@@ -57,6 +57,8 @@ struct socket {
 
 static socket_t *udps;
 
+int socket_tipo(const socket_t *s) { return s->tipo; }   /* D648 */
+
 static uint32_t agora(void) { return relogio_tiques(); }
 
 static int32_t esperar(socket_t *s, const void *canal)
@@ -189,6 +191,21 @@ int32_t socket_ler(socket_t *s, char *buf, uint32_t n)
     }
     if (!s->tcp || s->escutando || s->conectando) return ERRO_INVALIDO;
     int32_t r = tcp_ler(s->tcp, buf, n);
+    if (r == SIS_REPETIR) r = esperar(s, s->tcp);
+    return pronto(s, r);
+}
+
+int32_t socket_espiar(socket_t *s, char *buf, uint32_t n)
+{
+    if (s->tipo == SOCK_UDP) {
+        datagrama_t *g = s->primeiro;
+        if (!g) return pronto(s, esperar(s, s));
+        uint32_t k = g->n < n ? g->n : n;
+        memcpy(buf, g->dados, k);
+        return pronto(s, (int32_t)k);
+    }
+    if (s->tipo != SOCK_TCP || !s->tcp || s->escutando || s->conectando) return ERRO_INVALIDO;
+    int32_t r = tcp_espiar(s->tcp, buf, n);
     if (r == SIS_REPETIR) r = esperar(s, s->tcp);
     return pronto(s, r);
 }

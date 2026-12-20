@@ -134,7 +134,35 @@ de Configuración, las redes Wi-Fi guardadas, las claves SSH (son secretas: pien
 cuentas de correo con sus mensajes, los agentes de IA (la clave de la API solo si marcas también esa casilla)
 y los documentos de `/home`.
 
-### 7. Resumen
+### 7. Aplicaciones (D683)
+
+![Aplicaciones: la pestaña Juegos](capturas/H681-1-aplicaciones-todo.png)
+
+Elige qué aplicaciones de `/apps` se instalan. Arriba, una **pestaña por categoría** (Red, Oficina, Medios, Juegos, Código,
+Escuela, IA); debajo, una casilla por aplicación con su tamaño en este medio. «Todo» las marca todas (es lo que trae por
+defecto, como antes) y «Solo básicas» deja únicamente las que no se pueden quitar.
+
+![Aplicaciones: solo las básicas](capturas/H681-2-aplicaciones-basicas.png)
+
+- **Básicas** (casillas en gris, siempre instaladas): el navegador **Cipó**, el procesador de textos **Pluma**, el lector de
+  **PDF** y las **fuentes** vectoriales. Con la *base* del sistema (que no está en `/apps` y va siempre: terminal,
+  Archivos, editor, Configuración, visor de imágenes, calculadora, red y Wi-Fi, Discos, el propio instalador) bastan para
+  arrancar, navegar, leer y escribir documentos y configurar el equipo.
+- Una aplicación marcada con **\*** la necesita otra que has elegido (por ejemplo `chatia` necesita `ia`; `cmake` pide
+  `make` y el compilador): se instala sola y sus datos y bibliotecas con ella.
+- Abajo: cuántas hay elegidas, cuánto ocupan y si **caben en el destino** (el tamaño de la partición del sistema se calcula
+  sobre lo elegido; si no cabe, lo dice en rojo y no deja seguir).
+- Con **Opciones > Qué copiar > Aplicaciones de /apps** desmarcado no hay nada que elegir: solo la base.
+- Los **juegos** también son aplicaciones del catálogo: al elegir uno se copian su ejecutable, sus carpetas de `/apps`, sus datos de
+  `/jogos/<carpeta>` y el motor del que dependa (p. ej. `recreativa` trae `dosbox`); su entrada del menú Inicio sale sola.
+- Lo que no está en el catálogo (sonidos, `leeme.txt`, lo que haya puesto la persona) se copia siempre.
+
+El catálogo es `/etc/apps.catalogo` (una línea por aplicación: id, categoría, básica, nombre, ejecutables, rutas, dependencias
+y origen; ver su cabecera). Los tamaños no se escriben: se miden en el medio. El campo **origen** vale hoy solo `local` (el
+medio desde el que se instala); un repositorio remoto, como el de las distribuciones de Linux, cabría ahí sin cambiar el
+formato, pero **no está hecho** y las entradas con otro origen se ignoran.
+
+### 8. Resumen
 
 ![Resumen](capturas/H318-7-resumen.png)
 
@@ -143,7 +171,7 @@ claro. **Instalar** pide una confirmación más.
 
 ![Confirmar](capturas/H318-8-confirmar.png)
 
-### 8. Instalación
+### 9. Instalación
 
 ![Progreso](capturas/H318-9-progreso.png)
 
@@ -237,7 +265,24 @@ instalar hdb --esp                        MBR con partición EFI (BIOS y UEFI)
   --nombre EQUIPO --zona Europe/Madrid --teclado es|abnt2|la|pt|us|us-intl|uk|fr|de|it --clave-root X --clave-usuario X
   --sshd --vncd --copiar-config prefs,wifi,ssh,correo,ia,ia-clave,docs|todo
   --sin-jogos --sin-apps --copiar-jogos --formatear-conf --sin-home -s
+  --apps basicas|todas|id,id,...            qué aplicaciones de /apps se copian (D683); sin esto, todas
 ```
+
+### Elegir y añadir aplicaciones (D683)
+
+```
+instalar --lista-apps                     el catálogo (/etc/apps.catalogo) con su tamaño en este medio; B = básica
+instalar hdb --apps basicas -s            solo las básicas (cipo, pluma, visorpdf y las fuentes) más la base
+instalar hdb --apps macaco,cmake,chatia -s   esas, más las básicas y sus dependencias (make, gcc, ia...)
+instalar --anadir-apps [/usb/apps]        lo que trae el medio y falta en /apps (sin --apps solo lo lista)
+instalar --anadir-apps /usb/apps --apps snake,doom      lo copia a /apps, con dependencias, verificado
+```
+
+El modo **añadir** es para el medio local: la carpeta `/apps` de otro SaguiOS completo conectado por USB (un pincho o disco con la
+imagen completa) o del medio de instalación. Sin ruta busca en `/sistema/serie/apps`, `/usb/apps`, `/usb0/apps`, `/media/apps`,
+`/mnt/apps` y `/cd/apps`. Solo ofrece lo que el medio trae y el destino no tiene; nunca descarga nada (hay aplicaciones
+privadas) y no toca la red. `--destino-apps` cambia el destino (`/apps` por defecto). Todavía no tiene ventana: es solo del
+Terminal.
 
 Detalles técnicos y decisiones: D179 (instalador), D213 (redimensionar), D256 (SAGUI-CONF), D266/D270 (GPT y
 UEFI), **D318** y **D617** (todo en `/` y carpetas con su propio sitio), **D628** (ext3/ext4 beta) en [decisoes.md](decisoes.md).

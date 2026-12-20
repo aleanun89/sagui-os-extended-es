@@ -183,7 +183,7 @@ def gpt_desde_uefi(origem):
 def arrancar_gpt(dest):
     setor = cabecera_gpt(dest)
     # 1) en modo terminal (la cabecera viene de la imagen de origen, --console): disco, SAGUI-CONF y pantalla --guardar
-    terceiro = disco_vazio("h270-mbr-desde-gpt", 700)
+    terceiro = disco_vazio("h270-mbr-desde-gpt", 1100)   # v8.5.9.3: la raíz pide ~908 MB
     with Maquina("h270-gpt-term", "ide", imagem=dest, firmware="x64", snapshot=False,
                  extras=["-drive", f"file={terceiro},if=ide,index=2,format=raw"]) as m:
         esperar_prompt(m, "[GPT x64]")
@@ -227,7 +227,7 @@ def arrancar_gpt(dest):
 
 
 def nvme(origem):
-    nv = disco_vazio("h270-nvme", 800)
+    nv = disco_vazio("h270-nvme", 1400)   # v8.5.9.3: la raíz pide ~908 MB (más EFI y SaguiOS)
     extras = ["-drive", f"file={nv},if=none,id=nv0,format=raw", "-device", "nvme,drive=nv0,serial=h270nvme"] + NVME_FW
     with Maquina("h270-nvme-inst", "ide", imagem=origem, extras=extras, firmware="x64") as m:
         esperar_prompt(m, "[NVMe] origen")

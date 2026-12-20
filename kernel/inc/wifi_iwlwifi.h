@@ -65,9 +65,14 @@ void iwl_contadores(uint32_t *ok, uint32_t *falhas, uint32_t *cheia);
 /* D612 (2026-12-08): las Intel probadas en hardware real, que se encienden solas (fase C) sin «iwlwifi N» en los ajustes:
  * la 7265 (8086:095a/095b; probada en el HP 745 G3). «iwlwifi 0» las apaga. Las demás siguen siendo experimentales. */
 bool iwl_confirmada(uint16_t modelo);
+/* D516 (2026-12-20): las que se encienden solas, aunque sin MSI ni HT de serie: las confirmadas y la AX201 8086:a0f0
+ * (probada en el Fujitsu U7411 sin pérdidas, con sondeo y sin HT). */
+bool iwl_de_serie(uint16_t modelo);
 /* D612: las tasas reales de la 7265 como índices de wifi_n.h (0xFF: no se saben; la AX201, siempre 0xFF): la del último
  * dato enviado bien (o por donde empieza la tabla), la del último recibido y si el enviado iba con GI corto. */
 void iwl_taxas(uint8_t *tx, uint8_t *rx, bool *sgi);
 void iwl_lq_permitir(bool sim);   /* D612: «iwlwifi_lq 0» la apaga (la tasa fija de la 7265) */
 void iwl_contadores_rx(uint32_t *invalidas, uint32_t *cola_llena, uint32_t *sem_ouvinte);   /* D612 */
+void iwl_antenas(uint8_t mascara);   /* «iwlwifi_ant N» (D516, U7411): solo esas antenas (1 A, 2 B, 3 las dos; 0 = las válidas) */
+void iwl_diagnostico(char *s, uint32_t max);   /* D516 (U7411): STATISTICS del firmware, avisos y reintentos («ifconfig wlanN») */
 #endif

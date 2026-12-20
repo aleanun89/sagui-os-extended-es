@@ -57,4 +57,12 @@ char  *realpath(const char *caminho, char *resolvido);
 int    mkstemp(char *modelo);
 char  *mkdtemp(char *modelo);
 int    system(const char *cmd);
+/* D671: lo de C99 que pide la libstdc++ (completa/complementos_c99.c), con SAGUI_LIBC_COMPLETA. */
+#ifdef SAGUI_LIBC_COMPLETA
+typedef struct { long long quot, rem; } lldiv_t;
+lldiv_t lldiv(long long a, long long b);
+long double strtold(const char *s, char **fim);
+int    at_quick_exit(void (*f)(void));
+void   quick_exit(int codigo) __attribute__((noreturn));
+#endif
 #endif

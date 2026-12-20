@@ -85,7 +85,7 @@ inspetor tem a lista **Mestra** para aplicar uma (ou nenhuma) a cada página.
 
 ## Formas, ícones e imagens prontas
 
-O menu **Inserir** traz três entradas que abrem o seletor da **galeria comum** do SaguiOS (D538), a mesma do Arara: **Formas...** (fluxo, UML, BPMN, rede, plantas, elétrico, organograma e
+O menu **Inserir** traz três entradas que abrem o seletor da **galeria comum** do SaguiOS, a mesma do Arara: **Formas...** (fluxo, UML, BPMN, rede, plantas, elétrico, organograma e
 mapas mentais), **Ícones...** (Tabler, Lucide e Material Symbols) e **Imagens prontas...** (ilustrações livres do Openclipart, CC0). O seletor tem uma **busca** (nome, categoria e palavras-chave, em espanhol ou inglês),
 a lista de bibliotecas e uma grade de miniaturas com roda e barra; **duplo clique**, **Enter** ou *Inserir* colocam no centro da página e **Esc** cancela. É um quadro como os outros: move, gira, agrupa,
 muda de tamanho e de cor (preenchimento e linha no inspetor).
@@ -147,7 +147,3 @@ O resultado é **um único PDF**. Há um `contactos.csv` de exemplo em `/ejemplo
 
 Até 64 páginas, 120 quadros por página e 96 textos; o texto é Latin-1
 (outros alfabetos não podem ser digitados). Imagens PNG com transparência são misturadas com branco.
-
-## Versão portátil
-
-O Quati compila para Linux com SDL 2 (`make -f userland/portable/Makefile APPS=quati`, veja `docs/apps-portables.md`).

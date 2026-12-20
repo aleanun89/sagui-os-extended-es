@@ -53,7 +53,8 @@ El código de las mejoras se escribe con Claude (Anthropic) bajo su dirección.
 - **Juegos y motores propios**: **AoEN**, su motor de estrategia en tiempo real estilo Age of Empires (con
   dibujo por la GPU y multijugador en red local); **Brumacanto**, un juego de vóxeles que va por la GPU; y
   **Capibara**, un motor de juegos 2D con su editor visual. Además de los juegos libres portados (Quake, DOOM,
-  Cube, Freeciv…).
+  Cube, Freeciv, **Micropolis** (el simulador de ciudades con interfaz moderna, en cinco idiomas, a pantalla completa
+  y en panorámica) y **OpenRCT2**, que dibuja a menor resolución en los equipos antiguos…).
 - **Una forma de trabajar**: cada cambio con su decisión escrita, su prueba automática y su prueba en
   hardware real; publicaciones con licencia GPL v3 y código fuente completo.
 
@@ -191,17 +192,19 @@ sin colgarse. Varias pantallas, cambio de resolución en caliente y 16, 24 y 32 
 | | Realtek RTL8111/8168/8169 (r8169) | ✅ en las revisiones confirmadas (HP dv7, Amilo); otras, experimental |
 | | Broadcom BCM5762 (bge) | ✅ HP EliteBook 745 G3 |
 | | Realtek RTL8139, NE2000 (PCI e ISA) | ✅ (QEMU, 86Box) |
-| | Intel I219 y 82574L (e1000e), Atheros AR813x/AR815x (alc) | 🟡 |
+| | **Intel I219-LM** (e1000e) | ✅ Fujitsu U7411, a 1000 Mb/s y de serie (v8.5.9.3) |
+| | Intel 82574L (e1000e), Atheros AR813x/AR815x (alc) | 🟡 |
 | Ethernet USB | Realtek RTL8152/8153/8156 | ✅ (Dell) |
 | Wi-Fi USB | **Realtek RTL8188EU** (p. ej. CF-WU810N) | ✅ WPA2/WPA3, 802.11n |
 | | Aicsemi AIC8800 (Wi-Fi 6) | ✅ (Fujitsu U7411) |
 | | Realtek RTL8188CU/8192CU, Ralink RT2870/RT3070/RT5370 | 🟡 |
 | Wi-Fi integrada | **Intel 7265** | ✅ HP EliteBook 745 G3 (3 MB/s) |
-| | Intel AX201/AX210 (iwlwifi) | ✅ conecta (Fujitsu U7411); experimental |
+| | **Intel AX201** (iwlwifi) | ✅ Fujitsu U7411: sin pérdidas y de serie desde la v8.5.9.3 |
+| | Intel AX210 (iwlwifi) | 🟡 experimental |
 | | Atheros AR9485, AR9285 (ath9k) | 🟡 |
 | Bluetooth | Controladores USB estándar (CSR8510 y clones), con firmware (Broadcom, Realtek, Atheros), Intel | ✅ CSR; el resto 🟡 |
 
-Pila de red propia: IPv4, DHCP, DNS, TCP/UDP, **TLS 1.3 y 1.2** escritos en el proyecto, SSH (cliente y servidor),
+Pila de red propia: IPv4, DHCP, DNS, TCP/UDP (con **SACK, NewReno, marcas de tiempo y RTO** para Internet real, v8.5.9.3), **TLS 1.3 y 1.2** escritos en el proyecto, SSH (cliente y servidor),
 VPN WireGuard, varias redes a la vez y bloqueo de publicidad por DNS.
 
 ### Sonido, almacenamiento, USB y entrada
@@ -218,13 +221,13 @@ VPN WireGuard, varias redes a la vez y bloqueo de publicidad por DNS.
 
 | Máquina | Año | Qué va |
 | --- | --- | --- |
-| Fujitsu Amilo (Core Duo, Radeon X1400) | 2006 | SATA instalado, 2D y 3D por GPU, red Realtek |
+| Fujitsu Amilo (Core Duo, Radeon X1400) | 2006 | SATA instalado, 2D y 3D por GPU (texturas de tamaño cualquiera por la GPU, sin cuelgues al cerrar un programa 3D), red Realtek |
 | HP dv7 (Athlon X2, Radeon HD 4500) | 2008 | 2D y 3D por GPU con OpenGL ES 2.0, red Realtek |
 | Lenovo G470 (Sandy Bridge) | 2011 | La máquina del proyecto original: arranque, escritorio, touchpad |
 | Toshiba Satellite L850 (Ivy Bridge, HD 4000) | 2012 | Arranque, escritorio |
-| HP EliteBook 745 G3 (AMD Carrizo, Radeon R6) | 2016 | 2D y 3D por GPU de serie, energía de la GPU, Wi-Fi Intel 7265, Ethernet Broadcom, touchpad |
+| HP EliteBook 745 G3 (AMD Carrizo, Radeon R6) | 2016 | 2D y 3D por GPU de serie (con la memoria de vídeo entera: Luanti va a unos 30 cuadros/s), energía de la GPU, Wi-Fi Intel 7265, Ethernet Broadcom, touchpad |
 | Dell con Intel UHD 620 (Whiskey Lake) | 2018 | UEFI, 3D por GPU, Ethernet USB |
-| Fujitsu LIFEBOOK U7411 (Tiger Lake, Iris Xe) | 2021 | UEFI, NVMe, pantalla por encima de 4 GB, 3D por GPU, sonido |
+| Fujitsu LIFEBOOK U7411 (Tiger Lake, Iris Xe) | 2021 | UEFI, NVMe, pantalla por encima de 4 GB, 3D por GPU, sonido, Wi-Fi AX201 sin pérdidas y Ethernet I219-LM a 1000 Mb/s de serie |
 
 ## Las fases
 
@@ -686,6 +689,11 @@ en la sección "Sagui 3D" de [`docs/decisoes.md`](docs/decisoes.md).
 
 - **Cipó renovado** (v8.5.3, D373): pestañas con su icono, barra de herramientas, barra de marcadores, página de
   inicio, ajustes propios y descargas en paralelo.
+- **Cipó frente a la web real** (v8.5.9.3, D676, D680, D681, D684): **HTTP/2** propio (una conexión por servidor con
+  varios flujos a la vez: es.wikipedia.org carga en la mitad de tiempo y github.com en una quinta parte), **WebP** propio
+  (con pérdida, sin pérdida, con transparencia), JPEG progresivo, motor CSS que soporta hojas de miles de reglas (GitHub
+  se ve bien), `<details>` y `<dialog>`, menos memoria en imágenes y maquetación, decodificadores con SSE2 (JPEG 2-2,6
+  veces más rápido) y JavaScript un 30 % más rápido. Detalle: [`docs/cipo-web-real.md`](docs/cipo-web-real.md).
 
 ## Extras: sistema, usuarios y herramientas
 
@@ -736,6 +744,9 @@ en la sección "Sagui 3D" de [`docs/decisoes.md`](docs/decisoes.md).
   una partición) y lo deja arrancable por BIOS, con `/home`, los juegos (en `/jogos/opentyrian`) y las
   aplicaciones (en `/apps`, con lo que haya en el `/apps` del sistema) en particiones ext2 propias que se
   montan por etiqueta, como en la imagen. Opcionalmente copia los datos de juegos de `/jogos`.
+  **Desde la v8.5.9.3 se elige qué aplicaciones instalar** (D683): un catálogo por categorías (Red, Oficina, Medios,
+  Juegos, Código, Escuela, IA) con las básicas siempre instaladas, los juegos con sus datos y su motor, y un modo
+  «añadir» para instalar después más aplicaciones o las de un medio local. Instalar **todo** pide ya unos 1,1 GB de raíz.
 - **Seguridad:** el kernel solo deja escribir en un disco **reservado**, y solo lo reserva si no hay
   nada montado de él; el disco de arranque pide **dos confirmaciones**; cada diálogo dice qué se
   borra; la tabla se valida antes de escribirla (EBR primero, MBR al final) y se relee; el instalador

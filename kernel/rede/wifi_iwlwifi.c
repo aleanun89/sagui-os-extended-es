@@ -198,6 +198,22 @@ static iwl_dtim_t c_dtim;    /* de la última baliza del punto de acceso (para d
 static uint16_t a_aid, a_intervalo;   /* lo de la asociación (fase D), para volver a mandar la MAC con QoS/HT */
 static bool a_pre, a_slot;
 static bool reg_detalhe;     /* «iwlwifi detalle»: cada orden al firmware, con sus bytes y su respuesta */
+/* Diagnóstico de la radio (U7411, 2026-12-20, depurador-drivers): el punto de acceso repetía el 75 % de las tramas (la
+ * tarjeta no las confirmaba) y la pérdida era anterior al driver. Para saber por qué: la última notificación STATISTICS
+ * (0x9d: tiempo de radio, de búsqueda y de sueño, balizas perdidas, ACK que no llegaron, cortes por Bluetooth...), la
+ * cuenta de cada aviso del firmware y los reintentos de cada envío. Se ve en «ifconfig wlanN» (iwl_diagnostico). */
+#define IWL_EST_MAX 640
+static uint8_t est_dados[IWL_EST_MAX];
+static uint32_t est_n, est_cont;
+static uint64_t est_tsc;
+static struct { uint16_t id; uint16_t n; uint32_t cont; } avisos_vistos[20];
+static uint32_t tx_reint[5];   /* reintentos de cada envío: 0, 1, 2-3, 4-7, 8 o más */
+/* Recepción de lo nuestro (datos del AP para nuestra MAC): energía media por cadena (A y B, en -dBm), con «más datos» o
+ * «reintento»; balizas con nuestro AID en el TIM (el AP nos cree dormidos); envíos con el bit de ahorro (PM). */
+static uint32_t rx_nosso, rx_ea_soma, rx_eb_soma, rx_ea_zero, rx_eb_zero, rx_mais_dados, rx_reintento, tim_nosso, tim_balizas, tx_pm;
+static uint32_t n_rbid_dif;    /* búferes usados cuyo número (rbid) no era el esperado */
+static uint32_t n_rb_mais;     /* paquetes que venían detrás del primero en un mismo búfer (22000) */
+static uint8_t ant_mascara;    /* «iwlwifi_ant N»: solo esas antenas (1 = A, 2 = B, 3 = las dos); 0 = las válidas */
 static bool versoes_ditas;   /* la tabla de versiones de la fase C ya está en el registro */
 /* el último REPLY_ERROR (iwl_error_resp): tipo, orden y secuencia de la que el firmware no entendió */
 static uint32_t re_tipo, re_servico;
@@ -245,14 +261,44 @@ static void quadro_rx(const iwl_pacote_t *p)
     if (ctx_mac && n >= 24 && q[0] == 0x80 && !memcmp(q + 16, c_bssid, 6)) {   /* baliza de nuestro AP (fase C) */
         iwl_dtim_t d;
         if (iwl_baliza_tim(q, n, &d.tsf, &d.contador, &d.periodo)) { d.gp2 = iwl_mpdu_gp2(p->dados, p->ndados, ax210()); c_dtim = d; }
+        if (assoc_feita && a_aid) { int t = iwl_tim_aid(q, n, a_aid); if (t >= 0) { tim_balizas++; if (t) tim_nosso++; } }
+    }
+    if (assoc_feita && n >= 24 && (q[0] & 0x0c) == 0x08 && !memcmp(q + 4, inf.mac, 6) && !memcmp(q + 10, c_bssid, 6)) {
+        uint32_t e = ax210() ? 40 : 32;   /* datos del AP para nosotros: energía de cada cadena (0 = no la midió) */
+        rx_nosso++;
+        if (p->dados[e]) rx_ea_soma += p->dados[e]; else rx_ea_zero++;
+        if (p->dados[e + 1]) rx_eb_soma += p->dados[e + 1]; else rx_eb_zero++;
+        if (q[1] & 0x20) rx_mais_dados++;
+        if (q[1] & 0x08) rx_reintento++;
     }
     iwl_rep_quadro(&rep, cb_atual(), q, n, pad, h, dbm, canal);   /* quita el relleno (iwx hace lo mismo) */
 }
 
 static void tx_resposta(const iwl_pacote_t *p);
 
+/* Cuenta un aviso del firmware (sin pedir) por su identificador. */
+static void aviso_contar(const iwl_pacote_t *p)
+{
+    uint16_t id = (uint16_t)(p->id & 0xffff);
+    for (uint32_t i = 0; i < sizeof avisos_vistos / sizeof avisos_vistos[0]; i++) {
+        if (avisos_vistos[i].cont && avisos_vistos[i].id != id) continue;
+        avisos_vistos[i].id = id;
+        avisos_vistos[i].n = (uint16_t)p->ndados;
+        avisos_vistos[i].cont++;
+        return;
+    }
+}
+
 static void tratar(const iwl_pacote_t *p)
 {
+    if ((p->qid & 0x80) && (p->id & 0xff) != 0xc1) aviso_contar(p);
+    if ((p->id & 0xff) == 0x9d && (p->id >> 8) <= IWL_GRUPO_LONGO && (p->qid & 0x80)) {                          /* STATISTICS */
+        est_n = p->ndados < IWL_EST_MAX ? p->ndados : IWL_EST_MAX;
+        memcpy(est_dados, p->dados, est_n);
+        est_cont++;
+        est_tsc = tsc();
+        return;
+    }
     if ((p->id & 0xff) == 0xc1 && (p->id >> 8) <= IWL_GRUPO_LONGO && (p->qid & 0x80)) { quadro_rx(p); return; }   /* REPLY_RX_MPDU */
     if ((p->id & 0xff) == 0x0f && (p->id >> 8) <= IWL_GRUPO_LONGO && (p->qid & 0x80)) {                          /* SCAN_COMPLETE_UMAC */
         if (p->ndados >= 8) klog("[IWL] busqueda terminada: estado %u, ultimo pase %u\n", p->dados[6], p->dados[5]);
@@ -302,10 +348,9 @@ static uint32_t rx_indice_hw(void)
 }
 
 /* La cola RX (como iwl_pcie_rx_handle de Linux, en el U7411 2026-12-04):
- * - UN paquete por búfer: la 22000 y la AX210 usan la RX multicola, y Linux («multi-frame is only supported on legacy
- *   RX path») no mira más allá del primero. Antes, en la 22000 se seguía leyendo el búfer y salían paquetes viejos de
- *   usos anteriores: balizas, EAPOL y fines de búsqueda repetidos (2 millones de «tramas» en 5 minutos, 450 balizas
- *   por segundo, «EAPOL repetido», respuestas de órdenes viejas).
+ * - En la AX210, UN paquete por búfer. En la 22000, todos los que haya (como Linux) y el búfer se borra al acabar:
+ *   el 2026-12-04 se leía detrás sin borrar y salían paquetes viejos de usos anteriores (2 millones de «tramas» en
+ *   5 minutos, «EAPOL repetido», respuestas de órdenes viejas); con solo el primero se perdían tramas (2026-12-20).
  * - El índice se reclama ANTES de tratar el paquete y el del hardware se relee en cada vuelta: tratar() puede volver a
  *   entrar (iwl_enviar, cmd_enviar) y avanzar rx_cur; antes el de fuera seguía con su copia vieja, se pasaba del
  *   índice del hardware y daba la vuelta entera al anillo (512 búferes viejos otra vez).
@@ -317,8 +362,28 @@ static void rx_atender(void)
         uint32_t i = rx_cur;
         rx_cur = (i + 1) % IWL_RX_N;
         iwl_pacote_t p;
-        if (iwl_rb_pacote((const uint8_t *)rxb[i], &p)) tratar(&p);
-        else n_rb_vazios++;
+        if (ax210()) {
+            if (iwl_rb_pacote((const uint8_t *)rxb[i], &p)) tratar(&p);
+            else n_rb_vazios++;
+            continue;
+        }
+        /* 22000: el búfer usado lo dice su descriptor (rbid), como iwl_pcie_get_rxb; siempre debería ser el i-ésimo. */
+        uint32_t vid = iwl_le32((const uint8_t *)d_rxu.fis + 4 * i) & 0xfff;
+        if (vid != i) n_rbid_dif++;
+        if (vid >= IWL_RX_N || !rxb[vid]) vid = i;
+        /* Y en la 22000 el firmware PUEDE dejar varios paquetes en un búfer (iwl_pcie_rx_handle_rb, Linux 6.17: solo
+         * corta tras el primero desde la AX210). U7411, 2026-12-20: leyendo solo el primero se perdía ~15-30 % de lo
+         * que mandaba el AP sin que reintentase (el firmware ya lo había confirmado): eran tramas que iban detrás de un
+         * aviso (0x5f8 por baliza, STATISTICS). Lo que había detrás de usos anteriores (lo del 2026-12-04) no vuelve a
+         * salir porque el búfer se borra entero al acabar con él: tras lo nuevo solo hay ceros (fin). */
+        uint8_t *b = (uint8_t *)rxb[vid];
+        uint32_t off = 0, n = 0;
+        while ((off = iwl_pacote_ler(b, IWL_RBUF, off, &p)) != 0) {
+            if (n++) n_rb_mais++;
+            tratar(&p);
+        }
+        if (!n) n_rb_vazios++;
+        memset(b, 0, IWL_RBUF);
     }
     if (rep.prof <= 1) {
         uint32_t w = rx_cur ? rx_cur - 1 : IWL_RX_N - 1;
@@ -793,6 +858,26 @@ static int fase_a(const char **motivo, uint8_t **bin_out)
     return 0;
 }
 
+/* Antenas de TX válidas: FW_PHY_CFG_TX_CHAIN, recortado por la NVM (iwx_fw_valid_tx_ant). */
+static uint32_t ant_tx_validas(void)
+{
+    uint32_t ant = (fw.phy_sku >> 16) & 0xf;
+    if (inf.nvm.tx & 0xf) ant &= inf.nvm.tx;
+    if (!ant) ant = inf.nvm.tx & 0xf ? inf.nvm.tx & 0xf : 1;
+    if (ant_mascara && (ant & ant_mascara)) ant &= ant_mascara;   /* «iwlwifi_ant N» (U7411: ¿una antena muerta?) */
+    return ant;
+}
+
+/* Antenas de RX: las de la NVM (o la A), recortadas por «iwlwifi_ant N» como las de TX. */
+static uint8_t ant_rx_validas(void)
+{
+    uint8_t ant = (uint8_t)(inf.nvm.rx & 0xf ? inf.nvm.rx & 0xf : 1);
+    if (ant_mascara && (ant & ant_mascara)) ant &= ant_mascara;
+    return ant;
+}
+
+void iwl_antenas(uint8_t mascara) { ant_mascara = (uint8_t)(mascara & 3u); }
+
 /* Fase B, primera parte (iwx_init_hw): lo que el firmware necesita antes de buscar. Las que no son imprescindibles
  * (energía, filtro de balizas) solo dejan aviso si fallan. */
 static int iniciar_b(const uint8_t *bin, const char **motivo)
@@ -801,9 +886,7 @@ static int iniciar_b(const uint8_t *bin, const char **motivo)
     uint8_t b[64];
     int r;
     inf.passo = "TX_ANT_CONFIGURATION";
-    uint32_t ant = (fw.phy_sku >> 16) & 0xf;   /* FW_PHY_CFG_TX_CHAIN, recortado por la NVM (iwx_fw_valid_tx_ant) */
-    if (inf.nvm.tx & 0xf) ant &= inf.nvm.tx;
-    if (!ant) ant = inf.nvm.tx & 0xf ? inf.nvm.tx & 0xf : 1;
+    uint32_t ant = ant_tx_validas();
     iwl_p32(b, ant);
     if ((r = cmd_enviar(IWL_TX_ANT_CFG, b, 4, 1000)) < 0) { *motivo = "el firmware no acepta TX_ANT_CONFIGURATION"; return -1; }
     inf.passo = "BT_CONFIG";
@@ -842,7 +925,7 @@ static int iniciar_b(const uint8_t *bin, const char **motivo)
     inf.passo = "SCAN_CFG";
     memset(b, 0, 12);   /* v5: sin estación de difusión */
     iwl_p32(b + 4, ant);
-    iwl_p32(b + 8, inf.nvm.rx & 0xf ? inf.nvm.rx & 0xf : ant);
+    iwl_p32(b + 8, ant_rx_validas());
     if ((r = cmd_enviar(IWL_SCAN_CFG, b, 12, 1000)) < 0) { *motivo = "el firmware no acepta SCAN_CFG"; return -1; }
     inf.passo = "BEACON_FILTER (apagado)";
     memset(b, 0, 60);
@@ -952,6 +1035,7 @@ int iwl_buscar(iwl_quadro_t cb, const char **motivo)
 
 void iwl_registro_detalhado(bool sim) { reg_detalhe = sim; }
 bool iwl_confirmada(uint16_t modelo) { return iwl_pid_7265(modelo); }   /* D612: probada en el 745 G3 */
+bool iwl_de_serie(uint16_t modelo) { return iwl_confirmada(modelo) || modelo == 0xa0f0; }   /* D516: la AX201 del U7411 */
 
 void iwl_taxas(uint8_t *tx, uint8_t *rx, bool *sgi)
 {
@@ -1039,7 +1123,7 @@ static bool fila1_alocar(void)
 /* Monta PHY_CONTEXT en el formato «v3» (v3/v4) o v1/v2. */
 static uint32_t phy_montar(uint8_t *b, uint32_t acao, uint8_t canal, bool v3)
 {
-    uint8_t rx = (uint8_t)(inf.nvm.rx & 0xf ? inf.nvm.rx & 0xf : 1), tx = (uint8_t)(inf.nvm.tx & 0xf ? inf.nvm.tx & 0xf : 1);
+    uint8_t rx = ant_rx_validas(), tx = (uint8_t)ant_tx_validas();
     bool uhb = iwl_fw_capa(&fw, IWL_CAPA_UHB);
     return v3 ? iwl_phy_montar(b, acao, canal, uhb, fw.rlc_ver == 2, rx) : iwl_phy_montar_v1(b, acao, canal, uhb, tx, rx);
 }
@@ -1107,7 +1191,7 @@ int iwl_preparar(const uint8_t bssid[6], uint8_t canal, uint16_t intervalo, cons
     memcpy(c_bssid, bssid, 6);
     c_canal = canal;
     memset(&c_dtim, 0, sizeof c_dtim);
-    uint8_t rx_ant = (uint8_t)(inf.nvm.rx & 0xf ? inf.nvm.rx & 0xf : 1);
+    uint8_t rx_ant = ant_rx_validas();
     uint8_t b[160];
     klog("[IWL] fase C: PHY_CONTEXT v%u anunciada, RLC_CONFIG v%u, SCD_QUEUE_CONFIG v%u, UHB %s, CDB %s, BINDING_CDB %s, LAR %s (MCC %s), canal %u\n",
          fw.phy_ver, fw.rlc_ver, fw.scdq_ver, iwl_fw_capa(&fw, IWL_CAPA_UHB) ? "si" : "no", iwl_fw_capa(&fw, IWL_CAPA_CDB) ? "si" : "no",
@@ -1205,7 +1289,7 @@ int iwl_taxa(bool ht, uint8_t mcs)
     }
     uint8_t b[32];
     iwl_ver_t v = iwl_ordem_ver(&fw, IWL_O_TLC);
-    uint32_t n = iwl_tlc_montar(b, v.usada, ht, mcs, c_canal);
+    uint32_t n = iwl_tlc_montar(b, v.usada, ht, mcs, c_canal, ant_tx_validas());
     if (!n) return -1;
     int r = ordem(IWL_O_TLC, IWL_TLC_CONFIG, b, n, "", 0, 0);
     if (r == 0) klog("[IWL] tasa: el firmware la elige (%s; TLC v%u)\n", ht ? "HT, MCS 0-7 a 20 MHz" : "legadas", v.usada);
@@ -1217,6 +1301,8 @@ static void tx_resposta(const iwl_pacote_t *p)
     if (p->ndados < 48) return;
     uint32_t nf = p->dados[0] ? p->dados[0] : 1;
     uint16_t st = iwl_le16(p->dados + 40);
+    uint8_t ri = p->dados[3];
+    tx_reint[ri == 0 ? 0 : ri == 1 ? 1 : ri < 4 ? 2 : ri < 8 ? 3 : 4]++;
     if ((st & 0xff) == 1 || (st & 0xff) == 2) tx_ok++;
     else if (tx_falhas++ < 8) klog("[IWL] envío fallido: estado %04x (reintentos %u)\n", st, p->dados[3]);
     if (reg_detalhe && tx_ok + tx_falhas <= 16)
@@ -1232,6 +1318,7 @@ int iwl_enviar(const uint8_t *q, uint32_t n, bool gestao, bool eapol)
 {
     if (gen1()) return g1_enviar(q, n, gestao, eapol);
     if (!fila1 || n < 24 || n > 2300) return -1;
+    if (q[1] & 0x10) tx_pm++;
     atender();
     if ((tx1_cur + 1) % IWL_TX_N == tx1_tail) { tx_cheia++; return -1; }
     uint32_t idx = tx1_cur;
@@ -1274,6 +1361,65 @@ void iwl_contadores_rx(uint32_t *invalidas, uint32_t *cola_llena, uint32_t *sem_
     *invalidas = n_descartados;
     *cola_llena = rep.perdidas;
     *sem_ouvinte = rep.sem_ouvinte;
+}
+
+/* Lo que se ve en «ifconfig wlanN» (U7411, 2026-12-20). Con la STATISTICS de la versión 13 (564 bytes, la de los
+ * firmware con NEW_RX_STATS: QuZ-77) se descifran los campos (iwl_notif_statistics de fw/api/stats.h de Linux, solo
+ * para saber dónde está cada uno); con otro tamaño, los primeros bytes en hexadecimal. Los contadores se acumulan:
+ * para ver qué pasa, comparar dos lecturas. */
+void iwl_diagnostico(char *s, uint32_t max)
+{
+    uint32_t k = 0;
+#define POE(...) do { if (k < max) { int _r = snformatar(s + k, max - k, __VA_ARGS__); k += _r > 0 ? (uint32_t)_r : 0; } } while (0)
+    if (!encendida) { POE("Intel iwlwifi: apagada\n"); return; }
+    POE("Envíos: bien %u, fallidos %u; reintentos 0:%u 1:%u 2-3:%u 4-7:%u 8+:%u\n", tx_ok, tx_falhas, tx_reint[0], tx_reint[1],
+        tx_reint[2], tx_reint[3], tx_reint[4]);
+    POE("Antenas: TX %x RX %x%s; datos del AP para nosotros %u: energía media A -%u B -%u dBm (sin medir A %u B %u), "
+        "«más datos» %u, reintentos %u\nBalizas con TIM %u, con nuestro AID %u; enviadas con PM %u; búferes RX: rbid distinto %u, "
+        "paquetes detrás del primero %u, vacíos %u\n",
+        ant_tx_validas(), ant_rx_validas(), ant_mascara ? " (iwlwifi_ant)" : "", rx_nosso,
+        rx_nosso > rx_ea_zero ? rx_ea_soma / (rx_nosso - rx_ea_zero) : 0, rx_nosso > rx_eb_zero ? rx_eb_soma / (rx_nosso - rx_eb_zero) : 0,
+        rx_ea_zero, rx_eb_zero, rx_mais_dados, rx_reintento, tim_balizas, tim_nosso, tx_pm, n_rbid_dif, n_rb_mais, n_rb_vazios);
+    POE("Avisos del firmware:");
+    for (uint32_t i = 0; i < sizeof avisos_vistos / sizeof avisos_vistos[0] && avisos_vistos[i].cont; i++)
+        POE(" %04x(%uB)x%u", avisos_vistos[i].id, avisos_vistos[i].n, avisos_vistos[i].cont);
+    POE("\n");
+    uint64_t mhz = tsc_us();
+    uint32_t hace = (est_cont && mhz) ? (uint32_t)((tsc() - est_tsc) / mhz / 1000u) : 0;
+    POE("STATISTICS v%u: %u recibidas, %u bytes, la última hace %u ms\n", iwl_fw_notif_ver(&fw, 0, 0x9d, 0), est_cont, est_n, hace);
+    if (!est_cont) return;
+    const uint8_t *e = est_dados;
+#define L32(o) ((o) + 4 <= est_n ? iwl_le32(e + (o)) : 0u)
+#define L64M(o) ((o) + 8 <= est_n ? (uint32_t)((iwl_le32(e + (o)) | (uint64_t)iwl_le32(e + (o) + 4) << 32) / 1000u) : 0u)
+    if (est_n == 564) {
+        POE("RX OFDM: RTS sin CTS %u, desbordes %u, BA %u, autocortes DSP %u; CCK: %u %u %u %u\n", L32(4), L32(8), L32(12), L32(16),
+            L32(24), L32(28), L32(32), L32(36));
+        POE("RX: CTS falsos %u, ACK falsos %u, balizas fuera de canal %u, en canal %u, perdidas %u, saturación ADC %u, "
+            "carga %u, RSSI baliza %d/%d, energía %u/%u, cortes por BT %u\n", L32(44), L32(48), L32(52), L32(56), L32(60), L32(64),
+            L32(88), (int)L32(92), (int)L32(96), L32(104), L32(108), L32(116));
+        POE("TX: BT aplaza %u, BT corta %u, sin CTS %u, sin ACK %u, tiradas %u, subdesbordes %u, potencia %d/%d dBm\n",
+            L32(140), L32(144), L32(152), L32(156), L32(160), L32(208), (int)(int8_t)e[220], (int)(int8_t)e[221]);
+        POE("General: %u C, sueño %u, SOS %u, balizas filtradas %u, perdidas %u; BT alta TX %u/%u RX %u/%u baja TX %u/%u RX %u/%u\n",
+            L32(320), L32(348), L32(392), L32(396), L32(400), L32(412), L32(416), L32(428), L32(432), L32(420), L32(424), L32(436),
+            L32(440));
+        POE("Tiempo (ms): RX %u, radio %u, búsqueda %u, TX %u; balizas por MAC %u %u %u %u\n", L64M(444), L64M(452), L64M(460),
+            L64M(468), L32(476), L32(480), L32(484), L32(488));
+    } else if (est_n == 480 && e[1] == 15) {   /* STATISTICS_OPERATIONAL_NTFY v15 (QuZ-77): per_mac, per_phy, per_sta */
+        POE("MAC 0: tiempo de aire %u, balizas %u, energía %u, RSSI A -%u B -%u, bytes %u\n", L32(12), L32(16), L32(20), L32(24),
+            L32(28), L32(32));
+        POE("PHY 0: carga %u (nuestra %u, ajena %u), RX detectadas %u, TX bien %u, mal %u; energía del AP -%u\n", L32(120), L32(124),
+            L32(128), L32(144), L32(164), L32(184), L32(384));
+        POE("Tiempo (ms): RX %u, TX %u, radio %u, búsqueda %u\n", L64M(448), L64M(456), L64M(464), L64M(472));
+    } else {
+        for (uint32_t o = 0; o < est_n && o < 576; o += 32) {
+            POE("  %03x:", o);
+            for (uint32_t j = o; j < o + 32 && j < est_n; j += 4) POE(" %08x", L32(j));
+            POE("\n");
+        }
+    }
+#undef L32
+#undef L64M
+#undef POE
 }
 
 /* Mientras está encendida, atender la cola (tramas que lleguen fuera de una búsqueda se descartan). */

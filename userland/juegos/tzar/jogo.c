@@ -25,6 +25,7 @@
 #include "ia/ia.h"
 #include "opcoes.h"
 #include "vigia.h"
+#include "tactil.h"
 #include <SDL.h>
 #include <dirent.h>
 #include <stdarg.h>
@@ -49,6 +50,8 @@ static void registro(const char *fmt, ...)
 	va_end(a);
 #ifdef SAGUI_TZAR
 	registrar_texto(b);
+#elif defined(__ANDROID__)
+	SDL_Log("%s", b);   /* D668: al logcat */
 #else
 	fprintf(stderr, "%s\n", b);
 #endif
@@ -123,6 +126,11 @@ static void guardar_opcoes(void)
 /* ventana o pantalla completa (F11, Alt+Intro, el menú de opciones o el F11 del sistema) */
 static void aplicar_tela_cheia(int cheia)
 {
+#ifdef __ANDROID__
+	(void)cheia;   /* D668: en Android siempre a pantalla completa */
+	op.tela_cheia = 1; tela_cheia_atual = 1;
+	return;
+#endif
 	op.tela_cheia = cheia != 0;
 	int ja = (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN) != 0;
 	if (ja != op.tela_cheia && SDL_SetWindowFullscreen(win, op.tela_cheia ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0))
@@ -364,6 +372,15 @@ static const TzImg *retrato_do_mapa(void *dados, const char *caminho)
 	return retratos[k].ok ? &retratos[k].img : NULL;
 }
 
+/* D667: el retrato 48x48 de un héroe de la misión (el registro .objext del mapa, por el id del registro) */
+static const TzImg *retrato_do_heroi(void *dados, const TzObj *o)
+{
+	const TzGuiao *g = dados;
+	if (!g || !J.com_guiao || !o || !(o->flags & TZ_F_HEROI)) return NULL;
+	const TzPersonagem *p = tz_guiao_personagem(g, o->id_mapa);
+	return p && p->retrato[0] ? retrato_do_mapa(NULL, p->retrato) : NULL;
+}
+
 /* los objetivos del guion para la ventana «Misión actual» (v8.5.8, view_quests) */
 static int objetivos_do_guiao(void *dados, int i, const char **texto, const char **retrato)
 {
@@ -379,7 +396,7 @@ static void jogo_ui(void)
 {
 	tz_ui_iniciar(&J.ui, &skin, &J.m, &J.bib, W, H);
 	retratos_limpar();
-	J.ui.missoes_fn = objetivos_do_guiao; J.ui.missoes_dados = &J.ab.guiao; J.ui.retrato_fn = retrato_do_mapa;
+	J.ui.missoes_fn = objetivos_do_guiao; J.ui.missoes_dados = &J.ab.guiao; J.ui.retrato_fn = retrato_do_mapa; J.ui.retrato_heroi_fn = retrato_do_heroi;
 	tz_ui_lado(&J.ui, op.painel_direita);
 	J.ui.minimapa = J.minimapa;
 	/* el ratón aún no se movió: en el centro (si no, en (0,0) la vista correría sola hacia la esquina) */
@@ -468,7 +485,7 @@ static int jogar_mapa(const TzMissao *mi, const TzMnConfig *cfg, int aleatorio)
 	rg.dificuldade = (uint8_t)(cfg ? cfg->dificuldade : 1);
 	rg.nivel_recursos = (uint8_t)(cfg ? cfg->recursos + 1 : 2);
 	rg.vitoria = (uint8_t)(cfg ? cfg->vitoria : 0);
-	rg.vitoria_limite = 30;
+	rg.vitoria_limite = (uint32_t)(cfg && cfg->vitoria_limite >= 30 ? cfg->vitoria_limite : 30);   /* D667 */
 	rg.sem_nevoa = (uint8_t)(cfg ? cfg->sem_nevoa : 0);
 	rg.explorado = (uint8_t)(cfg ? cfg->explorado : 0);
 	int njog = cfg && cfg->jogadores >= 2 ? cfg->jogadores : 2;
@@ -864,12 +881,20 @@ static void sem_dados(const char *motivo)
 	static const char *const l[] = {
 		"Tzar: no se encuentran los datos del juego.",
 		"",
+#ifdef __ANDROID__
+		"Copia la instalacion de Tzar (las carpetas Packs, Maps y Campaign) del PC",
+		"a Android/data/org.saguios.tzar/files/TZAR en el movil (por USB o con adb push).",
+		"Los datos del juego no vienen con la aplicacion.",
+		"",
+		"Atras: salir",
+#else
 		"Copia la instalacion de Tzar (la carpeta con Packs, Maps y Campaign)",
 		"en /jogos/TZAR, o indica la carpeta: tzar /ruta/a/Tzar",
 		"(o en la variable TZAR_DATA). En las imagenes privadas: input_share/Tzar Anthology.",
 		"Los datos del juego no vienen con SaguiOS. Ayuda: /ayuda/tzar.md",
 		"",
 		"Esc: salir",
+#endif
 	};
 	int y = H / 3;
 	for (unsigned i = 0; i < sizeof l / sizeof *l; ++i, y += 22) tz_ui_fonte_texto(&tela, &skin.f12b, 40, y, l[i], 0xf0e0c0);
@@ -1113,14 +1138,69 @@ static void prova_janelas(void)
 	registro("[TZAR] prueba ventanas: %d abiertas de %d, %d dibujadas", abertas, (int)(sizeof js / sizeof *js), desenhadas);
 }
 
+/* una entrada de la interfaz: al menú, a la ventana del guion o a la partida */
+static void entregar(const TzUiEntrada *ep)
+{
+	TzUiEntrada e = *ep;
+	Uint32 agora = SDL_GetTicks();
+	if (e.tipo == TZ_IN_MOVER || e.tipo == TZ_IN_BAIXO || e.tipo == TZ_IN_CIMA) { rato_x = e.x; rato_y = e.y; }
+	if (estado == E_MENU) tz_menu_entrada(&menu, &e);
+	else if (estado == E_JOGO) {
+		if (J.com_guiao && tz_guiao_modal(&J.ab.guiao)) modal_entrada(&e);
+		else if (J.ui.janela) tz_ui_entrada(&J.ui, &e, agora);   /* diplomacia o chat abiertos: todo para ellos */
+		else if (e.tipo == TZ_IN_TECLA && e.tecla == '+') { if (J.velocidade < 40) J.velocidade += 5; }
+		else if (e.tipo == TZ_IN_TECLA && e.tecla == '-') { if (J.velocidade > 5) J.velocidade -= 5; }
+		else if (e.tipo == TZ_IN_TECLA && e.tecla == TZ_TC_F1) { estado = E_MENU; menu.tela = TZ_MN_PARTIDA; menu.npilha = 0; tz_menu_ir(&menu, TZ_MN_AJUDA); }
+		else if (e.tipo == TZ_IN_TECLA && e.tecla == TZ_TC_F1 + 4) { if (guardar("rapida")) registro("[TZAR] guardar: %s", tz_erro()); else tz_ui_aviso(&J.ui, "Partida guardada"); }
+		else if (e.tipo == TZ_IN_TECLA && e.tecla == TZ_TC_F1 + 8) { if (carregar("rapida")) registro("[TZAR] cargar: %s", tz_erro()); }
+		else tz_ui_entrada(&J.ui, &e, agora);
+	}
+}
+
+#ifdef __ANDROID__
+/* D668: un campo de texto con el foco (el chat de la partida o el nombre de la partida guardada) abre el teclado */
+static int texto_activo(void)
+{
+	return (estado == E_JOGO && J.ativa && J.ui.janela == TZ_UJ_CHAT) || (estado == E_MENU && menu.editando);
+}
+
+/* D668: dos dedos mueven la cámara en la partida y las listas (la rueda) en el menú */
+static void rolar_tactil(int rx, int ry)
+{
+	static int resto;
+	if (!rx && !ry) return;
+	if (estado == E_JOGO && J.ativa && !J.ui.janela && !(J.com_guiao && tz_guiao_modal(&J.ab.guiao))) { tz_ui_mover_camara(&J.ui, -rx, -ry); return; }
+	resto += ry;
+	while (resto >= 24 || resto <= -24) {
+		TzUiEntrada e;
+		memset(&e, 0, sizeof e);
+		e.tipo = TZ_IN_RODA; e.delta = resto > 0 ? 1 : -1; e.x = rato_x; e.y = rato_y;
+		resto -= resto > 0 ? 24 : -24;
+		entregar(&e);
+	}
+}
+#endif
+
 int main(int argc, char **argv)
 {
 	if (argc > 1 && !strcmp(argv[1], "--visor")) return tz_visor_main(argc - 1, argv + 1);
+#ifdef __ANDROID__
+	/* D668: los toques no se convierten en ratón (los traduce tactil.c), Atrás llega como tecla y siempre en horizontal */
+	SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+	SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+	SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+#endif
 	if (SDL_Init(SDL_INIT_VIDEO)) { registro("[TZAR] SDL: %s", SDL_GetError()); return 1; }
 	/* opciones guardadas (tzar.cfg en la carpeta de las partidas) */
 	tz_opcoes_padrao(&op);
 	const char *g = getenv("TZAR_GUARDAR"), *home = getenv("HOME");
 	if (g && *g) snprintf(pasta_guardar, sizeof pasta_guardar, "%s", g);
+#ifdef __ANDROID__
+	else if (SDL_AndroidGetExternalStoragePath()) {   /* D668: Android/data/org.saguios.tzar/files/guardadas */
+		snprintf(pasta_guardar, sizeof pasta_guardar, "%s/guardadas", SDL_AndroidGetExternalStoragePath());
+		mkdir(pasta_guardar, 0755);
+	}
+#endif
 	else if (home && *home) snprintf(pasta_guardar, sizeof pasta_guardar, "%s/.tzar", home);
 	if (pasta_guardar[0]) { snprintf(ruta_opcoes, sizeof ruta_opcoes, "%s/tzar.cfg", pasta_guardar); tz_opcoes_ler(&op, ruta_opcoes); }
 	if (getenv("TZAR_FULL")) op.tela_cheia = atoi(getenv("TZAR_FULL")) != 0;
@@ -1134,7 +1214,14 @@ int main(int argc, char **argv)
 		if (janela_w < 800) janela_w = 800;
 		if (janela_h < 600) janela_h = 600;
 	} else tz_modo_janela(&op, maxw, maxh, &janela_w, &janela_h);
+#ifdef __ANDROID__
+	/* D668: la pantalla entera del móvil */
+	if (!tamanho_fixo) { janela_w = maxw + 16; janela_h = maxh + 64; }
+	op.tela_cheia = 1;
+	win = SDL_CreateWindow("Tzar", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, janela_w, janela_h, SDL_WINDOW_FULLSCREEN_DESKTOP);
+#else
 	win = SDL_CreateWindow("Tzar", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, janela_w, janela_h, 0);
+#endif
 	if (!win && (janela_w != 800 || janela_h != 600)) { janela_w = 800; janela_h = 600; win = SDL_CreateWindow("Tzar", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 800, 600, 0); }
 	if (tamanho_fixo) { W = janela_w; H = janela_h; tz_modo_destino(&op, W, H, janela_w, janela_h, &modo); }
 	else { tz_modo_calcular(&op, janela_w, janela_h, &modo); W = modo.cw; H = modo.ch; }
@@ -1147,7 +1234,19 @@ int main(int argc, char **argv)
 	if (getenv("TZAR_PRUEBA_PARADA")) { const char *pp = getenv("TZAR_PRUEBA_PARADA"); parada_q = atoi(pp); parada_ms = strchr(pp, ':') ? atoi(strchr(pp, ':') + 1) : 0; }
 	/* datos */
 	const char *pedida = argc > 1 ? argv[1] : getenv("TZAR_DATA");
+#ifdef __ANDROID__
+	/* D668: la carpeta externa de la app (Android/data/org.saguios.tzar/files): TZAR/, Tzar/ o ella misma; el APK completo
+	 * (solo uso propio) trae los datos dentro y los copia ahí la primera vez */
+	tz_android_datos_privados();
+	const char *ext_d = SDL_AndroidGetExternalStoragePath();
+	char ca0[600], ca1[600], ca2[600];
+	snprintf(ca0, sizeof ca0, "%s/TZAR", ext_d ? ext_d : ".");
+	snprintf(ca1, sizeof ca1, "%s/Tzar", ext_d ? ext_d : ".");
+	snprintf(ca2, sizeof ca2, "%s", ext_d ? ext_d : ".");
+	const char *cands[] = { ca0, ca1, ca2 };
+#else
 	const char *cands[] = { "/jogos/TZAR", "/jogos/Tzar", "/jogos/tzar" };
+#endif
 	const char *r0 = NULL;
 	if (pedida && *pedida) r0 = existe_pasta(pedida) ? pedida : NULL;
 	else for (unsigned i = 0; i < sizeof cands / sizeof *cands && !r0; ++i) if (existe_pasta(cands[i])) r0 = cands[i];
@@ -1303,23 +1402,32 @@ int main(int argc, char **argv)
 				guardar_opcoes();
 				continue;
 			}
+#ifdef __ANDROID__
+			{   /* D668: los gestos de la pantalla táctil, el botón Atrás y el teclado en pantalla */
+				TzUiEntrada te[TZ_TACTIL_MAX];
+				int rx, ry, nt = tz_tactil_evento(&ev, win, ponto_lienzo, texto_activo(), te, &rx, &ry);
+				if (nt >= 0) {
+					for (int k = 0; k < nt; ++k) entregar(&te[k]);
+					rolar_tactil(rx, ry);
+					rato_dentro = tz_tactil_dedos() > 0;
+					continue;
+				}
+			}
+#endif
 			TzUiEntrada e;
 			if (!traduzir(&ev, &e)) continue;
-			Uint32 agora = SDL_GetTicks();
-			if (estado == E_MENU) tz_menu_entrada(&menu, &e);
-			else if (estado == E_JOGO) {
-				if (J.com_guiao && tz_guiao_modal(&J.ab.guiao)) modal_entrada(&e);
-				else if (J.ui.janela) tz_ui_entrada(&J.ui, &e, agora);   /* diplomacia o chat abiertos: todo para ellos */
-				else if (e.tipo == TZ_IN_TECLA && e.tecla == '+') { if (J.velocidade < 40) J.velocidade += 5; }
-				else if (e.tipo == TZ_IN_TECLA && e.tecla == '-') { if (J.velocidade > 5) J.velocidade -= 5; }
-				else if (e.tipo == TZ_IN_TECLA && e.tecla == TZ_TC_F1) { estado = E_MENU; menu.tela = TZ_MN_PARTIDA; menu.npilha = 0; tz_menu_ir(&menu, TZ_MN_AJUDA); }
-				else if (e.tipo == TZ_IN_TECLA && e.tecla == TZ_TC_F1 + 4) { if (guardar("rapida")) registro("[TZAR] guardar: %s", tz_erro()); else tz_ui_aviso(&J.ui, "Partida guardada"); }
-				else if (e.tipo == TZ_IN_TECLA && e.tecla == TZ_TC_F1 + 8) { if (carregar("rapida")) registro("[TZAR] cargar: %s", tz_erro()); }
-				else tz_ui_entrada(&J.ui, &e, agora);
-			}
+			entregar(&e);
 		}
 		tz_vigia_sair();
 		if (estado == E_SAIR) break;
+#ifdef __ANDROID__
+		{   /* D668: la pulsación larga (clic derecho) y el teclado en pantalla con un campo de texto */
+			TzUiEntrada te[TZ_TACTIL_MAX];
+			int nt = tz_tactil_cuadro(te);
+			for (int k = 0; k < nt; ++k) entregar(&te[k]);
+			tz_tactil_teclado(texto_activo());
+		}
+#endif
 		Uint32 agora = SDL_GetTicks();
 		int dt = (int)(agora - ultimo);
 		ultimo = agora;
@@ -1395,6 +1503,7 @@ int main(int argc, char **argv)
 		}
 		/* la partida */
 		if (estado == E_JOGO && J.ativa) {
+			if (J.ui.pedir_ajuda) { J.ui.pedir_ajuda = 0; estado = E_MENU; menu.tela = TZ_MN_PARTIDA; menu.npilha = 0; tz_menu_ir(&menu, TZ_MN_AJUDA); }
 			if (J.ui.pedir_menu) { J.ui.pedir_menu = 0; listar_guardadas(); estado = E_MENU; menu.tela = TZ_MN_PRINCIPAL; menu.npilha = 0; tz_menu_ir(&menu, TZ_MN_PARTIDA); }
 			else if (J.ui.pedir_sair) { J.ui.pedir_sair = 0; jogo_fechar(); estado = E_MENU; menu.tela = TZ_MN_PRINCIPAL; menu.npilha = 0; }
 		}
@@ -1426,7 +1535,12 @@ int main(int argc, char **argv)
 				else if (!tz_guiao_modal(&J.ab.guiao) || !J.ui.pergaminho_ao_chegar) J.ui.pergaminho_pedido = TZ_NENHUM;
 			}
 			if (J.com_guiao) pedidos();
+			J.ui.trucos_on = op.trucos || getenv("TZAR_TRUCOS") != NULL;   /* D667 */
+#ifdef __ANDROID__
+			J.ui.scroll_bordes = 0;   /* D668: con el dedo no hay borde de la ventana; la cámara va con dos dedos */
+#else
 			J.ui.scroll_bordes = rato_dentro && !getenv("TZAR_SEM_BORDES");   /* con el ratón fuera de la ventana, la vista no corre */
+#endif   /* con el ratón fuera de la ventana, la vista no corre */
 			tz_ui_tic(&J.ui, agora);
 			chat_tic();
 			tz_vigia_sair();
@@ -1435,6 +1549,13 @@ int main(int argc, char **argv)
 				tz_som_camara(som, (J.ui.camx + J.ui.mapa_rect.w / 2) / TZ_CASILLA, (J.ui.camy + J.ui.mapa_rect.h / 2) / TZ_CASILLA, J.ui.mapa_rect.w);
 				tz_som_eventos(som, &J.m);
 				tz_som_chuva(som, clima_chuva && clima_intensidade(J.ms) > 0, (uint32_t)J.ms);
+				{   /* D667: la naturaleza (0x455680): hábitat y hora de la casilla del centro de la vista, si el jugador la ha explorado */
+					int cx = (J.ui.camx + J.ui.mapa_rect.w / 2) / TZ_CASILLA, cy = (J.ui.camy + J.ui.mapa_rect.h / 2) / TZ_CASILLA;
+					cx = cx < 0 ? 0 : cx >= J.m.lado ? J.m.lado - 1 : cx; cy = cy < 0 ? 0 : cy >= J.m.lado ? J.m.lado - 1 : cy;
+					int hab = -1;
+					if (J.m.regras.sem_nevoa || J.m.reino[J.m.jogador].nevoa[cy * J.m.lado + cx]) hab = tz_habitat_casilla(J.m.casillas[cy * J.m.lado + cx]);
+					tz_som_natureza(som, (uint32_t)J.ms, J.ui.pausa, hab, tz_noite_do_relogio(J.ms), J.mapa->bioma);
+				}
 				tz_musica_tic(tz_som_musica(som), agora);
 				tz_vigia_sair();
 			}
@@ -1456,12 +1577,20 @@ int main(int argc, char **argv)
 		}
 		/* dibujo */
 		tz_vigia_entrar("dibujo");
+#ifdef __ANDROID__
+		/* D668: el lienzo del móvil es más ancho que la interfaz: lo que no se repinta (fuera del mapa y de los paneles sin
+		 * arte) no puede quedarse con el cuadro anterior */
+		tz_tela_preencher(&tela, (TzRect){ 0, 0, W, H }, 0xff000000);
+#endif
 		if (estado == E_MENU) {
 			/* las ventanas sobre la partida (menú de la partida, fin, instrucciones) dejan verla debajo */
 			if (J.ativa) desenhar_jogo();
 			tz_menu_desenhar(&menu, &tela);
 		} else if (estado == E_JOGO && J.ativa) desenhar_jogo();
 		/* el cursor del juego, encima de todo */
+#ifdef __ANDROID__
+		tz_tactil_desenhar(&tela);
+#endif
 		if (op.cursor_jogo && rato_dentro) tz_ui_cursor_desenhar(&skin, &tela, estado == E_JOGO && J.ativa && !(J.com_guiao && tz_guiao_modal(&J.ab.guiao)) ? tz_ui_cursor_forma(&J.ui) : "", rato_x, rato_y);
 		tz_vigia_sair();
 		tz_vigia_entrar("presentar");

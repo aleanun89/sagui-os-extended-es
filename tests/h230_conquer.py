@@ -145,8 +145,8 @@ def abrir_pelo_menu(m, capturar=None):
     m.clique(40, 12)
     p = painel(m, marca)
     sub = submenu_pelo_mouse(m, p, "Juegos", "Command & Conquer")
-    verificar("Command & Conquer" in sub["linhas"] and "OpenJazz" in sub["linhas"],
-              "Inicio > Juegos tiene «Command & Conquer» junto a OpenJazz (%s)" % ", ".join(sub["linhas"]))
+    verificar("Command & Conquer" in sub["linhas"],
+              "Inicio > Juegos > Estrategia y simulación tiene «Command & Conquer» (%s)" % ", ".join(sub["linhas"]))
     time.sleep(0.4)
     if capturar:
         m.captura(capturar)

@@ -122,7 +122,7 @@ En **Opciones > Gráficos** eliges el perfil de efectos: **Equipos lentos** (tod
 defecto en equipos con SSE2) o **Completo**, y cada efecto por separado: transiciones del terreno, agua animada, niebla
 suave, sombras, humo, fuego y polvo, obras y ruinas, día y noche y zoom suave, y la pantalla completa (F11). Con una pantalla
 grande y un equipo lento, la **Resolución de dibujo** al 75 % o al 50 % dibuja menos píxeles en pantalla completa y el
-sistema los amplía. **Tamaño real → 768** toma la resolución de tu pantalla y dibuja con 768 de alto y el ancho que corresponde
+sistema los amplía. La última opción, **Tamaño real a 768**, dibuja con 768 de alto y el ancho que corresponde
 (1920x1080: 1365x768): proporción correcta y sin ir lento en pantallas grandes. En un equipo antiguo (Pentium III o Athlon) a 800x600, usa **Equipos lentos**.
 
 **Dibujo por GPU** (8.5.5.2r2, en Opciones > Gráficos): con una tarjeta con 3D encendido (Radeon X1300-X1950, HD 2000-4000,
@@ -143,7 +143,6 @@ los que arranca con varios procesadores). La partida y la imagen son las mismas 
 Texturas HD y música (opcionales, tuyas): carpetas `/apps/aoen/texturas` y `/apps/aoen/musica`. La configuración y las
 partidas están en `~/.config/aoen/`.
 
-Más detalles: `docs/aoen.md` del repositorio.
 
 ## Multijugador en red local (8.5.5.3)
 

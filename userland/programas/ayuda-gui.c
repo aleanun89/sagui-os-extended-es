@@ -73,6 +73,7 @@ static const struct { const char *nome, *cat, *sub; int orden; } ay_conocidos[] 
     { "aoen", "Juegos y aplicaciones", "", 23 }, { "modificar-aoen", "Juegos y aplicaciones", "", 24 },
     { "brumacanto", "Juegos y aplicaciones", "", 25 },
     { "cube", "Juegos y aplicaciones", "", 26 },
+    { "micropolis", "Juegos y aplicaciones", "", 27 },
 };
 
 static int ay_min(int c)

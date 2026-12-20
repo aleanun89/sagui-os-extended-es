@@ -18,7 +18,9 @@
  *    entero), como sgl_intel.c; los arrays con índice dinámico, fijos.
  *  - Uniformes: los que el programa lee se cargan al empezar con buffer_load_format_xyzw e índice en un VGPR (la forma
  *    del VS de la D640); con índice dinámico (a0), la carga se hace en el sitio con el índice sujeto a los bordes.
- *    Atributos: lo mismo sobre el V# de los vértices, con el desplazamiento 16 k.
+ *    Atributos: lo mismo sobre el V# de los vértices, con el desplazamiento 16 k; D685, con la tabla de atributos
+ *    (G4V4_F_ATAB, salvo G4V4_SEM_ATAB), el V# de cada uno se carga de la tabla del driver (s_load_dwordx4 a s24 + 4 k:
+ *    los búferes residentes, con su formato y su paso) y se lee de él, todo al principio y esperado (gcn_v4.h).
  *  - Texturas: image_sample (fragmentos), _b, _l y _lz (vértices). Una sola textura en fragmentos: T# y S# en los SGPR
  *    de usuario (la forma de la D638); si no, de una tabla con s_load_dwordx8/x4.
  *  - Control de flujo sin saltos hacia delante: IF = v_cmp + s_and_saveexec_b64 (y la máscara del ELSE con s_xor_b64);
@@ -111,6 +113,7 @@ typedef struct {
     int sc0, a0, lixo, vmax;
     int s_uni;                    /* SGPR del V# de los uniformes */
     int tab;                      /* las texturas, por la tabla */
+    int atab;                     /* D685: los atributos, por la tabla de V# */
     int usa_wqm, usa_kill, usa_pos, usa_face;
     /* control de flujo */
     int s_if0, s_laco0;
@@ -807,6 +810,7 @@ int sgl_gcn_gerar(const ri_prog_t *p, const int *gen, unsigned caps, void *saida
         for (int r = 0; r < p->nsai; r++)
             if (p->sai[r].sem == RI_SEM_GENERICO && gen && gen[r] >= 0) { if (gen[r] >= G4V4_MAX_VARY) SAIR("varying fuera de rango"); if (gen[r] + 1 > nparam) nparam = gen[r] + 1; }
         cab.natrib = (unsigned)p->nent;
+        t->atab = p->nent > 0 && !(caps & G4V4_SEM_ATAB);
     } else {
         int pos = -1, face = -1;
         unsigned em = 0;
@@ -877,6 +881,14 @@ int sgl_gcn_gerar(const ri_prog_t *p, const int *gen, unsigned caps, void *saida
                 sel(t, t->ereg[r][0], O_ZERO, O_UM);
             }
         }
+    } else if (t->atab) {
+        /* D685: los V# de la tabla de atributos (s[0:1]) a s24 + 4 r, esperarlos y leer cada atributo del suyo */
+        for (int r = 0; r < p->nent; r++) {
+            uint32_t d = G4V4_S_ATR + 4u * (uint32_t)r;
+            pal(t, 0xC0000000u | 2u << 18 | 1u << 17 | d << 6 | G4V4_S_VERT >> 1); pal(t, G4V4_ATR_BYTES * (uint32_t)r);   /* s_load_dwordx4 */
+        }
+        e_sopp(t, SP_WAITCNT, ESPERA_LGKM0);
+        for (int r = 0; r < p->nent; r++) carga(t, t->ereg[r][0], 0, (int)(G4V4_S_ATR + 4u * (uint32_t)r), 0);
     } else {
         for (int r = 0; r < p->nent; r++) carga(t, t->ereg[r][0], 0, (int)G4V4_S_VERT, 16u * (uint32_t)r);
     }
@@ -988,6 +1000,7 @@ int sgl_gcn_gerar(const ri_prog_t *p, const int *gen, unsigned caps, void *saida
         cab.nuni = (unsigned)p->nuni;
         cab.namost = (unsigned)p->namost;
         if (t->tab) cab.flags |= G4V4_F_TAB;
+        if (t->atab) cab.flags |= G4V4_F_ATAB;
         uint8_t *o = saida;
         memcpy(o, &cab, sizeof cab);
         memcpy(o + sizeof cab, t->w, 4u * (size_t)t->n);

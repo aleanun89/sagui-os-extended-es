@@ -1,9 +1,7 @@
-/* netdb.h - resolución de nombres (solo los tipos y las declaraciones) (D230).
+/* netdb.h - resolución de nombres (D230, D374).
  *
- * Parte de la libc común (userland/libc, D210). Como sys/socket.h (D184),
- * declara lo de BSD para que compile el código que lo incluye; los programas
- * del SaguiOS resuelven con resolver_nome() de la libsagui (conectar_tcp).
- * Las funciones no existen: quien las llame no enlaza (carencia anotada). */
+ * Parte de la libc común (userland/libc, D210). Las funciones están en sockets.c (D374), sobre el resolvedor del
+ * kernel: solo IPv4 y sin DNS inverso. */
 #ifndef SAGUI_NETDB_H
 #define SAGUI_NETDB_H
 
@@ -33,15 +31,26 @@ struct addrinfo {
 #define AI_CANONNAME   0x02
 #define AI_NUMERICHOST 0x04
 #define AI_NUMERICSERV 0x400
+#define AI_V4MAPPED    0x08
+#define AI_ALL         0x10
 #define AI_ADDRCONFIG  0x20
 #define NI_NUMERICHOST 1
 #define NI_NUMERICSERV 2
+#define NI_NOFQDN      4
 #define NI_NAMEREQD    8
+#define NI_DGRAM       16
 #define NI_MAXHOST 1025
 #define NI_MAXSERV 32
-#define EAI_SERVICE (-8)
-#define EAI_FAIL       (-4)
+#define EAI_BADFLAGS   (-1)
 #define EAI_NONAME     (-2)
+#define EAI_AGAIN      (-3)
+#define EAI_FAIL       (-4)
+#define EAI_FAMILY     (-6)
+#define EAI_SOCKTYPE   (-7)
+#define EAI_SERVICE    (-8)
+#define EAI_MEMORY     (-10)
+#define EAI_SYSTEM     (-11)
+#define EAI_OVERFLOW   (-12)
 
 struct hostent *gethostbyname(const char *nome);
 struct hostent *gethostbyaddr(const void *dir, socklen_t n, int tipo);

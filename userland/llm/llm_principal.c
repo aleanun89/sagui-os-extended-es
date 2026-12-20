@@ -404,15 +404,32 @@ bool llm_ram_suficiente(char *msg, size_t max)
 #endif
 }
 
+/* Lo que ocupará el tokenizador: el LFM3, unos 20 MB (se cuentan 24, como siempre); D659: en Gemma 4 la
+ * cuenta exacta y 4 MB para los textos que se tokenizan (ahí cada MB son unos 300 tokens de contexto). */
+static unsigned long long memoria_tokens(const llm_modelo_t *m)
+{
+    if (m->arq == LLM_ARQ_GEMMA4) return llm_tokens_memoria(&m->g) + (4ull << 20);
+    return 24ull << 20;
+}
+
+/* El hueco del proceso para el modelo: la cabecera ya está pedida (cuenta en lo usado) y también va en «pesos». */
+static unsigned long long espaco_modelo(const llm_modelo_t *m) { return llm_espaco_processo() + m->g.cab_n; }
+
+/* D659: qué pesos se quedan en el disco para que quepa ese contexto (si no cabe ni así, lo dice llm_memoria_cabe). */
+static void planear(llm_modelo_t *m, int ctx)
+{
+    llm_modelo_planear(m, ctx, memoria_tokens(m), espaco_modelo(m));
+}
+
 /* ¿Cabe el modelo con ese contexto? Rellena las cuentas para --info. */
 bool llm_memoria_cabe(const llm_modelo_t *m, int ctx, llm_contas_t *c, char *msg, size_t max)
 {
     c->pesos = llm_memoria_pesos(m);
     c->cache = llm_memoria_cache(m, ctx);
     c->trabalho = llm_memoria_trabalho(m, ctx);
-    c->tokens = 24ull << 20;   /* vocabulario y tablas de fusiones (el LFM3: unos 20 MB) */
+    c->tokens = memoria_tokens(m);
     c->total = c->pesos + c->cache + c->trabalho + c->tokens;
-    c->espaco = llm_espaco_processo();
+    c->espaco = espaco_modelo(m);
     c->livre = llm_memoria_livre();
     char t[32], e[32];
     llm_mb(t, sizeof t, c->total);
@@ -447,6 +464,7 @@ int llm_preparar(llm_sessao_t *s, const char *caminho, int ctx, bool silencio, c
     if (llm_modelo_abrir(&s->m, caminho, erro, max)) { llm_modelo_fechar(&s->m); return -1; }
     if (ctx > s->m.ctx_treino) ctx = s->m.ctx_treino;
     llm_contas_t c;
+    planear(&s->m, ctx);
     if (!llm_memoria_cabe(&s->m, ctx, &c, erro, max)) { llm_modelo_fechar(&s->m); return -1; }
     if (llm_tokens_criar(&s->t, &s->m.g, erro, max)) { llm_modelo_fechar(&s->m); return -1; }
     /* El embedding (y la salida) no puede tener más filas que el vocabulario: un token sin texto
@@ -463,6 +481,8 @@ int llm_preparar(llm_sessao_t *s, const char *caminho, int ctx, bool silencio, c
         return -1;
     }
     s->ms_carga = llm_ms() - t0;
+    if (s->m.g.compacto_perdas)
+        llm_eprintf("llm: aviso: %u pesos F32 no eran bf16 exactos (se redondearon)\n", s->m.g.compacto_perdas);
     if (llm_estado_criar(&s->e, &s->m, ctx)) {
         llm_formatar(erro, max, "no hay memoria para la caché de %d tokens", ctx);
         llm_tokens_libera(&s->t); llm_modelo_fechar(&s->m);
@@ -569,6 +589,16 @@ static void inicio_chat(llm_sessao_t *s, const char *sistema, char *buf, int max
     u[0] = 0;
     if (sistema && *sistema) llm_latin1_utf8(sistema, u, sizeof u);
     s->tem_sistema_pend = false;
+    if (s->m.arq == LLM_ARQ_GEMMA4) {   /* D659: el sistema va en su propio turno (sin pensar: sin <|think|>) */
+        int n = llm_formatar(buf, (size_t)max, "<bos>");
+        if (u[0]) {
+            const char *a = u, *b = u + llm_strlen(u);
+            while (a < b && (*a == ' ' || *a == '\n' || *a == '\t' || *a == '\r')) a++;
+            while (b > a && (b[-1] == ' ' || b[-1] == '\n' || b[-1] == '\t' || b[-1] == '\r')) b--;
+            llm_formatar(buf + n, (size_t)(max - n), "<|turn>system\n%.*s<turn|>\n", (int)(b - a), a);
+        }
+        return;
+    }
     if (s->m.arq == LLM_ARQ_GEMMA3) {
         llm_formatar(buf, (size_t)max, "<bos>");
         if (u[0]) { llm_formatar(s->sistema_pend, sizeof s->sistema_pend, "%s\n\n", u); s->tem_sistema_pend = true; }
@@ -582,6 +612,7 @@ static void inicio_chat(llm_sessao_t *s, const char *sistema, char *buf, int max
 static const char *abrir_resposta(const llm_sessao_t *s, bool pensar)
 {
     if (s->m.arq == LLM_ARQ_GEMMA3) return "<end_of_turn>\n<start_of_turn>model\n";
+    if (s->m.arq == LLM_ARQ_GEMMA4) return "<turn|>\n<|turn>model\n";
     if (s->m.arq == LLM_ARQ_QWEN35)
         return pensar ? "<|im_end|>\n<|im_start|>assistant\n<think>\n" : "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
     return pensar ? "<|im_end|>\n<|im_start|>assistant\n<think>" : "<|im_end|>\n<|im_start|>assistant\n<think></think>";
@@ -609,7 +640,8 @@ int llm_turno_usuario(llm_sessao_t *s, const char *texto_utf8, bool pensar)
     if (s->m.arq == LLM_ARQ_GEMMA3) {
         r = llm_alimentar_texto(s, "<start_of_turn>user\n", true);
         if (!r && s->tem_sistema_pend) { r = llm_alimentar_texto(s, s->sistema_pend, false); s->tem_sistema_pend = false; }
-    } else r = llm_alimentar_texto(s, "<|im_start|>user\n", true);
+    } else if (s->m.arq == LLM_ARQ_GEMMA4) r = llm_alimentar_texto(s, "<|turn>user\n", true);
+    else r = llm_alimentar_texto(s, "<|im_start|>user\n", true);
     if (!r) r = pergunta(s, texto_utf8);
     if (!r) r = llm_alimentar_texto(s, abrir_resposta(s, pensar), true);
     return r;
@@ -617,7 +649,8 @@ int llm_turno_usuario(llm_sessao_t *s, const char *texto_utf8, bool pensar)
 
 int llm_fim_turno(llm_sessao_t *s)
 {
-    return llm_alimentar_texto(s, s->m.arq == LLM_ARQ_GEMMA3 ? "<end_of_turn>\n" : "<|im_end|>\n", true);
+    return llm_alimentar_texto(s, s->m.arq == LLM_ARQ_GEMMA3 ? "<end_of_turn>\n" :
+                                  s->m.arq == LLM_ARQ_GEMMA4 ? "<turn|>\n" : "<|im_end|>\n", true);
 }
 
 /* ------------------------------------------------------------ modos */
@@ -642,11 +675,11 @@ static int modo_info(const char *caminho, int ctx)
     char erro[256];
     if (llm_modelo_abrir(&m, caminho, erro, sizeof erro)) { llm_eprintf("llm: %s\n", erro); llm_modelo_fechar(&m); return 1; }
     if (ctx > m.ctx_treino) ctx = m.ctx_treino;
-    int cont[16] = { 0 };
-    unsigned long long bytes[16] = { 0 };
+    int cont[32] = { 0 };
+    unsigned long long bytes[32] = { 0 };
     for (uint64_t i = 0; i < m.g.n_tensores; i++) {
         uint32_t t = m.g.t[i].tipo;
-        if (t < 16) { cont[t]++; bytes[t] += m.g.t[i].bytes; }
+        if (t < 32) { cont[t]++; bytes[t] += m.g.t[i].bytes; }
     }
     char b1[32], b2[32], b3[32], b4[32];
     llm_printf("Modelo:         %s\n", m.nome[0] ? m.nome : caminho);
@@ -657,6 +690,11 @@ static int modo_info(const char *caminho, int ctx)
     else if (m.arq == LLM_ARQ_GEMMA3)
         llm_printf("Arquitectura:   %s, %d bloques de atención (%d de atención completa y %d con ventana de %d)\n",
                    m.arquitetura, m.n_camadas, m.n_completas, m.n_janelas, m.n_janela);
+    else if (m.arq == LLM_ARQ_GEMMA4)
+        llm_printf("Arquitectura:   %s, %d bloques de atención (%d de atención completa con cabezas de %d y %d con ventana de %d "
+                   "y cabezas de %d; %d con K/V propias); embeddings por capa de %d\n",
+                   m.arquitetura, m.n_camadas, m.n_completas, m.dim_cab, m.n_janelas, m.n_janela, m.dim_janela,
+                   m.n_camadas_kv, m.n_embd_pc);
     else
         llm_printf("Arquitectura:   %s, %d bloques (%d de convolución corta, %d de atención: %d completas y %d con ventana de %d)\n",
                    m.arquitetura, m.n_camadas, m.n_conv, m.n_atencao, m.n_completas, m.n_janelas, m.n_janela);
@@ -667,20 +705,37 @@ static int modo_info(const char *caminho, int ctx)
     if (!tem_ssse3())
         llm_printf("Procesador:     no tiene SSSE3: se recomienda un contexto de 4k-8k y modelos Q4_0\n");
     llm_printf("Cuantización:  ");
-    for (int t = 0; t < 16; t++) if (cont[t]) { llm_mb(b1, sizeof b1, bytes[t]); llm_printf(" %s x%d (%s)", gguf_nome_tipo((uint32_t)t), cont[t], b1); }
+    for (int t = 0; t < 32; t++) if (cont[t]) { llm_mb(b1, sizeof b1, bytes[t]); llm_printf(" %s x%d (%s)", gguf_nome_tipo((uint32_t)t), cont[t], b1); }
     llm_printf("\n");
     llm_contas_t c;
     char msg[256];
+    for (int k = 12; k <= 48; k += 12) {
+        int cx = k * 1024 > m.ctx_treino ? m.ctx_treino : k * 1024;
+        planear(&m, cx);
+        unsigned long long pesos = llm_memoria_pesos(&m);
+        if (k == 12) {
+            unsigned long long tot = pesos + llm_memoria_cache(&m, cx) + llm_memoria_trabalho(&m, cx) + memoria_tokens(&m);
+            llm_mb(b1, sizeof b1, pesos); llm_mb(b2, sizeof b2, tot);
+            llm_printf("Memoria por contexto (pesos en memoria y total):\n");
+        }
+        llm_mb(b1, sizeof b1, llm_memoria_cache(&m, cx));
+        llm_mb(b2, sizeof b2, pesos + llm_memoria_cache(&m, cx) + llm_memoria_trabalho(&m, cx) + memoria_tokens(&m));
+        llm_mb(b3, sizeof b3, pesos);
+        llm_printf("                con %2dk: caché %s, pesos %s, total %s", k, b1, b3, b2);
+        if (m.n_disco) { llm_mb(b4, sizeof b4, m.bytes_disco); llm_printf(" (%d matrices, %s, del disco en cada token)", m.n_disco, b4); }
+        llm_printf("\n");
+    }
+    planear(&m, ctx);
     bool cabe = llm_memoria_cabe(&m, ctx, &c, msg, sizeof msg);
     llm_mb(b1, sizeof b1, c.pesos); llm_mb(b2, sizeof b2, c.cache); llm_mb(b3, sizeof b3, c.trabalho + c.tokens);
     llm_mb(b4, sizeof b4, c.total);
     llm_printf("Memoria:        pesos %s + caché K/V Q8_0%s %s + trabajo %s = %s\n", b1,
                m.n_delta ? " y estado de DeltaNet" : "", b2, b3, b4);
-    for (int k = 12; k <= 48; k += 12) {
-        int cx = k * 1024 > m.ctx_treino ? m.ctx_treino : k * 1024;
-        llm_mb(b1, sizeof b1, llm_memoria_cache(&m, cx));
-        llm_mb(b2, sizeof b2, c.pesos + llm_memoria_cache(&m, cx) + llm_memoria_trabalho(&m, cx) + c.tokens);
-        llm_printf("                con %2dk: caché %s, total %s\n", k, b1, b2);
+    if (m.emb_pc) {
+        llm_mb(b1, sizeof b1, m.emb_pc->bytes_fich);
+        llm_printf("Del disco:      la tabla de embeddings por capa (%s) se lee fila a fila, una por token", b1);
+        if (m.n_disco) { llm_mb(b2, sizeof b2, m.bytes_disco); llm_printf("; y %d matrices (%s) en cada token", m.n_disco, b2); }
+        llm_printf("\n");
     }
     llm_mb(b1, sizeof b1, c.espaco); llm_mb(b2, sizeof b2, c.livre);
     llm_printf("Este equipo:    el proceso puede tener %s; memoria libre %s", b1, b2);
@@ -695,7 +750,7 @@ static int modo_info(const char *caminho, int ctx)
         unsigned long long params[4] = { 0 }, el_s[4] = { 0 };
         for (uint64_t i = 0; i < m.g.n_tensores; i++) {
             const gguf_tensor_t *t = &m.g.t[i];
-            if (t->ne[1] <= 1 || (t == m.emb && m.saida != m.emb)) continue;
+            if (t->ne[1] <= 1 || (t == m.emb && m.saida != m.emb) || t == m.emb_pc || t->sem_uso) continue;
             int k = 2;   /* F32 y F16 (pocos y pequeños): como Q8_0 */
             for (int q = 0; q < 4; q++) if (t->tipo == tipos[q]) k = q;
             params[k] += t->ne[0] * t->ne[1];
@@ -1081,7 +1136,8 @@ int main(int argc, char **argv)
             if (igual(v, "lfm3")) familia_probar = LLM_ARQ_LFM3;
             else if (igual(v, "qwen35")) familia_probar = LLM_ARQ_QWEN35;
             else if (igual(v, "gemma3")) familia_probar = LLM_ARQ_GEMMA3;
-            else { llm_eprintf("llm: --familia lfm3, qwen35 o gemma3\n"); return 2; }
+            else if (igual(v, "gemma4")) familia_probar = LLM_ARQ_GEMMA4;
+            else { llm_eprintf("llm: --familia lfm3, qwen35, gemma3 o gemma4\n"); return 2; }
         }
         else if (igual(a, "--probar-servidor")) { VALOR(); probar_srv = v; }
         else { llm_eprintf("llm: opción desconocida: %s (llm --ayuda)\n", a); return 2; }

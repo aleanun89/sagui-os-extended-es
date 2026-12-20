@@ -7,11 +7,10 @@
 #define MAKE_SAGUI_H
 #include <sys/types.h>
 #include <fcntl.h>
-struct flock { short l_type, l_whence; off_t l_start, l_len; pid_t l_pid; };
-#define F_RDLCK 0
-#define F_WRLCK 1
-#define F_UNLCK 2
-#define F_SETLKW 7
+/* D648: la libc ya tiene struct flock y F_*, pero contesta ENOSYS a F_SETLKW y make -O avisaría en cada receta. Con un
+ * número que fcntl no conoce no se queja, y -O sigue como siempre (sin bloqueo entre varios make). */
+#undef F_SETLKW
+#define F_SETLKW 1000
 #define fcntl_bloqueo(fd, op, fl) (0)
 /* GCC 14 y 15: declarar una función sin prototipo es un error (D464). compat.c las implementa. */
 #include <stddef.h>

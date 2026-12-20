@@ -79,6 +79,8 @@ static const uint8_t classe[SIS_MAX] = {
     [SIS_FUNDO] = L, [SIS_ACENTO] = L, [SIS_ESQUEMA] = L, [SIS_CURSOR] = L, [SIS_BANDEJA_APP] = L,   /* D542: el indicador de Abubilla */
     [SIS_PONTE] = L,                       /* D485: cada cuenta sus unidades de red; quién puede qué se mira dentro */
     [SIS_TV_TAMANHO] = L,                  /* D627: solo sobre descriptores propios de terminal virtual */
+    [SIS_PAR] = L,                         /* D648: descriptores propios; pasarlos es cosa de los dos extremos */
+    [SIS_USO] = L,                         /* D648: solo las cuentas de quien llama y las de sus hijos */
     [SIS_ARRASTRE] = L,                    /* D590: entre ventanas de la sesión; el gestor comprueba que la ventana es del proceso */
     [SIS_CHAVEIRO] = L,                    /* D485: la clave del llavero de la propia cuenta (root, la de cualquiera) */
     [SIS_ALEATORIO] = L, [SIS_INFO_ALEATORIO] = L,

@@ -74,6 +74,8 @@ struct TzSom {
 	FonteMapa fontes[FONTES_MAPA]; int nfontes;
 	/* lluvia (audio/ambience.rs Rain): nivel 0-2, terminando, cuándo empieza el clip siguiente (ms del juego) */
 	int chuva_ativa, chuva_nivel, chuva_fim; uint32_t chuva_prox;
+	/* sonidos de la naturaleza (D667, audio/ambience.rs Scheduler): la lista [sounds] del INI del bioma y la próxima llamada */
+	TzIni nat_ini; char nat_bioma[24]; int nat_listo; uint32_t nat_prox; int nat_armado;
 };
 
 /* ------------------------------------------------------------------ cerrojo */
@@ -583,6 +585,16 @@ static void voz_objeto(TzSom *s, const TzMundo *m, const TzObj *o, int id, const
 	snprintf(nome, sizeof nome, "@%s", g);
 	int canal = tz_classe_e_edificio(o->classe) ? TZ_CANAL_EDIFICIO : TZ_CANAL_UNIDADE;
 	(void)escolhida;
+	/* el mismo objeto ya está diciendo esto (clics seguidos o un botón que se repite): no se apila otra copia encima, que con
+	 * los edificios (sonidos de 2 a 4 s) parecía un bucle */
+	int ya = 0;
+	tz_som_trancar(s);
+	for (int k = 0; k < HUECOS[canal] && !ya; ++k) {
+		const Voz *v = &s->voz[HUECO_INI[canal] + k];
+		ya = v->ativa && v->dono_tipo == 2 && v->dono == id && v->categoria == categoria;
+	}
+	tz_som_destrancar(s);
+	if (ya) return;
 	Cand c[64];
 	int n = grupo(s, g, c, 64);
 	if (!n) return;
@@ -653,8 +665,9 @@ void tz_som_eventos(TzSom *s, const TzMundo *m)
 				if (o) voz_objeto(s, m, o, e->obj, "sound_select", TZ_CAT_SELECAO, 0);
 				break;
 			case TZ_EV_CRIADO:
-				if (o && meu && e->valor == 1) aviso(s, "SOUND/NOTIFY/BLDGDONE.WAV", TZ_CANAL_EDIFICIO, o->cx, o->cy);
-				else if (o && visivel(m, o->cx, o->cy)) efeito_objeto(s, m, o, e->obj, "sound_create", TZ_CAT_CRIAR);
+				/* una obra acabada (valor 1) ya avisó con TZ_EV_OBRA_FIM, que llega justo antes: aquí sonaba otra vez a la vez */
+				if (e->valor == 1) break;
+				if (o && visivel(m, o->cx, o->cy)) efeito_objeto(s, m, o, e->obj, "sound_create", TZ_CAT_CRIAR);
 				break;
 			case TZ_EV_OBRA_FIM:
 				if (o && meu) aviso(s, "SOUND/NOTIFY/BLDGDONE.WAV", TZ_CANAL_EDIFICIO, o->cx, o->cy);
@@ -678,16 +691,22 @@ void tz_som_eventos(TzSom *s, const TzMundo *m)
 			case TZ_EV_TRABALHO: {
 				/* v8.5.6: el golpe de trabajo suena en la casilla del obrero si se ve (talar, minar, cavar el campo, construir o reparar);
 				 * ReTzar no nombra estos clips: los de SOUND/WORK de la instalación, uno por golpe según su número de evento */
-				static const struct { int trab; const char *pref; int n; } W[] = {
-					{ TZ_TRAB_CORTAR, "CHOP", 11 }, { TZ_TRAB_MINAR, "MINE", 3 }, { TZ_TRAB_CAMPO, "DIG", 3 },
-					{ TZ_TRAB_CONSTRUIR, "HIT", 7 }, { TZ_TRAB_REPARAR, "HIT", 7 },
+				/* Talar y minar ya suenan con el grupo de SOUNDS.INI («chop», «mine») en el repaso de cada 400 ms (abajo): si el grupo
+				 * existe, aquí no (sonaba dos veces cada golpe). Cada trabajo va en su categoría (y su tope de voces a la vez), no en la
+				 * de los sonidos del mapa. */
+				static const struct { int trab; const char *pref; int n; const char *grupo; int cat; } W[] = {
+					{ TZ_TRAB_CORTAR, "CHOP", 11, "chop", TZ_CAT_CORTAR }, { TZ_TRAB_MINAR, "MINE", 3, "mine", TZ_CAT_CAVAR },
+					{ TZ_TRAB_CAMPO, "DIG", 3, NULL, TZ_CAT_CAVAR },
+					{ TZ_TRAB_CONSTRUIR, "HIT", 7, "build", TZ_CAT_CONSTRUIR }, { TZ_TRAB_REPARAR, "HIT", 7, "build", TZ_CAT_CONSTRUIR },
 				};
 				if (!visivel(m, e->x, e->y)) break;
 				for (unsigned w = 0; w < sizeof W / sizeof *W; ++w)
 					if (W[w].trab == e->valor) {
+						Cand cg[4];
+						if (W[w].grupo && grupo(s, W[w].grupo, cg, 4) > 0) break;
 						char b[64];
 						snprintf(b, sizeof b, "SOUND/WORK/%s %u.WAV", W[w].pref, (unsigned)((e->seq * 7u + e->tic) % (unsigned)W[w].n) + 1);
-						tz_som_tocar(s, b, TZ_CAT_OBJ_MAPA, TZ_CANAL_EFEITO, e->x, e->y);
+						tz_som_tocar(s, b, W[w].cat, TZ_CANAL_EFEITO, e->x, e->y);
 						break;
 					}
 				break;
@@ -855,6 +874,72 @@ void tz_som_chuva(TzSom *s, int chove, uint32_t ms)
 
 int tz_som_chovendo(const TzSom *s) { return s->chuva_ativa && !s->chuva_fim; }
 
+/* ------------------------------------------------------------------ sonidos de la naturaleza (audio/ambience.rs) */
+/* ¿las marcas de un clip de [sounds] valen para este hábitat y hora? Sin marca de hora valen de día y de noche (ambience.rs parse) */
+static int nat_vale(const char *marcas, int habitat, int noite)
+{
+	char b[160];
+	size_t i = 0;
+	for (; marcas && marcas[i] && i + 1 < sizeof b; ++i) b[i] = (char)tolower((unsigned char)marcas[i]);
+	b[i] = 0;
+	static const char *const hab[3][2] = { { "marine", "mare" }, { "forest", "foresta" }, { "plains", "pianura" } };
+	if (habitat < 0 || habitat > 2 || (!strstr(b, hab[habitat][0]) && !strstr(b, hab[habitat][1]))) return 0;
+	int dia = strstr(b, "day") || strstr(b, "giorno"), noi = strstr(b, "night") || strstr(b, "notte");
+	if (!dia && !noi) return 1;
+	return noite ? noi : dia;
+}
+
+int tz_habitat_casilla(uint16_t c)
+{
+	if (!(c & 0x400) && (((c >> 4) & 7) == 0 || ((c >> 7) & 7) == 0)) return 0;
+	return (c >> 11) != 0 ? 1 : 2;
+}
+
+int tz_noite_do_relogio(uint64_t ms)
+{
+	unsigned passo = (unsigned)((200 + ms / 3750) % 480);   /* el reloj de Tzar: 480 pasos de 3 minutos, uno cada 3750 ms */
+	if (passo >= 130 && passo < 430) return 0;
+	if (passo >= 120 && passo < 130) return (130 - passo) * 2 >= 10;   /* (130 - paso) / 10 >= 0,5 */
+	if (passo >= 430 && passo < 440) return (passo - 430) * 2 >= 10;
+	return 1;
+}
+
+/* Cada R(10000, 25000) ms del juego, un clip del hábitat (0 mar, 1 bosque, 2 llanura; -1 = casilla sin explorar) y la hora de la casilla
+ * del centro de la vista, elegido al azar de IMAGES/TERRAIN/<bioma>.TERRAIN.INI [sounds]; con la partida parada se sortea el plazo
+ * pero no suena. Devuelve 1 si empezó un clip. */
+int tz_som_natureza(TzSom *s, uint32_t ms, int pausado, int habitat, int noite, const char *bioma)
+{
+	if (!s || !bioma) return 0;
+	if (!s->nat_listo || strcasecmp(s->nat_bioma, bioma)) {
+		char nome[80];
+		uint32_t n;
+		if (s->nat_listo) tz_ini_liberar(&s->nat_ini);
+		memset(&s->nat_ini, 0, sizeof s->nat_ini);
+		snprintf(s->nat_bioma, sizeof s->nat_bioma, "%s", bioma);
+		snprintf(nome, sizeof nome, "IMAGES/TERRAIN/%s.TERRAIN.INI", bioma);
+		uint8_t *d = s->rec ? tz_recursos_ler(s->rec, nome, &n) : NULL;
+		if (d) { tz_ini_ler(&s->nat_ini, d, n); free(d); }
+		s->nat_listo = 1; s->nat_armado = 0;
+	}
+	if (!s->nat_armado) { s->nat_prox = ms + 10000 + sorteio(s) % 15001; s->nat_armado = 1; }
+	if (ms < s->nat_prox) return 0;
+	s->nat_prox = ms + 10000 + sorteio(s) % 15001;
+	if (pausado || habitat < 0) return 0;
+	const TzIniSecao *sec = tz_ini_secao(&s->nat_ini, "sounds");
+	int n = 0;
+	for (int i = 0; sec && i < sec->n; ++i) n += nat_vale(sec->p[i].valor, habitat, noite);
+	if (!n) return 0;
+	int k = (int)(sorteio(s) % (uint32_t)n);
+	for (int i = 0; i < sec->n; ++i) {
+		if (!nat_vale(sec->p[i].valor, habitat, noite) || k--) continue;
+		const Pcm *p = carregar(s, sec->p[i].chave);
+		if (!p) return 0;
+		tocar_pcm(s, p, 0, TZ_CANAL_NATUREZA, 0, -1, -1, -1, 0);
+		return 1;
+	}
+	return 0;
+}
+
 /* ------------------------------------------------------------------ vida */
 void tz_som_fonte_missao(TzSom *s, TzHpfs *mapa) { s->missao = mapa; s->nfontes = 0; s->chuva_ativa = 0; }
 
@@ -910,5 +995,6 @@ void tz_som_fechar(TzSom *s)
 	free(s->cache);
 	free(s->filme);
 	if (s->tem_sons) tz_ini_liberar(&s->sons);
+	if (s->nat_listo) tz_ini_liberar(&s->nat_ini);
 	free(s);
 }

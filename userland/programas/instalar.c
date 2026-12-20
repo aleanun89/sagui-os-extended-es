@@ -5,6 +5,9 @@
  *   instalar <disco> [--entero | --hueco MB | --particion N] [--sin-jogos] [--sin-apps]
  *            [--copiar-jogos] [--mbr | --gpt | --auto] [--esp] [--sin-home] [-s]
  *   instalar --ventana               el asistente gráfico (Inicio > Sistema)
+ *   instalar <disco> --apps basicas|todas|id,id,...   qué aplicaciones de /apps se copian (D683; sin esto, todas)
+ *   instalar --lista-apps [carpeta]  el catálogo de aplicaciones (/etc/apps.catalogo) y su tamaño en el medio
+ *   instalar --anadir-apps [/usb/apps] [--apps id,id,...]   añade aplicaciones a /apps desde un medio local
  *
  * Qué queda en el disco de destino (arranca por BIOS):
  *   LBA 0      el MBR de SaguiOS (el mismo del disco de arranque) y la tabla
@@ -70,6 +73,14 @@
 #define MBR_ORIGEM "/sistema/arranque/mbr.bin"   /* D270: el MBR de SaguiOS (BIOS), para instalar con MBR desde un disco GPT */
 #define ESP_ROTULO "SAGUI-ESP"
 #define ESP_PUNTO  "/mnt/instalar-esp"
+/* Cortos a propósito: lo que se copia lleva delante el punto de montaje y la ruta entera no puede pasar de 127 bytes
+ * (CAMINHO_MAX). Con «/mnt/instalar-conf», siete ficheros de OpenRCT2 no cabían y la instalación fallaba a medias.
+ * tools/mkimagem.py avisa de las rutas que no caben (RUTA_INSTALABLE). */
+#define PUNTO_HOME  "/mnt/.h"
+#define PUNTO_JOGOS "/mnt/.j"
+#define PUNTO_APPS  "/mnt/.a"
+#define PUNTO_CONF  "/mnt/.c"
+#define PUNTO_CONFV "/mnt/.v"
 #define CAB_RAIZ_OPC      163      /* D379: modo de la raíz (kernel/inc/bootinfo.h) */
 #define RAIZ_OPC_DISCO    2
 #define RAIZ_MIN_MB       128u     /* D379: la raíz instalada, como mínimo (sitio para crecer) */
@@ -293,6 +304,154 @@ static bool e_do_sistema(const char *c)
     return true;
 }
 
+/* ---- D683: el catálogo de aplicaciones de /apps y la elección de qué instalar ----
+ * /etc/apps.catalogo (rootfs/etc): una línea por aplicación, «id|categoría|básica|nombre|ejecutables|rutas|
+ * depende|origen». Lo que no está en el catálogo se copia siempre. Las básicas no se pueden quitar y las
+ * dependencias entran solas. El origen (hoy solo «local») deja sitio a un repositorio remoto sin rehacer nada. */
+#define CATALOGO_RUTA "/etc/apps.catalogo"
+#define CAT_MAX 128
+typedef struct {
+    const char *id, *cat, *nome, *bins, *dirs, *deps;
+    bool basica, local;
+    bool elegida;     /* la persona la marcó */
+    bool instalar;    /* se instala: elegida, básica o necesaria para otra */
+} app_cat_t;
+static app_cat_t catalogo[CAT_MAX];
+static int ncat = -1;                 /* -1: sin leer */
+static char catbuf[16384];
+static bool filtro_apps;              /* hay una elección: lo no instalado no se copia ni se cuenta */
+static const char *const CAT_ID[] = { "internet", "oficina", "multimedia", "juegos", "desarrollo", "educacion", "ia" };
+static const char *const CAT_NOME[] = { "Red", "Oficina", "Medios", "Juegos", "Código", "Escuela", "IA" };
+#define N_CAT 7
+
+/* Lee un catálogo (el de /etc o el de un medio); false si no existe. */
+static int cat_ler_de(const char *ruta)
+{
+    int n = 0;
+    int fd = abrir(ruta, ABRIR_LER);
+    if (fd < 0) return -1;
+    int tot = 0, k;
+    while (tot < (int)sizeof catbuf - 1 && (k = ler(fd, catbuf + tot, (unsigned)(sizeof catbuf - 1 - (unsigned)tot))) > 0) tot += k;
+    fechar(fd);
+    catbuf[tot] = 0;
+    char *l = catbuf;
+    while (*l && n < CAT_MAX) {
+        char *fim = l;
+        while (*fim && *fim != '\n') fim++;
+        bool ultima = *fim == 0;
+        *fim = 0;
+        if (fim > l && fim[-1] == '\r') fim[-1] = 0;
+        if (*l && *l != '#') {
+            char *f[8];
+            int nf = 0;
+            f[nf++] = l;
+            for (char *c = l; *c && nf < 8; c++) if (*c == '|') { *c = 0; f[nf++] = c + 1; }
+            if (nf == 8 && f[0][0]) {
+                app_cat_t *a = &catalogo[n++];
+                memset(a, 0, sizeof *a);
+                a->id = f[0]; a->cat = f[1]; a->basica = f[2][0] == '1'; a->nome = f[3];
+                a->bins = f[4]; a->dirs = f[5]; a->deps = f[6];
+                a->local = compara_texto(f[7], "local") == 0;   /* otros orígenes: reservados, hoy se ignoran */
+            }
+        }
+        if (ultima) break;
+        l = fim + 1;
+    }
+    return n;
+}
+
+static void cat_resolver(void)
+{
+    for (int i = 0; i < ncat; i++) catalogo[i].instalar = catalogo[i].local && (catalogo[i].basica || catalogo[i].elegida);
+    for (bool mudou = true; mudou;) {
+        mudou = false;
+        for (int i = 0; i < ncat; i++) {
+            if (!catalogo[i].instalar) continue;
+            const char *d = catalogo[i].deps;
+            while (*d) {
+                char id[32];
+                int n = 0;
+                while (*d && *d != ',') { if (n < 31) id[n++] = *d; d++; }
+                id[n] = 0;
+                if (*d == ',') d++;
+                for (int k = 0; k < ncat; k++)
+                    if (compara_texto(catalogo[k].id, id) == 0 && catalogo[k].local && !catalogo[k].instalar) { catalogo[k].instalar = true; mudou = true; }
+            }
+        }
+    }
+}
+
+static int cat_carregar(void)
+{
+    if (ncat < 0) {
+        ncat = cat_ler_de(CATALOGO_RUTA);
+        if (ncat < 0) ncat = 0;
+        cat_resolver();
+    }
+    return ncat;
+}
+
+static app_cat_t *cat_achar(const char *id)
+{
+    for (int i = 0; i < ncat; i++) if (compara_texto(catalogo[i].id, id) == 0) return &catalogo[i];
+    return NULL;
+}
+
+/* ¿«nome» está en la lista separada por comas «l»? Un * final de un elemento es un prefijo. */
+static bool lista_tem(const char *l, const char *nome)
+{
+    while (*l) {
+        const char *e = l;
+        while (*e && *e != ',') e++;
+        size_t n = (size_t)(e - l);
+        if (n && l[n - 1] == '*') { if (compara_texto_n(nome, l, n - 1) == 0) return true; }
+        else if (compara_texto_n(nome, l, n) == 0 && nome[n] == 0) return true;
+        l = *e ? e + 1 : e;
+    }
+    return false;
+}
+
+/* ¿La ruta «rel» (relativa a /apps) es de esta aplicación? */
+static bool app_possui(const app_cat_t *a, const char *rel)
+{
+    if (compara_texto_n(rel, "bin/", 4) == 0) return a->bins[0] && lista_tem(a->bins, rel + 4);
+    return a->dirs[0] && lista_tem(a->dirs, rel);
+}
+
+/* «rel»: ¿se deja sin copiar? Sí si es de alguna aplicación no elegida y de ninguna elegida (lo compartido se copia). */
+static bool apps_excluida_rel(const char *rel)
+{
+    bool fora = false;
+    for (int i = 0; i < ncat; i++) {
+        if (!app_possui(&catalogo[i], rel)) continue;
+        if (catalogo[i].instalar) return false;
+        fora = true;
+    }
+    return fora;
+}
+
+/* La ruta del origen (/apps/bin/x, o /sistema/serie/apps/bin/x en la live) para el filtro de la copia y de los tamaños. */
+static bool apps_excluida(const char *c)
+{
+    if (prefixo_pasta(c, "/sistema/serie")) c += tam_texto("/sistema/serie");
+    if (compara_texto_n(c, "/jogos/", 7) == 0) {   /* los datos de un juego: «@jogos/carpeta» en el catálogo */
+        char rel[96] = "@jogos/";
+        junta_texto(rel, c + 7, sizeof rel);
+        return apps_excluida_rel(rel);
+    }
+    if (compara_texto_n(c, "/apps/", 6) != 0) return false;
+    return apps_excluida_rel(c + 6);
+}
+
+/* ¿Una aplicación elegida trae los datos de /jogos/<nome>? (esa carpeta va aunque no se pidan «todos los datos de juegos») */
+static bool jogo_pedido(const char *nome)
+{
+    char rel[96] = "@jogos/";
+    junta_texto(rel, nome, sizeof rel);
+    for (int i = 0; i < ncat; i++) if (catalogo[i].instalar && app_possui(&catalogo[i], rel)) return true;
+    return false;
+}
+
 /* Cuenta los modelos que hay dentro del sistema (para el aviso), cada vez desde cero. */
 static void modelos_somar(const char *c, int nivel)
 {
@@ -332,6 +491,7 @@ static uint32_t kb_pasta(const char *c, int nivel)
         char f[256];
         caminho_juntar(f, sizeof f, c, e.nome);
         if (e.tipo != TIPO_PASTA && e_modelo_ia(e.nome) && e_do_sistema(f)) continue;
+        if (filtro_apps && apps_excluida(f)) continue;   /* D683 */
         kb += e.tipo == TIPO_PASTA ? kb_pasta(f, nivel + 1) : e.tamanho / 1024 + 1;
     }
     return kb;
@@ -354,9 +514,10 @@ static bool e_jogo_base(const char *nome)
 /* KB de /jogos: con «todo», todo; sin él, solo los juegos de la base. D318: se recuerda (el
  * asistente rehace el plan a cada tecla y recorrer /jogos entero cada vez sería lento). */
 static uint32_t kb_jogos_de_verdade(bool todo);
+static uint32_t cache_kb_jogos[2] = { 0xFFFFFFFFu, 0xFFFFFFFFu };   /* D683: se olvida al cambiar la elección */
 static uint32_t kb_jogos(bool todo)
 {
-    static uint32_t cache[2] = { 0xFFFFFFFFu, 0xFFFFFFFFu };
+    uint32_t *cache = cache_kb_jogos;
     if (cache[todo] == 0xFFFFFFFFu) cache[todo] = kb_jogos_de_verdade(todo);
     return cache[todo];
 }
@@ -368,11 +529,24 @@ static uint32_t kb_jogos_de_verdade(bool todo)
     for (int i = 0; listar(JOGOS_ORIGEM, i, &e) > 0; i++) {
         if (compara_texto(e.nome, ".") == 0 || compara_texto(e.nome, "..") == 0
             || compara_texto(e.nome, "lost+found") == 0) continue;
-        if (!todo && !e_jogo_base(e.nome)) continue;
+        if (!todo && !e_jogo_base(e.nome) && !(filtro_apps && jogo_pedido(e.nome))) continue;   /* D683: y los datos de los juegos elegidos */
         char f[256];
         caminho_juntar(f, sizeof f, JOGOS_ORIGEM, e.nome);
+        if (filtro_apps && apps_excluida(f)) continue;   /* D683 */
         if (e.tipo != TIPO_PASTA && e_modelo_ia(e.nome) && e_do_sistema(f)) continue;   /* D380 */
         kb += e.tipo == TIPO_PASTA ? kb_pasta(f, 1) : e.tamanho / 1024 + 1;
+    }
+    return kb;
+}
+
+/* KB de los juegos de la base (siempre se copian; no cuentan como elección). */
+static uint32_t kb_jogos_base(void)
+{
+    uint32_t kb = 0;
+    for (int i = 0; i < N_JOGOS_BASE; i++) {
+        char de[64];
+        caminho_juntar(de, sizeof de, JOGOS_ORIGEM, jogos_base[i]);
+        if (existe_pasta(de)) kb += kb_pasta(de, 1);
     }
     return kb;
 }
@@ -382,11 +556,17 @@ static bool ha_jogos(void) { return existe_pasta(JOGOS_ORIGEM) && kb_jogos(true)
 /* ¿Hay aplicaciones en /apps (la partición SAGUI-APPS o, con APPS=0, el ramdisk)? D194 */
 /* D266: ¿hay un cargador UEFI que copiar a la ESP? (la ruta acordada con la rama UEFI: D266) */
 static bool efi_disponivel(void) { return existe_pasta(EFI_ORIGEM) && kb_pasta(EFI_ORIGEM, 0) > 0; }
-static uint32_t kb_apps(void)   /* D318: recordado, como kb_jogos */
+static uint32_t kb_apps_cache = 0xFFFFFFFFu, kb_raiz_cache = 0xFFFFFFFFu;
+static uint32_t kb_apps(void)   /* D318: recordado, como kb_jogos (D683: se olvida al cambiar la elección) */
 {
-    static uint32_t kb = 0xFFFFFFFFu;
-    if (kb == 0xFFFFFFFFu) kb = existe_pasta(APPS_ORIGEM) ? kb_pasta(APPS_ORIGEM, 0) : 0;
-    return kb;
+    if (kb_apps_cache == 0xFFFFFFFFu) kb_apps_cache = existe_pasta(APPS_ORIGEM) ? kb_pasta(APPS_ORIGEM, 0) : 0;
+    return kb_apps_cache;
+}
+/* D683: la elección de aplicaciones cambió: se recalculan las dependencias y los tamaños. */
+static void cat_cambiou(void)
+{
+    cat_resolver();
+    kb_apps_cache = kb_raiz_cache = cache_kb_jogos[0] = cache_kb_jogos[1] = 0xFFFFFFFFu;
 }
 static bool ha_apps(void) { return kb_apps() > 0; }
 
@@ -446,8 +626,8 @@ static bool raiz_toram(void)
 
 static uint32_t kb_raiz(void)
 {
-    static uint32_t kb = 0xFFFFFFFFu;
-    if (kb != 0xFFFFFFFFu) return kb;
+    uint32_t kb;
+    if (kb_raiz_cache != 0xFFFFFFFFu) return kb_raiz_cache;
     kb = 0;
     /* v8.5.4.2: con el sistema de serie montado se mide ese (si no, /sistema/serie contaría la raíz dos veces);
      * lo cambiado en la sesión es poco al lado y la partición lleva el doble de margen. */
@@ -460,7 +640,7 @@ static uint32_t kb_raiz(void)
         if (e.tipo != TIPO_PASTA && e_modelo_ia(e.nome) && e_do_sistema(f)) continue;   /* D380 */
         kb += e.tipo == TIPO_PASTA ? kb_pasta(f, 1) : e.tamanho / 1024 + 1;
     }
-    return kb;
+    return kb_raiz_cache = kb;
 }
 
 /* MB de la partición del final: SAGUI-CONF (16), o la raíz (el doble de lo que ocupa, y al menos 128). */
@@ -1349,6 +1529,7 @@ static int copiar_pasta(const char *de, const char *para, char *erro, int max, i
         caminho_juntar(a, sizeof a, de, e.nome);
         caminho_juntar(b, sizeof b, para, e.nome);
         if (e.tipo != TIPO_PASTA && e_modelo_ia(e.nome) && e_do_sistema(a)) continue;   /* D380: no dentro del sistema */
+        if (filtro_apps && apps_excluida(a)) continue;   /* D683: aplicación no elegida */
         int r = e.tipo == TIPO_PASTA ? copiar_pasta(a, b, erro, max, nivel + 1) : copiar_arquivo(a, b, erro, max);
         if (r < 0) return r;
         fase(fase_atual, (int)(arquivos_copiados % 100), NULL);
@@ -1954,7 +2135,7 @@ static void normalizar_etc(const char *de, const char *para, const char *rel, in
 static bool conf_respaldada;   /* hay una copia de la SAGUI-CONF vieja en CONF_RESPALDO */
 
 /* ---- D379 (M1): reinstalar sobre una SAGUI-RAIZ: lo que la persona cambió en /etc y todo /root ---- */
-#define RAIZ_VIEJA_PONTO "/mnt/instalar-raizvieja"
+#define RAIZ_VIEJA_PONTO "/mnt/.r"
 #define SOMAS_ETC        "/sistema/raiz/etc.sha256"   /* las sumas del /etc de serie (mkimagem.py, marcar_raiz) */
 #define RESPALDO_MAX_KB  (24u * 1024u)                /* en la RAM (/tmp) mientras se reparte el disco */
 #define RESPALDO_CONF_KB (12u * 1024u)                /* si va a una SAGUI-CONF (16 MB; el sistema que corre no tiene raíz en disco) */
@@ -2103,6 +2284,15 @@ static int conteudo_jogos(plano_t *p, const char *ponto, char *erro, int max)
             caminho_juntar(para, sizeof para, ponto, jogos_base[i]);
             r = copiar_pasta(de, para, erro, max, 1);
         }
+        /* D683: los datos de los juegos elegidos en el catálogo (/jogos/opentyrian...) van aunque no se pidan todos los datos */
+        entrada_pasta_t e;
+        for (int i = 0; filtro_apps && r == 0 && listar(JOGOS_ORIGEM, i, &e) > 0; i++) {
+            if (e.tipo != TIPO_PASTA || e_jogo_base(e.nome) || !jogo_pedido(e.nome)) continue;
+            char de[96], para[128];
+            caminho_juntar(de, sizeof de, JOGOS_ORIGEM, e.nome);
+            caminho_juntar(para, sizeof para, ponto, e.nome);
+            r = copiar_pasta(de, para, erro, max, 1);
+        }
     }
     arquivos_jogos += arquivos_copiados - antes;
     if (r == 0) mudar_dono(ponto, UID_SAGUI, GID_SAGUI);   /* D282: la persona añade juegos ahí */
@@ -2133,7 +2323,7 @@ static int conteudo_apps(const char *ponto, bool copiar, char *erro, int max)
 }
 
 /* ---- D617: las carpetas con su propio sitio ---- */
-#define DED_PONTO "/mnt/instalar-ded"
+#define DED_PONTO "/mnt/.d"
 
 /* «mkdir -p» de base + rel (rel empieza por /). */
 static void criar_caminho(const char *base, const char *rel)
@@ -2354,7 +2544,7 @@ static int preparar_dados(plano_t *p, int num, const char *ponto, const char *le
     if (r == 0 && conf && modo_raiz() && (p->tudo_raiz || p->nded)) r = raiz_reparto(p, ponto, erro, max);   /* D617: antes de la marca */
     if (r == 0 && conf) r = opcoes_conf(p, ponto, erro, max);   /* D318 */
     if (r == 0 && conf && modo_raiz()) r = marcar_raiz(ponto, erro, max);   /* D379 (M1): lo último */
-    if (r == 0 && compara_texto(ponto, "/mnt/instalar-home") == 0) r = conteudo_home(p, ponto, erro, max);
+    if (r == 0 && compara_texto(ponto, PUNTO_HOME) == 0) r = conteudo_home(p, ponto, erro, max);
     int d = desmontar(ponto);
     if (r == 0 && d < 0) { txt(erro, max, "no se puede desmontar %s: %s", vol, nome_erro(d)); r = d; }
     return r;
@@ -2391,6 +2581,12 @@ static int instalar(plano_t *p, char *erro, int max)
     registrar("instalar: de %s a %s, modo %d, tabla %s, sistema %u+%u, extendida %u+%u, home %u jogos %u apps %u, esp %u+%u",
               p->origem, p->destino, p->modo, gpt_novo ? "GPT" : "MBR", p->sys_ini, p->sys_set, p->ext_ini, p->ext_set, p->home_set, p->jogos_set, p->apps_set,
               p->esp_ini, p->esp_set);
+    if (filtro_apps && ncat > 0) {   /* D683: qué aplicaciones del catálogo van (las básicas y las que arrastran las dependencias, incluidas) */
+        char l[700] = "";
+        int ni = 0;
+        for (int i = 0; i < ncat; i++) if (catalogo[i].instalar) { ni++; if (tam_texto(l) + 20 < sizeof l) { junta_texto(l, catalogo[i].id, sizeof l); junta_texto(l, " ", sizeof l); } }
+        registrar("instalar: aplicaciones: %d de %d del catálogo: %s", ni, ncat, l);
+    }
     registrar("instalar: reparto %s, raiz %u+%u, reserva %u, %d carpeta(s) con su propio sitio", p->tudo_raiz ? "todo en /" : "clasico",
               p->conf_ini, p->conf_set, p->reserva_set, p->nded);
     for (int k = 0; k < p->nded; k++)
@@ -2420,13 +2616,13 @@ static int instalar(plano_t *p, char *erro, int max)
     conf_respaldada = false;
     if (p->conf_vieja[0] && !p->formatear_conf) {
         fase(0, 0, "Guardando la configuración de SAGUI-CONF...");
-        criar_pasta("/mnt/instalar-confvieja");
+        criar_pasta(PUNTO_CONFV);
         criar_pasta(CONF_RESPALDO);
-        r = montar_em(p->conf_vieja, "/mnt/instalar-confvieja", MONTAR_SO_LEITURA);
+        r = montar_em(p->conf_vieja, PUNTO_CONFV, MONTAR_SO_LEITURA);
         if (r < 0) { txt(erro, max, "no se puede leer la SAGUI-CONF de %s (%s): no se ha tocado nada; "
                                     "usa --formatear-conf si no la quieres", p->conf_vieja, nome_erro(r)); return r; }
-        r = copiar_pasta("/mnt/instalar-confvieja", CONF_RESPALDO, erro, max, 0);
-        desmontar("/mnt/instalar-confvieja");
+        r = copiar_pasta(PUNTO_CONFV, CONF_RESPALDO, erro, max, 0);
+        desmontar(PUNTO_CONFV);
         if (r < 0) return r;
         conf_respaldada = true;
         registrar("instalar: SAGUI-CONF de %s guardada en %s", p->conf_vieja, CONF_RESPALDO);
@@ -2636,16 +2832,16 @@ tabela_pronta: ;
     blocos_liberar(p->destino);
     reservado = false;
     if (num_esp && (r = preparar_esp(p, num_esp, erro, max)) < 0) goto falha;
-    if (num_home && !p->home_conservar && (r = preparar_dados(p, num_home, "/mnt/instalar-home",
+    if (num_home && !p->home_conservar && (r = preparar_dados(p, num_home, PUNTO_HOME,
                             LEEME_HOME, false, false, erro, max, false)) < 0) goto falha;
-    if (num_jogos && (r = preparar_dados(p, num_jogos, "/mnt/instalar-jogos",
+    if (num_jogos && (r = preparar_dados(p, num_jogos, PUNTO_JOGOS,
                             NULL, true, false, erro, max, false)) < 0) goto falha;
-    if (num_apps && (r = preparar_dados(p, num_apps, "/mnt/instalar-apps",
+    if (num_apps && (r = preparar_dados(p, num_apps, PUNTO_APPS,
                             "Aplicaciones de SaguiOS fuera de la RAM (/apps, D194): los ejecutables en /apps/bin\n"
                             "y los datos de cada una en /apps/<app>.\n", false, !p->sem_copiar_apps, erro, max, false)) < 0) goto falha;
     for (int k = 0; k < p->nded; k++)   /* D617: cada carpeta con su propio sitio, antes de la raíz */
         if ((r = preparar_dedicado(p, k, erro, max)) < 0) goto falha;
-    if ((r = preparar_dados(p, num_conf, "/mnt/instalar-conf", modo_raiz() ? NULL : CONF_LEEME, false, false, erro, max, true)) < 0) goto falha;
+    if ((r = preparar_dados(p, num_conf, PUNTO_CONF, modo_raiz() ? NULL : CONF_LEEME, false, false, erro, max, true)) < 0) goto falha;
     fase(4, 100, NULL);
 
     /* 6. Arrancable: primero la cabecera, luego el código del MBR, y se relee todo. */
@@ -2712,10 +2908,10 @@ tabela_pronta: ;
 
 falha:
     for (int i = 1; i <= 3; i++) {   /* las carpetas de trabajo, si quedó algo montado */
-        static const char *const c[] = { NULL, "/mnt/instalar-home", "/mnt/instalar-jogos", "/mnt/instalar-apps" };
+        static const char *const c[] = { NULL, PUNTO_HOME, PUNTO_JOGOS, PUNTO_APPS };
         desmontar(c[i]);
     }
-    desmontar("/mnt/instalar-conf");
+    desmontar(PUNTO_CONF);
     desmontar(ESP_PUNTO);
     desmontar(DED_PONTO);   /* D617 */
     if (tocado && gpt_novo) marcar_nao_arrancavel_gpt(p, reservado);
@@ -2755,6 +2951,184 @@ static int listar_destinos(void)
         n += ok;
     }
     if (!n) imprimir("No hay ningún disco donde instalar.\n");
+    return 0;
+}
+
+/* D683: --apps basicas | todas | id,id,...  (las básicas entran siempre; las dependencias, solas) */
+static bool cat_elegir_texto(const char *t, char *erro, int max)
+{
+    cat_carregar();
+    if (ncat == 0) { txt(erro, max, "no hay catálogo de aplicaciones (" CATALOGO_RUTA ")"); return false; }
+    filtro_apps = true;
+    for (int i = 0; i < ncat; i++) catalogo[i].elegida = compara_texto(t, "todas") == 0 || compara_texto(t, "todo") == 0;
+    if (compara_texto(t, "basicas") != 0 && compara_texto(t, "todas") != 0 && compara_texto(t, "todo") != 0) {
+        const char *d = t;
+        while (*d) {
+            char id[32];
+            int n = 0;
+            while (*d && *d != ',') { if (n < 31) id[n++] = *d; d++; }
+            id[n] = 0;
+            if (*d == ',') d++;
+            app_cat_t *a = cat_achar(id);
+            if (!a) { txt(erro, max, "aplicación desconocida: %s (mira «instalar --lista-apps»)", id); return false; }
+            a->elegida = true;
+        }
+    }
+    cat_cambiou();
+    return true;
+}
+
+/* La ruta de «rel» (de /apps, o «@jogos/x» de /jogos) en un medio cuya carpeta de aplicaciones es «raiz»: los juegos
+ * están en la carpeta hermana «jogos» (/usb/apps -> /usb/jogos). */
+static void ruta_do_medio(const char *raiz, const char *rel, char *out, int max)
+{
+    if (compara_texto_n(rel, "@jogos/", 7) != 0) { caminho_juntar(out, (size_t)max, raiz, rel); return; }
+    char pai[200];
+    copia_texto(pai, raiz, sizeof pai);
+    size_t n = tam_texto(pai);
+    while (n > 1 && pai[n - 1] == '/') pai[--n] = 0;
+    while (n > 0 && pai[n - 1] != '/') pai[--n] = 0;
+    junta_texto(pai, "jogos", sizeof pai);
+    caminho_juntar(out, (size_t)max, pai, rel + 7);
+}
+
+/* KB de una aplicación bajo la raíz «raiz» (la carpeta /apps de un medio): ejecutables y rutas que tenga. */
+static uint32_t kb_app(const app_cat_t *a, const char *raiz)
+{
+    uint32_t kb = 0;
+    char c[200];
+    entrada_pasta_t e;
+    caminho_juntar(c, sizeof c, raiz, "bin");
+    for (int i = 0; a->bins[0] && listar(c, i, &e) > 0; i++) {
+        if (e.tipo == TIPO_PASTA || !lista_tem(a->bins, e.nome)) continue;
+        kb += e.tamanho / 1024 + 1;
+    }
+    const char *d = a->dirs;
+    while (*d) {
+        char rel[80];
+        int n = 0;
+        while (*d && *d != ',') { if (n < 79) rel[n++] = *d; d++; }
+        rel[n] = 0;
+        if (*d == ',') d++;
+        char f[200];
+        ruta_do_medio(raiz, rel, f, sizeof f);
+        info_arquivo_t i2;
+        if (info_arquivo(f, &i2) == 0) kb += i2.tipo == TIPO_PASTA ? kb_pasta(f, 1) : i2.tamanho / 1024 + 1;
+    }
+    return kb;
+}
+
+/* ¿El medio trae la aplicación (algún ejecutable o ruta suya)? */
+static bool app_no_medio(const app_cat_t *a, const char *raiz) { return kb_app(a, raiz) > 0; }
+
+static int listar_apps(const char *raiz)
+{
+    if (cat_carregar() == 0) { imprimir_em(ERROS, "instalar: no hay catálogo (" CATALOGO_RUTA ")\n"); return 1; }
+    imprimir("Aplicaciones del catálogo (%s): id, categoría, tamaño en el medio, B = básica (siempre se instala)\n", raiz);
+    uint32_t tot = 0;
+    for (int i = 0; i < ncat; i++) {
+        const app_cat_t *a = &catalogo[i];
+        uint32_t kb = kb_app(a, raiz);
+        imprimir("  %-12s %-10s %6u KB %s %s%s\n", a->id, a->cat, kb, a->basica ? "B" : " ", a->nome, kb ? "" : "  (no está en este medio)");
+        tot += kb;
+    }
+    imprimir("Total del catálogo: %u MB\n", tot / 1024);
+    return 0;
+}
+
+/* Crea las carpetas de una ruta (hasta la última, sin ella). */
+static void criar_pais(const char *raiz, const char *rel)
+{
+    char c[200];
+    criar_pasta(raiz);
+    char p[200];
+    int n = 0;
+    for (const char *r = rel; *r; r++) {
+        if (*r == '/') { p[n] = 0; caminho_juntar(c, sizeof c, raiz, p); criar_pasta(c); }
+        if (n < 198) p[n++] = *r;
+    }
+}
+
+/* D683: «instalar --anadir-apps [ORIGEN] [--apps ids] [--destino-apps DIR]»: añade aplicaciones del catálogo a /apps desde
+ * un medio local (la carpeta /apps de otro SaguiOS conectado por USB o del medio de instalación). Solo ofrece lo que
+ * trae el medio y no está ya en el destino. Sin --apps, lista lo que se puede añadir. Sin red: nada se descarga. */
+static int anadir_apps(int argc, char **argv)
+{
+    const char *origem = NULL, *destino = APPS_ORIGEM, *elegidas = NULL;
+    for (int i = 2; i < argc; i++) {
+        if (compara_texto(argv[i], "--apps") == 0 && i + 1 < argc) elegidas = argv[++i];
+        else if (compara_texto(argv[i], "--destino-apps") == 0 && i + 1 < argc) destino = argv[++i];
+        else if (argv[i][0] != '-') origem = argv[i];
+    }
+    static const char *const candidatas[] = { "/sistema/serie/apps", "/usb/apps", "/usb0/apps", "/media/apps", "/mnt/apps", "/cd/apps" };
+    if (!origem)
+        for (unsigned i = 0; i < sizeof candidatas / sizeof candidatas[0]; i++)
+            if (existe_pasta(candidatas[i])) { origem = candidatas[i]; break; }
+    if (!origem || !existe_pasta(origem)) {
+        imprimir_em(ERROS, "instalar: no hay un medio con aplicaciones: conecta el pendrive o disco con SaguiOS (o el medio de instalación) y "
+                           "pasa su carpeta /apps: instalar --anadir-apps /usb/apps\n");
+        return 1;
+    }
+    if (compara_texto(origem, destino) == 0) { imprimir_em(ERROS, "instalar: el origen y el destino son la misma carpeta\n"); return 1; }
+    if (cat_carregar() == 0) { imprimir_em(ERROS, "instalar: no hay catálogo (" CATALOGO_RUTA ")\n"); return 1; }
+    char e[300] = "";
+    if (elegidas) { if (!cat_elegir_texto(elegidas, e, sizeof e)) { imprimir_em(ERROS, "instalar: %s\n", e); return 2; } filtro_apps = false; }
+    else for (int i = 0; i < ncat; i++) catalogo[i].elegida = false;
+    if (!elegidas) {
+        imprimir("Aplicaciones que trae %s y no están en %s:\n", origem, destino);
+        int n = 0;
+        for (int i = 0; i < ncat; i++) {
+            const app_cat_t *a = &catalogo[i];
+            if (!a->local || !app_no_medio(a, origem) || kb_app(a, destino) > 0) continue;
+            imprimir("  %-12s %-10s %6u KB  %s\n", a->id, a->cat, kb_app(a, origem), a->nome);
+            n++;
+        }
+        if (!n) imprimir("  (ninguna: el destino ya tiene todo lo que trae el medio)\n");
+        else imprimir("Para añadirlas: instalar --anadir-apps %s --apps id,id,...   (o --apps todas)\n", origem);
+        return 0;
+    }
+    if (falta_admin("instalar")) return 1;
+    char b[200];
+    caminho_juntar(b, sizeof b, destino, "bin");
+    criar_pasta(destino);
+    criar_pasta(b);
+    uint32_t antes = arquivos_copiados;
+    int r = 0, nap = 0;
+    for (int i = 0; r == 0 && i < ncat; i++) {
+        const app_cat_t *a = &catalogo[i];
+        if (!a->instalar || !app_no_medio(a, origem)) continue;
+        if (kb_app(a, destino) > 0 && !a->elegida) continue;   /* una dependencia que ya está */
+        nap++;
+        char bo[200], bd[200];
+        caminho_juntar(bo, sizeof bo, origem, "bin");
+        entrada_pasta_t en;
+        for (int k = 0; r == 0 && a->bins[0] && listar(bo, k, &en) > 0; k++) {
+            if (en.tipo == TIPO_PASTA || !lista_tem(a->bins, en.nome)) continue;
+            char fo[240], fd[240];
+            caminho_juntar(fo, sizeof fo, bo, en.nome);
+            caminho_juntar(fd, sizeof fd, b, en.nome);
+            r = copiar_arquivo(fo, fd, e, sizeof e);
+        }
+        const char *d = a->dirs;
+        while (r == 0 && *d) {
+            char rel[80];
+            int n = 0;
+            while (*d && *d != ',') { if (n < 79) rel[n++] = *d; d++; }
+            rel[n] = 0;
+            if (*d == ',') d++;
+            ruta_do_medio(origem, rel, bo, sizeof bo);
+            ruta_do_medio(destino, rel, bd, sizeof bd);
+            info_arquivo_t i2;
+            if (info_arquivo(bo, &i2) < 0) continue;
+            if (compara_texto_n(rel, "@jogos/", 7) == 0) { char pj[200]; ruta_do_medio(destino, "@jogos/x", pj, sizeof pj); pj[tam_texto(pj) - 2] = 0; criar_pasta(pj); }
+            else criar_pais(destino, rel);
+            r = i2.tipo == TIPO_PASTA ? copiar_pasta(bo, bd, e, sizeof e, 1) : copiar_arquivo(bo, bd, e, sizeof e);
+        }
+        if (r == 0) registrar("instalar: añadida la aplicación %s", a->id);
+    }
+    if (r < 0) { imprimir_em(ERROS, "instalar: HA FALLADO al añadir: %s\n", e); return 1; }
+    imprimir("Añadidas %d aplicaciones a %s (%u archivos, verificados).\n", nap, destino, arquivos_copiados - antes);
+    registrar("instalar: añadir apps: %d aplicaciones, %u archivos", nap, arquivos_copiados - antes);
     return 0;
 }
 
@@ -2886,6 +3260,10 @@ static int terminal(int argc, char **argv)
         else if (compara_texto(argv[i], "--particion") == 0 && i + 1 < argc) { int v; texto_para_numero(argv[++i], &v); p.modo = M_PARTICION; p.particao = v; }
         else if (compara_texto(argv[i], "--sin-jogos") == 0) p.jogos = false;
         else if (compara_texto(argv[i], "--sin-apps") == 0) p.apps = false;
+        else if (compara_texto(argv[i], "--apps") == 0 && i + 1 < argc) {   /* D683: basicas | todas | id,id,... */
+            char er[200];
+            if (!cat_elegir_texto(argv[++i], er, sizeof er)) { imprimir_em(ERROS, "instalar: %s\n", er); return 2; }
+        }
         else if (compara_texto(argv[i], "--copiar-jogos") == 0) p.copiar_jogos = true;
         else if (compara_texto(argv[i], "--formatear-conf") == 0) p.formatear_conf = true;
         else if (compara_texto(argv[i], "--formatear-home") == 0) p.formatear_home = true;   /* D379 */
@@ -3010,6 +3388,8 @@ static bool lanzado_por_escritorio(void)
 
 int principal(int argc, char **argv)
 {
+    if (argc >= 2 && compara_texto(argv[1], "--lista-apps") == 0) return listar_apps(argc >= 3 ? argv[2] : APPS_ORIGEM);   /* D683 */
+    if (argc >= 2 && compara_texto(argv[1], "--anadir-apps") == 0) return anadir_apps(argc, argv);
     if (argc >= 2 && (compara_texto(argv[1], "--ventana") == 0 || compara_texto(argv[1], "-v") == 0 ||
                       compara_texto(argv[1], "--asistente") == 0)) return janela();
     /* D318: sin nada y fuera del Terminal (Inicio, el icono del escritorio), el asistente, como «discos» (D121). */

@@ -30,7 +30,7 @@ typedef struct {
 } frec_t;
 static fprog_t PR[G3D4_PROGRAMAS];
 static frec_t *RS;
-static unsigned n_des, n_rech;
+static unsigned n_des, n_rech, n_npot_rech;
 
 static unsigned nivel_l(const frec_t *r, int k) { unsigned v = r->larg >> k; return v ? v : 1; }
 static unsigned nivel_a(const frec_t *r, int k) { unsigned v = r->alt >> k; return v ? v : 1; }
@@ -232,6 +232,13 @@ static int desenhar(const gpu3d_v4_des_t *d)
     if (!rc->usado || rc->tipo == G3D4_R_ZE || (rz && !rz->usado)) return 1;
     if (d->natrib != P->hv.nent || d->nunif[0] < P->hv.consts || d->nunif[1] < P->hf.consts) { n_rech++; return 1; }
     if (d->e.off_on) return 1;
+    /* D678: como el driver (r5v4_tex_valida): una NPOT solo recortando y sin mipmaps; la repetición es cosa del sombreador */
+    for (unsigned u = 0; u < d->namostras[1] && u < G3D4_AMOSTRAS; u++) {
+        const gpu3d_v4_amostra_t *s = &d->am[1][u];
+        const frec_t *r = s->rec < G3D4_RECURSOS ? &RS[s->rec] : NULL;
+        if (!r || !r->usado || r->tipo == G3D4_R_ZE) continue;
+        if (((r->larg & (r->larg - 1)) || (r->alt & (r->alt - 1))) && (s->wrap_s != 1 || s->wrap_t != 1 || s->min_mip)) { n_npot_rech++; n_rech++; return 1; }
+    }
     D = d;
     r5sim_tex4 = amostrar4;
     static float kv[256][4], kf[256][4];
@@ -332,6 +339,9 @@ static int falso(unsigned o, unsigned a, unsigned b, unsigned c, const void *ptr
         if (!r->larg) return 0;
         /* como el driver de las R6xx/R7xx (D491): sin Z de 16 con esténcil (solo DEPTH_8_24) */
         if (r->tipo == G3D4_R_ZE && r->zbits == 16 && r->estencil && getenv("SGL2_R500_FALSO_SEM_Z16E")) return 1;
+        /* D678: como el driver (r5v4_dispor): una NPOT con mipmaps o de cubo no se crea */
+        int npot = (r->larg & (r->larg - 1)) || (r->alt & (r->alt - 1));
+        if (r->tipo != G3D4_R_ZE && npot && (r->niveis > 1 || r->tipo == G3D4_R_CUBO)) { n_npot_rech++; return 1; }
         x->usado = 1; x->tipo = r->tipo; x->larg = r->larg; x->alt = r->alt; x->niveis = r->niveis; x->faces = r->tipo == G3D4_R_CUBO ? 6 : 1;
         x->zbits = r->zbits; x->est = r->estencil;
         if (r->tipo == G3D4_R_ZE) { x->z = calloc(r->larg * r->alt, sizeof(float)); x->e = calloc(r->larg * r->alt, 1); }

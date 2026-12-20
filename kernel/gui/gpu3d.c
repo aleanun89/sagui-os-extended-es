@@ -103,6 +103,10 @@ static bool desligando;
 static uint32_t n_apres, n_apres_nao, n_excl_perdidas;
 static bool apres_bandas;
 static int apres_dx, apres_dy, apres_dl, apres_da;
+/* D685: la presentación de un recurso v4 (G3D4_C_APRESENTAR en las últimas capacidades v4) y el tamaño de cada recurso de
+ * color v4 (para comprobar el rectángulo de la fuente aquí, como con los huecos de v1) */
+static bool v4_apres_ok;
+static uint16_t v4_rec_l[G3D4_RECURSOS], v4_rec_a[G3D4_RECURSOS];
 
 /* D390: diagnóstico común (gpu3d_diag.h). */
 g3d_ajustes_t gpu3d_ajustes;
@@ -557,10 +561,11 @@ static const gpu3d_v4_driver_t *v4_validado(const gpu3d_driver_t *d)
 {
     if (!d || !d->v4) return NULL;
     const gpu3d_v4_driver_t *t = d->v4;
-    const void *const f[8] = { (const void *)t->caps, (const void *)t->programa, (const void *)t->recurso, (const void *)t->subir,
-                               (const void *)t->desenhar, (const void *)t->limpar, (const void *)t->ler, (const void *)t->soltar_tudo };
-    static const char *const nome[8] = { "caps", "programa", "recurso", "subir", "desenhar", "limpar", "ler", "soltar_tudo" };
-    for (int i = 0; i < 8; i++)
+    const void *const f[9] = { (const void *)t->caps, (const void *)t->programa, (const void *)t->recurso, (const void *)t->subir,
+                               (const void *)t->desenhar, (const void *)t->limpar, (const void *)t->ler, (const void *)t->soltar_tudo,
+                               (const void *)t->bufer };    /* D685: también la de los búferes */
+    static const char *const nome[9] = { "caps", "programa", "recurso", "subir", "desenhar", "limpar", "ler", "soltar_tudo", "bufer" };
+    for (int i = 0; i < 9; i++)
         if (f[i] && !no_texto(f[i])) {
             klog("[GPU3D] %s: la funcion v4 «%s» (%x) no esta en el codigo del kernel (%x-%x): sin gpu3d v4\n", d->nome, nome[i],
                  (uint32_t)f[i], (uint32_t)_kernel_inicio, (uint32_t)_texto_fim);
@@ -1454,6 +1459,7 @@ static int32_t op_dentro(uint32_t ptr, uint32_t n);
 int32_t gpu3d_op(uint32_t ptr, uint32_t n)
 {
     processo_t *eu = processo_atual();
+    vigia_relatar();   /* D678: lo que la excepción 1 apuntó sin escribir en el registro */
     /* D436: un hilo cada vez (ver op_hilo); el que espera deja correr al de dentro */
     while (op_hilo && op_hilo != eu->pid && op_hilo_vivo()) {
         n_puerta++;
@@ -1468,7 +1474,8 @@ int32_t gpu3d_op(uint32_t ptr, uint32_t n)
     static uint32_t negativas;
     if ((r == GPU3D_SEM_SUPORTE || r == ERRO_INVALIDO) && negativas < 8 && usuario_ok((void *)ptr, sizeof(gpu3d_pedido_t), false)) {
         const gpu3d_pedido_t *q = (const gpu3d_pedido_t *)ptr;
-        if (q->op != GPU3D_OP_ABRIR && q->op != GPU3D_OP_CAPACIDADES) {
+        /* D685: el «ahora no» de APRESENTAR (la ventana no está a pantalla completa) es la respuesta normal, no un fallo */
+        if (q->op != GPU3D_OP_ABRIR && q->op != GPU3D_OP_CAPACIDADES && (q->op != GPU3D_OP_APRESENTAR || r != GPU3D_SEM_SUPORTE)) {
             negativas++;
             klog("[GPU3D] el proceso %d: la orden %u (a %u b %u c %u) no se hace: %s\n", eu->pid, q->op, q->a, q->b, q->c,
                  r == GPU3D_SEM_SUPORTE ? "no la admite" : "invalida");
@@ -1490,6 +1497,7 @@ static int32_t op_dentro(uint32_t ptr, uint32_t n)
         if (estado == GPU3D_SIN_PROBAR && !ligar(NULL)) return GPU3D_SEM_SUPORTE;
         for (int i = 0; i < GPU3D_TEXTURAS; i++) drv->textura(i, 0, 0, NULL);
         if (v4d && v4d->soltar_tudo) v4d->soltar_tudo();   /* D480 */
+        memset(v4_rec_l, 0, sizeof v4_rec_l); memset(v4_rec_a, 0, sizeof v4_rec_a); v4_apres_ok = false;   /* D685 */
         vb_soltar_todos();   /* D457 */
         n_vb_expulsos = n_vb_subidas = vb_kb_subidos = n_des3 = n_vert3 = 0;
         /* D425: c = bits de Z | bits de esténcil << 8. El esténcil va con un Z de 24 (Z24S8): un driver
@@ -1543,6 +1551,7 @@ static int32_t op_dentro(uint32_t ptr, uint32_t n)
                                n_v4_des, n_v4_limpar, n_v4_subir, n_v4_ler, n_v4_prog, n_v4_rec);
             v4d->soltar_tudo();
             n_v4_des = n_v4_limpar = n_v4_subir = n_v4_ler = n_v4_prog = n_v4_rec = 0;
+            memset(v4_rec_l, 0, sizeof v4_rec_l); memset(v4_rec_a, 0, sizeof v4_rec_a); v4_apres_ok = false;   /* D685 */
         }
         if (n_des3 || n_vb_subidas)
             klog("[GPU3D] v3 (D457): %u dibujos desde buferes (%u vertices), %u subidas (%u KB), %u buferes (%u KB) al soltar, %u expulsiones\n",
@@ -1662,11 +1671,17 @@ static int32_t op_dentro(uint32_t ptr, uint32_t n)
     case GPU3D_OP_APRESENTAR: {
         if (!usuario_ok((void *)p.ptr, sizeof(gpu3d_apresentar_t), false)) return ERRO_ENDERECO;
         gpu3d_apresentar_t a = *(const gpu3d_apresentar_t *)p.ptr;
-        if (!drv->apresentar || !(capas.bits & G3D_CAP_APRESENTAR)) return GPU3D_SEM_SUPORTE;
+        bool de_v4 = a.fonte != GPU3D_DESTINO_PRINCIPAL && (a.fonte & GPU3D_FONTE_V4);   /* D685 */
+        if (!drv->apresentar || !(de_v4 ? v4_apres_ok : (capas.bits & G3D_CAP_APRESENTAR) != 0)) return GPU3D_SEM_SUPORTE;
         if (a.flags & ~(G3D_APRES_LINEAR | G3D_APRES_VSYNC)) return ERRO_INVALIDO;
         g3d_apres_t g;
+        memset(&g, 0, sizeof g);
         int fl, fa;
-        if (a.fonte == GPU3D_DESTINO_PRINCIPAL) {
+        if (de_v4) {
+            uint32_t rec = a.fonte & ~GPU3D_FONTE_V4;
+            if (!rec || rec >= G3D4_RECURSOS || !v4_rec_l[rec]) return ERRO_INVALIDO;
+            g.vaga = -1; g.v4rec = rec; fl = v4_rec_l[rec]; fa = v4_rec_a[rec];
+        } else if (a.fonte == GPU3D_DESTINO_PRINCIPAL) {
             if (dest_vaga >= 0) return ERRO_INVALIDO;
             g.vaga = -1; fl = alvo_l; fa = alvo_a;
         } else {
@@ -1697,7 +1712,7 @@ static int32_t op_dentro(uint32_t ptr, uint32_t n)
         r = drv->apresentar(&g); que = "presentar en la pantalla";
         if (r == G3D_OK) {
             if (nova) klog("[GPU3D] presentar (D432): fuente %s %dx%d+%d+%d de %dx%d -> pantalla %dx%d+%d+%d de %dx%d%s%s\n",
-                           g.vaga < 0 ? "destino" : "textura", g.ol, g.oa, g.ox, g.oy, fl, fa, g.dl, g.da, g.dx, g.dy, tl, ta,
+                           g.v4rec ? "recurso v4 (D685)" : g.vaga < 0 ? "destino" : "textura", g.ol, g.oa, g.ox, g.oy, fl, fa, g.dl, g.da, g.dx, g.dy, tl, ta,
                            g.flags & G3D_APRES_LINEAR ? ", bilineal" : "", g.flags & G3D_APRES_VSYNC ? ", con espera al retrazado" : "");
             n_apres++;
             apres_dx = g.dx; apres_dy = g.dy; apres_dl = g.dl; apres_da = g.da;
@@ -1709,6 +1724,10 @@ static int32_t op_dentro(uint32_t ptr, uint32_t n)
         } else if (r == G3D_NAO) {
             gui_exclusiva_soltar(pid, "el driver no puede presentar eso");
             n_apres_nao++;
+            /* revisión D685: el «no» del driver con un recurso v4 es para quedarse (apagado por la comprobación de la copia,
+             * por «acel2d gcn presentar-no» o la pantalla no le sirve): las peticiones siguientes de este proceso ya no
+             * toman ni sueltan la pantalla (el compositor la repintaba cada vez que la libsgl volvía a probar) */
+            if (g.v4rec) v4_apres_ok = false;
         }
         break;
     }
@@ -1821,6 +1840,9 @@ static int32_t op_dentro(uint32_t ptr, uint32_t n)
         memset(&c, 0, sizeof c);
         c.versao = 4; c.max_lado = GPU3D_MAX_LADO; c.max_recursos = G3D4_RECURSOS; c.max_programas = G3D4_PROGRAMAS; c.max_bytes = G3D4_BYTES_MAX;
         r = v4d->caps(&c); que = "preguntar las capacidades v4";
+        if (!v4d->bufer) c.bits &= ~G3D4_C_BUFERES;      /* D675: sin la función no hay búferes, diga lo que diga */
+        if (!drv->apresentar) c.bits &= ~G3D4_C_APRESENTAR;   /* D685 */
+        v4_apres_ok = r == G3D_OK && (c.bits & G3D4_C_APRESENTAR);
         if (r == G3D_OK) { c.bits |= G3D4_C_V4; *(gpu3d_v4_caps_t *)p.ptr = c; }
         break;
     }
@@ -1862,6 +1884,9 @@ static int32_t op_dentro(uint32_t ptr, uint32_t n)
         }
         r = v4d->recurso(&g); que = "crear un recurso v4";
         if (r == G3D_OK) n_v4_rec++;
+        /* D685: el tamaño de los de color (la fuente de una presentación) */
+        bool cor = r == G3D_OK && g.larg && (g.tipo == G3D4_R_TEX2D || g.tipo == G3D4_R_ALVO);
+        v4_rec_l[g.id] = cor ? (uint16_t)g.larg : 0; v4_rec_a[g.id] = cor ? (uint16_t)g.alt : 0;
         break;
     }
     case GPU3D_OP_V4_SUBIR: {
@@ -1882,6 +1907,16 @@ static int32_t op_dentro(uint32_t ptr, uint32_t n)
         if (g.alvo_cor >= G3D4_RECURSOS || g.alvo_ze >= G3D4_RECURSOS || (g.mascara & ~7u)) return ERRO_INVALIDO;
         r = v4d->limpar(&g); que = "limpiar v4";
         if (r == G3D_OK) n_v4_limpar++;
+        break;
+    }
+    case GPU3D_OP_V4_BUFER: {     /* D675 */
+        if (!v4d || !v4d->bufer) return GPU3D_SEM_SUPORTE;
+        if (!usuario_ok((void *)p.ptr, sizeof(gpu3d_v4_bufer_t), false)) return ERRO_ENDERECO;
+        gpu3d_v4_bufer_t g = *(const gpu3d_v4_bufer_t *)p.ptr;
+        if (!g.id || g.id >= G3D4_BUFERES || g.tam > G3D4_BUFER_MAX) return ERRO_INVALIDO;
+        if (g.bytes && (!g.tam || (uint64_t)g.desl + g.bytes > g.tam)) return ERRO_INVALIDO;
+        if (g.bytes && !usuario_ok((void *)g.dados, g.bytes, false)) return ERRO_ENDERECO;
+        r = v4d->bufer(&g); que = "un bufer de vertices v4";
         break;
     }
     case GPU3D_OP_V4_LER: {
@@ -1911,6 +1946,13 @@ static int32_t op_dentro(uint32_t ptr, uint32_t n)
         for (unsigned i = 0; i < g->natrib; i++) {
             const gpu3d_v4_atrib_t *a = &g->at[i];
             if (!a->ativo) continue;
+            if (a->ativo == 2) {      /* D675: de un búfer residente: el driver mira que el rango quepa en él */
+                if (!v4d->bufer) return GPU3D_SEM_SUPORTE;
+                if (!a->cte[0] || a->cte[0] >= G3D4_BUFERES || a->cte[1] > G3D4_AT_UNORM8 || a->comps < 1 || a->comps > 4 ||
+                    !a->passo || a->passo > 2048) return ERRO_INVALIDO;
+                continue;
+            }
+            if (a->ativo != 1) return ERRO_INVALIDO;
             if (a->comps < 1 || a->comps > 4 || a->passo < a->comps * 4 || (a->passo & 3) || (a->dados & 3)) return ERRO_INVALIDO;
             uint64_t t = (uint64_t)(g->nverts - 1) * a->passo + a->comps * 4;
             if (t > G3D4_BYTES_MAX) return GPU3D_SEM_SUPORTE;

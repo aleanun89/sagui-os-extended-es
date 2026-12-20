@@ -42,6 +42,32 @@ static const int tiempo_values[] = { 15, 30, 45, 60, 90, 120 };
 ConfPartida su = { .players = 4, .map = 0, .size = 2, .tiempo = 1, .victoria = VIC_STANDARD, .compartida = 1, .recursos_mapa = 1, .recursos = 0, .popcap = 4, .seed = 1,
 	.diff = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 }, .civ = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1 }, .team = { 0 }, .color = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }, .res = { 2, 2, 2, 2 } };
 
+/* D644: con un mapa del editor, como mucho tantos jugadores como inicios tenga */
+static int jugadores_max(void) {
+	if (su.mapa > 0) {
+		char ruta[1200]; MapaCab c;
+		mapa_ruta(su.mapa, ruta, sizeof ruta);
+		if (mapa_cabecera(ruta, &c) && c.ninicios > 0) return MIN(c.ninicios, MAX_PLAYERS);
+	}
+	return MAX_PLAYERS;
+}
+
+/* D644: el escenario del mapa elegido (civilización, edad y recursos que fija por jugador); sin mapa del editor, todo «como diga el menú» */
+static void escenario_elegido(MapaEsc *e) {
+	char ruta[1200];
+	mapa_esc_defecto(e);
+	if (su.mapa <= 0) return;
+	mapa_ruta(su.mapa, ruta, sizeof ruta);
+	mapa_escenario(ruta, e);
+}
+static int escenario_fija(const MapaEsc *e, int que) {   /* 1: algún jugador tiene fija su edad (que 0) o sus recursos (que 1) */
+	for (int p = 0; p < MAX_PLAYERS; ++p) {
+		if (que == 0 && e->jug[p].edad > 0) return 1;
+		for (int k = 0; que == 1 && k < RES_COUNT; ++k) if (e->jug[p].res[k] >= 0) return 1;
+	}
+	return 0;
+}
+
 void new_seed(void) { su.seed = (int)(SDL_GetTicks() * 2654435761u) & 0x7fffffff; if (su.seed < 1) su.seed = 1; }
 
 /* convierte lo elegido en los menús en la descripción de la partida */
@@ -65,15 +91,32 @@ void setup_desde_menu(Setup *s) {
 		s->ai_diff[i] = su.diff[i]; s->civ[i] = su.civ[i]; s->color[i] = su.color[i];
 		s->team[i] = su.team[i] > 0 ? su.team[i] : 10 + i;   /* sin equipo: uno propio */
 	}
+	{   /* el escenario del mapa editado fija la civilización de sus jugadores */
+		MapaEsc e;
+		escenario_elegido(&e);
+		for (int i = 0; i < MAX_PLAYERS; ++i) if (e.jug[i].civ >= 0) s->civ[i] = e.jug[i].civ;
+	}
 	if (su.recursos < 4) for (int k = 0; k < RES_COUNT; ++k) s->start_res[k] = res_presets[su.recursos][k];
 	else for (int k = 0; k < RES_COUNT; ++k) s->start_res[k] = res_values[su.res[k]];
+}
+
+/* D644: el mapa del editor elegido en «Tipo» (su.mapa); si ya no existe se vuelve a los generados */
+int mapa_elegido(void) {
+	mapa_propio[0] = 0;
+	if (su.mapa <= 0) return 0;
+	MapaCab c;
+	mapa_ruta(su.mapa, mapa_propio, sizeof mapa_propio);
+	if (!mapa_cabecera(mapa_propio, &c) || c.ninicios < 1) { mapa_propio[0] = 0; su.mapa = 0; return 0; }
+	return 1;
 }
 
 void start_game(void) {
 	Setup s;
 	setup_desde_menu(&s);
 	if (su.espectador) s.explored = 1;
+	mapa_elegido();
 	start_game_setup(&s);
+	mapa_propio[0] = 0;
 	/* modo espectador (demostración): la máquina juega también por el jugador 1 y el mapa se ve entero */
 	if (su.espectador) { W.pl[0].ai = 1; W.pl[0].diff = 2; app.game_speed = 2; AOEN_LOG("[AOEN] modo espectador: la IA juega por todos"); }
 }
@@ -86,14 +129,16 @@ static Uint32 prev_cambio;
 static float prev_ini[MAX_PLAYERS][2]; static int prev_n;
 static unsigned prev_firma;
 
-static unsigned firma_mapa(void) { return (unsigned)su.map * 31u + (unsigned)su.size * 977u + (unsigned)su.seed * 7u + (unsigned)su.players * 131071u + (unsigned)su.recursos_mapa * 524287u; }
+static unsigned firma_mapa(void) { return (unsigned)su.map * 31u + (unsigned)su.size * 977u + (unsigned)su.seed * 7u + (unsigned)su.players * 131071u + (unsigned)su.recursos_mapa * 524287u + (unsigned)su.mapa * 8191u; }
 
 static void generar_prevista(int w, int h) {
 	if (W.nents) return;   /* nunca con una partida en marcha */
 	Setup s;
 	setup_desde_menu(&s);
 	Uint32 t0 = SDL_GetTicks();
+	mapa_elegido();
 	world_new(&s);
+	mapa_propio[0] = 0;
 	if (!W.tile || !W.block || !W.w || !W.h) {   /* sin memoria: world_new liberó el mundo; no hay vista previa */
 		world_free();
 		free(prev_px); prev_px = NULL; prev_n = 0;
@@ -136,7 +181,7 @@ static void generar_prevista(int w, int h) {
 	int mk = W.setup.map_kind;
 	world_free();
 	prev_listo = 1; prev_sucio = 0; prev_firma = firma_mapa();
-	AOEN_LOG("[AOEN] vista previa del mapa: %s %dx%d, semilla %d, %d jugadores (%u ms)", map_names[mk + 1], s.width, s.height, s.seed, prev_n, (unsigned)(SDL_GetTicks() - t0));
+	AOEN_LOG("[AOEN] vista previa del mapa: %s%s %dx%d, semilla %d, %d jugadores (%u ms)", su.mapa ? "editado, " : "", map_names[mk + 1], s.width, s.height, s.seed, prev_n, (unsigned)(SDL_GetTicks() - t0));
 }
 
 static void dibujar_prevista(int x, int y, int w, int h) {
@@ -193,7 +238,7 @@ static void columna_jugadores(int x, int y, int w, int h) {
 	if (button(x + 96, y, 26, 24, "-", su.players > 1, 1)) --su.players;
 	snprintf(buf, sizeof buf, "%d", su.players);
 	gfx_ts(x + 134 - gfx_t_w(buf, 1) / 2 + 4, y + 4, buf, COL_CREAM, 1);
-	if (button(x + 150, y, 26, 24, "+", su.players < MAX_PLAYERS, 1)) {
+	if (button(x + 150, y, 26, 24, "+", su.players < jugadores_max(), 1)) {
 		++su.players;
 		if (su.players > 8 && su.size < 2) su.size = 2;   /* con más de 8 jugadores el mapa pequeño no da sitio a los inicios */
 		su.color[su.players - 1] = color_libre(su.players - 1, 0) ? color_libre(su.players - 1, 1) : su.color[su.players - 1];
@@ -214,6 +259,7 @@ static void columna_jugadores(int x, int y, int w, int h) {
 	gfx_text(xd, y, "DIFICULTAD", COL_GOLD, 1);
 	y += 12;
 	int rowh = MIN(32, MAX(28, (h - 44 - 90) / MAX(1, su.players)));
+	MapaEsc esc; escenario_elegido(&esc);
 	for (int i = 0; i < su.players; ++i) {
 		int yy = y + i * rowh;
 		if (hit(x, yy, w, rowh - 2)) setup_fila = i;
@@ -230,8 +276,16 @@ static void columna_jugadores(int x, int y, int w, int h) {
 			if (in.rclick) { su.color[i] = color_libre(i, -1); snd_ui(SND_CLICK); }
 		}
 		gfx_ts(xn, yy + 5, i == 0 ? "Tú" : (snprintf(buf, sizeof buf, "IA %d", i + 1), buf), i == 0 ? COL_AVISO : COL_CREAM, 1);
-		int c = cycler(xv, yy + 1, cw_civ, civ_def[su.civ[i]].name);
-		if (c) { su.civ[i] = (su.civ[i] + c + NUM_CIVS) % NUM_CIVS; setup_fila = i; }
+		int c = 0;
+		if (esc.jug[i].civ >= 0) {   /* D644: la fija el escenario del mapa */
+			snprintf(buf, sizeof buf, "%s (mapa)", civ_def[esc.jug[i].civ].name);
+			panel_hueco(xv, yy + 1, cw_civ, 24);
+			gfx_ts(xv + 8, yy + 6, buf, COL_AVISO, 1);
+			if (hit(xv, yy + 1, cw_civ, 24)) tip_simple((Rect){ xv, yy + 1, cw_civ, 24 }, "Civilización fijada", "El escenario de este mapa decide la civilización de este jugador.");
+		} else {
+			c = cycler(xv, yy + 1, cw_civ, civ_def[su.civ[i]].name);
+			if (c) { su.civ[i] = (su.civ[i] + c + NUM_CIVS) % NUM_CIVS; setup_fila = i; }
+		}
 		snprintf(buf, sizeof buf, su.team[i] ? "%d" : "No", su.team[i]);
 		c = cycler(xe, yy + 1, cw_eq, buf);
 		if (c) su.team[i] = (su.team[i] + c + 5) % 5;
@@ -245,7 +299,8 @@ static void columna_jugadores(int x, int y, int w, int h) {
 	/* civilización del jugador marcado: su descripción y bonificación */
 	int dy = y + su.players * rowh + 6, dh = MIN(84, y + h - 44 - dy);
 	if (dh >= 40) {
-		int c = su.civ[CLAMP(setup_fila, 0, su.players - 1)];
+		int fi = CLAMP(setup_fila, 0, su.players - 1);
+		int c = esc.jug[fi].civ >= 0 ? esc.jug[fi].civ : su.civ[fi];
 		panel_hueco(x - 2, dy, w + 4, dh);
 		snprintf(buf, sizeof buf, "%s %s", civ_def[c].name, setup_fila == 0 ? "(tu civilización)" : "");
 		gfx_ts(x + 6, dy + 6, buf, COL_GOLD, 1);
@@ -292,10 +347,42 @@ static void columna_mapa(int x, int y, int w, int h) {
 	int pw = MIN(w - 8, 2 * MAX(30, MIN(160, (h - filas - 30 - 16)))), ph = pw / 2;
 	dibujar_prevista(x + (w - pw) / 2, y + 4, pw, ph);
 	y += ph + 16;
-	if ((c = fila_opcion(x, y, w, "Tipo", map_names[su.map], lbl))) su.map = (su.map + c + 6) % 6;
-	if (hit(x + lbl, y, w - lbl, 26)) tip_simple((Rect){ x + lbl, y, w - lbl, 26 }, map_names[su.map], map_desc[su.map]);
+	{   /* D644: tras los seis tipos generados van los mapas guardados con el editor (no en la sala de red: los demás no los tienen) */
+		int ops[6 + MAPA_RANURAS], nops = 0, cur = 0;
+		MapaCab mcs[MAPA_RANURAS + 1];
+		for (int k = 0; k < 6; ++k) ops[nops++] = k;
+		if (!en_sala_red)
+			for (int r = 1; r <= MAPA_RANURAS; ++r) {
+				char ruta[1200];
+				mapa_ruta(r, ruta, sizeof ruta);
+				if (mapa_cabecera(ruta, &mcs[r]) && mcs[r].ninicios > 0) ops[nops++] = 100 + r;
+			}
+		if (en_sala_red) su.mapa = 0;
+		for (int k = 0; k < nops; ++k) if (ops[k] == (su.mapa ? 100 + su.mapa : su.map)) cur = k;
+		if (su.mapa && ops[cur] != 100 + su.mapa) su.mapa = 0;   /* el mapa elegido ya no está */
+		if (su.mapa && su.players > mcs[su.mapa].ninicios) su.players = mcs[su.mapa].ninicios;   /* tantos jugadores como inicios */
+		char et[80];
+		if (su.mapa) snprintf(et, sizeof et, "Editado: %s", mcs[su.mapa].nombre);
+		else snprintf(et, sizeof et, "%s", map_names[su.map]);
+		if ((c = fila_opcion(x, y, w, "Tipo", et, lbl))) {
+			cur = (cur + c + nops) % nops;
+			if (ops[cur] >= 100) su.mapa = ops[cur] - 100; else { su.mapa = 0; su.map = ops[cur]; }
+			if (su.mapa && su.players > mcs[su.mapa].ninicios) su.players = mcs[su.mapa].ninicios;
+		}
+		if (hit(x + lbl, y, w - lbl, 26)) {
+			char d[200];
+			if (su.mapa) snprintf(d, sizeof d, "Mapa hecho con el editor: %dx%d, %d inicios (como mucho %d jugadores). El tamaño y la semilla no cuentan.", mcs[su.mapa].w, mcs[su.mapa].h, mcs[su.mapa].ninicios, mcs[su.mapa].ninicios);
+			tip_simple((Rect){ x + lbl, y, w - lbl, 26 }, su.mapa ? et : map_names[su.map], su.mapa ? d : map_desc[su.map]);
+		}
+	}
 	y += 30;
-	if ((c = fila_opcion(x, y, w, "Tamaño", size_names[su.size], lbl))) su.size = (su.size + c + 9) % 9;
+	if (su.mapa > 0) {   /* D644: el tamaño lo da el mapa editado */
+		char ruta[1200], t[48]; MapaCab mc;
+		mapa_ruta(su.mapa, ruta, sizeof ruta);
+		if (mapa_cabecera(ruta, &mc)) snprintf(t, sizeof t, "El del mapa (%d)", mc.w); else snprintf(t, sizeof t, "El del mapa");
+		gfx_ts(x, y + 5, "Tamaño", COL_CREAM, 1);
+		gfx_ts(x + lbl + 8, y + 5, t, COL_DIM, 1);
+	} else if ((c = fila_opcion(x, y, w, "Tamaño", size_names[su.size], lbl))) su.size = (su.size + c + 9) % 9;
 	y += 30;
 	gfx_ts(x, y + 5, "Semilla", COL_CREAM, 1);
 	int sw = w - lbl - 80;
@@ -308,10 +395,15 @@ static void columna_mapa(int x, int y, int w, int h) {
 	if (hit(x + lbl, y, sw, 26)) tip_simple((Rect){ x + lbl, y, sw, 26 }, "Semilla", "La misma semilla da el mismo mapa. Clic para escribirla.");
 	if (button(x + lbl + sw + 6, y, 74, 26, "Nueva", 1, 1)) new_seed();
 	y += 30;
-	if ((c = fila_opcion(x, y, w, "Recursos", res_preset_names[su.recursos], lbl))) su.recursos = (su.recursos + c + 5) % 5;
+	MapaEsc esc; escenario_elegido(&esc);
+	int esc_rec = escenario_fija(&esc, 1), esc_edad = escenario_fija(&esc, 0);
+	snprintf(buf, sizeof buf, esc_rec ? "%s + mapa" : "%s", res_preset_names[su.recursos]);
+	if ((c = fila_opcion(x, y, w, "Recursos", buf, lbl))) su.recursos = (su.recursos + c + 5) % 5;
 	if (hit(x + lbl, y, w - lbl, 26)) {
 		static const char *rd[] = { "200 madera, 200 comida, 100 oro.", "100 madera, 100 comida.", "500 madera y comida, 300 oro, 200 piedra.", "1000 de cada.", "Elige cada recurso abajo." };
-		tip_simple((Rect){ x + lbl, y, w - lbl, 26 }, "Recursos iniciales", rd[su.recursos]);
+		char d[256];
+		snprintf(d, sizeof d, "%s%s%s", rd[su.recursos], esc_rec ? " El escenario del mapa fija los recursos de algunos jugadores." : "", esc_edad ? " Y la edad con que empiezan." : "");
+		tip_simple((Rect){ x + lbl, y, w - lbl, 26 }, "Recursos iniciales", d);
 	}
 	y += 30;
 	if (su.recursos == 4) {
@@ -393,7 +485,11 @@ void draw_setup(void) {
 		else columna_mapa(ix, iy + 32, iw, ih - 32);
 	}
 	if (button(12, fb.h - 50, 140, 40, "< Volver", 1, 2) || tecla(SDL_SCANCODE_ESCAPE)) app.screen = SC_MENU;
+#ifdef __ANDROID__
+	const char *pie = "Toca las flechas para cambiar cada opción";   /* D665 */
+#else
 	const char *pie = "Flechas o Tab: moverse · Izq./Der.: cambiar · Intro: empezar";
+#endif
 	if (gfx_t_w(pie, 1) <= fb.w - 152 - 272 - 24) gfx_ts(162 + (fb.w - 152 - 272 - gfx_t_w(pie, 1)) / 2, fb.h - 38, pie, COL_DIM, 1);
 	else if (fb.w >= 760) gfx_text(fb.w / 2 - gfx_text_w(pie, 1) / 2, fb.h - 34, pie, COL_DIM, 1);
 	int empezar = button(fb.w - 12 - 260, fb.h - 52, 260, 44, "Empezar partida", su.players >= 1, 3);
@@ -455,27 +551,28 @@ static int rotulo(int y) {
 void draw_menu(void) {
 	draw_background(0);
 	foco_inicio();
-	int bw = 320, bh = 50, gap = 14, x = (fb.w - bw) / 2, y = fb.h * 44 / 100;
-	if (y + 5 * (bh + gap) + 40 > fb.h) y = fb.h - 5 * (bh + gap) - 40;
+	int bw = 320, bh = fb.h < 700 ? 44 : 50, gap = fb.h < 700 ? 10 : 14, x = (fb.w - bw) / 2, y = fb.h * 44 / 100;   /* D644: seis botones */
+	if (y + 6 * (bh + gap) + 40 > fb.h) y = fb.h - 6 * (bh + gap) - 40;
 	/* el rótulo arriba, sin pisar los botones: en pantallas bajas se encoge el margen */
 	int ry = MAX(10, fb.h * 9 / 100);
 	int fin_rotulo = rotulo(ry);
 	if (fin_rotulo + 24 > y) y = fin_rotulo + 24;
 	solape_registrar(fb.w / 2 - gfx_t_w("AoEN", 3) / 2, ry, gfx_t_w("AoEN", 3), fin_rotulo - ry, "rótulo");
 	/* fondo translúcido detrás de los botones: se leen sobre cualquier paisaje */
-	gfx_fill_a(x - 18, y - 16, bw + 36, 5 * (bh + gap) - gap + 32, gfx_rgb(16, 10, 6), 120);
-	bevel(x - 18, y - 16, bw + 36, 5 * (bh + gap) - gap + 32, gfx_rgb(120, 92, 52));
+	gfx_fill_a(x - 18, y - 16, bw + 36, 6 * (bh + gap) - gap + 32, gfx_rgb(16, 10, 6), 120);
+	bevel(x - 18, y - 16, bw + 36, 6 * (bh + gap) - gap + 32, gfx_rgb(120, 92, 52));
 	/* los botones entran uno tras otro desde abajo */
-	int off[5];
-	for (int k = 0; k < 5; ++k) off[k] = (int)((1.0f - suavizar((t_pantalla() - 0.06f * k) / 0.35f)) * 24);
+	int off[6];
+	for (int k = 0; k < 6; ++k) off[k] = (int)((1.0f - suavizar((t_pantalla() - 0.06f * k) / 0.35f)) * 24);
 	if (button(x, y + off[0], bw, bh, "Un jugador", 1, 3)) app.screen = SC_SETUP;
 	if (button(x, y + (bh + gap) + off[1], bw, bh, "Multijugador (red local)", 1, 3)) mp_abrir();
 	static int has_saves = -1;
 	if (has_saves < 0 || (SDL_GetTicks() / 1000) % 2 == 0) has_saves = any_save();
 	if (button(x, y + 2 * (bh + gap) + off[2], bw, bh, "Cargar partida", has_saves, 3)) { refresh_slots(); saves_msg[0] = 0; app.saves_mode = 0; app.saves_back = SC_MENU; app.screen = SC_SAVES; }
 	if (!has_saves && hit(x, y + 2 * (bh + gap), bw, bh)) tip_simple((Rect){ x, y + 2 * (bh + gap), bw, bh }, "Cargar partida", "Aún no hay partidas guardadas: guarda con F5 o desde la pausa.");
-	if (button(x, y + 3 * (bh + gap) + off[3], bw, bh, "Opciones", 1, 3)) { app.options_back = SC_MENU; app.screen = SC_OPTIONS; }
-	if (button(x, y + 4 * (bh + gap) + off[4], bw, bh, "Salir", 1, 3)) app.running = 0;
+	if (button(x, y + 3 * (bh + gap) + off[3], bw, bh, "Editor de mapas", 1, 3)) editor_abrir();   /* D644 */
+	if (button(x, y + 4 * (bh + gap) + off[4], bw, bh, "Opciones", 1, 3)) { app.options_back = SC_MENU; app.screen = SC_OPTIONS; }
+	if (button(x, y + 5 * (bh + gap) + off[5], bw, bh, "Salir", 1, 3)) app.running = 0;
 	const char *pie = "AoEN - motor nuevo en C. Age of Empires (c) Microsoft. Se necesita una copia legítima del juego.";
 	gfx_fill_a(0, fb.h - 26, fb.w, 26, gfx_rgb(0, 0, 0), 140);
 	gfx_ts(fb.w / 2 - gfx_t_w(pie, 1) / 2, fb.h - 21, pie, gfx_rgb(220, 210, 190), 1);

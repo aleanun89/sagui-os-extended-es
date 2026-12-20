@@ -41,6 +41,7 @@ extern const desenho_t arte_mini_snake;   /* D463: Snake */
 extern const desenho_t arte_mini_aoen;     /* D382: AoEN */
 extern const desenho_t arte_mini_brumacanto; /* D444: Brumacanto */
 extern const desenho_t arte_mini_cube;       /* D543: Cube */
+extern const desenho_t arte_mini_micropolis; /* D660: Micropolis */
 extern const desenho_t arte_mini_raylib;     /* D639: raylib */
 extern const desenho_t arte_mini_capibara;   /* D452: Capibara */
 extern const desenho_t arte_mini_capibara_editor;   /* D460: el editor de Capibara */
@@ -52,6 +53,7 @@ extern const desenho_t arte_mini_conquer;    /* D230: Command & Conquer (Vanilla
 extern const desenho_t arte_mini_quake;      /* D229: Quake */
 extern const desenho_t arte_mini_doom;       /* D383: DOOM (Chocolate Doom) */
 extern const desenho_t arte_mini_tzar;       /* D417: Tzar */
+extern const desenho_t arte_mini_luanti;     /* D675: Luanti */
 extern const desenho_t arte_mini_dosbox;     /* D294: DOSBox */
 extern const desenho_t arte_mini_recreativa; /* D294: Recreativa */
 extern const desenho_t arte_mini_gnuboy;     /* D235: Game Boy (SDL2-GNUBoy) */

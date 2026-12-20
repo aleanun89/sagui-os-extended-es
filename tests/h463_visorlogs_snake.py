@@ -514,11 +514,22 @@ def saguios():
             # No es de esta rama (la del editor de Capibara lo sube a 120); se avisa y no se falla.
             print("    AVISO: el menú Inicio está lleno (MENU_MAX_ITENS): faltan «Apagar...» y «Reiniciar...» (subir a 120)")
         ys = h109.y_das_linhas(py0, linhas)
+        def submenu_nombrado(desde, nombre):
+            # El submenú «nombre», no el último que se abrió: el ratón pasa por otras líneas camino de la suya.
+            g = h109.esperar(m, r"\[GUI\] submenu \d+ \(%s\) aberto em \((\d+),(\d+)\) (\d+)x(\d+) com \d+ linhas\r?\n"
+                                r"\[GUI\] menu linhas: ([^\r\n]*)" % re.escape(nombre), 10, desde=desde)
+            return int(g[0]), int(g[1]), [l.strip().lstrip(">*~") for l in g[4].split("|") if l.strip()]
+
         for grupo, entrada in (("Juegos", "Snake"), ("Sistema", "Visor de registros")):
             marca3 = len(m.serial())
             m.clique(px0 + 34 + 30, ys[linhas.index(grupo)] + h109.LINHA_A // 2)
-            sx, sy, sl, sa = h109.painel_do_log(m, marca3, sub=True)
-            sub = h109.linhas_do_log(m, marca3)
+            sx, sy, sub = submenu_nombrado(marca3, grupo)
+            if grupo == "Juegos" and entrada not in sub and "Clásicos y puzles" in sub:   # D672: Juegos tiene categorías
+                # Con el ratón por dentro del submenú (m.clique pasa por la esquina y cruzaría el menú, cerrándolo).
+                marca3 = len(m.serial())
+                m.mouse_mover(sx + 30, ys[linhas.index(grupo)] + h109.LINHA_A // 2)
+                m.mouse_mover(sx + 30, h109.y_das_linhas(sy, sub)[sub.index("Clásicos y puzles")] + h109.LINHA_A // 2)
+                sx, sy, sub = submenu_nombrado(marca3, "Clásicos y puzles")
             verificar(entrada in sub, "Inicio > %s > %s está en el menú (%d entradas)" % (grupo, entrada, len(sub)))
             ppm = os.path.join(SAIDA, "h463-menu.ppm")
             m.monitor("screendump " + ppm)

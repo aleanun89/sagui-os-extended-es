@@ -1,3 +1,4 @@
+<!-- categoria: Programación/Vim; orden: 10; titulo: Vim -->
 # vim: el editor de texto para el terminal
 
 **vim** (`/apps/bin/vim`) es Vim 9.1 de verdad: modos, expresiones regulares, deshacer en árbol, macros, ventanas y
@@ -26,4 +27,4 @@ pestañas, plegado, resaltado de sintaxis, ratón y ayuda con `:help`. Se abre e
 - Codificación: Vim trabaja en **UTF-8** y el Terminal es Latin-1; los acentos se ven y el fichero se guarda en UTF-8.
 - Configuración de sistema: `/apps/vim/vimrc`; la tuya, en `~/.vimrc` (se lee después).
 - No hay textos de Vim en español, ni `:terminal`, ni truecolor.
-- Más: `/apps/vim/leeme.txt` y `docs/vim.md`.
+- Más: `/apps/vim/leeme.txt`.

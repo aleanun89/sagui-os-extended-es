@@ -58,9 +58,11 @@ def fuentes():
         m = re.search(r"static const gpu3d_v4_driver_t " + t + r" = \{(.*?)\};", src, re.S)
         verificar(m is not None, f"{f}: la tabla {t}")
         campos = re.findall(r"\.(\w+) = ", m.group(1))
-        verificar(campos == ["caps", "programa", "recurso", "subir", "desenhar", "limpar", "ler", "soltar_tudo"],
-                  f"{f}: la tabla {t} rellena con nombre los ocho campos de gpu3d_v4_driver_t ({campos})")
-        verificar(src.count("VIGIA_MARCO();") >= 8, f"{f}: VIGIA_MARCO en las ocho funciones v4")
+        # D675: «bufer» (búferes residentes) es opcional, detrás de los ocho de siempre; hoy solo VirGL lo tiene
+        base = ["caps", "programa", "recurso", "subir", "desenhar", "limpar", "ler", "soltar_tudo"]
+        verificar(campos == base or (f == "gpu3d_virgl.c" and campos == base + ["bufer"]),
+                  f"{f}: la tabla {t} rellena con nombre los campos de gpu3d_v4_driver_t ({campos})")
+        verificar(src.count("VIGIA_MARCO();") >= len(campos), f"{f}: VIGIA_MARCO en las funciones v4")
     verificar("_Static_assert(__builtin_offsetof(gpu3d_v4_driver_t, recurso) == 2 * sizeof(void *)" in ler("kernel/inc/gpu3d.h"),
               "gpu3d.h: el orden de gpu3d_v4_driver_t fijado con _Static_assert")
     # D490, D491 y D518: las R5xx, las R6xx/R7xx y las Intel Gen9/Gen12 también anuncian v4, cada una con su formato de
@@ -352,14 +354,15 @@ def virgl(smp=False):
                 print(f"    {nome}: {r.group(0) if r else out[-300:]}")
                 verificar(r and r.group(5) == "1", f"{nome}: dibujada por la GPU")
                 verificar(r and int(r.group(1)) <= 320 * 240 // 20, f"{nome}: como la CPU salvo bordes y redondeo (<= 5 %, {r and r.group(1)} píxeles)")
-            # 2b. D639b: el instanciado partido en dibujos normales por la GPU da lo mismo que la CPU (y, medido, es mucho más lento:
-            # por eso está apagado de serie; la prueba fija solo la corrección y que la CPU sigue siendo el camino rápido)
+            # 2b. D639b: el instanciado partido en dibujos normales por la GPU da lo mismo que la CPU (está apagado de serie; con los
+            # lotes de la D675 ya no es más lento: la prueba fija la corrección y anota los tiempos)
             out = m.comando("/apps/bin/es20demo -i 100 2", 300)
             r = re.search(r"inst 100: gpu-vs-cpu (\d+) pixeles distintos, maximo (\d+), gpu (\d) \((\d+) dibujos\), cobertura (\d+); ms por cuadro: cpu (\d+), gpu-partido (\d+), gpu-sin-partir (\d+)", out)
             print("    instanciado:", r.group(0) if r else out[-300:])
             verificar(r and r.group(3) == "1" and int(r.group(4)) >= 100, "instanciado: 100 instancias dibujadas por la GPU, una a una")
             verificar(r and int(r.group(5)) > 2000 and int(r.group(1)) <= 320 * 240 // 20, f"instanciado por la GPU = CPU salvo bordes (<= 5 %, {r and r.group(1)} píxeles)")
-            verificar(r and int(r.group(7)) >= int(r.group(6)), "instanciado: la GPU partida no es más rápida que la CPU (por eso está apagada de serie)")
+            # D675: desde que VirGL manda los dibujos en lotes, partir ya no es «~100 veces más lento» (D639b): solo se anota
+            verificar(r is not None, "instanciado: los ms por cuadro de la CPU y de la GPU partida (cpu %s, gpu-partido %s)" % (r and r.group(6), r and r.group(7)))
             # 3. los ms por cuadro
             res = {}
             for modo, extra in (("gpu", ""), ("cpu", " --cpu")):

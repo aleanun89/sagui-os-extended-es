@@ -132,6 +132,27 @@ static int pick_entity(float wx, float wy) {
 	return best;
 }
 
+#ifdef __ANDROID__
+/* D665: con el dedo no se acierta a los pies de la unidad: si pick_entity no encuentra nada, la unidad visible cuyo cuerpo
+ * (el mismo punto que usa select_box) esté más cerca del toque, a menos de 30 px del búfer */
+static int pick_tactil(int sx0, int sy0) {
+	int best = -1, bd = 30 * 30;
+	for (int i = 0; i < W.nents; ++i) {
+		Entity *e = &W.ents[i];
+		if (!e->alive || !is_unit(e->type) || e->state == ST_DYING || e->state == ST_ABOARD) continue;
+		int fx = CLAMP((int)floorf(e->x), 0, W.w - 1), fy = CLAMP((int)floorf(e->y), 0, W.h - 1);
+		u8 f = W.fog[fy * W.w + fx];
+		if (!f || (!same_team(e->owner, W.human) && f < 2)) continue;
+		int sx, sy;
+		view_to_screen(e->x, e->y, &sx, &sy);
+		sy -= (int)(14 * V.zoom);
+		int d = (sx - sx0) * (sx - sx0) + (sy - sy0) * (sy - sy0);
+		if (d < bd) { bd = d; best = i; }
+	}
+	return best;
+}
+#endif
+
 static void select_box(int x0, int y0, int x1, int y1, int anadir) {
 	if (x0 > x1) { int t = x0; x0 = x1; x1 = t; }
 	if (y0 > y1) { int t = y0; y0 = y1; y1 = t; }
@@ -873,6 +894,13 @@ static void rejilla_ordenes(void) {
 		if (ord[k].sc && ord[k].sc != SDL_SCANCODE_F3 && tecla(ord[k].sc)) ejecutar(&ord[k]);
 	}
 	if (!nord && i0 < 0) {
+#ifdef __ANDROID__
+		gfx_ts(r.x + 4, gy + 4, "Tocar: elegir · arrastrar: caja", COL_DIM, 1);
+		gfx_ts(r.x + 4, gy + 22, "Mantener pulsado: ordenar", COL_DIM, 1);
+		gfx_ts(r.x + 4, gy + 40, "Dos dedos: mover el mapa y zoom", COL_DIM, 1);
+		if (L.filas > 2) gfx_ts(r.x + 4, gy + 58, "Botón Orden: cada toque es una orden", COL_DIM, 1);
+		return;
+#endif
 		gfx_ts(r.x + 4, gy + 4, "Clic: elegir · arrastrar: caja", COL_DIM, 1);
 		gfx_ts(r.x + 4, gy + 22, "Clic derecho: ordenar", COL_DIM, 1);
 		gfx_ts(r.x + 4, gy + 40, "Mayús: encadenar órdenes", COL_DIM, 1);
@@ -1190,6 +1218,45 @@ static void minimapa(void) {
 
 /* ---------- barra inferior y dibujo general ---------- */
 
+#ifdef __ANDROID__
+/* D665: la barra táctil, a la izquierda del mapa: lo que con el ratón y el teclado es el botón derecho, Mayús y dos atajos */
+static int boton_tactil(int x, int y, int w, int h, const char *txt, int activo) {
+	/* semitransparentes, para no tapar el mapa: oscuro (o dorado si está activo) y más opaco mientras se pulsa */
+	zona(x, y, w, h);
+	int over = hit(x, y, w, h), down = over && in.mdown;
+	u32 fondo = activo ? gfx_rgb(170, 125, 35) : gfx_rgb(24, 16, 10);
+	gfx_fill_a(x, y, w, h, fondo, down ? 220 : activo ? 170 : 120);
+	bevel(x, y, w, h, activo ? COL_CREAM : gfx_rgb(150, 115, 60));
+	gfx_ts(x + (w - gfx_t_w(txt, 1)) / 2, y + (h - 16) / 2 + (down ? 1 : 0), txt, activo ? COL_CREAM : gfx_rgb(235, 220, 190), 1);
+	int p = over && in.mclick;
+	if (p) { snd_ui(SND_CLICK); in.bloqueo = 1; }
+	return p;
+}
+
+static void hud_tactil(void) {
+	int w = 64, h = 38, g = 6, x = 6, y = top_h + 8;
+	if (panel_modal()) return;
+	if (boton_tactil(x, y, w, h, "Orden", tactil_orden)) tactil_orden = !tactil_orden;
+	y += h + g;
+	if (boton_tactil(x, y, w, h, "Mayús", tactil_mayus)) tactil_mayus = !tactil_mayus;
+	y += h + g;
+	if (boton_tactil(x, y, w, h, "Ejército", 0)) {
+		int n = 0;
+		if (!tactil_mayus) select_none();
+		for (int i = 0; i < W.nents; ++i) {
+			Entity *e = &W.ents[i];
+			if (e->alive && e->owner == W.human && is_unit(e->type) && e->type != E_VILLAGER && e->state != ST_DYING && e->state != ST_ABOARD) { e->sel = 1; ++n; }
+		}
+		if (n) snd_ui(SND_SEL_MIL);
+		else world_msg("No tienes soldados");
+	}
+	y += h + g;
+	if (boton_tactil(x, y, w, h, "Inicio", 0)) in.key[SDL_SCANCODE_H] = 1;   /* lo hace hud_mundo en el cuadro siguiente */
+	if (tactil_orden && first_selected() < 0) gfx_ts(x, y + h + g, "Elige antes", COL_DIM, 1);
+	tactil_dibujar();
+}
+#endif
+
 void draw_hud(void) {
 	Player *pl = &W.pl[W.human];
 	(void)pl;
@@ -1231,6 +1298,9 @@ void draw_hud(void) {
 			gfx_text(mx + tw, my + 7, " (Esc cancela)", COL_DIM, 1);
 		}
 	}
+#ifdef __ANDROID__
+	hud_tactil();
+#endif
 	memcpy(zonas_prev, zonas, sizeof(Rect) * (size_t)nzonas);
 	nzonas_prev = nzonas;
 }
@@ -1445,10 +1515,12 @@ void game_input(float dt) {
 		if (in.keys[SDL_SCANCODE_UP] || in.keys[SDL_SCANCODE_W]) --dy;
 		if (in.keys[SDL_SCANCODE_DOWN] || in.keys[SDL_SCANCODE_S]) ++dy;
 	}
+#ifndef __ANDROID__   /* D665: con el táctil el «ratón» se queda donde fue el último toque: sin bordes */
 	if (in.mouse_seen && in.foco) {
 		if (in.mx <= 2) --dx; else if (in.mx >= sw - 3) ++dx;
 		if (in.my <= 2) --dy; else if (in.my >= sh - 3) ++dy;
 	}
+#endif
 	V.cx += CLAMP(dx, -1, 1) * sp;
 	V.cy += CLAMP(dy, -1, 1) * sp;
 
@@ -1585,10 +1657,17 @@ void game_input(float dt) {
 			select_box(sel_x0, sel_y0, in.mx, in.my, mayus());
 			int ns = 0; for (int i = 0; i < W.nents; ++i) if (W.ents[i].alive && W.ents[i].sel) ++ns;
 			AOEN_LOG("[AOEN] selección con caja: %d", ns);
-		} else {
+		}
+#ifdef __ANDROID__
+		else if (tactil_orden && first_selected() >= 0) in.rclick = 1;   /* D665: botón Orden: el toque es el clic derecho */
+#endif
+		else {
 			float wx, wy;
 			screen_to_world(in.mx, in.my, &wx, &wy);
 			int i = pick_entity(wx, wy);
+#ifdef __ANDROID__
+			if (i < 0) i = pick_tactil(in.mx, in.my);
+#endif
 			static Uint32 ult_t; static int ult_i = -1;
 			Uint32 now = SDL_GetTicks();
 			if (i >= 0 && i == ult_i && now - ult_t < 400 && W.ents[i].owner == W.human && is_unit(W.ents[i].type)) {
@@ -1625,6 +1704,10 @@ void game_input(float dt) {
 	float wx, wy;
 	screen_to_world(in.mx, in.my, &wx, &wy);
 	int t = pick_entity(wx, wy);
+#ifdef __ANDROID__
+	/* D665: la orden con el dedo sobre un enemigo cercano es atacarlo (sobre los propios, mover allí como siempre) */
+	if (t < 0) { int j = pick_tactil(in.mx, in.my); if (j >= 0 && !same_team(W.ents[j].owner, W.human)) t = j; }
+#endif
 	/* edificio de producción seleccionado: punto de reunión */
 	int sb = first_selected();
 	if (sb >= 0 && W.ents[sb].owner == W.human && is_building(W.ents[sb].type) && W.ents[sb].progress >= 1 && ent_is_trainer(W.ents[sb].type)) {

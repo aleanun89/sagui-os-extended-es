@@ -106,6 +106,9 @@ struct tls {
     int      validacao, raiz;
     char     alpn[32];
     char     erro[200];
+    /* D676: cerrojo de escritura. Con HTTP/2 un hilo lee (y puede contestar un KeyUpdate o mandar una
+     * alerta) mientras otro escribe: el registro que sale y la clave de escritura van bajo él. */
+    mutex_t  trava_esc;
     bool     fim, conectado, pediu_cert;
     unsigned ms;
     /* Búferes de trabajo del apretón de manos: antes eran static y dos conexiones de hilos
@@ -210,6 +213,7 @@ static const char *alerta_texto(unsigned d)
 }
 
 static int enviar_registro(tls_t *t, int tipo, const uint8_t *d, unsigned n);
+static int enviar_registro_sem_trava(tls_t *t, int tipo, const uint8_t *d, unsigned n);
 
 static void mandar_alerta(tls_t *t, unsigned descricao)
 {
@@ -315,6 +319,14 @@ static int ler_registro(tls_t *t, int *tipo, uint8_t **dados, unsigned *n)
 }
 
 static int enviar_registro(tls_t *t, int tipo, const uint8_t *d, unsigned n)
+{
+    mutex_tomar(&t->trava_esc);
+    int r = enviar_registro_sem_trava(t, tipo, d, n);
+    mutex_largar(&t->trava_esc);
+    return r;
+}
+
+static int enviar_registro_sem_trava(tls_t *t, int tipo, const uint8_t *d, unsigned n)
 {
     do {
         unsigned k = n > 16384 ? 16384 : n;
@@ -469,6 +481,19 @@ static bool eh_ip(const char *h)
     return pontos == 3;
 }
 
+/* D676: el protocolo que eligió el servidor tiene que ser uno de los ofrecidos (RFC 7301, 3.2). */
+static bool alpn_oferecido(const tls_t *t, const uint8_t *p, unsigned n)
+{
+    if (!t->cfg.alpn || !n) return false;
+    for (const char *q = t->cfg.alpn; *q;) {
+        const char *f = q;
+        while (*f && *f != ',') f++;
+        if ((unsigned)(f - q) == n && !memcmp(q, p, n)) return true;
+        q = *f ? f + 1 : f;
+    }
+    return false;
+}
+
 static bool oferece13(const tls_t *t) { return t->cfg.versao_max >= TLS13; }
 static bool oferece12(const tls_t *t) { return t->cfg.versao_min <= TLS12; }
 
@@ -508,11 +533,16 @@ static unsigned montar_client_hello(tls_t *t, uint8_t *buf, unsigned max, const 
         for (unsigned i = 0; i < sizeof esq / sizeof esq[0]; i++) w16(&e, esq[i]);
         fecha(&e, b, 2); fecha(&e, a, 2);
     }
-    if (t->cfg.alpn) {   /* ALPN (RFC 7301) */
+    if (t->cfg.alpn && t->cfg.alpn[0]) {   /* ALPN (RFC 7301); D676: lista separada por comas, p. ej. "h2,http/1.1" */
         w16(&e, 16);
         unsigned a = abre(&e, 2), b = abre(&e, 2);
-        w8(&e, (unsigned)tam_texto(t->cfg.alpn));
-        wbytes(&e, t->cfg.alpn, (unsigned)tam_texto(t->cfg.alpn));
+        for (const char *p = t->cfg.alpn; *p;) {
+            const char *f = p;
+            while (*f && *f != ',') f++;
+            unsigned n = (unsigned)(f - p);
+            if (n && n < 256) { w8(&e, n); wbytes(&e, p, n); }
+            p = *f ? f + 1 : f;
+        }
         fecha(&e, b, 2); fecha(&e, a, 2);
     }
     if (oferece12(t)) {
@@ -688,7 +718,9 @@ static int handshake13(tls_t *t, const uint8_t *chave_srv, unsigned nchave)
             leitor_t lista = sub(&v, u16(&v));
             unsigned n = u8(&lista);
             const uint8_t *p = bytes(&lista, n);
-            if (p && n < sizeof t->alpn) { memcpy(t->alpn, p, n); t->alpn[n] = 0; }
+            if (!p || !vazio(&lista) || !alpn_oferecido(t, p, n))
+                return erro_proto(t, 47, "el servidor eligió un protocolo de aplicación que no se ofreció (ALPN)");
+            if (n < sizeof t->alpn) { memcpy(t->alpn, p, n); t->alpn[n] = 0; }
         }
     }
     if (exts.ruim || l.ruim) return erro_proto(t, 50, "EncryptedExtensions mal formado");
@@ -958,7 +990,9 @@ int tls_conectar(tls_t *t)
                 leitor_t lista = sub(&v, u16(&v));
                 unsigned n = u8(&lista);
                 const uint8_t *p = bytes(&lista, n);
-                if (p && n < sizeof t->alpn) { memcpy(t->alpn, p, n); t->alpn[n] = 0; }
+                if (!p || !vazio(&lista) || !alpn_oferecido(t, p, n))
+                    return erro_proto(t, 47, "el servidor eligió un protocolo de aplicación que no se ofreció (ALPN)");
+                if (n < sizeof t->alpn) { memcpy(t->alpn, p, n); t->alpn[n] = 0; }
             }
             if (v.ruim) return erro_proto(t, 50, "extensión del ServerHello mal formada");
         }
@@ -1053,10 +1087,15 @@ static int pos_handshake(tls_t *t)
             instalar13(t, &t->le, t->s_ap);
             if (m[4] == 1) {   /* o servidor pede que troquemos também */
                 uint8_t ku[5] = { HS_KEY_UPDATE, 0, 0, 1, 0 };
-                if (enviar_registro(t, CT_HS, ku, 5) < 0) return TLS_ERRO_REDE;
-                expandir_rotulo(h, t->c_ap, "traffic upd", NULL, 0, novo, h->tam);
-                memcpy(t->c_ap, novo, h->tam);
-                instalar13(t, &t->escreve, t->c_ap);
+                mutex_tomar(&t->trava_esc);   /* D676: el aviso y la clave nueva, sin que otro hilo escriba entre medias */
+                int re = enviar_registro_sem_trava(t, CT_HS, ku, 5);
+                if (re >= 0) {
+                    expandir_rotulo(h, t->c_ap, "traffic upd", NULL, 0, novo, h->tam);
+                    memcpy(t->c_ap, novo, h->tam);
+                    instalar13(t, &t->escreve, t->c_ap);
+                }
+                mutex_largar(&t->trava_esc);
+                if (re < 0) return TLS_ERRO_REDE;
             }
             continue;
         }

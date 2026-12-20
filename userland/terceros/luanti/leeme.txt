@@ -1,0 +1,11 @@
+Luanti 5.18.1 en SaguiOS - PRUEBA DE VIABILIDAD (D675)
+
+Luanti (antes Minetest) es un motor libre de mundos de bloques: https://www.luanti.org/
+Motor: LGPL 2.1 o posterior (doc/COPYING.LESSER); gráficos y sonidos: ver doc/LICENSE.txt.
+Dentro va solo "devtest", el juego de pruebas para desarrolladores que trae Luanti.
+
+  luanti                                  menú principal
+  luanti --go --gameid devtest --worldname prueba
+  luanti --server --gameid devtest --worldname prueba
+
+Los mundos y los ajustes están en ~/.minetest. Sin sonido, sin ContentDB ni lista de servidores.

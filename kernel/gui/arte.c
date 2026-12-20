@@ -1327,6 +1327,25 @@ static const char *const brumacanto[] = {   /* Brumacanto: un bloque con hierba 
     "................",
 };
 
+static const char *const micropolis[] = {   /* Micropolis: rascacielos con ventanas sobre un suelo verde (D660; dibujo propio) */
+    "................",
+    "........PP......",
+    ".....PP.PVP.....",
+    ".....PVPPVP.PP..",
+    "..PP.PVVPVPPVP..",
+    "..PVPPVYVPVYVP..",
+    "..PVVPVVVPVVVP..",
+    "..PVYPVYVPVVYP..",
+    "..PVVPVVVPVYVP..",
+    "..PVVPVYVPVVVP..",
+    "..PVYPVVVPVVVP..",
+    ".PPPPPPPPPPPPPP.",
+    ".PGGGGGGGGGGGGP.",
+    ".PGGPGGGGGGPGGP.",
+    "..PPPPPPPPPPPP..",
+    "................",
+};
+
 static const char *const cube[] = {   /* Cube: un cubo en perspectiva con la cara de arriba clara (D543; dibujo propio) */
     "................",
     ".......PP.......",
@@ -1584,6 +1603,25 @@ static const char *const tzar[] = {   /* Tzar: una corona de oro con un rubí so
     "..PYYYYYYYYYYP..",
     "..PPPPPPPPPPPP..",
 };
+
+static const char *const luanti[] = {   /* Luanti: bloques de hierba, tierra y piedra con un pico (D675; dibujo propio) */
+    "...........PP...",
+    "..........PCCP..",
+    ".........PCCP...",
+    "........PCCP....",
+    ".......PCCP.....",
+    "......PMMP......",
+    ".....PMMP.......",
+    "PPPPPPPP........",
+    "PGGGGGGP........",
+    "PMMMMMMPPPPPPPP.",
+    "PMMEMMMPGGGGGGP.",
+    "PEMMMEMPMMMMMMP.",
+    "PPPPPPPPMEMMEMP.",
+    "PkLkkLkPEMMMMEP.",
+    "PLkkLkkPPPPPPPP.",
+    "PPPPPPPP........",
+};
 #endif
 
 #ifndef SAGUI_SEM_GPL   /* D235: Game Boy (SDL2-GNUBoy) es GPL */
@@ -1684,6 +1722,7 @@ const desenho_t arte_mini_ayuda       = { ayuda, 16, 16 };   /* D455: la aplicac
 const desenho_t arte_mini_aoen        = { aoen, 16, 16 };     /* D382: AoEN */
 const desenho_t arte_mini_brumacanto  = { brumacanto, 16, 16 };   /* D444: Brumacanto */
 const desenho_t arte_mini_cube        = { cube, 16, 16 };   /* D543: Cube */
+const desenho_t arte_mini_micropolis  = { micropolis, 16, 16 };   /* D660: Micropolis */
 const desenho_t arte_mini_raylib      = { raylib, 16, 16 };   /* D639: raylib */
 const desenho_t arte_mini_capibara    = { capibara, 16, 16 };   /* D452: Capibara */
 const desenho_t arte_mini_capibara_editor = { capibara_editor, 16, 16 };   /* D460: el editor de Capibara */
@@ -1696,6 +1735,7 @@ const desenho_t arte_mini_conquer     = { conquer, 16, 16 };  /* D230: Command &
 const desenho_t arte_mini_quake       = { quake, 16, 16 };    /* D229: Quake */
 const desenho_t arte_mini_doom        = { doom, 16, 16 };     /* D383: DOOM (Chocolate Doom) */
 const desenho_t arte_mini_tzar        = { tzar, 16, 16 };     /* D417: Tzar */
+const desenho_t arte_mini_luanti      = { luanti, 16, 16 };   /* D675: Luanti */
 const desenho_t arte_mini_gnuboy      = { gnuboy, 16, 16 };   /* D235: Game Boy (SDL2-GNUBoy) */
 const desenho_t arte_mini_dosbox      = { dosbox, 16, 16 };   /* D294: DOSBox */
 const desenho_t arte_mini_recreativa  = { recreativa, 16, 16 };   /* D294: Recreativa */

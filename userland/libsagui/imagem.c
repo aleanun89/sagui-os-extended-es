@@ -56,7 +56,7 @@ bool imagem_copiar(imagem_t *dst, const imagem_t *src)
 const char *imagem_erro(int erro)
 {
     switch (erro) {
-    case IMG_ERRO_FORMATO:     return "formato desconocido (se leen BMP, PPM/PGM/PBM y PNG)";
+    case IMG_ERRO_FORMATO:     return "formato desconocido (se leen BMP, PPM/PGM/PBM, PNG, JPEG, GIF y WebP)";
     case IMG_ERRO_CORROMPIDO:  return "archivo dañado o incompleto";
     case IMG_ERRO_NAO_SUPORTA: return "variante del formato no soportada";
     case IMG_ERRO_GRANDE:      return "imagen demasiado grande";
@@ -69,9 +69,9 @@ static int minuscula(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 
 bool imagem_extensao(const char *nome)
 {
-    static const char *const ext[] = { ".bmp", ".ppm", ".pgm", ".pbm", ".pnm", ".png", ".jpg", ".jpeg" };
+    static const char *const ext[] = { ".bmp", ".ppm", ".pgm", ".pbm", ".pnm", ".png", ".jpg", ".jpeg", ".webp" };
     int n = (int)tam_texto(nome);
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < 9; i++) {
         int le = (int)tam_texto(ext[i]);
         if (n <= le) continue;
         int k = 0;
@@ -506,9 +506,12 @@ static int paeth(int a, int b, int c)
  * (más el byte del filtro). bpp = bytes por píxel (mínimo 1). */
 static bool desfiltrar(uint8_t *d, int nb, int a, int bpp)
 {
+    bool simd = imagem_simd_ativo();   /* D684: SSE2 si la CPU lo tiene; mismo resultado */
     for (int y = 0; y < a; y++) {
         uint8_t *lin = d + y * (nb + 1) + 1, *ant = y ? lin - (nb + 1) : NULL;
         int f = lin[-1];
+        if (f > 4) return false;
+        if (simd && imagem_png_linha_sse2(lin, ant, nb, bpp, f)) continue;
         for (int x = 0; x < nb; x++) {
             int esq = x >= bpp ? lin[x - bpp] : 0, cima = ant ? ant[x] : 0;
             int diag = ant && x >= bpp ? ant[x - bpp] : 0;
@@ -527,9 +530,15 @@ static bool desfiltrar(uint8_t *d, int nb, int a, int bpp)
 
 typedef struct {
     int tipo, prof, canais;
+    bool manter_alfa;        /* true: 0xAARRGGBB (imagem_decodificar_alfa); false: mezclado con blanco */
     uint32_t paleta[256];
     uint8_t alfa[256];
 } png_t;
+
+static uint32_t com_alfa(const png_t *p, uint32_t r, uint32_t g, uint32_t b, uint32_t a)
+{
+    return p->manter_alfa ? a << 24 | rgb(r, g, b) : sobre_branco(r, g, b, a);
+}
 
 /* Muestra "c" del píxel x de una línea ya desfiltrada, em 0..255. */
 static uint32_t amostra(const png_t *p, const uint8_t *lin, int x, int c)
@@ -549,23 +558,61 @@ static uint32_t amostra(const png_t *p, const uint8_t *lin, int x, int c)
 static uint32_t pixel_png(const png_t *p, const uint8_t *lin, int x)
 {
     switch (p->tipo) {
-    case 0: { uint32_t g = amostra(p, lin, x, 0); return rgb(g, g, g); }
-    case 2: return rgb(amostra(p, lin, x, 0), amostra(p, lin, x, 1), amostra(p, lin, x, 2));
+    case 0: { uint32_t g = amostra(p, lin, x, 0); return com_alfa(p, g, g, g, 255); }
+    case 2: return com_alfa(p, amostra(p, lin, x, 0), amostra(p, lin, x, 1), amostra(p, lin, x, 2), 255);
     case 3: {
         uint32_t i = p->prof == 8 ? lin[x] : amostra(p, lin, x, 0);
         uint32_t c = p->paleta[i & 255];
-        return sobre_branco(c >> 16, (c >> 8) & 255, c & 255, p->alfa[i & 255]);
+        return com_alfa(p, c >> 16, (c >> 8) & 255, c & 255, p->alfa[i & 255]);
     }
-    case 4: { uint32_t g = amostra(p, lin, x, 0); return sobre_branco(g, g, g, amostra(p, lin, x, 1)); }
-    default: return sobre_branco(amostra(p, lin, x, 0), amostra(p, lin, x, 1), amostra(p, lin, x, 2), amostra(p, lin, x, 3));
+    case 4: { uint32_t g = amostra(p, lin, x, 0); return com_alfa(p, g, g, g, amostra(p, lin, x, 1)); }
+    default: return com_alfa(p, amostra(p, lin, x, 0), amostra(p, lin, x, 1), amostra(p, lin, x, 2), amostra(p, lin, x, 3));
     }
 }
 
-static int ler_png(const uint8_t *d, int n, imagem_t *img)
+/* D684: una línea de 8 bits sin entrelazado (lo normal), sin el «switch» por píxel de pixel_png(): la
+ * paleta y el gris con una tabla de 256 entradas (tab), RGB y RGBA con un bucle propio. Mismos píxeles
+ * que pixel_png(). false: no es un caso de esta función. */
+static bool linha_png_rapida(const png_t *p, const uint32_t *tab, const uint8_t *lin, uint32_t *dst, int pl)
 {
-    static png_t p;
+    if (p->prof != 8) return false;
+    switch (p->tipo) {
+    case 0: case 3:
+        for (int x = 0; x < pl; x++) dst[x] = tab[lin[x]];
+        return true;
+    case 2: {
+        uint32_t base = p->manter_alfa ? 0xFF000000u : 0;
+        for (int x = 0; x < pl; x++, lin += 3) dst[x] = base | (uint32_t)lin[0] << 16 | (uint32_t)lin[1] << 8 | lin[2];
+        return true;
+    }
+    case 6: {
+        int x = 0;
+        if (p->manter_alfa) {
+            for (; x < pl; x++) {
+                const uint8_t *q = lin + 4 * x;
+                dst[x] = (uint32_t)q[3] << 24 | (uint32_t)q[0] << 16 | (uint32_t)q[1] << 8 | q[2];
+            }
+        } else {
+            for (; x < pl; x++) {
+                const uint8_t *q = lin + 4 * x;
+                dst[x] = q[3] == 255 ? (uint32_t)q[0] << 16 | (uint32_t)q[1] << 8 | q[2]
+                       : q[3] == 0 ? 0xFFFFFFu : sobre_branco(q[0], q[1], q[2], q[3]);
+            }
+        }
+        return true;
+    }
+    default: return false;
+    }
+}
+
+static int ler_png(const uint8_t *d, int n, imagem_t *img, bool manter_alfa)
+{
+    /* D676/D681: en la pila y no «static»: el Cipó decodifica imágenes en varios hilos a la vez (D522) y con
+     * HTTP/2 llegan juntas; un png_t compartido daba una división por cero y mezclaba paletas y alfas. */
+    png_t p;
     int l = 0, a = 0, entrel = 0, pos = 8, tam_dados = 0;
     memset(&p, 0, sizeof p);
+    p.manter_alfa = manter_alfa;
     for (int i = 0; i < 256; i++) p.alfa[i] = 255;
     /* 1.ª pasada: cabecera, paleta y cuánto hay de IDAT. */
     while (pos + 12 <= n) {
@@ -625,9 +672,18 @@ static int ler_png(const uint8_t *d, int n, imagem_t *img)
         if (pl <= 0 || pa <= 0) continue;
         int nb = (pl * bits_px + 7) / 8;
         if (!desfiltrar(q, nb, pa, bpp)) { r = IMG_ERRO_CORROMPIDO; break; }
+        uint32_t tab[256];
+        bool rapido = !entrel && pr == 8 && (p.tipo == 0 || p.tipo == 2 || p.tipo == 3 || p.tipo == 6);
+        if (rapido && (p.tipo == 0 || p.tipo == 3)) {
+            for (int i = 0; i < 256; i++) {
+                uint8_t col[4] = { (uint8_t)i, 0, 0, 0 };
+                tab[i] = pixel_png(&p, col, 0);   /* la propia función: la tabla da lo mismo que ella */
+            }
+        }
         for (int y = 0; y < pa; y++) {
             const uint8_t *lin = q + y * (nb + 1) + 1;
             int yy = entrel ? y0[s] + y * dy[s] : y;
+            if (rapido && linha_png_rapida(&p, tab, lin, img->px + (size_t)yy * l, pl)) continue;
             for (int x = 0; x < pl; x++) {
                 int xx = entrel ? x0[s] + x * dx[s] : x;
                 img->px[yy * l + xx] = pixel_png(&p, lin, x);
@@ -644,17 +700,31 @@ static int ler_png(const uint8_t *d, int n, imagem_t *img)
 
 /* ------------------------------------------------------------ entrada */
 
-int imagem_decodificar(const uint8_t *d, int n, imagem_t *img)
+static int decodificar(const uint8_t *d, int n, imagem_t *img, bool alfa)
 {
     img->px = NULL;
     img->larg = img->alt = 0;
     img->formato[0] = 0;
     if (n >= 2 && d[0] == 'B' && d[1] == 'M') return ler_bmp(d, n, img);
     if (n >= 3 && d[0] == 'P' && d[1] >= '1' && d[1] <= '6' && eh_espaco(d[2])) return ler_pnm(d, n, img);
-    if (n >= 8 && !memcmp(d, "\x89PNG\r\n\x1a\n", 8)) return ler_png(d, n, img);
+    if (n >= 8 && !memcmp(d, "\x89PNG\r\n\x1a\n", 8)) return ler_png(d, n, img, alfa);
     if (n >= 3 && d[0] == 0xFF && d[1] == 0xD8 && d[2] == 0xFF) return imagem_ler_jpeg(d, n, img);
     if (n >= 6 && !memcmp(d, "GIF8", 4)) return imagem_ler_gif(d, n, img);   /* D185 */
+    if (n >= 12 && !memcmp(d, "RIFF", 4) && !memcmp(d + 8, "WEBP", 4))      /* D681 */
+        return alfa ? imagem_ler_webp_alfa(d, n, img) : imagem_ler_webp(d, n, img);
     return IMG_ERRO_FORMATO;
+}
+
+int imagem_decodificar(const uint8_t *d, int n, imagem_t *img) { return decodificar(d, n, img, false); }
+
+/* D681: como imagem_decodificar, pero el PNG y el WebP conservan el alfa (0xAARRGGBB sin premultiplicar)
+ * y los demás formatos salen con alfa 0xFF. */
+int imagem_decodificar_alfa(const uint8_t *d, int n, imagem_t *img)
+{
+    int r = decodificar(d, n, img, true);
+    if (r == 0 && n >= 8 && memcmp(d, "\x89PNG\r\n\x1a\n", 8) && memcmp(d, "RIFF", 4))
+        for (int i = 0; i < img->larg * img->alt; i++) img->px[i] |= 0xFF000000u;
+    return r;
 }
 
 int imagem_ler(const char *caminho, imagem_t *img)
@@ -744,4 +814,46 @@ bool imagem_escalar(imagem_t *dst, const imagem_t *src, int l, int a, bool suave
     imagem_desenhar(dst->px, l, 0, 0, l, a, src, 0, 0, l, a, suave);
     copia_texto(dst->formato, src->formato, sizeof dst->formato);
     return true;
+}
+
+/* ------------------------------------------------------------ reducción por área (D681) */
+
+/* Reduce píxeles 0xAARRGGBB de sl x sa a dl x da: cada píxel de destino es la media de los de origen
+ * que cubre (el color pesado por el alfa, para que lo transparente no tiña los bordes). Es lo que
+ * conviene para reducir (el vecino más próximo deja dientes y moiré); para ampliar, imagem_escalar.
+ * Cada caja se muestrea como mucho con 64x64 puntos: las sumas caben en 32 bits y no hace falta
+ * dividir en 64. Devuelve un búfer nuevo (libera()) o NULL sin memoria. */
+uint32_t *imagem_reduzir_argb(const uint32_t *src, int sl, int sa, int dl, int da)
+{
+    if (!src || sl <= 0 || sa <= 0 || dl <= 0 || da <= 0 || dl > sl || da > sa) return NULL;
+    uint32_t *d = aloca((size_t)dl * (size_t)da * 4);
+    int *x0 = aloca((size_t)(dl + 1) * sizeof(int));
+    if (!d || !x0) { libera(d); libera(x0); return NULL; }
+    for (int x = 0; x <= dl; x++) x0[x] = x * sl / dl;   /* lados <= 8192: cabe en 32 bits */
+    for (int y = 0; y < da; y++) {
+        int ya = y * sa / da, yb = (y + 1) * sa / da;
+        if (yb <= ya) yb = ya + 1;
+        int py = (yb - ya + 63) / 64;
+        for (int x = 0; x < dl; x++) {
+            int xa = x0[x], xb = x0[x + 1];
+            if (xb <= xa) xb = xa + 1;
+            int px = (xb - xa + 63) / 64;
+            uint32_t sA = 0, sR = 0, sG = 0, sB = 0, n = 0;
+            for (int yy = ya; yy < yb; yy += py) {
+                const uint32_t *l = src + (size_t)yy * sl;
+                for (int xx = xa; xx < xb; xx += px) {
+                    uint32_t p = l[xx], a = p >> 24;
+                    sA += a;
+                    sR += ((p >> 16) & 255) * a;
+                    sG += ((p >> 8) & 255) * a;
+                    sB += (p & 255) * a;
+                    n++;
+                }
+            }
+            uint32_t a = sA / n;
+            d[(size_t)y * dl + x] = sA ? a << 24 | (sR / sA) << 16 | (sG / sA) << 8 | (sB / sA) : 0;
+        }
+    }
+    libera(x0);
+    return d;
 }

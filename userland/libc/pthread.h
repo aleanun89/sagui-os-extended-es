@@ -3,8 +3,7 @@
  * Capa fina sobre thread_create/thread_join y los mutex y el futex de sagui.h (docs/multihilo.md): lo justo
  * que pide un port como FFmpeg (hilos, mutex, variables de condición, once, claves por hilo). Sin
  * cancelación, sin prioridades ni afinidad (se aceptan y se ignoran los atributos que no se pueden cumplir).
- * pthread_t es el puntero del hilo creado con pthread_create; pthread_self() de un hilo que no creó esta
- * capa (el principal) devuelve un valor que solo sirve para pthread_equal. */
+ * pthread_t es el número del hilo (thread_id()): pthread_self() devuelve lo mismo que dio pthread_create (D675). */
 #ifndef SAGUI_PTHREAD_H
 #define SAGUI_PTHREAD_H
 
@@ -104,6 +103,8 @@ int pthread_rwlock_wrlock(pthread_rwlock_t *l);
 int pthread_rwlock_unlock(pthread_rwlock_t *l);
 
 int pthread_once(pthread_once_t *o, void (*f)(void));
+/* D648: fork() llama a "antes" (del último registrado al primero) y, después, a "padre" o "hijo" (en orden). */
+int pthread_atfork(void (*antes)(void), void (*padre)(void), void (*hijo)(void));
 
 int pthread_key_create(pthread_key_t *k, void (*destructor)(void *));
 int pthread_key_delete(pthread_key_t k);

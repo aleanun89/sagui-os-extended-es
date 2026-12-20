@@ -5,6 +5,8 @@
  *   vazao subir HOST PUERTO BYTES     manda BYTES de un patrón, cierra el envío y lee la respuesta
  *   vazao escutar PUERTO [VECES]      servidor: cuenta lo que llega en cada conexión y contesta
  *                                     "RECIBIDO n\n" (para medir el bucle local 127.0.0.1)
+ *   vazao muchas HOST PUERTO N BYTES  N conexiones cortas seguidas: cada una pide "CORTA BYTES\n" y
+ *                                     lee la respuesta hasta el cierre (como las de una web; D679)
  *
  * Escribe una línea "VAZAO modo: n bytes en m ms, k KB/s; RX p paquetes, TX q paquetes
  * (x,y por tic de 10 ms)" con los contadores de la eth0 durante la transferencia. */
@@ -78,6 +80,34 @@ static int subir(const char *host, int porta, unsigned bytes)
     return 0;
 }
 
+/* D679: muchas conexiones cortas, una tras otra (abrir, pedir, leer hasta el cierre, cerrar). */
+static int muchas(const char *host, int porta, int vezes, unsigned bytes)
+{
+    unsigned rx0, tx0, rx1, tx1;
+    contadores(&rx0, &tx0);
+    unsigned t0 = tempo_ms(), total = 0;
+    int falhas = 0;
+    char ped[32];
+    int lp = formatar_texto(ped, sizeof ped, "CORTA %u\n", bytes);
+    for (int v = 0; v < vezes; v++) {
+        int s = conectar_tcp(host, porta, 15000);
+        if (s < 0) { falhas++; continue; }
+        tempo_limite(s, 20000);
+        escrever_tudo(s, ped, (unsigned)lp);
+        unsigned esta = 0;
+        int n;
+        while ((n = ler(s, buf, sizeof buf)) > 0) esta += (unsigned)n;
+        fechar(s);
+        if (n < 0 || esta != bytes) falhas++;
+        total += esta;
+    }
+    unsigned ms = tempo_ms() - t0;
+    contadores(&rx1, &tx1);
+    imprimir("VAZAO muchas: %d conexiones, %d fallidas\n", vezes, falhas);
+    informar("muchas", total, ms, rx1 - rx0, tx1 - tx0);
+    return falhas != 0;
+}
+
 static int escutar_porta(int porta, int vezes)
 {
     int e = criar_socket(SOCK_TCP);
@@ -106,8 +136,10 @@ int principal(int argc, char **argv)
     if (argc >= 4 && compara_texto(argv[1], "baixar") == 0) return baixar(argv[2], texto_para_int(argv[3]));
     if (argc >= 5 && compara_texto(argv[1], "subir") == 0)
         return subir(argv[2], texto_para_int(argv[3]), (unsigned)texto_para_int(argv[4]));
+    if (argc >= 6 && compara_texto(argv[1], "muchas") == 0)
+        return muchas(argv[2], texto_para_int(argv[3]), texto_para_int(argv[4]), (unsigned)texto_para_int(argv[5]));
     if (argc >= 3 && compara_texto(argv[1], "escutar") == 0)
         return escutar_porta(texto_para_int(argv[2]), argc >= 4 ? texto_para_int(argv[3]) : 1);
-    imprimir_em(ERROS, "uso: vazao baixar HOST PUERTO | subir HOST PUERTO BYTES | escutar PUERTO [VECES]\n");
+    imprimir_em(ERROS, "uso: vazao baixar HOST PUERTO | subir HOST PUERTO BYTES | muchas HOST PUERTO N BYTES | escutar PUERTO [VECES]\n");
     return 2;
 }

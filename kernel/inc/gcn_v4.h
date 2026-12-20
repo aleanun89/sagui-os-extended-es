@@ -15,6 +15,11 @@
  *   vértices:   v0 = índice del vértice. s[0:3] = V# de los vértices del dibujo (el driver los deja intercalados, un
  *               float4 por atributo: el atributo k en el desplazamiento 16 k; paso 16 x natrib); s[4:7] = V# de los
  *               uniformes (float4, paso 16); s[8:9] = dirección de la tabla de texturas (solo con G4V4_F_TAB).
+ *               D685, con G4V4_F_ATAB: s[0:1] = dirección de la tabla de atributos (un V# de 16 bytes por atributo, con
+ *               su formato, su paso y su búfer: residente, copiado al anillo o constante con paso 0); el programa los
+ *               carga al empezar con s_load_dwordx4 en s[G4V4_S_ATR + 4 k : ...], espera (lgkmcnt 0), lee cada atributo
+ *               con buffer_load_format_xyzw de su V# y espera (vmcnt 0) antes de cualquier otra cosa: después esos
+ *               SGPR son del control de flujo.
  *               Exporta pos0 y PARAM 0 .. nparam - 1 (el varying k en PARAM k).
  *   fragmentos: v0, v1 = i, j (perspectiva, centro); con G4V4_F_POS, v2-v5 = x, y, z, w de la pantalla; con
  *               G4V4_F_FACE, el registro siguiente = cara de delante (todos los bits). s16 = máscara de primitivas.
@@ -50,6 +55,8 @@
 #define G4V4_S_TMP      22u            /* s[22:23]: EXEC guardado mientras se abre al cuadrado entero (derivadas y texturas) */
 #define G4V4_S_CF       24u            /* primer SGPR del control de flujo */
 #define G4V4_S_TAB      52u            /* primer SGPR de los descriptores cargados de la tabla */
+#define G4V4_S_ATR      24u            /* D685: primer SGPR de los V# de los atributos (con G4V4_F_ATAB; 4 por atributo, hasta s87) */
+#define G4V4_ATR_BYTES  16u            /* D685: un V# por atributo en la tabla */
 #define G4V4_S_FIM      100u           /* SGPR declarados: 104 (los de 100 a 103 no se usan) */
 #define G4V4_TAB_BYTES  48u            /* por sampler */
 #define G4V4_VOLTAS     16384u         /* vueltas de un bucle en una entrada: después, fuera */
@@ -58,6 +65,7 @@
 #define G4V4_F_POS      0x02u          /* fragmentos: lee gl_FragCoord (POS_X..W_FLOAT_ENA) */
 #define G4V4_F_FACE     0x04u          /* fragmentos: lee gl_FrontFacing (FRONT_FACE_ENA, todos los bits) */
 #define G4V4_F_TAB      0x08u          /* las texturas, por la tabla (s_load_dwordx8/x4) */
+#define G4V4_F_ATAB     0x10u          /* D685: vértices: los atributos, por la tabla de V# (búferes residentes) */
 
 /* gpu3d_v4_caps_t.formato_info con G3D4_FMT_GCN: lo que el traductor NO debe usar (lo quita gpu3d-gcn.conf, o la libsgl
  * si su autoprueba ve mal esa pieza): un programa que lo necesite va por la CPU. */
@@ -68,6 +76,7 @@
 #define G4V4_SEM_FACE   0x10u          /* gl_FrontFacing */
 #define G4V4_SEM_TRIG   0x20u          /* sin, cos, exp2, log2, pow */
 #define G4V4_SEM_IND    0x40u          /* uniformes con índice dinámico */
+#define G4V4_SEM_ATAB   0x80u          /* D685: la tabla de atributos (sin ella, sin búferes residentes: G3D4_C_BUFERES) */
 
 typedef struct {
     unsigned int magia, versao;

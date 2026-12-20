@@ -595,6 +595,26 @@ msgstr ""
 msgid "Juegos"
 msgstr ""
 
+#: kernel/gui/barra.c (D672)
+msgid "Estrategia y simulación"
+msgstr ""
+
+#: kernel/gui/barra.c (D672)
+msgid "Acción y aventura"
+msgstr ""
+
+#: kernel/gui/barra.c (D672)
+msgid "Clásicos y puzles"
+msgstr ""
+
+#: kernel/gui/barra.c (D672)
+msgid "Emuladores y consolas"
+msgstr ""
+
+#: kernel/gui/barra.c (D672)
+msgid "Otros juegos"
+msgstr ""
+
 #: kernel/gui/barra.c:1471
 msgid "Sistema"
 msgstr ""

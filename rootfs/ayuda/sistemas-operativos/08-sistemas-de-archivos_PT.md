@@ -154,12 +154,7 @@ então não compartilha páginas com o cache de blocos e não admite `MAP_SHARED
   e `kernel/fs/ramfs.c` (decisão D379).
 - **Permissões e usuários.** Dono, grupo e `rwx` (decisão D282); usuários e chamadas privilegiadas (decisão D255). Os comandos `chmod`, `chown`, `id` e
   `whoami` estão em `userland/programas/`.
-- **XFS (somente leitura).** `kernel/fs/xfs.c` (decisão **D446**) lê volumes XFS do Linux, versões 4 e 5: superbloco, grupos de
-  alocação, inodos locais, com *extents* e com árvore B+, e diretórios nas suas cinco formas (com a busca por *hash* descendo pela
-  árvore). Na v5 verifica as somas CRC32C: se um objeto falha, dá erro de E/S e o resto do volume continua sendo lido. **Não reproduz
-  o diário**: ao montar só olha se ficou limpo e, se não, monta mesmo assim em somente leitura com um aviso. Monta-se com
-  `mount -t xfs` (ou pela detecção automática) e é sempre somente leitura, mesmo que se peça `-o rw`. Foi escrito do zero a partir da
-  especificação pública do formato: o código do Linux é GPL-2.0-only e não se mistura com a GPL v3.
+- **XFS (leitura e escrita limitadas).** `kernel/fs/xfs.c`, `kernel/fs/xfs_diario.c` e `kernel/fs/xfs_escrita.c` (decisões **D446** e **D623**) leem volumes XFS do Linux, versões 4 e 5: superbloco, grupos de alocação, inodos locais, com *extents* e com árvore B+, e diretórios nas suas cinco formas (com a busca por *hash* descendo pela árvore). Na v5 verificam as somas CRC32C: se um objeto falha, dá erro de E/S e o resto do volume continua sendo lido. Ao montar, **reproduzem o diário**: o que ficou pela metade é aplicado (com `-o rw`, no disco; sem ele, só na memória, e o disco não muda). Monta-se com `mount -t xfs` (ou pela detecção automática). **Só escreve com `-o rw`**, e apenas se o volume for v5 com ftype e não tiver nada que a escrita não saiba manter (reflink, rmapbt, cotas, tempo real, diário externo, setores de diário de 4 KB, `log_incompat` ou inodos desvinculados pendentes). Se não, monta-se em somente leitura e o `mount` diz por quê. Foi escrito do zero a partir da especificação pública do formato: o código do Linux é GPL-2.0-only e não se mistura com a GPL v3.
 
 ### 2.1 Decisões, alternativas e limites atuais
 
@@ -170,13 +165,9 @@ então não compartilha páginas com o cache de blocos e não admite `MAP_SHARED
   estado com o `e2fsck`. Os discos internos só são escritos com `mount -o rw` (D040).
 - **Decisão: raiz em ext2 e meio somente leitura com camada gravável.** A decisão **D379** (`SAGUI-RAIZ` e `kernel/fs/sobreposicao.c`).
 - **Limite: permissões `rwx` sem listas de controle de acesso.** A decisão **D282** dá dono, grupo e `rwx`, não ACL.
-- **Decisão: XFS próprio e somente leitura primeiro.** A decisão **D446** lê XFS sem escrevê-lo: é o que mais ajuda quem chega com um
-  disco do Linux e o que menos arrisca os dados. O projeto deixa a escrita preparada (cache de buffers com marca de sujo, um único
-  percurso de árvore B+).
-- **Limite: o XFS é somente leitura e não está completo.** O diário não é reproduzido, os atributos estendidos são ignorados, os
-  arquivos do volume de tempo real não são lidos e um arquivo de 4 GB ou mais é lido até 4 GB - 1 (o VFS conta posições em 32
-  bits). Os links simbólicos relativos são seguidos; um absoluto, quebrado ou em laço é visto como um arquivo cujo conteúdo é o
-  destino, porque o VFS do SaguiOS não tem links. A escrita (fase 2 de `docs/xfs.md`) fica para mais adiante.
+- **Decisão: XFS próprio, primeiro somente leitura e depois com escrita.** A decisão **D446** lê XFS sem escrevê-lo, o que menos arrisca os dados de quem chega com um disco do Linux. A **D623** acrescenta o diário e a escrita com `-o rw`, com o mesmo cuidado: se o volume tiver algo que não se sabe manter, é montado em somente leitura.
+- **Limite: o XFS não está completo.** Os atributos estendidos são ignorados, os arquivos do volume de tempo real não são lidos, um arquivo de 4 GB ou mais é lido até 4 GB - 1 (o VFS conta posições em 32 bits) e a escrita cobre só os volumes simples de cima. Os links simbólicos relativos são seguidos; um absoluto, quebrado ou em laço é visto como um arquivo cujo conteúdo é o destino, porque o VFS do SaguiOS não tem links.
+- **Limite: nomes de arquivo de até 127 caracteres.** O núcleo aceita nomes de até 128 bytes com o zero final (`NOME_MAX`), e a libc do SaguiOS tem `NAME_MAX` 127 (decisão **D673**). Antes eram 64. Os discos do Linux podem ter nomes mais longos: o SaguiOS os cortava ao lê-los, como já fazia antes.
 
 ## 3. Experimento no SaguiOS
 

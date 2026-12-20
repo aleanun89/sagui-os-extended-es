@@ -40,18 +40,18 @@ comprimidos en **rojo**. En el Terminal las carpetas salen primero; en una tuber
 | Mayús+RePág / Mayús+AvPág | subir y bajar por lo que salió |
 | Ctrl+más / Ctrl+menos / Ctrl+0 | tamaño de la letra |
 | Ctrl+, | preferencias |
-| F1 | esta ayuda |
+| F1 | esta guía (con vim, htop o ssh abiertos, la tecla es de ellos) |
 
 Con el ratón: arrastra para seleccionar (doble clic: una palabra), botón del medio para pegar,
 la rueda o la **barra de la derecha** para ver lo que salió antes (clic en la barra: una
-página; arrastrarla: a cualquier sitio). Ctrl+clic en un enlace lo abre en el navegador.
+página; arrastrarla: a cualquier sitio). Ctrl+clic en un enlace lo abre en el Cipó, el navegador de SaguiOS.
 
 ## Preferencias (Ctrl+,)
 
 El tema de colores (Oscuro, Claro, Verde fósforo, Ámbar, Mar, Papel o los tuyos), la fuente (la
 interna de 8x16 o una monoespaciada de `/apps/fuentes`) y su tamaño, el **interlineado** (el
 aire entre filas, 2 píxeles por defecto), el tamaño de la ventana, las líneas de historial, el
-cursor y la campana. Se guardan en `~/.config/terminal.conf`.
+cursor y la campana. Se guardan en `/home/.config/terminal.conf`.
 
 ## Tu configuración: ~/.sagshrc
 

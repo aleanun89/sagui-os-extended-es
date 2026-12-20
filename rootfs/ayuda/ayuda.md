@@ -19,11 +19,15 @@ escritorio, desde el menú Inicio (Sistema > Ayuda) o con la orden `ayuda -g TEM
 - **Código**: cada bloque tiene un botón «Copiar» que lo deja en el portapapeles.
 - Sigue el esquema de colores del sistema (Configuración > Estilos), también el oscuro.
 
-Aún no se dibujan imágenes (salen como `[imagen: texto]`) ni se colorea la sintaxis del código.
+**Imágenes**: una línea que tiene solo `![texto](ruta.png)` muestra la imagen centrada, con el texto debajo. Se
+leen PNG, JPEG, BMP, GIF y PNM, y se reduce si es más ancha que la columna (nunca se agranda). Cada documento admite
+hasta 48 imágenes; si una no se puede leer o se pasa del límite, sale el texto como `[imagen: texto]`.
+
+Todavía no se colorea la sintaxis del código.
 
 ## Cómo añadir un documento
 
-Basta con dejar un archivo `.md` en `/ayuda` (en la imagen: `rootfs/ayuda/`) o en una carpeta dentro: aparece solo en
+Basta con dejar un archivo `.md` en `/ayuda` (en la carpeta `/ayuda`) o en una carpeta dentro: aparece solo en
 el índice. El título es el del primer `#` (lo que va tras «:» se corta). Para elegir categoría y orden, la primera
 línea puede ser una cabecera que no se muestra:
 
@@ -33,8 +37,7 @@ línea puede ser una cabecera que no se muestra:
 apartado; `titulo` es un título corto para el índice. Sin cabecera, un archivo de `lenguajes/` va a «Programación» y
 cualquier otro a «Conoce SaguiOS». Las versiones en otro idioma se llaman `nombre_EN.md` y `nombre_PT.md`.
 
-Las guías de `docs/guia-kernel*.md` y `docs/guia-aplicaciones*.md` no se copian a mano: la compilación las deja en
-`/ayuda/guias`.
+Las guías del kernel y de las aplicaciones están en `/ayuda/guias`.
 
 ## Desde el terminal
 

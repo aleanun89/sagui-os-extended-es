@@ -77,6 +77,11 @@ extern int errno;
 #define ENOTCONN 107
 #define EALREADY 114
 #define ECANCELED 125
+/* D671: los que nombra <system_error> (std::errc), con los números de Linux. */
+#define ENOMSG       42
+#define EDESTADDRREQ 89
+#define EPROTOTYPE   91
+#define ENETRESET    102
 /* Pasa un código de error del SaguiOS (ERRO_*, negativo) a uno de POSIX. */
 int __ns_errno_de(int erro_sagui);
 #endif

@@ -51,7 +51,8 @@ volumen) o `reparar --arranque` (todos los que toquen).
 
 Antes de escribir, `reparar` guarda los bloques que va a cambiar tal y como están, en
 `/tmp/reparar/<partición>-<fecha>.copia` (en la memoria: se pierde al apagar). Para guardarla en otro
-disco: `reparar --copia /usb/hda9.copia hda9`. Con esa copia, `reparar --deshacer` lo deja todo como
+disco: `reparar --copia /usb/hda9.copia hda9`. Con `--sin-copia` no se guarda nada (y no hay
+con qué deshacer). Con esa copia, `reparar --deshacer` lo deja todo como
 estaba.
 
 ## La capa de la live (SAGUI-PERSIST)

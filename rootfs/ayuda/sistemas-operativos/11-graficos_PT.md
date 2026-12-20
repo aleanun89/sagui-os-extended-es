@@ -134,6 +134,10 @@ comum e um tradutor a converte no que cada placa entende. Também pode ser execu
 - **Limite: a v3 não está em todos os drivers.** O Evergreen ainda não a tem, e nas R6xx/R7xx só uma placa foi testada; o resto segue
   pela v2, com a CPU transformando os vértices. As luzes do ES 1.1 e a névoa exponencial ainda não são feitas pela GPU nas R6xx/R7xx.
 - **Limite: a aceleração em jogos é opcional.** O AoEN desenha na GPU só se for ativada (decisão D436); o modo por CPU continua igual.
+- **Limite: o estado de cada placa muda.** A tabela viva `docs/gpus.md` diz qual placa acelera hoje o 2D, o 3D e o OpenGL ES
+  2.0 pela GPU. Na APU Carrizo (a Radeon R6 do HP EliteBook 745 G3, família GCN 3) o 3D pela GPU vem de série (gpu3d v1 a v3) e
+  o OpenGL ES 2.0 também roda na GPU (gpu3d v4); as duas coisas estão testadas nesse equipamento. As outras placas GCN ainda não
+  foram testadas em hardware.
 
 ## 3. Experimento no SaguiOS
 

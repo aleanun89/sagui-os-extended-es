@@ -1256,6 +1256,13 @@ static uint64_t gfx_mc;
 static uint32_t m3d_rel, m3d_bytes, m3d_bar;
 static uint64_t m3d_mc;
 static volatile uint8_t *m3d_esc, *m3d_lei;
+/* D677: la zona grande del 3D, detrás de la de arriba hasta casi el final de la memoria robada (sin el límite de 64 MB del
+ * BAR 0 ni ventana fija del kernel): solo en las APU, donde la CPU la ve por su dirección física de RAM (como amdgpu en
+ * x86-64: aper_base = MC_VM_FB_OFFSET). El driver del 3D la mapea por trozos, bajo demanda. 0 bytes: no hay. */
+#define M3DX_MIN     (16u << 20)
+#define M3DX_MARGEM  (16u << 20)   /* lo último de la memoria robada no se toca (zona de la VBIOS/SMU) */
+static uint64_t m3dx_mc, m3dx_fis, m3d_memsize;
+static uint32_t m3dx_bytes;
 
 static void gfx_hdp_vaciar(void) { hdp_vaciar(); }
 static void gfx_hdp_invalidar(void) { hdp_invalidar(); }
@@ -1320,10 +1327,15 @@ static bool gfx_m3d(gcn_gfx_mem3d_t *r, char *m, int nm)
         m3d_lei = !(ram >> 32) ? (volatile uint8_t *)janela_mapear_tipo(ram, M3D_LEI, 0) : NULL;
         klog("[GPU3D] gcn: 3d: memoria en el BAR 0 %x (%u KB, %s) y por la RAM %x:%x (%u KB con cache): %s\n", m3d_bar, m3d_bytes >> 10,
              wc ? "WC" : "sin cache", (uint32_t)(ram >> 32), (uint32_t)ram, M3D_LEI >> 10, m3d_esc && m3d_lei ? "ventanas listas" : "SIN VENTANAS");
+        klog("[GPU3D] gcn: 3d: zona grande (D677): %u MB en el MC %x:%x, fisica %x:%x (memoria robada %u MB, se dejan %u MB al final)%s\n",
+             m3dx_bytes >> 20, (uint32_t)(m3dx_mc >> 32), (uint32_t)m3dx_mc, (uint32_t)(m3dx_fis >> 32), (uint32_t)m3dx_fis,
+             (uint32_t)(m3d_memsize >> 20), M3DX_MARGEM >> 20, m3dx_bytes ? "" : ": NO HAY (solo la de arriba)");
     }
     if (!m3d_esc || !m3d_lei) { snformatar(m, (size_t)nm, "sin ventanas del kernel para la memoria del 3D"); return false; }
     *r = (gcn_gfx_mem3d_t){ m3d_mc, m3d_esc, m3d_lei, m3d_bytes, M3D_LEI, mc64(geo.mc_tela), geo.pitch / 4u, (uint32_t)larg,
-                            alt_util > ACEL2D_ZONA_A ? (uint32_t)(alt_util - ACEL2D_ZONA_A) : 0u };
+                            alt_util > ACEL2D_ZONA_A ? (uint32_t)(alt_util - ACEL2D_ZONA_A) : 0u, 0, 0, 0 };
+    /* D677: la zona grande, si la hay (sin ventana: el driver la mapea por trozos) */
+    if (m3dx_bytes) { r->x_mc = m3dx_mc; r->x_fis = m3dx_fis; r->x_bytes = m3dx_bytes; }
     return true;
 }
 
@@ -2009,6 +2021,29 @@ static bool g_iniciar(const pci_disp_t *d, int geracao, const acel_tela_t *t, ch
         m3d_mc = mc_tela + m3d_rel;
         m3d_bar = t->fb_fisico + m3d_rel;
     }
+    /* D677: la zona grande, detrás de la del 3D y hasta CONFIG_MEMSIZE menos M3DX_MARGEM, solo en las APU (la CPU la ve por
+     * la RAM) y solo si su dirección física no toca RAM libre del E820 (si las cuentas no cuadraran, se escribiría en la RAM
+     * del sistema: entonces no hay zona grande). */
+    m3dx_bytes = 0; m3dx_mc = m3dx_fis = 0; m3d_memsize = memsize;
+    if (m3d_bytes && rob_fboff && memsize > (uint64_t)M3DX_MARGEM) {
+        uint64_t rel = ((uint64_t)m3d_rel + m3d_bytes + 0xFFFFFu) & ~(uint64_t)0xFFFFFu;
+        /* revisión: CONFIG_MEMSIZE cuenta desde el principio de la VRAM (vram_ini), no desde la pantalla (mc_tela): si el GOP
+         * pone la pantalla más adelante, el final se contaría tantos bytes de más y se comería el margen */
+        uint64_t fim_mc = vram_ini + memsize - M3DX_MARGEM;
+        uint64_t fim = fim_mc > mc_tela ? fim_mc - mc_tela : 0, lim_v = vram_fim - mc_tela + 1u;
+        if (fim > lim_v) fim = lim_v;
+        if (fim > rel + M3DX_MIN) {
+            uint64_t b = (fim - rel) & ~(uint64_t)0xFFFFFu;
+            if (b > 0x7FF00000u) b = 0x7FF00000u;
+            uint64_t mc = mc_tela + rel, fis = ((uint64_t)rob_fboff << 22) + (mc - vram_ini);
+            if ((mc >> 32) != ((mc + b - 1u) >> 32))
+                klog("[GPU3D] gcn: 3d: la zona grande cruzaria un limite de 4 GB del MC: no se usa\n");
+            else if (memfisica_sobre_ram(fis, fis + b))
+                klog("[GPU3D] gcn: 3d: la zona grande (fisica %x:%x, %u MB) toca RAM libre del E820: no se usa\n", (uint32_t)(fis >> 32), (uint32_t)fis,
+                     (uint32_t)(b >> 20));
+            else { m3dx_mc = mc; m3dx_fis = fis; m3dx_bytes = (uint32_t)b; }
+        }
+    }
     alto = (uint8_t)(mc_tela >> 32);
     uint32_t mc_lo = (uint32_t)mc_tela;
     for (int c = 0; c < modelo->crtcs && c < GCN_SDMA_MAX_CRTC; c++) {
@@ -2023,6 +2058,22 @@ static bool g_iniciar(const pci_disp_t *d, int geracao, const acel_tela_t *t, ch
         if ((cc & 1) && m3d_bytes && cs + 0x4000u > mc_tela + m3d_rel && cs < mc_tela + m3d_rel + m3d_bytes) {
             klog("[GPU3D] gcn: 3d: el cursor por hardware del controlador %d esta en la memoria del 3D: no se usa\n", c + 1);
             m3d_bytes = 0;
+            m3dx_bytes = 0;
+        }
+        if ((cc & 1) && m3dx_bytes && cs + 0x4000u > m3dx_mc && cs < m3dx_mc + m3dx_bytes) {
+            klog("[GPU3D] gcn: 3d: el cursor por hardware del controlador %d esta en la zona grande del 3D: no se usa\n", c + 1);
+            m3dx_bytes = 0;
+        }
+        /* revisión (D677): la superficie que muestra otro controlador encendido (otra pantalla que dejó el firmware) tampoco
+         * puede caer en la zona grande; se cuenta pitch x (Y_END + 1) a 4 bytes por píxel, por lo alto */
+        if (m3dx_bytes && (rd(CRTC_CONTROL + o) & 1) && (rd(GRPH_ENABLE + o) & 1)) {
+            uint64_t gs = ((uint64_t)(rd(GRPH_SUPERFICIE_HI + o) & 0xFFu) << 32) | (rd(GRPH_SUPERFICIE + o) & 0xFFFFFF00u);
+            uint64_t gt = (uint64_t)(rd(GRPH_PITCH + o) & 0x7FFFu) * 4u * ((rd(GRPH_Y_END + o) & 0x7FFFu) + 1u);
+            if (gs + gt > m3dx_mc && gs < m3dx_mc + m3dx_bytes) {
+                klog("[GPU3D] gcn: 3d: la superficie del controlador %d (MC %x:%x) esta en la zona grande del 3D: no se usa\n", c + 1,
+                     (uint32_t)(gs >> 32), (uint32_t)gs);
+                m3dx_bytes = 0;
+            }
         }
     }
 

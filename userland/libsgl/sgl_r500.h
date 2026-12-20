@@ -59,7 +59,13 @@ typedef struct {
     const int *vary_ent; int nvary;  /* entradas GENERICO de fragmentos, en el orden en que se interpolan */
     const float (*uv)[4], (*uf)[4];  /* valores de los uniformes de cada etapa (NULL: no se saben) */
     uint32_t opcoes;                 /* SGL_R5_OP_* */
+    uint32_t envolver;               /* D678: 4 bits por unidad (0-7): S en los bits 0-1 y T en los 2-3 (SGL_R5_ENV_*): la
+                                      * repetición de una textura NPOT, hecha en el sombreador */
 } sgl_r5_entrada_t;
+
+/* D678: lo que el sombreador hace con la coordenada de una unidad cuya textura es NPOT (el hardware solo recorta) */
+#define SGL_R5_ENV_REPETIR 1u
+#define SGL_R5_ENV_REFLEJAR 2u
 
 int  sgl_r5_traduzir(const sgl_r5_entrada_t *e, sgl_r5_prog_t *o);
 void sgl_r5_liberar(sgl_r5_prog_t *o);

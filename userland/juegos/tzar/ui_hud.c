@@ -39,6 +39,8 @@ TzRect tz_ui_rect(const TzUi *u, int qual)
 	case TZ_UR_DIPLOMACIA: return L(u, d ? 573 : 166, 0, 61, 25);
 	case TZ_UR_CHAT: return L(u, d ? 506 : 233, 0, 61, 25);
 	case TZ_UR_PAINEL: return d ? (TzRect){ u->w - 150, 30, 150, u->h - 30 } : (TzRect){ 0, 30, 150, u->h - 30 };
+	case TZ_UR_PAUSA: return d ? (TzRect){ 456, 0, 22, 25 } : (TzRect){ 300, 0, 26, 25 };   /* D667: huecos libres de la barra, entre el chat y los recursos */
+	case TZ_UR_AJUDA: return d ? (TzRect){ 479, 0, 22, 25 } : (TzRect){ 328, 0, 26, 25 };
 	case TZ_UR_RELOGIO: return L(u, d ? 622 : 142, d ? 32 : 31, 36, 36);
 	default: return (TzRect){ 0, 0, 0, 0 };
 	}
@@ -663,7 +665,9 @@ static void vista_selecao(TzUi *u, TzTela *t)
 		return;
 	}
 	const TzImg *ic; TzRect src;
-	if (tz_ui_icone_classe(u->skin, u->bib, o->classe, o->civ, o->cor, &ic, &src)) tz_tela_imagem(t, ic, src, ret.x, ret.y, 0);
+	const TzImg *rh = u->retrato_heroi_fn ? u->retrato_heroi_fn(u->missoes_dados, o) : NULL;   /* D667: el retrato propio del héroe (.objext) en lugar del icono de su clase */
+	if (rh && rh->w > 0 && rh->h > 0) tz_tela_imagem_escala(t, rh, (TzRect){ 0, 0, rh->w, rh->h }, ret);
+	else if (tz_ui_icone_classe(u->skin, u->bib, o->classe, o->civ, o->cor, &ic, &src)) tz_tela_imagem(t, ic, src, ret.x, ret.y, 0);
 	else tz_tela_preencher(t, ret, 0xff303030);
 	if (moldura) tz_tela_imagem(t, moldura, (TzRect){ 0, 0, 0, 0 }, ret.x, ret.y, 0);
 	if (tz_obj_unidade(o) && o->dono == m->jogador && tz_mundo_capacidade_itens(m, u->sel.id[0])) {
@@ -848,6 +852,14 @@ void tz_ui_desenhar_hud(TzUi *u, TzTela *t)
 	else { tz_tela_preencher(t, r_dipl, 0xff484038); tz_ui_fonte_caixa(t, &u->skin->f10, r_dipl, tz_ui_txt(u->skin, "game_scr", "diplomacy", "Diplom."), COR_TEXTO, 1); }
 	if (bc) tz_tela_imagem(t, bc, (TzRect){ sc && bc->w >= 122 ? 61 : 0, 0, 61, 25 }, r_chat.x, r_chat.y, 0);
 	else { tz_tela_preencher(t, r_chat, 0xff484038); tz_ui_fonte_caixa(t, &u->skin->f10, r_chat, tz_ui_txt(u->skin, "game_scr", "chat", "Chat"), COR_TEXTO, 1); }
+	/* D667: botones de pausa (|| o triángulo) y ayuda (?) del original */
+	for (int q = 0; q < 2; ++q) {
+		TzRect rb = tz_ui_rect(u, q ? TZ_UR_AJUDA : TZ_UR_PAUSA);
+		int sb = tz_rect_dentro(rb, u->mx, u->my);
+		tz_tela_preencher(t, rb, sb && premido ? 0xff302820 : sb ? 0xff585040 : 0xff484038);
+		tz_tela_moldura(t, rb, 0xff907850);
+		tz_ui_fonte_caixa(t, &u->skin->f10, rb, q ? "?" : (u->pausa ? ">" : "||"), COR_TEXTO, 1);
+	}
 	minimapa(u, t);
 	vista_selecao(u, t);
 	rejilla(u, t);
@@ -889,6 +901,10 @@ void tz_ui_desenhar_marcas(TzUi *u, TzTela *t)
 				if (tz_rect_dentro(mr, px, py)) t->px[(size_t)py * t->w + px] = cor;
 			}
 			if (o->vida_max > 0 && tz_rect_dentro(mr, sx, sy - 34)) barra_vida(t, (TzRect){ sx - 10, sy - 36, 20, 3 }, o->vida, o->vida_max);
+			/* D667: quien lleva el objeto por defecto lleva un rombo azul sobre la barra de vida (el marco azul de la rejilla, en el mapa) */
+			if (u->item_padrao >= 0 && u->item_padrao < m->nobj && (m->obj[u->item_padrao].flags & TZ_F_CARREGADO) && m->obj[u->item_padrao].dentro_de == u->sel.id[i] && tz_rect_dentro(mr, sx, sy - 44)) {
+				for (int q = 0; q < 5; ++q) { int w = 5 - abs(q - 2) * 2; if (w > 0) tz_tela_preencher(t, (TzRect){ sx - w / 2, sy - 46 + q, w, 1 }, 0xff40c0e0); }
+			}
 		} else {
 			const TzAtributos *a = m->cat ? tz_catalogo_at(m->cat, o->classe, o->civ) : NULL;
 			int w = a && a->pegada[0] ? a->pegada[0] : 1, h = a && a->pegada[1] ? a->pegada[1] : 1;
@@ -903,6 +919,19 @@ void tz_ui_desenhar_marcas(TzUi *u, TzTela *t)
 		if (!tz_obj_vivo(o) || !tz_obj_edificio(o) || o->dono != m->jogador || !o->ator || o->ator->reuniao[0] < 0 || o->ator->reuniao[1] < 0) continue;
 		int sx = mr.x + o->ator->reuniao[0] * TZ_CASILLA + TZ_CASILLA / 2 - u->camx, sy = mr.y + o->ator->reuniao[1] * TZ_CASILLA + TZ_CASILLA / 2 - u->camy;
 		if (tz_rect_dentro(mr, sx, sy)) tz_ui_cursor_indicador(u->skin, t, "gath_flag", o->cor, u->agora_ms, 1, sx, sy);
+	}
+	/* D667: con Mayús pulsada, la trayectoria completa en cola de las unidades propias elegidas (orders.rs: banderas «wp_flag» de cada paso) */
+	if (u->mods_ev & TZ_MOD_SHIFT) {
+		for (int i = 0; i < u->sel.n; ++i) {
+			const TzObj *o = &m->obj[u->sel.id[i]];
+			if (!tz_obj_vivo(o) || o->dono != m->jogador || !o->ator) continue;
+			for (int k = 0; k < o->ator->nfila; ++k) {
+				const TzOrdem *q = &o->ator->fila[k];
+				if (q->tipo != TZ_O_MOVER && q->tipo != TZ_O_CORTAR && q->tipo != TZ_O_ATACAR_CHAO) continue;
+				int sx = mr.x + q->x * TZ_CASILLA + TZ_CASILLA / 2 - u->camx, sy = mr.y + q->y * TZ_CASILLA + TZ_CASILLA / 2 - u->camy;
+				if (tz_rect_dentro(mr, sx, sy)) tz_ui_cursor_indicador(u->skin, t, "wp_flag", -1, u->agora_ms, 1, sx, sy);
+			}
+		}
 	}
 	if (u->fb.on) {
 		uint32_t idade = u->agora_ms - u->fb.ms;

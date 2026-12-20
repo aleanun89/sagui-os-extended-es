@@ -120,7 +120,7 @@ static bool esperar(bool (*cond)(void *), void *ctx, uint32_t ms)
 
 static void vaciar_caches(void) { __asm__ volatile("wbinvd" ::: "memory"); }
 
-static uint8_t *pagina_nova(void)
+static uint8_t *tabela_nova(void)
 {
     uint32_t p = memfisica_alocar();
     if (p) memset((void *)p, 0, PAG);
@@ -175,7 +175,7 @@ static uint64_t entrada(uint64_t fis, int nivel_seguinte, bool folha)
 
 static uint8_t *identidade_construir(int niveis)
 {
-    uint8_t *topo = pagina_nova();
+    uint8_t *topo = tabela_nova();
     if (!topo) return NULL;
     paginas_tabela = 1;
     for (int z = 0; z < n_zonas; z++) {
@@ -185,7 +185,7 @@ static uint8_t *identidade_construir(int niveis)
                 uint32_t idx = (uint32_t)(a >> (12 + 9 * (nivel - 1))) & 511u;
                 uint64_t *e = (uint64_t *)t + idx;
                 if (!(*e & 1)) {
-                    uint8_t *nova = pagina_nova();
+                    uint8_t *nova = tabela_nova();
                     if (!nova) return NULL;
                     paginas_tabela++;
                     *e = entrada((uint32_t)nova, nivel - 1, false);
@@ -375,11 +375,11 @@ static int      vtd_niveis;
  * funciones con el mismo dominio (1) y el mapa identidad. */
 static bool vtd_tabelas(uint8_t *pt)
 {
-    vtd_raiz = pagina_nova();
+    vtd_raiz = tabela_nova();
     if (!vtd_raiz) return false;
     uint64_t aw = vtd_niveis == 4 ? 2 : 1;
     for (uint32_t b = 0; b <= bus_max; b++) {
-        uint8_t *ctx = pagina_nova();
+        uint8_t *ctx = tabela_nova();
         if (!ctx) return false;
         for (int f = 0; f < 256; f++) {
             uint64_t *e = (uint64_t *)(ctx + f * 16);
@@ -559,7 +559,7 @@ static bool amd_tabelas(void)
 
 static bool amd_ligar(unidade_t *u)
 {
-    uint8_t *cmd = pagina_nova(), *ev = pagina_nova();
+    uint8_t *cmd = tabela_nova(), *ev = tabela_nova();
     if (!cmd || !ev) return false;
     u->evlog = ev;
     u->ev_cab = 0;
@@ -668,7 +668,7 @@ static bool mapa_4k(uint8_t *topo, int niveis, uint32_t a)
     for (int nivel = niveis; nivel > 1; nivel--) {
         uint64_t *e = (uint64_t *)t + ((a >> (12 + 9 * (nivel - 1))) & 511u);
         if (!(*e & 1)) {
-            uint8_t *nova = pagina_nova();
+            uint8_t *nova = tabela_nova();
             if (!nova) return false;
             *e = entrada((uint32_t)nova, nivel - 1, false);
         }
@@ -687,8 +687,8 @@ static void edu_preparar(int niveis)
     if (!edu_ha) return;
     edu_ha = false;
     edu_sid = (uint16_t)((edu_d.barramento << 8) | (edu_d.dispositivo << 3) | edu_d.funcao);
-    edu_a = pagina_nova(); edu_b = pagina_nova(); edu_c = pagina_nova();
-    uint8_t *topo = pagina_nova();
+    edu_a = tabela_nova(); edu_b = tabela_nova(); edu_c = tabela_nova();
+    uint8_t *topo = tabela_nova();
     if (!edu_a || !edu_b || !edu_c || !topo) return;
     if (!mapa_4k(topo, niveis, (uint32_t)edu_a) || !mapa_4k(topo, niveis, (uint32_t)edu_b)) return;
     if (!amd_formato) {

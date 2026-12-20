@@ -53,9 +53,14 @@ static struct {
     int      ctxs, epoca, provando, provado;
     int      inv_frente;      /* la GPU del anfitrión da la vuelta a las caras de frente (lo detecta la autoprueba) */
     uint8_t  id_usado[G3D4_RECURSOS];
+    uint8_t  buf_usado[G3D4_BUFERES];     /* D675: ids de los búferes residentes */
     uint8_t  slot_usado[G3D4_PROGRAMAS];
     gpu3d_v4_caps_t caps;     /* caps.formato (G3D4_FMT_*) decide el traductor de los programas: ver «programas» */
     unsigned n_des, n_lim, n_cpu;
+    unsigned n_res;           /* D685: dibujos con atributos desde búferes residentes */
+    unsigned n_apres, apres_pausa;   /* D685: cuadros presentados directos; cambios de cuadro sin volver a pedirlo tras un «no» */
+    unsigned apres_espera;           /* D685: la última pausa (se dobla con cada «no» seguido, hasta 480 cuadros) */
+    uint32_t *ler_tmp; int ler_tmp_n;   /* D685: la zona de paso de ler_destino (sin alfa), que no se pide en cada cuadro */
     /* D490: lo propio de la R500 (sgl_r500.c), solo con caps.formato == G3D4_FMT_R500 */
     uint32_t r5_opcoes;       /* SGL_R5_OP_* que decidió la autoprueba */
     uint32_t r5_sem;          /* R5S_*: lo que la autoprueba vio mal y va por la CPU */
@@ -64,6 +69,7 @@ static struct {
     sgl_r5_prog_t r5_limpar;  /* el programa de las limpiezas parciales */
     char     r5_mot[8][72]; unsigned r5_motn[8]; int r5_nmot;   /* por qué hay programas que van por la CPU */
     unsigned r5_trad, r5_var;  /* traducciones y variantes */
+    unsigned r5_env;           /* D678: variantes que repiten texturas NPOT en el sombreador */
     char     r5_res[16][128]; int r5_nres;                       /* el resultado de cada escena de la autoprueba */
     /* por qué cada dibujo o limpieza volvió a la CPU, contado por motivo (motivo, sgl2_gpu_motivos y una línea por motivo
      * en el registro del kernel al cerrar la sesión: motivos_anotar) */
@@ -79,6 +85,7 @@ static struct {
 #define R5S_CUBO   0x02u
 #define R5S_EST    0x04u
 #define R5S_FBO    0x08u
+#define R5S_NPOT   0x10u   /* D678: texturas NPOT con repetición hecha en el sombreador (si la autoprueba la ve mal, por la CPU) */
 
 /* ------------------------------------------------------------ las llamadas al kernel */
 #if G_TEM_KERNEL
@@ -220,14 +227,131 @@ static void falhar(const char *por_que)
     }
     G.estado = -1;
     G.epoca++;
-    memset(G.id_usado, 0, sizeof G.id_usado);
+    memset(G.id_usado, 0, sizeof G.id_usado); memset(G.buf_usado, 0, sizeof G.buf_usado);
     memset(G.slot_usado, 0, sizeof G.slot_usado);
     op(GPU3D_OP_FECHAR, 0, 0, 0, 0);
 }
 
+/* D675: SGL2_PERFIL=1 en el entorno: cuánto tiempo (ciclos del TSC) se va en cada operación de v4 y entre cuadros
+ * (eglSwapBuffers llama a sgl2_gpu_perfil_troca); se anota en el registro del sistema cada 200 cuadros. Para medir. */
+static int perfil = -1;
+static unsigned long long perf_ciclos[32], perf_n[32], perf_cuadro, perf_ultimo, perf_bytes, perf_bbytes;
+static unsigned perf_cuadros, perf_cpu0, perf_res0;
+static unsigned long long tsc(void) { unsigned lo, hi; __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi)); return ((unsigned long long)hi << 32) | lo; }
+static int perfil_on(void)
+{
+    if (perfil < 0) {
+#ifdef SGL_ANFITRIAO
+        const char *e = getenv("SGL2_PERFIL");
+#else
+        const char *e = obter_env("SGL2_PERFIL");
+#endif
+        perfil = e && *e == '1';
+    }
+    return perfil;
+}
+/* D677: SGL2_ZTEX_CPU=1 en el entorno: las texturas de profundidad, como destino, siempre por la CPU (lo de antes de la D677) */
+int sgl2_gpu_ztex(void)
+{
+    static int v = -1;
+    if (v < 0) {
+#ifdef SGL_ANFITRIAO
+        const char *e = getenv("SGL2_ZTEX_CPU");
+#else
+        const char *e = obter_env("SGL2_ZTEX_CPU");
+#endif
+        v = !(e && *e == '1');
+    }
+    return v;
+}
+
+unsigned sgl2_trocas;      /* D677 */
+
+void sgl2_gpu_perfil_troca(void)
+{
+    sgl2_trocas++;
+    if (!perfil_on()) return;
+    unsigned long long t = tsc();
+    if (perf_ultimo) perf_cuadro += t - perf_ultimo;
+    perf_ultimo = t;
+    if (++perf_cuadros < 200) return;
+    char l[256];
+    unsigned long long cu = perf_cuadro / perf_cuadros;
+    formatar_texto(l, sizeof l, "perfil %u: %u Mc/cuadro; dib %u x %u kc, leer %u x %u kc, subir %u x %u kc, limp %u, %u KB vert, %u CPU, buf %u x %u kc %u KB",
+                   perf_cuadros, (unsigned)(cu / 1000000), (unsigned)(perf_n[GPU3D_OP_V4_DESENHAR] / perf_cuadros),
+                   (unsigned)(perf_n[GPU3D_OP_V4_DESENHAR] ? perf_ciclos[GPU3D_OP_V4_DESENHAR] / perf_n[GPU3D_OP_V4_DESENHAR] / 1000 : 0),
+                   (unsigned)(perf_n[GPU3D_OP_V4_LER] / perf_cuadros),
+                   (unsigned)(perf_n[GPU3D_OP_V4_LER] ? perf_ciclos[GPU3D_OP_V4_LER] / perf_n[GPU3D_OP_V4_LER] / 1000 : 0),
+                   (unsigned)(perf_n[GPU3D_OP_V4_SUBIR] / perf_cuadros),
+                   (unsigned)(perf_n[GPU3D_OP_V4_SUBIR] ? perf_ciclos[GPU3D_OP_V4_SUBIR] / perf_n[GPU3D_OP_V4_SUBIR] / 1000 : 0),
+                   (unsigned)(perf_n[GPU3D_OP_V4_LIMPAR] / perf_cuadros), (unsigned)(perf_bytes / perf_cuadros / 1024),
+                   (unsigned)(G.n_cpu - perf_cpu0) / perf_cuadros, (unsigned)(perf_n[GPU3D_OP_V4_BUFER] / perf_cuadros),
+                   (unsigned)(perf_n[GPU3D_OP_V4_BUFER] ? perf_ciclos[GPU3D_OP_V4_BUFER] / perf_n[GPU3D_OP_V4_BUFER] / 1000 : 0),
+                   (unsigned)(perf_bbytes / perf_cuadros / 1024));
+    perf_cpu0 = G.n_cpu;
+    sgl2_gpu_anotar(l);
+    /* D685: los dibujos con atributos desde búferes residentes y las presentaciones directas (otra línea: la del kernel es corta) */
+    formatar_texto(l, sizeof l, "perfil %u (D685): pres %u x %u kc, %u dib con buferes residentes por cuadro",
+                   perf_cuadros, (unsigned)(perf_n[GPU3D_OP_APRESENTAR] / perf_cuadros),
+                   (unsigned)(perf_n[GPU3D_OP_APRESENTAR] ? perf_ciclos[GPU3D_OP_APRESENTAR] / perf_n[GPU3D_OP_APRESENTAR] / 1000 : 0),
+                   (G.n_res - perf_res0) / perf_cuadros);
+    perf_res0 = G.n_res;
+    sgl2_gpu_anotar(l);
+    motivos_anotar();
+    memset(perf_ciclos, 0, sizeof perf_ciclos); memset(perf_n, 0, sizeof perf_n);
+    perf_cuadro = perf_bytes = perf_bbytes = 0; perf_cuadros = 0;
+}
+
+/* D675: los búferes de vértices (VBO) en la GPU. Un atributo que sale de un búfer con floats o bytes normalizados se
+ * dibuja desde su copia en la GPU, que solo se rehace en lo que cambió (glBufferSubData, mapear): los vértices que no cambian
+ * no vuelven a viajar en cada dibujo. Con un driver sin G3D4_C_BUFERES, o si algo no cabe, se mandan como siempre. */
+void sgl2_gpu_bufer_soltar(s2_buf_t *b)
+{
+    if (!b->gid) return;
+    if (b->gepoca == (uint32_t)G.epoca && G.estado > 0) {
+        gpu3d_v4_bufer_t q;
+        memset(&q, 0, sizeof q);
+        q.id = b->gid;
+        op(GPU3D_OP_V4_BUFER, 0, 0, 0, &q);
+        if (b->gid < G3D4_BUFERES) G.buf_usado[b->gid] = 0;
+    }
+    b->gid = 0;
+}
+static uint32_t bufer_gpu(s2_buf_t *b)
+{
+    if (!(G.caps.bits & G3D4_C_BUFERES) || G.estado <= 0 || b->tam <= 0 || (unsigned)b->tam > G3D4_BUFER_MAX || b->mapeado || !b->dados) return 0;
+    if (b->gid && b->gepoca != (uint32_t)G.epoca) b->gid = 0;      /* sesión nueva: los ids de antes no valen */
+    gpu3d_v4_bufer_t q;
+    memset(&q, 0, sizeof q);
+    if (!b->gid) {
+        uint32_t id = 0;
+        for (uint32_t i = 1; i < G3D4_BUFERES; i++) if (!G.buf_usado[i]) { id = i; break; }
+        if (!id) return 0;
+        G.buf_usado[id] = 1;
+        b->gid = id; b->gepoca = (uint32_t)G.epoca; b->gtam = 0;
+    }
+    if (b->gtam != b->tam) { b->sujo_ini = 0; b->sujo_fim = b->tam; }    /* el driver lo rehace vacío */
+    int ini = b->sujo_ini < 0 ? 0 : b->sujo_ini & ~3, fim = b->sujo_fim > b->tam ? b->tam : b->sujo_fim;
+    if (fim > ini || b->gtam != b->tam) {
+        fim = (fim + 3) & ~3;
+        if (fim > b->tam) fim = b->tam;
+        q.id = b->gid; q.tam = (unsigned)b->tam;
+        if (fim > ini) { q.desl = (unsigned)ini; q.bytes = (unsigned)(fim - ini); q.dados = P32(b->dados + ini); }
+        unsigned long long t0 = perfil_on() ? tsc() : 0;
+        int r = op(GPU3D_OP_V4_BUFER, 0, 0, 0, &q);
+        if (t0) { perf_ciclos[GPU3D_OP_V4_BUFER] += tsc() - t0; perf_n[GPU3D_OP_V4_BUFER]++; perf_bbytes += q.bytes; }
+        if (r != 0) { G.buf_usado[b->gid] = 0; b->gid = 0; return 0; }
+        b->gtam = b->tam;
+    }
+    b->sujo_ini = b->sujo_fim = 0;
+    return b->gid;
+}
+
 static int op_v4(unsigned o, const void *ptr)
 {
+    unsigned long long t0 = perfil_on() ? tsc() : 0;
     int r = op(o, 0, 0, 0, ptr);
+    if (t0 && o < 32) { perf_ciclos[o] += tsc() - t0; perf_n[o]++; }
     if (r < 0) { falhar("la GPU no responde"); return -1; }
     return r;      /* 0 bien, 1 no lo hace */
 }
@@ -249,6 +373,17 @@ static int subir(const s2_gres_t *g, int nivel, int face, int l, int a, const ui
     return op_v4(GPU3D_OP_V4_SUBIR, &s) == 0;
 }
 
+/* D678: en la R5xx una textura NPOT se muestrea sin mipmaps y solo recortando (como Mesa, r300_state_derived.c: «NPOT
+ * textures don't support mip filter»): en la GPU va solo su nivel 0, el filtro de mipmaps se quita y REPEAT/MIRRORED_REPEAT
+ * los hace el sombreador (sgl_r500.c, la variante con «envolver»). Antes, todo dibujo con una de ellas iba por la CPU. */
+static int r5_npot(const s2_tex_t *t)
+{
+    if (!G_R500 || !t || (G.r5_sem & R5S_NPOT)) return 0;
+    int l = t->niv[0][0].larg, a = t->niv[0][0].alt;
+    return l > 0 && a > 0 && ((l & (l - 1)) || (a & (a - 1)));
+}
+static uint32_t r5_env_eixo(GLenum w) { return w == GL_REPEAT ? SGL_R5_ENV_REPETIR : w == GL_MIRRORED_REPEAT ? SGL_R5_ENV_REFLEJAR : 0u; }
+
 /* una textura de ES 2.0 en la GPU: crearla (o rehacerla si cambió de forma) y subir todos sus niveles si cambió.
  * 0: no está en la GPU; con una textura completa, tex_mot dice por qué */
 static const char *tex_mot;
@@ -258,7 +393,7 @@ static uint32_t tex_gpu(s2_tex_t *t)
     if (!sgl2_tex_completa(t)) return 0;
     int cubo = t->alvo == GL_TEXTURE_CUBE_MAP, nf = cubo ? 6 : 1;
     s2_nivel_t *n0 = &t->niv[0][0];
-    if (n0->z) { tex_mot = "muestrea una textura de profundidad (D486)"; return 0; }    /* D486: solo existe en la CPU */
+    if (n0->z) { t->z_amostrada = 1; t->z_gpu = 0; tex_mot = "muestrea una textura de profundidad (D486)"; return 0; }    /* D486: solo existe en la CPU; D677: y desde ahora, como destino también */
     if (G_R500 && (((G.r5_sem & R5S_MIP) && t->nniv > 1) || ((G.r5_sem & R5S_CUBO) && cubo))) {   /* D490 */
         tex_mot = "textura con mipmaps o cubo (apagado por la autoprueba R500)"; return 0;
     }
@@ -269,21 +404,22 @@ static uint32_t tex_gpu(s2_tex_t *t)
     if (n0->larg > (int)G.caps.max_lado || n0->alt > (int)G.caps.max_lado) { tex_mot = "textura mas grande que el maximo de la GPU"; return 0; }
     int tipo = cubo ? G3D4_R_CUBO : G3D4_R_ALVO;
     int nuevo = 0;
-    if (res_ok(&t->g) && (t->g.l != n0->larg || t->g.a != n0->alt || t->g.tipo != tipo || (cubo && t->g.niv != t->nniv))) sgl2_gpu_soltar(&t->g);
+    int nniv = !cubo && r5_npot(t) ? 1 : t->nniv;   /* D678: NPOT en la R5xx, solo el nivel 0 */
+    if (res_ok(&t->g) && (t->g.l != n0->larg || t->g.a != n0->alt || t->g.tipo != tipo || (cubo && t->g.niv != nniv))) sgl2_gpu_soltar(&t->g);
     if (t->g.id && !res_ok(&t->g)) memset(&t->g, 0, sizeof t->g);
     if (!t->g.id) {
-        if (!crear(&t->g, tipo, n0->larg, n0->alt, t->nniv, 0, 0)) { tex_mot = "el driver no creo la textura"; return 0; }
+        if (!crear(&t->g, tipo, n0->larg, n0->alt, nniv, 0, 0)) { tex_mot = "el driver no creo la textura"; return 0; }
         nuevo = 1;
     }
     /* los mipmaps de una textura renderizable pueden faltar en la GPU (se creó con menos niveles): se rehace */
-    if (!nuevo && t->g.niv < t->nniv) {
+    if (!nuevo && t->g.niv < nniv) {
         sgl2_gpu_soltar(&t->g);
-        if (!crear(&t->g, tipo, n0->larg, n0->alt, t->nniv, 0, 0)) { tex_mot = "el driver no creo la textura"; return 0; }
+        if (!crear(&t->g, tipo, n0->larg, n0->alt, nniv, 0, 0)) { tex_mot = "el driver no creo la textura"; return 0; }
         nuevo = 1;
     }
     if (nuevo || t->g.ver != t->ver) {
         for (int f = 0; f < nf; f++)
-            for (int k = 0; k < t->nniv; k++) {
+            for (int k = 0; k < nniv; k++) {
                 s2_nivel_t *n = &t->niv[f][k];
                 if (!subir(&t->g, k, f, n->larg, n->alt, n->px, n->larg * 4, 0)) { tex_mot = "no se pudo subir la textura"; return 0; }
             }
@@ -421,6 +557,7 @@ typedef struct {
     int usado, slot, uso, epoca;
     sgl_r5_prog_t t;
     int nchave; uint8_t cet[R5_CHAVE]; uint16_t creg[R5_CHAVE]; float cval[R5_CHAVE][4];
+    uint32_t env;   /* D678: la repetición de las texturas NPOT que hace esta variante (sgl_r5_entrada_t.envolver) */
 } r5_var_t;
 typedef struct { r5_var_t v[R5_VARIANTES]; int relogio; } r5_cache_t;
 
@@ -449,9 +586,9 @@ static void r5_motivo(const char *m)
     if (G.r5_nmot < 8) { copia_texto(G.r5_mot[G.r5_nmot], m, sizeof G.r5_mot[0]); G.r5_motn[G.r5_nmot++] = 1; }
 }
 
-static int r5_casa(const s2_prog_t *p, const r5_var_t *v)
+static int r5_casa(const s2_prog_t *p, const r5_var_t *v, uint32_t env)
 {
-    if (v->epoca != G.epoca || v->slot < 0) return 0;
+    if (v->epoca != G.epoca || v->slot < 0 || v->env != env) return 0;
     for (int i = 0; i < v->nchave; i++) if (memcmp(p->uni[v->cet[i]][v->creg[i]], v->cval[i], 16)) return 0;
     return 1;
 }
@@ -463,13 +600,13 @@ static int slot_livre(void)
 }
 
 /* la variante de p para los uniformes de ahora (NULL: por la CPU) */
-static r5_var_t *r5_variante(s2_prog_t *p)
+static r5_var_t *r5_variante(s2_prog_t *p, uint32_t env)
 {
     if (p->gnao) return NULL;
     if (!p->r5) { p->r5 = aloca_zerado(sizeof(r5_cache_t)); if (!p->r5) return NULL; }
     r5_cache_t *k = p->r5;
     k->relogio++;
-    for (int i = 0; i < R5_VARIANTES; i++) if (k->v[i].usado && r5_casa(p, &k->v[i])) { k->v[i].uso = k->relogio; return &k->v[i]; }
+    for (int i = 0; i < R5_VARIANTES; i++) if (k->v[i].usado && r5_casa(p, &k->v[i], env)) { k->v[i].uso = k->relogio; return &k->v[i]; }
     /* traducir otra */
     int livre = -1;
     for (int i = 0; i < R5_VARIANTES && livre < 0; i++) if (!k->v[i].usado) livre = i;
@@ -479,7 +616,7 @@ static r5_var_t *r5_variante(s2_prog_t *p)
         r5_var_soltar(&k->v[livre]);
     }
     r5_var_t *v = &k->v[livre];
-    sgl_r5_entrada_t e = { p->pv, p->pf, p->mapa_vary, p->vary_ent, p->nvary, (const float (*)[4])p->uni[0], (const float (*)[4])p->uni[1], G.r5_opcoes };
+    sgl_r5_entrada_t e = { p->pv, p->pf, p->mapa_vary, p->vary_ent, p->nvary, (const float (*)[4])p->uni[0], (const float (*)[4])p->uni[1], G.r5_opcoes, env };
     if (!sgl_r5_traduzir(&e, &v->t)) { r5_motivo(v->t.motivo); memset(v, 0, sizeof *v); p->gnao = 1; return NULL; }
     G.r5_trad++;
     /* la llave: los registros de uniformes que decidieron */
@@ -502,7 +639,8 @@ static r5_var_t *r5_variante(s2_prog_t *p)
     if (r < 0) { falhar("programa"); sgl_r5_liberar(&v->t); memset(v, 0, sizeof *v); return NULL; }
     if (r) { r5_motivo("el driver no acepto el programa"); sgl_r5_liberar(&v->t); memset(v, 0, sizeof *v); p->gnao = 1; return NULL; }
     G.slot_usado[slot] = 1;
-    v->usado = 1; v->slot = slot; v->uso = k->relogio; v->epoca = G.epoca;
+    v->usado = 1; v->slot = slot; v->uso = k->relogio; v->epoca = G.epoca; v->env = env;
+    if (env) G.r5_env++;
     return v;
 }
 
@@ -524,7 +662,16 @@ static int prog_preparar(const sgl2_ctx_t *c, s2_prog_t *p, r5_var_t **rv)
     if (c->blend_on && cte) return cpu("R500: mezcla con color constante");
     if ((G.r5_sem & R5S_EST) && c->est_on) return cpu("R500: estencil (apagado por la autoprueba)");
     if ((G.r5_sem & R5S_FBO) && c->fbo_ligado) return cpu("R500: FBO (apagado por la autoprueba)");
-    *rv = r5_variante(p);
+    /* D678: las texturas NPOT con repetición de los muestreadores de fragmentos */
+    uint32_t env = 0;
+    for (int i = 0; i < p->pf->namost && i < 8; i++) {
+        if (p->pf->amost_tipo[i] == RI_TEX_CUBO) continue;
+        GLuint id = c->un_tex[0][p->amost[1][i]];
+        const s2_tex_t *t = id ? sgl2_tex(id) : &c->tex0[0];
+        if (!t || !r5_npot(t)) continue;
+        env |= (r5_env_eixo(t->wrap_s) | (r5_env_eixo(t->wrap_t) << 2)) << (4 * i);
+    }
+    *rv = r5_variante(p, env);
     if (!*rv) return cpu(p->gnao ? "R500: programa sin traducir (ver programas por la CPU)" : "R500: no queda hueco para el programa");
     return 1;
 }
@@ -643,7 +790,7 @@ static int limpar_programa(gpu3d_v4_prog_t *pr)
         int mapa[RI_MAX_ENT], vent[1] = { 0 };
         for (int i = 0; i < RI_MAX_ENT; i++) mapa[i] = -1;
         sgl_r5_liberar(&G.r5_limpar);
-        sgl_r5_entrada_t en = { limpar_ri[0], limpar_ri[1], mapa, vent, 0, NULL, NULL, 0 };
+        sgl_r5_entrada_t en = { limpar_ri[0], limpar_ri[1], mapa, vent, 0, NULL, NULL, 0, 0 };
         if (!sgl_r5_traduzir(&en, &G.r5_limpar)) return 0;
         *pr = (gpu3d_v4_prog_t){ P32(G.r5_limpar.vs), (unsigned)G.r5_limpar.nvs, P32(G.r5_limpar.fs), (unsigned)G.r5_limpar.nfs };
         return 1;
@@ -683,7 +830,7 @@ static int sesion_abrir(void)
     if (op(GPU3D_OP_V4_CAPS, 0, 0, 0, &k) != 0 || !(k.bits & G3D4_C_V4) || !formato_conhecido(k.formato)) { op(GPU3D_OP_FECHAR, 0, 0, 0, 0); G.estado = -1; return 0; }
     G.caps = k;
     G.estado = 1; G.epoca++;
-    memset(G.id_usado, 0, sizeof G.id_usado); memset(G.slot_usado, 0, sizeof G.slot_usado);
+    memset(G.id_usado, 0, sizeof G.id_usado); memset(G.buf_usado, 0, sizeof G.buf_usado); memset(G.slot_usado, 0, sizeof G.slot_usado);
     G.id_usado[0] = G.id_usado[ID_NEGRO2D] = G.id_usado[ID_NEGROCUBO] = 1;
     /* una textura negra opaca de 1x1 para las incompletas (2D y cubo) y el programa de las limpiezas parciales */
     static const uint32_t negro = 0xFF000000u;
@@ -718,7 +865,7 @@ void sgl2_gpu_ctx_livre(sgl2_ctx_t *c)
             motivos_anotar();
             op(GPU3D_OP_FECHAR, 0, 0, 0, 0);
             G.estado = 0; G.epoca++;
-            memset(G.id_usado, 0, sizeof G.id_usado); memset(G.slot_usado, 0, sizeof G.slot_usado);
+            memset(G.id_usado, 0, sizeof G.id_usado); memset(G.buf_usado, 0, sizeof G.buf_usado); memset(G.slot_usado, 0, sizeof G.slot_usado);
         }
     }
 }
@@ -733,16 +880,21 @@ static int ler_destino(s2_gres_t *g, uint32_t *cor, int passo_px, int larg, int 
         r.dest = P32(cor); r.passo = passo_px * 4;
         return op_v4(GPU3D_OP_V4_LER, &r) == 0;
     }
-    /* sin alfa en el destino: se conserva el byte alto que tenía */
-    uint32_t *t = aloca((size_t)larg * alt * 4);
-    if (!t) return 0;
+    /* sin alfa en el destino: se conserva el byte alto que tenía. D685: la zona de paso se guarda (antes se pedía y se
+     * soltaba en cada cuadro: 4 MB a 1366x768, con sus páginas nuevas cada vez) */
+    if (G.ler_tmp_n < larg * alt) {
+        if (G.ler_tmp) libera(G.ler_tmp);
+        G.ler_tmp = aloca((size_t)larg * alt * 4);
+        G.ler_tmp_n = G.ler_tmp ? larg * alt : 0;
+        if (!G.ler_tmp) return 0;
+    }
+    uint32_t *t = G.ler_tmp;
     r.dest = P32(t); r.passo = larg * 4;
     int ok = op_v4(GPU3D_OP_V4_LER, &r) == 0;
     if (ok) for (int y = 0; y < alt; y++) {
         uint32_t *d = cor + (long)y * passo_px; const uint32_t *o = t + (size_t)y * larg;
         for (int x = 0; x < larg; x++) d[x] = (d[x] & 0xFF000000u) | (o[x] & 0x00FFFFFFu);
     }
-    libera(t);
     return ok;
 }
 
@@ -773,6 +925,90 @@ void sgl2_gpu_sincronizar(sgl2_ctx_t *c)
     }
 }
 void sgl2_gpu_sincronizar_atual(void) { if (sgl2_C) sgl2_gpu_sincronizar(sgl2_C); }
+
+/* D677: eglSwapBuffers solo necesita el framebuffer por defecto. Las texturas y renderbuffers que dibujó la GPU (el FBO del
+ * mundo de Luanti con undersampling, que luego se muestrea en la GPU) se quedan allí, «sujos», hasta que la CPU los use:
+ * un dibujo o una limpieza por la CPU, glReadPixels y glCopyTex* pasan por sgl2_alvo_x, y glTex(Sub)Image2D y
+ * glGenerateMipmap de una textura sucia llaman antes a sgl2_gpu_sincronizar. Antes se leía cada cuadro (en VirGL, una
+ * lectura de más por cuadro). */
+/* D685: el framebuffer por defecto directo a la pantalla (GPU3D_OP_APRESENTAR con el recurso v4): solo si el driver lo
+ * anuncia (G3D4_C_APRESENTAR) y el kernel cede la pantalla (la ventana a pantalla completa, con el foco y nada encima). Si
+ * dice «ahora no», no se vuelve a pedir en 30 cuadros. 1 = presentado: el cuadro sigue en la GPU (gdef.sujo no cambia) y
+ * la ventana no se toca; si la CPU lo necesita después (o se deja de presentar así), se lee como siempre. */
+int sgl2_gpu_apresentar(sgl2_ctx_t *c, unsigned janela, int jl, int ja)
+{
+    if (!c || G.estado <= 0 || !(G.caps.bits & G3D4_C_APRESENTAR) || !janela || jl <= 0 || ja <= 0 || jl > 0xFFFF || ja > 0xFFFF) return 0;
+    if (G.apres_pausa) { G.apres_pausa--; return 0; }
+    if (!c->gdef.sujo || !res_ok(&c->gdef) || c->gdef.l > 0xFFFF || c->gdef.a > 0xFFFF) return 0;
+    if (env_zero("SGL2_PRESENTAR")) return 0;
+    gpu3d_apresentar_t a;
+    memset(&a, 0, sizeof a);
+    a.fonte = GPU3D_FONTE_V4 | c->gdef.id;
+    a.janela = janela;
+    a.ol = (unsigned short)c->gdef.l; a.oa = (unsigned short)c->gdef.a;
+    a.dl = (unsigned short)jl; a.da = (unsigned short)ja;
+    if (a.dl != a.ol || a.da != a.oa) a.flags |= G3D_APRES_LINEAR;   /* la escala de dibujo (o Luanti más pequeño) */
+    unsigned long long t0 = perfil_on() ? tsc() : 0;
+    int r = op(GPU3D_OP_APRESENTAR, 0, 0, 0, &a);
+    if (t0) { perf_ciclos[GPU3D_OP_APRESENTAR] += tsc() - t0; perf_n[GPU3D_OP_APRESENTAR]++; }
+    if (r == ERRO_TEMPO) { falhar("la GPU no responde al presentar"); return 0; }
+    if (r < 0) {
+        /* el kernel no acepta la petición (no es un «ahora no»): no se vuelve a pedir en este proceso */
+        G.caps.bits &= ~G3D4_C_APRESENTAR;
+        sgl2_gpu_anotar("presentar directo (D685): el kernel no lo acepta; cada cuadro vuelve por la RAM");
+        return 0;
+    }
+    if (r != 0) {
+        /* «ahora no» (la ventana no está a pantalla completa, o no tiene el foco): se espera unos cuadros, cada vez más */
+        G.apres_espera = G.apres_espera ? (G.apres_espera >= 240 ? 480 : G.apres_espera * 2) : 30;
+        G.apres_pausa = G.apres_espera;
+        return 0;
+    }
+    G.apres_espera = 0;
+    G.n_apres++;
+    return 1;
+}
+
+void sgl2_gpu_sincronizar_tela(sgl2_ctx_t *c)
+{
+    if (!c || !c->gpu_pend) return;
+    if (G.estado <= 0) { c->gpu_pend = 0; return; }
+    if (c->gdef.sujo && res_ok(&c->gdef)) {
+        uint32_t *px; int l, h;
+        c->gdef.sujo = 0;
+        if (c->base && sgl_destino(c->base, &px, &l, &h) && l == c->gdef.l && h == c->gdef.a)
+            if (!ler_destino(&c->gdef, px + (size_t)(h - 1) * l, -l, l, h, 0)) return;
+    }
+    sgl2_gpu_sincronizar_resto(c);
+}
+
+/* D685: lo de sgl2_gpu_sincronizar_tela salvo la pantalla (cuando el cuadro se presentó directo y no vuelve a la RAM) */
+void sgl2_gpu_sincronizar_resto(sgl2_ctx_t *c)
+{
+    if (!c || !c->gpu_pend) return;
+    if (G.estado <= 0) { c->gpu_pend = 0; return; }
+    /* revisión: lo que la GPU dibujó y no ha vuelto a tocar en dos cuadros (una textura que se dibuja una vez y luego solo se
+     * muestrea) se trae ya, una sola vez: si la GPU se colgara después, la CPU seguiría teniendo su contenido. Lo que se dibuja
+     * cada cuadro (el FBO de Luanti) no se lee nunca aquí. */
+    int resta = 0;
+    for (int i = 0; i < c->ntex; i++) {
+        s2_tex_t *t = c->tex[i];
+        if (!t || !t->g.sujo || !res_ok(&t->g)) continue;
+        if (sgl2_trocas - t->g.troca < 2u) { resta = 1; continue; }
+        t->g.sujo = 0;
+        s2_nivel_t *n = &t->niv[0][0];
+        if (n->px && n->larg == t->g.l && n->alt == t->g.a && !ler_destino(&t->g, n->px, n->larg, n->larg, n->alt, n->fmt == GL_RGBA)) return;
+    }
+    for (int i = 0; i < c->nrb; i++) {
+        s2_rb_t *r = c->rb[i];
+        if (!r || !r->g.sujo || !res_ok(&r->g)) continue;
+        if (sgl2_trocas - r->g.troca < 2u) { resta = 1; continue; }
+        r->g.sujo = 0;
+        if (r->cor && r->larg == r->g.l && r->alt == r->g.a &&
+            !ler_destino(&r->g, r->cor, r->larg, r->larg, r->alt, r->fmt != GL_RGB565 && r->fmt != GL_RGB8_OES)) return;
+    }
+    c->gpu_pend = resta || c->gdef.sujo;   /* D685: tras presentar directo la pantalla sigue solo en la GPU */
+}
 
 /* ------------------------------------------------------------ el estado de ES 2.0 -> el de v4 */
 static unsigned fator(GLenum f)
@@ -820,6 +1056,7 @@ static void estado(sgl2_ctx_t *c, const s2_alvo_t *a, gpu3d_v4_estado_t *e)
     e->tij_on = (unsigned)c->tij_on;
     for (int i = 0; i < 4; i++) { e->tij[i] = c->tij[i]; e->vp[i] = c->vp[i]; }
     e->z_escala = fb((c->z_longe - c->z_perto) * 0.5f); e->z_trasl = fb((c->z_longe + c->z_perto) * 0.5f);
+    e->linha_larg = fb(c->linha_larg);   /* D675 */
 }
 
 static void amostra(const s2_tex_t *t, gpu3d_v4_amostra_t *s)
@@ -830,6 +1067,8 @@ static void amostra(const s2_tex_t *t, gpu3d_v4_amostra_t *s)
     s->mag_img = t->mag_f == GL_LINEAR;
     s->wrap_s = t->wrap_s == GL_CLAMP_TO_EDGE ? 1u : t->wrap_s == GL_MIRRORED_REPEAT ? 2u : 0u;
     s->wrap_t = t->wrap_t == GL_CLAMP_TO_EDGE ? 1u : t->wrap_t == GL_MIRRORED_REPEAT ? 2u : 0u;
+    /* D678: NPOT en la R5xx: sin mipmaps y recortando; la repetición la hace el sombreador */
+    if (r5_npot(t) && t->alvo != GL_TEXTURE_CUBE_MAP) { s->min_mip = 0; s->wrap_s = s->wrap_t = 1; }
 }
 
 static int ler_indice(const void *idx, GLenum tipo, int i)
@@ -845,19 +1084,28 @@ int sgl2_inst_gpu = 0;
 void sgl2_gpu_inst_modo(int on) { sgl2_inst_gpu = on; }
 
 /* ------------------------------------------------------------ dibujar */
+/* D677: 1 si el último sgl2_gpu_desenhar no lo hizo solo por grande (más bytes de los que el driver acepta en un dibujo):
+ * sgl2_desenhar lo parte entonces en dos mitades, que van otra vez a la GPU (o, la que no quepa, a la CPU). */
+int sgl2_gpu_grande;
+
 int sgl2_gpu_desenhar(sgl2_ctx_t *c, GLenum modo, GLint primeiro, GLsizei n, GLenum tipo_idx, const void *idx)
 {
-    if (modo != GL_TRIANGLES && modo != GL_TRIANGLE_STRIP && modo != GL_TRIANGLE_FAN) {
-        if (G.estado > 0 && G.modo) cpu("puntos o lineas (la GPU solo hace triangulos)");
+    int partivel = (modo == GL_TRIANGLES && n >= 6) || (modo == GL_LINES && n >= 4), grande = 0;
+    sgl2_gpu_grande = 0;
+    /* D675: líneas por la GPU si el driver las lleva (VirGL); si no, y los puntos siempre, la CPU */
+    int linha = modo == GL_LINES || modo == GL_LINE_STRIP || modo == GL_LINE_LOOP;
+    if (modo != GL_TRIANGLES && modo != GL_TRIANGLE_STRIP && modo != GL_TRIANGLE_FAN && !linha) {
+        if (G.estado > 0 && G.modo) cpu("puntos (la GPU solo hace lineas y triangulos)");
         return 0;
     }
     if (!gpu_pronta(c)) return 0;
+    if (linha && !(G.caps.bits & G3D4_C_LINHAS)) return cpu("lineas (el driver solo hace triangulos)");
     s2_prog_t *p = NULL;
     if (c->prog_uso && (int)c->prog_uso < c->nobj && c->obj_tipo[c->prog_uso] == 2) p = c->obj[c->prog_uso];
     if (!p || !p->ligado) return cpu("sin programa enlazado");
     if (p->pv->nent > G3D4_ATRIBS || p->pv->namost > G3D4_AMOSTRAS || p->pf->namost > G3D4_AMOSTRAS) return cpu("programa con demasiados atributos o samplers");
     r5_var_t *rv = NULL;
-    if (n < 3) return cpu("menos de 3 vertices");
+    if (n < (linha ? 2 : 3)) return cpu("menos vertices que una primitiva");
     if (!prog_preparar(c, p, &rv)) return 0;    /* prog_preparar ya lo contó */
     s2_alvo_t a;
     if (!sgl2_alvo_x(c, &a, 1)) return cpu("destino incompleto");
@@ -892,9 +1140,18 @@ int sgl2_gpu_desenhar(sgl2_ctx_t *c, GLenum modo, GLint primeiro, GLsizei n, GLe
         }
     }
 
+    /* D677: sin búferes residentes el driver copia los vértices como float4 por atributo (GCN: en la mitad de su anillo de
+     * 4 MB); más de 2 MB así, se parte (revisión: antes de convertir los atributos, que es lo caro) */
+    if (!(G.caps.bits & G3D4_C_BUFERES) && (unsigned long long)nverts * 16u * (unsigned)p->pv->nent > (2u << 20)) {
+        if (ind) libera(ind);
+        if (partivel) { sgl2_gpu_grande = 1; return 0; }
+        return cpu("demasiados vertices para un dibujo (como float4)");
+    }
+
     /* atributos: los de la CPU si ya son floats con paso de 4 bytes, si no convertidos */
     gpu3d_v4_des_t *d = aloca_zerado(sizeof *d);
     float *conv[G3D4_ATRIBS];
+    int nres = 0;
     memset(conv, 0, sizeof conv);
     int fallo = !d;
     const char *mot = "sin memoria";
@@ -917,6 +1174,23 @@ int sgl2_gpu_desenhar(sgl2_ctx_t *c, GLenum modo, GLint primeiro, GLsizei n, GLe
                 for (int q = 0; q < 4; q++) x->cte[q] = fb(k[q]);
                 continue;
             }
+            /* D675: de un búfer, con floats o bytes normalizados: desde su copia en la GPU (no viaja en cada dibujo) */
+            if (f->buf && f->passo > 0 && f->passo <= 2048 && (G.caps.bits & G3D4_C_BUFERES)) {
+                int u8 = f->tipo == GL_UNSIGNED_BYTE && f->norm;
+                unsigned long desl = (unsigned long)(f->ptr - f->buf->dados) + (unsigned long)base * f->passo;
+                /* D685: alineados al tamaño del formato (bytes: 1, 2 o 4 si son 3 o 4; floats: 4), como los lee la GPU */
+                unsigned long al = u8 ? (f->tam >= 3 ? 4u : (unsigned long)f->tam) : 4u;
+                if ((u8 || f->tipo == GL_FLOAT) && !(desl & (al - 1)) && !((unsigned long)f->passo & (al - 1)) && f->lim &&
+                    f->ptr + (size_t)(base + nverts - 1) * f->passo + (size_t)(u8 ? (f->tam == 3 ? 4 : f->tam) : f->tam * 4) <= f->lim) {
+                    uint32_t gid = bufer_gpu(f->buf);
+                    if (gid) {
+                        x->ativo = 2; x->comps = (unsigned)f->tam; x->passo = (unsigned)f->passo; x->dados = (unsigned)desl;
+                        x->cte[0] = gid; x->cte[1] = u8 ? G3D4_AT_UNORM8 : G3D4_AT_FLOAT;
+                        nres++;
+                        continue;
+                    }
+                }
+            }
             x->ativo = 1;
             if (f->tipo == GL_FLOAT && (f->passo & 3) == 0 && (((unsigned long)f->ptr) & 3) == 0 &&
                 (!f->lim || f->ptr + (size_t)(base + nverts - 1) * f->passo + f->tam * 4 <= f->lim)) {
@@ -929,7 +1203,8 @@ int sgl2_gpu_desenhar(sgl2_ctx_t *c, GLenum modo, GLint primeiro, GLsizei n, GLe
             }
             total += (unsigned)nverts * x->comps * 4;
         }
-        if (!fallo && total > G.caps.max_bytes) { fallo = 1; mot = "demasiados bytes de vertices e indices para un dibujo"; }
+        if (!fallo && total > G.caps.max_bytes) { fallo = 1; mot = "demasiados bytes de vertices e indices para un dibujo"; grande = 1; }
+        if (!fallo) perf_bytes += total;
     }
     int hecho = 0;
     if (!fallo) {
@@ -954,7 +1229,8 @@ int sgl2_gpu_desenhar(sgl2_ctx_t *c, GLenum modo, GLint primeiro, GLsizei n, GLe
         if (!fallo && !alvo_gpu(c, &a)) { fallo = 1; mot = G.estado <= 0 ? "la GPU dejo de responder" : alvo_mot; }
         if (!fallo) {
             d->programa = rv ? (unsigned)rv->slot : (unsigned)(p->gslot - 1);
-            d->modo = modo == GL_TRIANGLES ? G3D4_PRIM_TRIANGULOS : modo == GL_TRIANGLE_STRIP ? G3D4_PRIM_TIRA : G3D4_PRIM_LEQUE;
+            d->modo = modo == GL_TRIANGLES ? G3D4_PRIM_TRIANGULOS : modo == GL_TRIANGLE_STRIP ? G3D4_PRIM_TIRA : modo == GL_TRIANGLE_FAN ? G3D4_PRIM_LEQUE :
+                      modo == GL_LINES ? G3D4_PRIM_LINHAS : modo == GL_LINE_STRIP ? G3D4_PRIM_TIRA_L : G3D4_PRIM_LACO;
             d->nverts = (unsigned)nverts; d->n = (unsigned)n; d->tipo_ind = (unsigned)tipo_gpu; d->indices = P32(ind);
             d->alvo_cor = a.g->id; d->alvo_ze = (a.zbits > 0 || a.estbits > 0) ? a.gz->id : 0;
             d->unif[0] = P32(p->uni[0]); d->nunif[0] = (unsigned)p->pv->nuni;
@@ -973,12 +1249,13 @@ int sgl2_gpu_desenhar(sgl2_ctx_t *c, GLenum modo, GLint primeiro, GLsizei n, GLe
             int r = op_v4(GPU3D_OP_V4_DESENHAR, d);
             if (r == 0) {
                 hecho = 1;
-                a.g->sujo = 1; c->gpu_pend = 1;
+                a.g->sujo = 1; a.g->troca = sgl2_trocas; c->gpu_pend = 1;
                 G.n_des++;
+                if (nres) G.n_res++;      /* D685: dibujos con algún atributo desde un búfer residente */
             } else mot = r < 0 ? "la GPU dejo de responder" : "el driver no hizo el dibujo";
         }
     }
-    if (!hecho) cpu(mot);
+    if (!hecho) { if (grande && partivel) sgl2_gpu_grande = 1; else cpu(mot); }
     for (int i = 0; i < G3D4_ATRIBS; i++) if (conv[i]) libera(conv[i]);
     if (d) libera(d);
     if (ind) libera(ind);
@@ -1061,7 +1338,7 @@ int sgl2_gpu_limpar(sgl2_ctx_t *c, GLbitfield m)
         libera(d);
     }
     if (r != 0) { motivo(r < 0 ? "limpieza: la GPU dejo de responder" : "limpieza: el driver no la hizo"); return 0; }
-    a.g->sujo = 1; c->gpu_pend = 1;
+    a.g->sujo = 1; a.g->troca = sgl2_trocas; c->gpu_pend = 1;
     G.n_lim++;
     return 1;
 }
@@ -1272,6 +1549,26 @@ static int ap_estencil(unsigned char *px)
     glDisable(GL_STENCIL_TEST);
     return ap_fim(p, px);
 }
+/* D678: la escena de control de flujo, partida en dos para la R5xx: en la X1400 salía MAL (406 píxeles, del tamaño de la franja
+ * de arriba que descarta) y apagaba a la vez las condiciones y el discard; así cada parte decide lo suyo */
+static int ap_condicoes(unsigned char *px)
+{
+    GLuint p = ap_prog(AP_VS2, "precision mediump float; varying vec2 v;\n"
+                               "void main() { float c = 0.0; for (int i = 0; i < 4; i++) { if (v.x > float(i) * 0.25) c += 0.2; }\n"
+                               "  vec3 k = v.y < 0.4 ? vec3(c, 0.3, 0.1) : vec3(0.1, c, 0.7);\n"
+                               "  if (v.y > 0.85) k = vec3(0.9, 0.9, c); gl_FragColor = vec4(k, 1.0); }\n");
+    if (!p) return 0;
+    ap_inicio(); ap_quad();
+    return ap_fim(p, px);
+}
+static int ap_descarte(unsigned char *px)
+{
+    GLuint p = ap_prog(AP_VS2, "precision mediump float; varying vec2 v;\n"
+                               "void main() { if (v.y > 0.85) discard; if (v.x < 0.2) discard; gl_FragColor = vec4(v, 0.5, 1.0); }\n");
+    if (!p) return 0;
+    ap_inicio(); ap_quad();
+    return ap_fim(p, px);
+}
 static int ap_fluxo(unsigned char *px)
 {
     GLuint p = ap_prog(AP_VS2, "precision mediump float; varying vec2 v;\n"
@@ -1372,6 +1669,30 @@ static int ap_vertices(unsigned char *px)
     return ap_fim(p, px);
 }
 
+/* D678: una textura NPOT (12x10, un color por texel) repetida en S y reflejada en T, con coordenadas de -0,6 a 2,2: en la R5xx
+ * la GPU solo la recorta y la repetición la hace el sombreador (sgl_r500.c); tiene que dar lo mismo que la CPU */
+static int ap_npot(unsigned char *px)
+{
+    GLuint p = ap_prog(AP_VS2, "precision mediump float; uniform sampler2D s; varying vec2 v;\n"
+                               "void main() { gl_FragColor = texture2D(s, v * vec2(2.8, 2.3) - vec2(0.6, 0.55)); }\n");
+    if (!p) return 0;
+    static unsigned char b[12 * 10 * 4];
+    for (int y = 0; y < 10; y++) for (int x = 0; x < 12; x++) {
+        unsigned char *q = &b[(y * 12 + x) * 4];
+        q[0] = (unsigned char)(x * 21); q[1] = (unsigned char)(y * 25); q[2] = (unsigned char)(((x + y) & 1) ? 230 : 40); q[3] = 255;
+    }
+    GLuint t;
+    glGenTextures(1, &t); glBindTexture(GL_TEXTURE_2D, t);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 12, 10, 0, GL_RGBA, GL_UNSIGNED_BYTE, b);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_MIRRORED_REPEAT);
+    ap_inicio(); ap_quad();
+    glDeleteTextures(1, &t);
+    return ap_fim(p, px);
+}
+
 typedef struct { const char *nome; int (*f)(unsigned char *); uint32_t sem, op_sem; uint32_t alt[3]; const char *se_mal; } ap_cena_t;
 static const ap_cena_t AP_R5[] = {
     { "vertices", ap_vertices, 0, 0, { 0, 0, 0 }, "la GPU no se usa" },
@@ -1379,10 +1700,12 @@ static const ap_cena_t AP_R5[] = {
     { "cubo", ap_cubo, R5S_CUBO, 0, { 0, 0, 0 }, "texturas cubo por la CPU" },
     { "estencil", ap_estencil, R5S_EST, 0, { 0, 0, 0 }, "esténcil por la CPU" },
     { "fbo", ap_fbo, R5S_FBO, 0, { 0, 0, 0 }, "dibujos en FBO por la CPU" },
-    { "control de flujo", ap_fluxo, 0, SGL_R5_OP_SEM_PRED | SGL_R5_OP_SEM_KILL, { 0, 0, 0 }, "condiciones por pixel y discard por la CPU" },
+    { "condiciones", ap_condicoes, 0, SGL_R5_OP_SEM_PRED, { 0, 0, 0 }, "condiciones por pixel por la CPU" },
+    { "discard", ap_descarte, 0, SGL_R5_OP_SEM_KILL, { 0, 0, 0 }, "discard por la CPU" },
     { "seno", ap_seno, 0, SGL_R5_OP_SEM_TRIG, { SGL_R5_OP_SENO_RAD, 0, 0 }, "seno y coseno por la CPU" },
     { "derivadas", ap_deriv, 0, SGL_R5_OP_SEM_DERIV, { SGL_R5_OP_DDY_NEG, SGL_R5_OP_DDX_NEG, SGL_R5_OP_DDX_NEG | SGL_R5_OP_DDY_NEG }, "dFdx/dFdy por la CPU" },
     { "gl_FragCoord", ap_fcoord, 0, SGL_R5_OP_SEM_FCOORD, { 0, 0, 0 }, "gl_FragCoord por la CPU" },
+    { "npot repetida", ap_npot, R5S_NPOT, 0, { 0, 0, 0 }, "texturas NPOT con repeticion o mipmaps por la CPU" },
 };
 
 static void r5_anotar(const char *t)
@@ -1539,18 +1862,76 @@ static void gcn_mip_diag(void)
     }
 }
 
-typedef struct { const char *nome; int (*f)(unsigned char *); uint32_t sem; int mip, base; const char *se_mal; } ap_gcn_t;
+/* D685: búferes de vértices residentes (la tabla de atributos): un VBO intercalado (posición float3, color en bytes
+ * normalizados y coordenadas float2 en otro VBO), un atributo constante, índices en un búfer de elementos y el VBO cambiado
+ * entre dibujos (glBufferSubData sobre uno que un dibujo pendiente lee, y glBufferData entero: sitio nuevo en el driver). */
+typedef struct { float p[3]; unsigned char c[4]; float t[2]; } ap_vbv_t;
+static void ap_bv(ap_vbv_t *v, int q, int k, float dy)
+{
+    float x0 = -0.9f + 0.45f * (float)q, x1 = x0 + 0.4f;
+    v->p[0] = (k == 1 || k == 2) ? x1 : x0; v->p[1] = (k >= 2 ? 0.8f : -0.8f) + dy; v->p[2] = -0.2f;
+    v->c[0] = (unsigned char)(60 + 50 * q); v->c[1] = (unsigned char)(220 - 40 * q); v->c[2] = (unsigned char)(k * 60); v->c[3] = 255;
+    v->t[0] = (k == 1 || k == 2) ? 1.0f : 0.0f; v->t[1] = k >= 2 ? 1.0f : 0.0f;
+}
+static int ap_buferes(unsigned char *px)
+{
+    GLuint p = ap_prog("attribute vec3 p; attribute vec2 t; attribute vec4 c; attribute vec4 k; varying vec4 v;\n"
+                       "void main() { v = vec4(c.rgb * k.rgb + vec3(t * 0.3, 0.0), 1.0); gl_Position = vec4(p, 1.0); }\n",
+                       "precision mediump float; varying vec4 v; void main() { gl_FragColor = v; }\n");
+    if (!p) return 0;
+    static ap_vbv_t vb[16];
+    static float tb[16][2];
+    static unsigned short ix[24];
+    for (int q = 0; q < 4; q++)
+        for (int k = 0; k < 4; k++) { ap_bv(&vb[q * 4 + k], q, k, 0.0f); tb[q * 4 + k][0] = vb[q * 4 + k].t[0]; tb[q * 4 + k][1] = vb[q * 4 + k].t[1]; }
+    for (int q = 0; q < 4; q++) {
+        static const int o[6] = { 0, 1, 2, 0, 2, 3 };
+        for (int i = 0; i < 6; i++) ix[q * 6 + i] = (unsigned short)(q * 4 + o[i]);
+    }
+    GLuint b[3];
+    glGenBuffers(3, b);
+    glBindBuffer(GL_ARRAY_BUFFER, b[1]); glBufferData(GL_ARRAY_BUFFER, sizeof tb, tb, GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, b[2]); glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof ix, ix, GL_STATIC_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, b[0]); glBufferData(GL_ARRAY_BUFFER, sizeof vb, vb, GL_STATIC_DRAW);
+    GLint lc = glGetAttribLocation(p, "c"), lk = glGetAttribLocation(p, "k");
+    if (lc < 0 || lk < 0) { glDeleteBuffers(3, b); return ap_fim(p, px); }
+    ap_inicio();
+    glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray((GLuint)lc);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(ap_vbv_t), (const void *)0);
+    glVertexAttribPointer((GLuint)lc, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(ap_vbv_t), (const void *)12);
+    glBindBuffer(GL_ARRAY_BUFFER, b[1]);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 0, (const void *)0);
+    glVertexAttrib4f((GLuint)lk, 0.9f, 0.7f, 1.0f, 1.0f);
+    glDrawElements(GL_TRIANGLES, 12, GL_UNSIGNED_SHORT, (const void *)0);                 /* cuadros 0 y 1 */
+    /* los colores de los cuadros 2 y 3, en parte (el dibujo de antes aún puede estar leyendo el búfer) */
+    for (int i = 8; i < 16; i++) { vb[i].c[1] = (unsigned char)(vb[i].c[1] / 3); vb[i].c[2] = 200; }
+    glBindBuffer(GL_ARRAY_BUFFER, b[0]);
+    glBufferSubData(GL_ARRAY_BUFFER, 8 * sizeof(ap_vbv_t), 8 * sizeof(ap_vbv_t), vb + 8);
+    glVertexAttrib4f((GLuint)lk, 1.0f, 0.8f, 0.6f, 1.0f);
+    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, (const void *)(12 * sizeof(unsigned short)));   /* cuadro 2 */
+    /* el búfer entero otra vez (el cuadro 3, más abajo) */
+    for (int k = 0; k < 4; k++) { ap_bv(&vb[12 + k], 3, k, -0.1f); vb[12 + k].c[0] = 240; }
+    glBufferData(GL_ARRAY_BUFFER, sizeof vb, vb, GL_STATIC_DRAW);
+    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, (const void *)(18 * sizeof(unsigned short)));   /* cuadro 3 */
+    glDisableVertexAttribArray(0); glDisableVertexAttribArray(1); glDisableVertexAttribArray((GLuint)lc);
+    glBindBuffer(GL_ARRAY_BUFFER, 0); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    glDeleteBuffers(3, b);
+    return ap_fim(p, px);
+}
+
+typedef struct { const char *nome; int (*f)(unsigned char *); uint32_t sem; int mip, base; const char *se_mal; int res; } ap_gcn_t;
 static const ap_gcn_t AP_GCN[] = {
-    { "vertices", ap_vertices, 0, 0, 1, "la GPU no se usa" },
-    { "control de flujo", ap_fluxo, G4V4_SEM_FLUXO, 0, 1, "la GPU no se usa" },
-    { "fbo", ap_fbo, 0, 0, 1, "la GPU no se usa" },
-    { "mipmaps", ap_mip, 0, 1, 0, "texturas con mipmaps por la CPU" },
-    { "seno", ap_seno, G4V4_SEM_TRIG, 0, 0, "seno, coseno, exp2, log2 y pow por la CPU" },
-    { "derivadas", ap_deriv, G4V4_SEM_DERIV, 0, 0, "dFdx/dFdy por la CPU" },
-    { "gl_FragCoord", ap_fcoord, G4V4_SEM_POS, 0, 0, "gl_FragCoord por la CPU" },
-    { "gl_FrontFacing", ap_face, G4V4_SEM_FACE, 0, 0, "gl_FrontFacing por la CPU" },
-    { "dos texturas", ap_duas, G4V4_SEM_TAB, 0, 0, "los programas con mas de una textura por la CPU" },
-    { "indice dinamico", ap_indice, G4V4_SEM_IND, 0, 0, "uniformes con indice dinamico por la CPU" },
+    { "vertices", ap_vertices, 0, 0, 1, "la GPU no se usa", 0 },
+    { "buferes residentes", ap_buferes, G4V4_SEM_ATAB, 0, 0, "los buferes de vertices viajan en cada dibujo", 1 },   /* D685 */
+    { "control de flujo", ap_fluxo, G4V4_SEM_FLUXO, 0, 1, "la GPU no se usa", 0 },
+    { "fbo", ap_fbo, 0, 0, 1, "la GPU no se usa", 0 },
+    { "mipmaps", ap_mip, 0, 1, 0, "texturas con mipmaps por la CPU", 0 },
+    { "seno", ap_seno, G4V4_SEM_TRIG, 0, 0, "seno, coseno, exp2, log2 y pow por la CPU", 0 },
+    { "derivadas", ap_deriv, G4V4_SEM_DERIV, 0, 0, "dFdx/dFdy por la CPU", 0 },
+    { "gl_FragCoord", ap_fcoord, G4V4_SEM_POS, 0, 0, "gl_FragCoord por la CPU", 0 },
+    { "gl_FrontFacing", ap_face, G4V4_SEM_FACE, 0, 0, "gl_FrontFacing por la CPU", 0 },
+    { "dos texturas", ap_duas, G4V4_SEM_TAB, 0, 0, "los programas con mas de una textura por la CPU", 0 },
+    { "indice dinamico", ap_indice, G4V4_SEM_IND, 0, 0, "uniformes con indice dinamico por la CPU", 0 },
 };
 
 /* 0 si una de las escenas de base no cuadra (no hay que usar la GPU) */
@@ -1572,7 +1953,14 @@ static int gcn_provas(void)
             r5_anotar(t);
             continue;
         }
+        if (e->res && !(G.caps.bits & G3D4_C_BUFERES)) {                 /* D685 */
+            formatar_texto(t, sizeof t, "autoprueba GCN, %s: sin probar (el driver no los anuncia)", e->nome);
+            r5_anotar(t);
+            continue;
+        }
+        unsigned res0 = G.n_res;
         int usada = 0, d = ap_dif(e->f, &usada), lim = AP_L * AP_A / 25;
+        if (e->res && G.n_res == res0) usada = 0;                           /* D685: tiene que haber dibujado desde los búferes */
         int bien = d >= 0 && usada && d <= lim;
         if (G.estado <= 0) { formatar_texto(t, sizeof t, "autoprueba GCN, %s: la GPU dejo de responder", e->nome); r5_anotar(t); bien_todo = 0; break; }
         if (bien) formatar_texto(t, sizeof t, "autoprueba GCN, %s: BIEN (%d pixeles distintos de %d)", e->nome, d, AP_L * AP_A);
@@ -1581,6 +1969,7 @@ static int gcn_provas(void)
             if (e->base) bien_todo = 0;
             else if (e->mip) G.gcn_mip_nao = 1;
             else G.gcn_sem |= e->sem;
+            if (e->sem & G4V4_SEM_ATAB) G.caps.bits &= ~G3D4_C_BUFERES;      /* D685: sin la tabla no hay búferes residentes */
         }
         r5_anotar(t);
         /* el detalle por niveles: si la escena falló, o si se pide con SAGUI_GL_V4_MIPDIAG=1 (la escena solo mira el nivel 1) */
@@ -1605,15 +1994,32 @@ int sgl2_gpu_informe(char *s, int max)
     s[0] = 0;
     n += formatar_texto(s + n, (size_t)(max - n), "gpu3d v4: estado %d, formato %s, caras %s; %u dibujos y %u limpiezas por la GPU, %u devueltos a la CPU\n",
                         G.estado, G.estado > 0 ? (G_R500 ? "R500 (D490)" : G.caps.formato == G3D4_FMT_R600 ? "R600 (D491)" : G.caps.formato == G3D4_FMT_INTEL ? "Intel (D518)" : G.caps.formato == G3D4_FMT_GCN ? "GCN (D642)" : "TGSI (D480)") : "-", G.inv_frente ? "invertidas" : "como ES 2.0", G.n_des, G.n_lim, G.n_cpu);
-    if (G_R500 && n < max) n += formatar_texto(s + n, (size_t)(max - n), "R500: %u traducciones (%u con variantes por uniformes), opciones %x, apagado %x\n",
-                                            G.r5_trad, G.r5_var, G.r5_opcoes, G.r5_sem);
+    if (G_R500 && n < max) n += formatar_texto(s + n, (size_t)(max - n), "R500: %u traducciones (%u con variantes por uniformes, %u con NPOT repetidas en el sombreador), opciones %x, apagado %x\n",
+                                            G.r5_trad, G.r5_var, G.r5_env, G.r5_opcoes, G.r5_sem);
     for (int i = 0; i < G.r5_nres && n < max; i++) n += formatar_texto(s + n, (size_t)(max - n), "  %s\n", G.r5_res[i]);
     for (int i = 0; i < G.r5_nmot && n < max; i++) n += formatar_texto(s + n, (size_t)(max - n), "  programas por la CPU (%u): %s\n", G.r5_motn[i], G.r5_mot[i]);
     if (n < max - 1) n += sgl2_gpu_motivos(s + n, max - n);
     return n < max ? n : max - 1;
 }
 
+static int autoprova_1(void);
+/* D685: si la autoprueba sale mal en GCN con la tabla de atributos (todos los programas de vértices la usan), se repite una
+ * vez sin ella (y sin búferes residentes), como antes de la D685: un fallo de la tabla no deja la GPU sin usar. */
 static int autoprova(void)
+{
+    int bien = autoprova_1();
+    if (!bien && G.estado > 0 && G.caps.formato == G3D4_FMT_GCN && !((G.caps.formato_info | G.gcn_sem) & G4V4_SEM_ATAB)) {
+        G.gcn_sem |= G4V4_SEM_ATAB;
+        G.caps.bits &= ~G3D4_C_BUFERES;
+        r5_anotar("autoprueba GCN: MAL con la tabla de atributos (D685): se repite sin ella ni buferes residentes");
+        /* el programa de las limpiezas parciales se tradujo con la tabla: otra vez sin ella */
+        gpu3d_v4_prog_t pr = { P32(VS_LIMPAR), (unsigned)tam_texto(VS_LIMPAR) + 1, P32(FS_LIMPAR), (unsigned)tam_texto(FS_LIMPAR) + 1 };
+        if (!limpar_programa(&pr) || op(GPU3D_OP_V4_PROGRAMA, SLOT_LIMPAR, 0, 0, &pr) != 0) return 0;
+        bien = autoprova_1();
+    }
+    return bien;
+}
+static int autoprova_1(void)
 {
     static uint32_t destino[AP_L * AP_A];
     struct sgl_ctx *es1_antes = sgl_contexto_atual();   /* D642: crear el de la autoprueba lo cambia; al destruirlo se repone */

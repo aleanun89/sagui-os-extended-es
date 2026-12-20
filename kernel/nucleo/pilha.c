@@ -130,7 +130,7 @@ static quadro_t *falta_pagina(quadro_t *q)
         cr2 >= USUARIO_INICIO && cr2 < USUARIO_FIM && processo_lider(p)->usuario &&
         (usuario || espaco_atual() == processo_lider(p)->espaco)) {
         int r = espaco_cow_falta(processo_lider(p)->espaco, cr2);
-        if (r > 0) return q;
+        if (r > 0) { p->uso.faltas_menores++; return q; }
         if (r < 0) {
             klog("[COW] sin memoria para copiar %08x (proceso %d, %s)\n", cr2, processo_lider(p)->pid,
                  usuario ? "usuario" : "kernel");
@@ -157,6 +157,7 @@ static quadro_t *falta_pagina(quadro_t *q)
                 klog("[SWAP] fallo de pagina del kernel resuelto: %08x (eip %08x, proceso %d)\n", cr2, q->eip,
                      processo_lider(p)->pid);
         }
+        if (r == TROCA_TRAZIDA) p->uso.faltas_maiores++;   /* D648 */
         if (r == TROCA_TRAZIDA || r == TROCA_PRESENTE) return q;
         if (usuario && (r == TROCA_SEM_MEMORIA || r == TROCA_CORROMPIDA)) {
             char motivo[64];
@@ -173,7 +174,7 @@ static quadro_t *falta_pagina(quadro_t *q)
     }
 
     if (z == PILHA_CRESCER && !(q->erro & PF_PRESENTE)) {
-        if (pilha_crescer(p, cr2)) return q;   /* página nueva: se repite la instrucción */
+        if (pilha_crescer(p, cr2)) { p->uso.faltas_menores++; return q; }   /* página nueva: se repite la instrucción */
         if (usuario) {
             char motivo[64];
             snformatar(motivo, sizeof motivo, "Sin memoria para la pila (0x%08x)", cr2);

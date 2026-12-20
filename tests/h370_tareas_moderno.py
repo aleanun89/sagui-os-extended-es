@@ -22,7 +22,7 @@ from qemu import Maquina, FalhaTeste, verificar, imagem_de_teste  # noqa: E402
 TAB_Y = 20                    # centro vertical de las pestañas
 ABA_X = {"procesos": 60, "rendimiento": 170, "ventanas": 278, "red": 360, "servicios": 440, "detalles": 530}
 LINHA0_Y = 65 + 9             # centro de la primera fila de la tabla
-SB_X, SB_Y0, SB_A = 12 + 80, 42, 52     # barra lateral: centro x, y del primer elemento, alto de cada uno
+SB_X, SB_Y0, SB_A = 12 + 80, 42, 56     # barra lateral: centro x, y del primer elemento, alto de cada uno (D658: 56, tope con la ventana mayor)
 RECURSOS = ["cpu", "memoria", "swap", "disco", "red", "gpu", "sensores"]
 
 
@@ -73,7 +73,7 @@ def main():
         time.sleep(1)
 
         # --- Procesos: búsqueda, menús, doble clic
-        m.clique(ox + 300, oy + 470 - 34)   # un sitio inofensivo para dar el foco
+        m.clique(j["fx"] + 300, j["fy"] + 10)   # un sitio inofensivo para dar el foco
         n = contar(m, r"tareas: buscar")
         m.digitar("gir")
         b = esperar_novo(m, r'tareas: buscar "(.*)"', n + 2)
@@ -82,13 +82,13 @@ def main():
         lista = re.findall(r"tareas: lista \d+ procesos: ([^\r\n]*)", m.serial())[-1]
         verificar("girar" in lista, "la lista de procesos incluye el girar")
         m.captura("H370-procesos-busqueda")
-        # Una fila: el girar es la única que casa con la búsqueda.
+        # Una fila: el girar es la única que casa con la búsqueda (D658: debajo de la cabecera de su grupo).
         n = contar(m, r"tareas: seleccionado pid")
-        m.clique(ox + 125, oy + LINHA0_Y)
+        m.clique(ox + 125, oy + LINHA0_Y + 18)
         s = esperar_novo(m, r"tareas: seleccionado pid (\d+)", n)
         verificar(int(s) == pid_g, f"con la búsqueda, la primera fila es el girar (pid {pid_g})")
         n = contar(m, r"tareas: menu proceso")
-        m.clique(ox + 125, oy + LINHA0_Y, botao=2)
+        m.clique(ox + 125, oy + LINHA0_Y + 18, botao=2)
         esperar_novo(m, r"tareas: menu proceso pid (\d+)", n)
         time.sleep(0.6)
         m.captura("H370-procesos-menu")
@@ -105,7 +105,7 @@ def main():
         time.sleep(0.5)
         # Doble clic en la fila: va a Detalles con ese proceso.
         n = contar(m, r"tareas: detalles pid")
-        m.clique(ox + 125, oy + LINHA0_Y + 18 * 3, duplo=True)
+        m.clique(ox + 125, oy + LINHA0_Y + 18 * 4, duplo=True)   # D658: tras las cabeceras de grupo
         m.esperar_serial("tareas: pestana detalles", 10)
         d = esperar_novo(m, r"tareas: detalles pid (-?\d+) hilos (-?\d+) extra (\d+) nice (-?\d+)", n)
         verificar(int(d[0]) > 0 and int(d[3]) > -99, f"Detalles: proceso {d[0]}, {d[1]} hilos, nice {d[3]}")
@@ -165,7 +165,7 @@ def main():
         # --- Consumo del propio administrador: con la tabla quieta casi no gasta CPU.
         m.clique(ox + ABA_X["procesos"], oy + TAB_Y)
         m.esperar_serial("tareas: pestana procesos", 10)
-        m.clique(ox + 300, oy + 470 - 34)
+        m.clique(j["fx"] + 300, j["fy"] + 10)
         m.tecla("esc")
         time.sleep(2)
         out = m.comando("tareas -t")

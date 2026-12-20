@@ -1765,7 +1765,7 @@ static const conhecido_t conhecidos[] = {
     { 0x14E4, 0x1687, 0, 0, 0, SUPORTADO, "bge (BCM5762)" },
     /* D619: e1000e, I219 de los PCH Tiger Lake/Alder Lake/Raptor Lake y la 82574L (la «e1000e» del QEMU). */
     { 0x8086, 0x10D3, 0, 0, 0, EXPERIMENTAL, "e1000e (82574L)" },
-    { 0x8086, 0x15FB, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" }, { 0x8086, 0x15FC, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" },
+    { 0x8086, 0x15FB, 0, 0, 0, SUPORTADO, "e1000e (I219)" }, { 0x8086, 0x15FC, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" },
     { 0x8086, 0x15F9, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" }, { 0x8086, 0x15FA, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" },
     { 0x8086, 0x15F4, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" }, { 0x8086, 0x15F5, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" },
     { 0x8086, 0x1A1E, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" }, { 0x8086, 0x1A1F, 0, 0, 0, EXPERIMENTAL, "e1000e (I219)" },
@@ -2285,6 +2285,11 @@ static void rd_numero(jan_t *j, int x, int y, unsigned v, uint32_t cor)
     g_texto(j, x, y, b, cor);
 }
 
+/* Colores fijos de las barras de Rendimiento (D657): con los del tema (COR_SELECAO y COR_DESTAQUE)
+ * algunos estilos los dan casi iguales y la leyenda «azul / verde» no correspondía. */
+#define RD_COR_UM    0x2F6FD6u   /* un núcleo: azul */
+#define RD_COR_TODOS 0x2E9E44u   /* todos los núcleos: verde */
+
 static void rd_desenhar(jan_t *j)
 {
     int y0 = RD_Y0, altura = BASE_Y - y0;
@@ -2326,13 +2331,13 @@ static void rd_desenhar(jan_t *j)
             for (int f = 0; f < fases; f++) {
                 int pos = f * RD_CARGAS + i;
                 bool feito = pos < rd.feito, agora = pos == rd.feito;
-                g_retangulo(j, 180 + f * sw, y + 8, sw - 4, 14, feito ? (f == 0 ? COR_SELECAO : COR_DESTAQUE) : 0xE6E9EC);
+                g_retangulo(j, 180 + f * sw, y + 8, sw - 4, 14, feito ? (f == 0 ? RD_COR_UM : RD_COR_TODOS) : 0xE6E9EC);
                 g_moldura(j, 180 + f * sw, y + 8, sw - 4, 14, agora ? COR_DESTAQUE : COR_BORDA);
             }
         } else if (rd.tem && rd.estado[i] == 1) {
             unsigned mm = rd.mp[i] > rd.mh[i] ? rd.mp[i] : rd.mh[i];
-            rd_barra(j, 180, y + 4, 240, 10, rd.mono[i], gmax, COR_SELECAO);
-            if (mm) rd_barra(j, 180, y + 16, 240, 10, mm, gmax, COR_DESTAQUE);
+            rd_barra(j, 180, y + 4, 240, 10, rd.mono[i], gmax, RD_COR_UM);
+            if (mm) rd_barra(j, 180, y + 16, 240, 10, mm, gmax, RD_COR_TODOS);
             rd_numero(j, 490, y + 8, rd.mono[i], COR_TEXTO);
             rd_numero(j, 562, y + 8, rd.mp[i], COR_TEXTO);
             rd_numero(j, 634, y + 8, rd.mh[i], COR_TEXTO);

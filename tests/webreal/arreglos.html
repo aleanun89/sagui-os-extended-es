@@ -1,0 +1,26 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Arreglos</title>
+<script type="application/json" id="datos">{"a": 1, "b": [1, 2]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Thing"}</script>
+<script type="importmap">{"imports": {"x": "./x.js"}}</script>
+<script>console.log("ARREGLOS inline-js-corre");</script>
+</head><body><div id="d"></div><img src="prog420.jpg" width="120" height="80">
+<script>
+var r = [];
+try { var d = document.createElement("div"); d.setAttribute("onsubmit", "t");
+  r.push("attr-por-nombre=" + (d.attributes["onsubmit"].expando === false) + "," + (d.attributes.getNamedItem("onsubmit").value === "t")); } catch (e) { r.push("attr-por-nombre=ERR " + e); }
+try { var b = document.implementation.createHTMLDocument("").body; b.innerHTML = "<form></form><form></form>"; r.push("impl=" + b.childNodes.length); } catch (e) { r.push("impl=ERR " + e); }
+try { r.push("image=" + (new Image(3, 4).tagName) + "," + (new Option("t", "v").tagName) + "," + NodeFilter.SHOW_TEXT); } catch (e) { r.push("image=ERR " + e); }
+try { r.push("timing=" + (typeof performance.timing.responseStart) + " ready=" + document.readyState); } catch (e) { r.push("timing=ERR " + e); }
+console.log("ARREGLOS " + r.join(" | "));
+</script><p id="t">uno <b>dos</b> tres</p>
+<script>
+var q = [];
+try { q.push("intl=" + new Intl.NumberFormat("es-ES", { minimumFractionDigits: 2 }).format(1234.5) + "," + new Intl.PluralRules("en").select(1) + "," + (1234.5).toLocaleString("en-US")); } catch (e) { q.push("intl=ERR " + e); }
+try { var o = { a: 1, m: new Map([[1, { z: 2 }]]), d: new Date(5) }; o.self = o; var c = structuredClone(o); q.push("clone=" + (c !== o && c.self === c && c.m.get(1).z === 2 && c.d.getTime() === 5)); } catch (e) { q.push("clone=ERR " + e); }
+try { q.push("crypto=" + /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(crypto.randomUUID()) + "," + crypto.getRandomValues(new Uint8Array(4)).length); } catch (e) { q.push("crypto=ERR " + e); }
+try { var w = document.createTreeWalker(document.getElementById("t"), NodeFilter.SHOW_TEXT), n = 0; while (w.nextNode()) n++; q.push("walker=" + n); } catch (e) { q.push("walker=ERR " + e); }
+try { q.push("css=" + CSS.escape("a b") + "," + (new DOMParser().parseFromString("<p>hola</p>", "text/html").querySelector("p").textContent)); } catch (e) { q.push("css=ERR " + e); }
+try { customElements.define("mi-cosa", function () {}); q.push("ce=" + (typeof customElements.get("mi-cosa"))); } catch (e) { q.push("ce=ERR " + e); }
+try { var mc = new MessageChannel(); mc.port1.onmessage = function (e) { console.log("ARREGLOS2 mensaje=" + e.data.x); }; mc.port2.postMessage({ x: 7 }); q.push("canal=ok"); } catch (e) { q.push("canal=ERR " + e); }
+console.log("ARREGLOS2 " + q.join(" | "));
+</script></body></html>

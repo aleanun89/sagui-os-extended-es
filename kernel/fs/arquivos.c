@@ -13,6 +13,7 @@
 #include "caminho.h"
 #include "memoria.h"
 #include "pipe.h"
+#include "par.h"
 #include "processo.h"
 #include "sistema.h"
 #include "terminal_es.h"
@@ -26,7 +27,8 @@
 #include "audio.h"
 #include "relogio.h"
 
-enum { A_NO = 1, A_TERMINAL, A_PIPE_LER, A_PIPE_ESCREVER, A_MONTADO, A_TV_MESTRE, A_TV_ESCRAVO, A_SOCKET, A_ALEATORIO, A_AUDIO };
+enum { A_NO = 1, A_TERMINAL, A_PIPE_LER, A_PIPE_ESCREVER, A_MONTADO, A_TV_MESTRE, A_TV_ESCRAVO, A_SOCKET, A_ALEATORIO, A_AUDIO,
+       A_PASTA, A_PAR };   /* D648: una carpeta abierta (fchdir, openat) y un extremo de una pareja de sockets */
 
 typedef struct arquivo {
     int      tipo;
@@ -39,7 +41,10 @@ typedef struct arquivo {
     socket_t *sock;      /* socket de red (D046) */
     struct fluxo *fluxo; /* flujo de audio (D088) */
     char    *criado;     /* D282: ruta, si esta apertura lo creó y aún no se escribió el principio */
-    char    *caminho;    /* D341: la ruta con que se abrió (A_NO, A_MONTADO), para futimens */
+    char    *caminho;    /* D341: la ruta con que se abrió (A_NO, A_MONTADO), para futimens; A_PASTA: la ruta como la
+                          * ve el programa (D340), que se vuelve a resolver en cada uso (D648) */
+    par_t   *par;        /* D648: A_PAR */
+    int      lado;       /* D648: qué extremo de la pareja (0 o 1) */
     int      refs;
     bool     nao_bloquear;   /* D401: O_NONBLOCK (del fichero abierto, como en POSIX) */
 } arquivo_t;
@@ -67,10 +72,14 @@ static void arquivo_soltar(arquivo_t *a)
     else if (a->tipo == A_TV_MESTRE || a->tipo == A_TV_ESCRAVO) tv_fechar(a->tv, a->tipo == A_TV_MESTRE);
     else if (a->tipo == A_SOCKET) socket_fechar(a->sock);
     else if (a->tipo == A_AUDIO) audio_fluxo_fechar(a->fluxo);
+    else if (a->tipo == A_PAR) par_fechar(a->par, a->lado);
     if (a->criado) kfree(a->criado);
     if (a->caminho) kfree(a->caminho);
     kfree(a);
 }
+
+void arquivos_segurar(arquivo_t *a) { a->refs++; }   /* D648: par.c */
+void arquivos_soltar(arquivo_t *a) { arquivo_soltar(a); }
 
 /* D282: un programa recién creado (compilado, copiado, descargado) se puede
  * ejecutar sin chmod: si lo primero que se escribe en un archivo que creó esta
@@ -115,9 +124,11 @@ int arquivos_caminho(uint32_t fd, char *saida, size_t max)
 {
     arquivo_t *a = pegar(fd);
     if (!a) return ERRO_DESCRITOR;
-    if ((a->tipo != A_NO && a->tipo != A_MONTADO) || !a->caminho) return ERRO_NAO_SUPORTADO;
+    if ((a->tipo != A_NO && a->tipo != A_MONTADO && a->tipo != A_PASTA) || !a->caminho) return ERRO_NAO_SUPORTADO;
     if (txt_tamanho(a->caminho) >= max) return ERRO_INVALIDO;
     txt_copia_n(saida, a->caminho, max);
+    if (a->tipo == A_PASTA && (max < CAMINHO_MAX || !permisos_casa_traduzir(processo_recursos(), saida)))
+        return ERRO_INVALIDO;   /* D648: guarda la ruta como la ve el programa */
     return 0;
 }
 
@@ -274,13 +285,51 @@ static int caminho_do_usuario_v(uint32_t ptr, char *saida, char *vista)
     return 0;
 }
 
+/* D648: ¿es "caminho" (ya real) una carpeta? 0, o el error. */
+static int conferir_pasta(const char *caminho)
+{
+    const char *rel;
+    montagem_t *m = montagem_de(caminho, &rel);
+    if (m) {
+        if (!*rel) return 0;
+        info_arquivo_t inf;
+        int r = m->fs->info(m->priv, rel, &inf);
+        return r < 0 ? r : inf.tipo == TIPO_PASTA ? 0 : ERRO_NAO_E_PASTA;
+    }
+    no_t *x = vfs_achar(caminho);
+    return !x ? ERRO_NAO_EXISTE : x->tipo == TIPO_PASTA ? 0 : ERRO_NAO_E_PASTA;
+}
+
+/* D648: abrir con ABRIR_PASTA. Como opendir, hace falta poder leerla. El descriptor guarda la ruta, no un nodo: si la
+ * carpeta se borra o se renombra, usarlo da ERRO_NAO_EXISTE (los sistemas de ficheros montados no dan nodos). */
+static int32_t abrir_pasta(const char *caminho, const char *vista)
+{
+    int r = permisos_acesso(caminho, PERM_LER);
+    if (r < 0 || (r = conferir_pasta(caminho)) < 0) return r;
+    int fd = fd_livre(processo_recursos());
+    if (fd < 0) return fd;
+    arquivo_t *a = arquivo_novo(A_PASTA, ABRIR_LER);
+    if (!a) return ERRO_SEM_MEMORIA;
+    a->caminho = copiar_caminho(vista);
+    if (!a->caminho) { kfree(a); return ERRO_SEM_MEMORIA; }
+    processo_recursos()->arquivos[fd] = a;
+    return fd;
+}
+
 static int caminho_do_usuario(uint32_t ptr, char *saida) { return caminho_do_usuario_v(ptr, saida, NULL); }
 
 int32_t sis_abrir(uint32_t ptr, uint32_t modo, uint32_t c, uint32_t d, uint32_t e)
 {
     (void)c; (void)d; (void)e;
     char caminho[CAMINHO_MAX];
-    int r = caminho_do_usuario(ptr, caminho);
+    int r;
+    if (modo & ABRIR_PASTA) {   /* D648 */
+        char vista[CAMINHO_MAX];
+        if (modo & (ABRIR_ESCREVER | ABRIR_CRIAR | ABRIR_TRUNCAR | ABRIR_ACRESCENTAR)) return ERRO_INVALIDO;
+        r = caminho_do_usuario_v(ptr, caminho, vista);
+        return r < 0 ? r : abrir_pasta(caminho, vista);
+    }
+    r = caminho_do_usuario(ptr, caminho);
     if (r < 0) return r;
     if (!(modo & (ABRIR_LER | ABRIR_ESCREVER))) modo |= ABRIR_LER;
     if (modo & (ABRIR_CRIAR | ABRIR_TRUNCAR | ABRIR_ACRESCENTAR)) modo |= ABRIR_ESCREVER;
@@ -305,8 +354,7 @@ int32_t sis_abrir(uint32_t ptr, uint32_t modo, uint32_t c, uint32_t d, uint32_t 
     if (m) {
         if (!*rel) return ERRO_E_PASTA;
         if ((modo & ABRIR_ESCREVER) && so_leitura(m)) return ERRO_SO_LEITURA;
-        int fd = fd_livre(processo_recursos());
-        if (fd < 0) return fd;
+        if (fd_livre(processo_recursos()) < 0) return ERRO_LIMITE;   /* sin hueco, ni se crea ni se vacía nada */
         arquivo_t *a = arquivo_novo(A_MONTADO, (int)modo);
         arq_montado_t *f = kcalloc(sizeof(arq_montado_t) + m->fs->tam_arq);
         if (!a || !f) { if (a) kfree(a); if (f) kfree(f); return ERRO_SEM_MEMORIA; }
@@ -324,6 +372,10 @@ int32_t sis_abrir(uint32_t ptr, uint32_t modo, uint32_t c, uint32_t d, uint32_t 
         }
         if (r == 1 && m->fs->fixar_meta) a->criado = copiar_caminho(caminho);
         a->caminho = copiar_caminho(caminho);   /* D341: sin memoria, futimens no podrá */
+        /* D675: el descriptor se elige aquí, sin nada que duerma hasta guardarlo. Elegido antes de abrir (que lee del
+         * disco), dos hilos que abrían a la vez recibían el mismo y uno perdía su archivo. */
+        int fd = fd_livre(processo_recursos());
+        if (fd < 0) { arquivo_soltar(a); return fd; }
         processo_recursos()->arquivos[fd] = a;
         return fd;
     }
@@ -374,6 +426,13 @@ static int32_t ler_de(arquivo_t *a, uint32_t buf, uint32_t n)
     case A_TV_MESTRE: return tv_mestre_ler(a->tv, (char *)buf, n);
     case A_TV_ESCRAVO: return tv_ler(a->tv, (char *)buf, n);
     case A_SOCKET:    return socket_ler(a->sock, (char *)buf, n);
+    case A_PASTA:     return ERRO_E_PASTA;
+    case A_PAR: {     /* D648: un read corriente descarta los descriptores que vengan con los datos, como en Linux */
+        par_carga_t c;
+        int32_t r = par_ler(a->par, a->lado, (void *)buf, n, false, &c);
+        while (c.n) arquivo_soltar(c.v[--c.n]);
+        return r;
+    }
     case A_ALEATORIO:
         if (n > 65536) n = 65536;
         aleatorio_bytes((void *)buf, n);
@@ -438,6 +497,7 @@ static int32_t escrever_em(arquivo_t *a, uint32_t buf, uint32_t n)
     case A_PIPE_ESCREVER: return pipe_escrever(a->pipe, (const char *)buf, n);
     case A_TV_MESTRE:     return tv_mestre_escrever(a->tv, (const char *)buf, n);
     case A_TV_ESCRAVO:    return tv_escrever(a->tv, (const char *)buf, n);
+    case A_PAR:           return par_escrever(a->par, a->lado, (const void *)buf, n, NULL, 0);   /* D648 */
     case A_SOCKET:        return socket_escrever(a->sock, (const char *)buf, n);
     case A_ALEATORIO:     aleatorio_misturar((const void *)buf, n); return (int32_t)n;   /* como en Linux: mezcla, no se fía */
     case A_AUDIO:         return audio_fluxo_escrever(a->fluxo, (const uint8_t *)buf, n, false);
@@ -455,7 +515,7 @@ int32_t sis_escrever(uint32_t fd, uint32_t buf, uint32_t n, uint32_t d, uint32_t
     int32_t r = escrever_em(a, buf, n);
     if (a->nao_bloquear) r = sem_esperar(r);   /* D401 */
     /* D401: escribir en una tubería sin lector: SIGPIPE al hilo (ignorada si se lanzó con executar). */
-    if (r == ERRO_PIPE_QUEBRADO && a->tipo == A_PIPE_ESCREVER)
+    if (r == ERRO_PIPE_QUEBRADO && (a->tipo == A_PIPE_ESCREVER || a->tipo == A_PAR))
         sinais_enviar_hilo(processo_atual(), SINAL_PIPE, processo_recursos()->pid, processo_recursos()->uid, SINAL_SI_KERNEL);
     arquivo_soltar(a);
     return r;
@@ -479,13 +539,18 @@ int32_t sis_posicionar(uint32_t fd, uint32_t desloc, uint32_t origem, uint32_t d
     if (!a) return ERRO_DESCRITOR;
     if (a->tipo != A_NO && a->tipo != A_MONTADO) return ERRO_ACESSO;
     uint32_t tam = a->tipo == A_NO ? a->no->tamanho : a->mnt->tamanho;
-    int32_t base = origem == POS_INICIO ? 0 : origem == POS_ATUAL ? (int32_t)a->pos :
-                   origem == POS_FIM ? (int32_t)tam : -1;
+    /* D659: la posición es de 32 bits sin signo (los ficheros de 2 a 4 GB, como los modelos de la IA
+     * local): la cuenta va en 64 bits y solo se rechaza lo que cae fuera de 0..4 GB-1. Una posición
+     * de 2 GB o más se devuelve tal cual (negativa como int32): quien la use la compara con la que
+     * esperaba como número sin signo (los ERRO_* son negativos pequeños, y ningún fichero llega a
+     * los últimos 64 KB antes de 4 GB que podrían confundirse con ellos). */
+    int64_t base = origem == POS_INICIO ? 0 : origem == POS_ATUAL ? (int64_t)a->pos :
+                   origem == POS_FIM ? (int64_t)tam : -1;
     if (base < 0) return ERRO_INVALIDO;
-    int32_t nova = base + (int32_t)desloc;
-    if (nova < 0) return ERRO_INVALIDO;
+    int64_t nova = base + (int64_t)(int32_t)desloc;
+    if (nova < 0 || nova > 0xFFFEFFFFll) return ERRO_INVALIDO;
     a->pos = (uint32_t)nova;
-    return nova;
+    return (int32_t)(uint32_t)nova;
 }
 
 /* truncar(fd, tamanho) (D116): reduce el archivo (libera clusters/bloques) o lo
@@ -514,6 +579,16 @@ int32_t sis_sincronizar(uint32_t fd, uint32_t b, uint32_t c, uint32_t d, uint32_
     arquivo_t *a = pegar(fd);
     if (!a) return ERRO_DESCRITOR;
     if (a->tipo == A_NO) return 0;
+    if (a->tipo == A_PASTA) {   /* D648: lo que hacen las bases de datos tras un rename(): que la entrada quede en el disco */
+        char caminho[CAMINHO_MAX];
+        const char *rel;
+        txt_copia_n(caminho, a->caminho, sizeof caminho);
+        if (!permisos_casa_traduzir(processo_recursos(), caminho)) return ERRO_INVALIDO;
+        int r = conferir_pasta(caminho);
+        if (r < 0) return r;
+        montagem_t *m = montagem_de(caminho, &rel);
+        return !m || so_leitura(m) || !m->fs->sincronizar ? 0 : m->fs->sincronizar(m->priv, NULL);
+    }
     if (a->tipo != A_MONTADO) return ERRO_ACESSO;
     if (!mnt_vivo(a)) return ERRO_NAO_EXISTE;
     if (so_leitura(a->mnt->m) || !a->mnt->m->fs->sincronizar) return 0;
@@ -630,30 +705,21 @@ int32_t sis_listar(uint32_t ptr, uint32_t indice, uint32_t pent, uint32_t d, uin
     return vfs_listar(caminho, (int)indice, (entrada_pasta_t *)pent);
 }
 
+/* Entra en la carpeta: "caminho" es la ruta real y "vista", como la ve el programa (D340). */
+static int32_t entrar_pasta(const char *caminho, const char *vista)
+{
+    int r = permisos_acesso(caminho, PERM_EXECUTAR);   /* D282: entrar */
+    if (r < 0 || (r = conferir_pasta(caminho)) < 0) return r;
+    txt_copia_n(processo_recursos()->pasta, vista, sizeof processo_recursos()->pasta);
+    return 0;
+}
+
 int32_t sis_mudar_pasta(uint32_t ptr, uint32_t b, uint32_t c, uint32_t d, uint32_t e)
 {
     (void)b; (void)c; (void)d; (void)e;
     char caminho[CAMINHO_MAX], vista[CAMINHO_MAX];
     int r = caminho_do_usuario_v(ptr, caminho, vista);
-    if (r < 0) return r;
-    if ((r = permisos_acesso(caminho, PERM_EXECUTAR)) < 0) return r;   /* D282: entrar */
-    const char *rel;
-    montagem_t *m = montagem_de(caminho, &rel);
-    if (m) {
-        if (*rel) {
-            info_arquivo_t inf;
-            r = m->fs->info(m->priv, rel, &inf);
-            if (r < 0) return r;
-            if (inf.tipo != TIPO_PASTA) return ERRO_NAO_E_PASTA;
-        }
-        txt_copia_n(processo_recursos()->pasta, vista, sizeof processo_recursos()->pasta);   /* D340: como la ve */
-        return 0;
-    }
-    no_t *x = vfs_achar(caminho);
-    if (!x) return ERRO_NAO_EXISTE;
-    if (x->tipo != TIPO_PASTA) return ERRO_NAO_E_PASTA;
-    txt_copia_n(processo_recursos()->pasta, vista, sizeof processo_recursos()->pasta);
-    return 0;
+    return r < 0 ? r : entrar_pasta(caminho, vista);
 }
 
 int32_t sis_pasta_atual(uint32_t buf, uint32_t n, uint32_t c, uint32_t d, uint32_t e)
@@ -743,9 +809,10 @@ int32_t sis_duplicar(uint32_t antigo, uint32_t novo, uint32_t c, uint32_t d, uin
     if (!a || novo >= MAX_ARQUIVOS) return ERRO_DESCRITOR;
     if (antigo == novo) return (int32_t)novo;
     a->refs++;
-    if (processo_recursos()->arquivos[novo]) arquivo_soltar(processo_recursos()->arquivos[novo]);
+    arquivo_t *antes = processo_recursos()->arquivos[novo];
     processo_recursos()->arquivos[novo] = a;
     fe_poner(processo_recursos(), novo, false);   /* D401: como dup2 */
+    if (antes) arquivo_soltar(antes);   /* D675: después, que soltar puede dormir (escribe en el disco) y lo vería otro hilo */
     return (int32_t)novo;
 }
 
@@ -761,6 +828,7 @@ int32_t sis_disponivel(uint32_t fd, uint32_t b, uint32_t c, uint32_t d, uint32_t
     if (a->tipo == A_TV_ESCRAVO) return tv_escravo_disponivel(a->tv);   /* D317 */
     if (a->tipo == A_TERMINAL) return terminal_disponivel();            /* D317 */
     if (a->tipo == A_SOCKET) return socket_disponivel(a->sock);
+    if (a->tipo == A_PAR) return par_disponivel(a->par, a->lado);       /* D648 */
     if (a->tipo != A_PIPE_LER) return ERRO_INVALIDO;
     if (a->pipe->qtd) return (int32_t)a->pipe->qtd;
     return a->pipe->escritores ? 0 : ERRO_PIPE_QUEBRADO;
@@ -868,6 +936,8 @@ int32_t sis_tipo_descritor(uint32_t fd, uint32_t b, uint32_t c, uint32_t d, uint
     switch (a->tipo) {
     case A_TERMINAL: case A_TV_ESCRAVO: return TIPO_TERMINAL;
     case A_PIPE_LER: case A_PIPE_ESCREVER: case A_TV_MESTRE: return TIPO_PIPE;
+    case A_PAR: return TIPO_PIPE;       /* D648: como una tubería de ida y vuelta; DESC_TIPO_SOCKET lo distingue */
+    case A_PASTA: return TIPO_PASTA;
     default: return TIPO_ARQUIVO;
     }
 }
@@ -918,6 +988,8 @@ static uint32_t sondar(arquivo_t *a)
     }
     case A_SOCKET:
         return socket_sondar(a->sock);
+    case A_PAR:
+        return par_sondar(a->par, a->lado);   /* D648 */
     case A_AUDIO:
         return SONDA_ESCREVER;
     default:   /* ficheros y /dev/random: siempre listos, como en POSIX */
@@ -967,7 +1039,7 @@ int32_t sis_sondar(uint32_t ptr, uint32_t n, uint32_t ms, uint32_t d, uint32_t e
 /* fcntl: FD_CLOEXEC es del descriptor; O_NONBLOCK y O_APPEND, del fichero abierto. */
 int32_t sis_descritor(uint32_t fd, uint32_t op, uint32_t arg, uint32_t d, uint32_t e)
 {
-    (void)d; (void)e;
+    (void)e;
     processo_t *l = processo_recursos();
     arquivo_t *a = pegar(fd);
     if (!a) return ERRO_DESCRITOR;
@@ -1000,6 +1072,136 @@ int32_t sis_descritor(uint32_t fd, uint32_t op, uint32_t arg, uint32_t d, uint32
             }
         return ERRO_LIMITE;
     }
+    case DESC_CAMINHO: {   /* D648 */
+        if (a->tipo != A_PASTA) return ERRO_NAO_E_PASTA;
+        uint32_t largo = txt_tamanho(a->caminho);
+        if (d < largo + 1) return ERRO_LIMITE;
+        if (!usuario_ok((void *)arg, largo + 1, true)) return ERRO_ENDERECO;
+        memcpy((void *)arg, a->caminho, largo + 1);
+        return (int32_t)largo;
+    }
+    case DESC_MUDAR_PASTA: {   /* D648: con los permisos de ahora, como chdir a esa ruta */
+        if (a->tipo != A_PASTA) return ERRO_NAO_E_PASTA;
+        char vista[CAMINHO_MAX], caminho[CAMINHO_MAX];   /* copias: otro hilo puede cerrar el descriptor mientras se mira el disco */
+        txt_copia_n(vista, a->caminho, sizeof vista);
+        txt_copia_n(caminho, vista, sizeof caminho);
+        if (!permisos_casa_traduzir(l, caminho)) return ERRO_INVALIDO;
+        return entrar_pasta(caminho, vista);
+    }
+    case DESC_TIPO_SOCKET:   /* D648 */
+        return a->tipo == A_PAR ? SOCK_PAR : a->tipo == A_SOCKET ? socket_tipo(a->sock) : ERRO_INVALIDO;
     }
     return ERRO_INVALIDO;
+}
+
+/* ------------------------------------------------------------------ parejas de sockets (D648) */
+
+static int32_t par_nova(int *fds, uint32_t flags)
+{
+    processo_t *l = processo_recursos();
+    if (flags & ~(uint32_t)(PAR_FECHAR_EXEC | PAR_NAO_BLOQUEAR)) return ERRO_INVALIDO;
+    if (!usuario_ok(fds, 2 * sizeof(int), true)) return ERRO_ENDERECO;
+    int n[2], k = 0;
+    for (int i = 0; i < MAX_ARQUIVOS && k < 2; i++)
+        if (!l->arquivos[i]) n[k++] = i;
+    if (k < 2) return ERRO_LIMITE;
+    par_t *p = par_criar();
+    arquivo_t *v[2];
+    for (int i = 0; i < 2; i++) v[i] = arquivo_novo(A_PAR, ABRIR_LER | ABRIR_ESCREVER);
+    if (!p || !v[0] || !v[1]) {
+        if (p) kfree(p);
+        for (int i = 0; i < 2; i++) if (v[i]) kfree(v[i]);
+        return ERRO_SEM_MEMORIA;
+    }
+    for (int i = 0; i < 2; i++) {
+        v[i]->par = p;
+        v[i]->lado = i;
+        v[i]->nao_bloquear = (flags & PAR_NAO_BLOQUEAR) != 0;
+        l->arquivos[n[i]] = v[i];
+        fe_poner(l, n[i], (flags & PAR_FECHAR_EXEC) != 0);
+        fds[i] = n[i];
+    }
+    return 0;
+}
+
+/* ¿Se puede pasar este fichero abierto a otro proceso? Una pareja, no (habría ciclos de referencias que nadie podría
+ * cerrar); el audio y el túnel, tampoco: el kernel los ata al proceso que los abrió. */
+static bool pode_passar(const arquivo_t *a)
+{
+    return a->tipo != A_PAR && a->tipo != A_AUDIO && !(a->tipo == A_SOCKET && socket_tipo(a->sock) == SOCK_TUN);
+}
+
+static int32_t par_mandar(arquivo_t *a, const par_mensagem_t *m)
+{
+    if (m->flags & ~(uint32_t)(PAR_NAO_BLOQUEAR | PAR_SEM_SINAL)) return ERRO_INVALIDO;
+    if (m->nfds > PAR_FDS_MAX) return ERRO_INVALIDO;
+    if (!usuario_ok((void *)m->dados, m->tamanho, false)) return ERRO_ENDERECO;
+    if (!usuario_ok((void *)m->fds, m->nfds * sizeof(int), false)) return ERRO_ENDERECO;
+    uint32_t nums[PAR_FDS_MAX];   /* copia: los números se leen una sola vez y antes de mirar la tabla */
+    memcpy(nums, (const void *)m->fds, m->nfds * sizeof nums[0]);
+    arquivo_t *v[PAR_FDS_MAX];
+    for (uint32_t i = 0; i < m->nfds; i++) {
+        v[i] = pegar(nums[i]);
+        if (!v[i]) return ERRO_DESCRITOR;
+        if (!pode_passar(v[i])) return ERRO_NAO_SUPORTADO;
+    }
+    return par_escrever(a->par, a->lado, (const void *)m->dados, m->tamanho, v, m->nfds);
+}
+
+static int32_t par_receber(arquivo_t *a, const par_mensagem_t *m, par_mensagem_t *volta)
+{
+    if (m->flags & ~(uint32_t)(PAR_NAO_BLOQUEAR | PAR_ESPIAR | PAR_FECHAR_EXEC)) return ERRO_INVALIDO;
+    uint32_t cabem = m->nfds > PAR_FDS_MAX ? PAR_FDS_MAX : m->nfds;
+    if (!usuario_ok((void *)m->dados, m->tamanho, true)) return ERRO_ENDERECO;
+    if (!usuario_ok((void *)m->fds, cabem * sizeof(int), true)) return ERRO_ENDERECO;
+    par_carga_t c;
+    int32_t r = par_ler(a->par, a->lado, (void *)m->dados, m->tamanho, (m->flags & PAR_ESPIAR) != 0, &c);
+    if (r < 0) return r;
+    /* Los que caben pasan a la tabla con la referencia que traían; los demás se cierran. */
+    processo_t *l = processo_recursos();
+    uint32_t n = 0;
+    for (; n < c.n && n < cabem; n++) {
+        int fd = fd_livre(l);
+        if (fd < 0) break;
+        l->arquivos[fd] = c.v[n];
+        fe_poner(l, fd, (m->flags & PAR_FECHAR_EXEC) != 0);
+        ((int *)m->fds)[n] = fd;
+    }
+    volta->nfds = n;
+    volta->saida = n < c.n ? PAR_SAIDA_CORTADO : 0;
+    while (c.n > n) arquivo_soltar(c.v[--c.n]);   /* puede dormir: lo del programa ya está escrito */
+    return r;
+}
+
+int32_t sis_par(uint32_t op, uint32_t x, uint32_t y, uint32_t d, uint32_t e)
+{
+    (void)d; (void)e;
+    if (op == PAR_CRIAR) return par_nova((int *)x, y);
+    arquivo_t *a = pegar(x);
+    if (!a) return ERRO_DESCRITOR;
+    bool espiar_socket = a->tipo == A_SOCKET && op == PAR_RECEBER;   /* MSG_PEEK en TCP y UDP */
+    if (a->tipo != A_PAR && !espiar_socket) return ERRO_INVALIDO;
+    if (op == PAR_DESLIGAR) {
+        if (y > 2) return ERRO_INVALIDO;
+        a->refs++;
+        par_desligar(a->par, a->lado, y != 1, y != 0);
+        arquivo_soltar(a);
+        return 0;
+    }
+    if (op != PAR_ENVIAR && op != PAR_RECEBER) return ERRO_INVALIDO;
+    par_mensagem_t *pm = (par_mensagem_t *)y, m;
+    if (!usuario_ok(pm, sizeof *pm, op == PAR_RECEBER)) return ERRO_ENDERECO;
+    m = *pm;   /* otro hilo podría cambiarlo mientras se usa */
+    if (espiar_socket) {
+        if ((m.flags & ~(uint32_t)PAR_NAO_BLOQUEAR) != PAR_ESPIAR) return ERRO_INVALIDO;
+        if (!usuario_ok((void *)m.dados, m.tamanho, true)) return ERRO_ENDERECO;
+    }
+    a->refs++;   /* D167: como sis_ler */
+    int32_t r = espiar_socket ? socket_espiar(a->sock, (char *)m.dados, m.tamanho)
+              : op == PAR_ENVIAR ? par_mandar(a, &m) : par_receber(a, &m, pm);
+    if (a->nao_bloquear || (m.flags & PAR_NAO_BLOQUEAR)) r = sem_esperar(r);
+    if (r == ERRO_PIPE_QUEBRADO && op == PAR_ENVIAR && !(m.flags & PAR_SEM_SINAL))
+        sinais_enviar_hilo(processo_atual(), SINAL_PIPE, processo_recursos()->pid, processo_recursos()->uid, SINAL_SI_KERNEL);
+    arquivo_soltar(a);
+    return r;
 }

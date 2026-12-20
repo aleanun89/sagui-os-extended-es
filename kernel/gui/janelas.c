@@ -42,6 +42,7 @@
 #include "acel2d.h"
 #include "gpu3d.h"
 #include "sensores_conv.h"
+#include "cristal.h"
 
 #define MAX_JANELAS     32
 #define FILA_EVENTOS    64
@@ -73,6 +74,7 @@ typedef struct {
      * normales, sin foco ni botón en la barra. opac: 1-100 % (100 = opaca). */
     bool       widget, clave;
     int        opac;
+    uint32_t   versao;   /* D662: sube cuando cambia lo que se ve de ella (el cristal de las de encima lo mira) */
 } janela_t;
 
 static janela_t janelas[MAX_JANELAS];
@@ -114,6 +116,9 @@ static bool tecla_do_gerenciador(janela_t *j, int t);
 static void sair_tela_cheia(janela_t *j);
 static void menu_titulo(janela_t *j, int x, int y);
 static void geometria_tela_cheia(janela_t *j, int *ox, int *oy, int *dl, int *da);
+static void desenhar_moldura_cristal(janela_t *j, bool foco, int k);   /* D662 */
+static void cristal_hover(int mx, int my);
+static int hov_id = -1, hov_bt;   /* D662: ventana y botón del título bajo el ratón (1 cerrar, 2 maximizar, 3 minimizar) */
 
 bool gui_ativa(void) { return ativa; }
 
@@ -151,8 +156,9 @@ static janela_t *focada(void)
     return NULL;
 }
 
-static void desenhar_moldura(janela_t *j, bool foco)
+static void desenhar_moldura(janela_t *j, bool foco, int k)
 {
+    if (cristal_ativo()) { desenhar_moldura_cristal(j, foco, k); return; }   /* D662: el estilo «Cristal» */
     int x = j->x, y = j->y, l = moldura_l(j), a = moldura_a(j);
     const esquema_t *q = esquema();   /* D428: los colores del marco salen del esquema (con SaguiOS, los de siempre) */
     uint32_t marco = foco ? q->marco_a : q->marco_i;
@@ -247,7 +253,7 @@ void gui_mostrar(void)
             if (widgets_editar) sup_moldura(&tela, j->x, j->y, j->larg, j->alt, aparencia_acento());
             continue;
         }
-        if (!(coberto && k == k0)) desenhar_moldura(j, j == foco);   /* la de abajo sólo muestra el contenido */
+        if (!(coberto && k == k0)) desenhar_moldura(j, j == foco, k);   /* la de abajo sólo muestra el contenido */
         sup_copiar(&tela, j->x + BORDA, j->y + BARRA_TITULO, j->px, j->larg, j->alt, j->larg);
         desenhar_alca(j);
     }
@@ -289,6 +295,8 @@ static void entregar(janela_t *j, evento_t *e)
  * entregarlo) y el kernel repinta marcos, menús y barras. */
 void janelas_tema_mudou(void)
 {
+    cristal_tema_mudou();   /* D662: sin cristal se suelta su memoria; con él, los desenfoques se rehacen */
+    hov_id = -1; hov_bt = 0;
     for (int i = 0; i < MAX_JANELAS; i++) {
         janela_t *j = &janelas[i];
         if (!j->usada) continue;
@@ -395,6 +403,14 @@ static bool mover_com_gpu(janela_t *j, int nx, int ny)
             gui_redesenhar(f[k][0], f[k][1], f[k][2], f[k][3]);
             gui_mostrar();
         }
+    if (cristal_ativo()) {   /* D662: el cristal y las esquinas dependen de lo de detrás: título y bordes, de nuevo */
+        int ml = moldura_l(j), ma = moldura_a(j);
+        int r[4][4] = {
+            { j->x - 1, j->y - 1, ml + 2, BARRA_TITULO + 1 }, { j->x - 1, j->y + BARRA_TITULO, BORDA + 1, ma - BARRA_TITULO + 1 },
+            { j->x + ml - BORDA, j->y + BARRA_TITULO, BORDA + 1, ma - BARRA_TITULO + 1 }, { j->x - 1, j->y + ma - BORDA, ml + 2, BORDA + 1 },
+        };
+        for (int k = 0; k < 4; k++) { gui_redesenhar(r[k][0], r[k][1], r[k][2], r[k][3]); gui_mostrar(); }
+    }
     video_mostrar();   /* el cursor, si la GPU lo movió con la ventana */
     arr_gpu = true;
     return true;
@@ -778,6 +794,7 @@ static void tratar_mouse(evento_mouse_t *m)
         pd_mouse(m->x, m->y, m->botoes, m->mudaram);
         return;
     }
+    cristal_hover(m->x, m->y);   /* D662: el botón del título bajo el ratón se resalta (cerrar en rojo) */
     if (cap_id >= 0 && tratar_captura(m)) return;
     if (arr.ativo && arr_mouse(m)) return;   /* D590: arrastre entre ventanas en marcha */
     bool apertou = (m->mudaram & m->botoes) != 0;
@@ -1229,6 +1246,7 @@ int32_t sis_atualizar_janela(uint32_t id, uint32_t pret, uint32_t c, uint32_t d,
         if (x + l > j->larg) l = j->larg - x;
         if (y + a > j->alt) a = j->alt - y;
     }
+    j->versao++;   /* D662 */
     if (j->id == excl_id) excl_soltar("el programa vuelve a pintar su ventana por el compositor", false);   /* D432 */
     if (j->tela_cheia) {
         /* D245: solo la zona que cambió, no la pantalla entera (las bandas negras ya están). */
@@ -1299,7 +1317,10 @@ int32_t sis_titulo_janela(uint32_t id, uint32_t ptitulo, uint32_t c, uint32_t d,
     janela_t *j = janela_do_processo((int)id);
     if (!j) return ERRO_INVALIDO;
     int r = usuario_texto((const char *)ptitulo, j->titulo, sizeof j->titulo);
-    if (r < 0) return r;
+    /* D675: un título más largo que el hueco se queda recortado (usuario_texto ya lo copió); antes se salía sin repintar
+     * y la barra del título seguía con el viejo mientras la barra de tareas enseñaba el nuevo (Luanti: 50 caracteres) */
+    if (r < 0 && r != ERRO_INVALIDO) return r;
+    j->versao++;   /* D662 */
     if (!j->widget) gui_redesenhar(j->x, j->y, moldura_l(j), BARRA_TITULO);
     gui_mostrar();
     return 0;
@@ -1401,6 +1422,165 @@ static void desenhar_alca(janela_t *j)
             sup_retangulo(&tela, x1 - r + k + 2, y1 - k, 1, 1, esquema()->titulo_a_texto);
         }
 }
+
+/* ------------------------------------------------------------ D662: el marco de cristal (ver cristal.c) */
+
+/* Un botón del título de cristal (16x16, esquinas redondeadas): un cristal más claro, o rojo el de cerrar con el ratón
+ * encima. tipo: 1 cerrar, 2 maximizar, 3 minimizar, 4 restaurar. */
+static void botao_cristal(int bx, int by, int tipo, bool foco, bool hover, uint32_t risco)
+{
+    const esquema_t *q = esquema();
+    for (int dy = 0; dy < 16; dy++) {
+        int ins = dy < 3 ? cristal_canto(3, dy) : dy > 12 ? cristal_canto(3, 15 - dy) : 0;
+        uint32_t cor;
+        int al;
+        if (tipo == 1 && hover) {   /* cerrar con el ratón encima: rojo lleno, con brillo arriba */
+            cor = dy < 8 ? esq_mix(q->cerrar_a, 0xFFFFFF, 34 - dy * 4) : esq_mix(q->cerrar_a, 0, (dy - 8) * 3);
+            al = 256;
+        } else if (tipo == 1 && foco) {
+            cor = q->cerrar_a;
+            al = dy < 8 ? 110 : 150;
+        } else {
+            cor = 0xFFFFFF;
+            al = hover ? (dy < 8 ? 130 : 90) : (dy < 8 ? 64 : 28);
+        }
+        cristal_misturar(&tela, bx + ins, by + dy, 16 - 2 * ins, 1, cor, al);
+        /* el contorno */
+        if (dy == 0 || dy == 15) cristal_misturar(&tela, bx + ins, by + dy, 16 - 2 * ins, 1, q->contorno, 120);
+        else {
+            cristal_misturar(&tela, bx + ins, by + dy, 1, 1, q->contorno, 120);
+            cristal_misturar(&tela, bx + 15 - ins, by + dy, 1, 1, q->contorno, 120);
+        }
+    }
+    if (tipo == 1) {
+        uint32_t x = hover || foco ? q->cerrar_x : risco;
+        for (int k = 4; k < 12; k++) {
+            sup_retangulo(&tela, bx + k, by + k, 2, 1, x);
+            sup_retangulo(&tela, bx + 15 - k - 1, by + k, 2, 1, x);
+        }
+    } else if (tipo == 2) {
+        sup_moldura(&tela, bx + 4, by + 4, 8, 8, risco);
+        sup_retangulo(&tela, bx + 4, by + 4, 8, 2, risco);
+    } else if (tipo == 4) {
+        sup_moldura(&tela, bx + 6, by + 3, 7, 7, risco);
+        sup_moldura(&tela, bx + 3, by + 6, 7, 7, risco);
+        sup_retangulo(&tela, bx + 3, by + 6, 7, 2, risco);
+    } else sup_retangulo(&tela, bx + 4, by + 10, 8, 2, risco);
+}
+
+/* El marco entero: el título de cristal (lo de detrás desenfocado y teñido, con reflejo y las esquinas de arriba
+ * redondeadas), los bordes con el tinte sobre lo de detrás, el contorno redondeado, el texto con sombra y los botones.
+ * k: su posición en ordem[] (lo de debajo es lo que se ve a través). La activa lleva más tinte y más reflejo. */
+static void desenhar_moldura_cristal(janela_t *j, bool foco, int k)
+{
+    int x = j->x, y = j->y, l = moldura_l(j), a = moldura_a(j);
+    const esquema_t *q = esquema();
+    bool tr = q->transparencia != 0;
+    uint32_t tinte = foco ? q->titulo_a1 : q->titulo_i1;
+    cristal_tinte_t t = { tinte, foco ? 104 : 64, foco ? 104 : 64, 6 };   /* activa: 40 % de tinte; inactiva: 25 % */
+    cristal_pintar(&tela, (int)(j - janelas), (uint32_t)j->id, x, y, l, BARRA_TITULO, k, &t);
+    int ab = tr ? (foco ? 210 : 170) : 256;
+    cristal_misturar(&tela, x, y + BARRA_TITULO, BORDA, a - BARRA_TITULO, tinte, ab);
+    cristal_misturar(&tela, x + l - BORDA, y + BARRA_TITULO, BORDA, a - BARRA_TITULO, tinte, ab);
+    cristal_misturar(&tela, x + BORDA, y + a - BORDA, l - 2 * BORDA, BORDA, tinte, ab);
+    cristal_misturar(&tela, x + BORDA, y + BARRA_TITULO - 1, l - 2 * BORDA, 1, 0x000000, 60);   /* separa el título del contenido */
+    int c0 = cristal_canto(6, 0);
+    cristal_misturar(&tela, x + c0, y, l - 2 * c0, 1, 0xFFFFFF, 110);   /* el filo de arriba, más claro */
+    /* contorno: arriba, las esquinas redondeadas, los lados y abajo */
+    uint32_t co = q->contorno;
+    int ac = foco ? 220 : 170;
+    cristal_misturar(&tela, x + c0, y - 1, l - 2 * c0, 1, co, ac);
+    for (int dy = 0; dy < 6; dy++) {
+        int i0 = cristal_canto(6, dy), i1 = cristal_canto(6, dy + 1);
+        cristal_misturar(&tela, x + i1 - 1, y + dy, i0 - i1 + 1, 1, co, ac);
+        cristal_misturar(&tela, x + l - i0, y + dy, i0 - i1 + 1, 1, co, ac);
+    }
+    cristal_misturar(&tela, x - 1, y + 6, 1, a - 6, co, ac);
+    cristal_misturar(&tela, x + l, y + 6, 1, a - 6, co, ac);
+    cristal_misturar(&tela, x - 1, y + a, l + 2, 1, co, ac);
+    /* el título, con una sombra que lo separa de lo que se ve detrás */
+    uint32_t ct = foco ? q->titulo_a_texto : q->titulo_i_texto;
+    uint32_t sombra = esq_lum(ct) > 128 ? esq_mix(tinte, 0, 65) : esq_mix(tinte, 0xFFFFFF, 75);
+    sup_texto(&tela, x + 11, y + 5, j->titulo, sombra);
+    sup_texto(&tela, x + 10, y + 4, j->titulo, ct);
+    bool hv = hov_id == j->id;
+    botao_cristal(x + l - BORDA - 20, y + 4, 1, foco, hv && hov_bt == 1, ct);
+    if (redimensionavel(j)) botao_cristal(x + botao_max_x(j), y + 4, j->maximizada ? 4 : 2, foco, hv && hov_bt == 2, ct);
+    if (!dialogo(j)) botao_cristal(x + botao_min_x(j), y + 4, 3, foco, hv && hov_bt == 3, ct);
+}
+
+/* El botón del título bajo el ratón: al cambiar, se repintan los botones de la ventana de antes y de la nueva. */
+static void cristal_hover(int mx, int my)
+{
+    if (hov_id < 0 && !cristal_ativo()) return;
+    int id = -1, bt = 0;
+    if (cristal_ativo() && arrastando < 0 && redimensionando < 0 && !menu_aberto()) {
+        int k = janela_em(mx, my);
+        janela_t *j = k >= 0 ? &janelas[ordem[k]] : NULL;
+        if (j && !j->widget && !j->tela_cheia) {
+            int rx = mx - j->x, ry = my - j->y, cx = moldura_l(j) - BORDA - 20;
+            if (ry >= 4 && ry < 20) {
+                if (rx >= cx && rx < cx + 16) bt = 1;
+                else if (redimensionavel(j) && rx >= botao_max_x(j) && rx < botao_max_x(j) + 16) bt = 2;
+                else if (!dialogo(j) && rx >= botao_min_x(j) && rx < botao_min_x(j) + 16) bt = 3;
+            }
+            if (bt) id = j->id;
+        }
+    }
+    if (id == hov_id && bt == hov_bt) return;
+    janela_t *v = hov_id >= 0 ? janela_por_id(hov_id) : NULL;
+    if (v && !v->widget) gui_redesenhar(v->x + moldura_l(v) - BORDA - 62, v->y, 62, BARRA_TITULO);
+    hov_id = id; hov_bt = bt;
+    janela_t *n = id >= 0 ? janela_por_id(id) : NULL;
+    if (n) gui_redesenhar(n->x + moldura_l(n) - BORDA - 62, n->y, 62, BARRA_TITULO);
+}
+
+/* Lo de debajo de las ventanas ordem[abaixo..], para el cristal: el fondo listo del escritorio y las ventanas de más
+ * abajo (contenido y, de sus marcos, un color liso: se ve desenfocado). */
+void janelas_compor_abaixo(int abaixo, uint32_t *dst, int bx, int by, int bw, int bh)
+{
+    superficie_t s;
+    sup_iniciar(&s, dst, bw, bh);
+    int fl, fa;
+    const uint32_t *f = area_fundo_px(&fl, &fa);
+    const esquema_t *q = esquema();
+    if (!f || fl < bx + bw || fa < by + bh) sup_retangulo(&s, 0, 0, bw, bh, q->escritorio_a);
+    if (f) sup_copiar(&s, -bx, -by, f, fl, fa, fl);
+    if (abaixo > qtd) abaixo = qtd;
+    for (int k = 0; k < abaixo; k++) {
+        janela_t *j = &janelas[ordem[k]];
+        if (j->minimizada || j->tela_cheia) continue;
+        int mx = j->x - bx, my = j->y - by;
+        if (j->widget) {
+            if (j->opac < 100 || j->clave) sup_misturar(&s, mx, my, j->px, j->larg, j->alt, j->larg, j->opac, j->clave);
+            else sup_copiar(&s, mx, my, j->px, j->larg, j->alt, j->larg);
+            continue;
+        }
+        sup_retangulo(&s, mx, my, moldura_l(j), BARRA_TITULO, q->titulo_i1);
+        sup_retangulo(&s, mx, my + BARRA_TITULO, moldura_l(j), moldura_a(j) - BARRA_TITULO, q->marco_i);
+        sup_copiar(&s, mx + BORDA, my + BARRA_TITULO, j->px, j->larg, j->alt, j->larg);
+    }
+}
+
+/* Una clave de las ventanas de debajo que tocan el rectángulo: cambia si alguna se mueve, cambia de tamaño, de
+ * contenido (versao), aparece o desaparece. */
+uint32_t janelas_chave_abaixo(int abaixo, int bx, int by, int bw, int bh)
+{
+    uint32_t h = 2166136261u;
+    if (abaixo > qtd) abaixo = qtd;
+    for (int k = 0; k < abaixo; k++) {
+        janela_t *j = &janelas[ordem[k]];
+        if (j->minimizada || j->tela_cheia) continue;
+        if (j->x >= bx + bw || j->x + moldura_l(j) <= bx || j->y >= by + bh || j->y + moldura_a(j) <= by) continue;
+        h = (h ^ (uint32_t)j->id) * 16777619u;
+        h = (h ^ ((uint32_t)j->x << 16 ^ ((uint32_t)j->y & 0xFFFF))) * 16777619u;
+        h = (h ^ ((uint32_t)j->larg << 16 ^ (uint32_t)j->alt)) * 16777619u;
+        h = (h ^ (j->versao ^ (uint32_t)j->opac << 24)) * 16777619u;
+    }
+    return h;
+}
+
+int janelas_qtd_ordem(void) { return qtd; }
 
 /* ---- arrastrar la esquina o el borde */
 
@@ -1849,6 +2029,7 @@ int32_t sis_estilo_janela(uint32_t id, uint32_t estilo, uint32_t minimo, uint32_
     (void)d; (void)e;
     janela_t *j = janela_do_processo((int)id);
     if (!j || j->widget) return ERRO_INVALIDO;   /* D365: el tamaño y el estilo de un widget son fijos */
+    j->versao++;   /* D662: puede cambiar los botones del título */
     if (estilo & JAN_SO_CAPTURA) {   /* D242: solo la captura del ratón */
         if (estilo & ~(uint32_t)(JAN_SO_CAPTURA | JAN_CAPTURA)) return ERRO_INVALIDO;
         if (!(estilo & JAN_CAPTURA)) {
@@ -1907,6 +2088,7 @@ int32_t sis_redimensionar_janela(uint32_t id, uint32_t dims, uint32_t ppixels, u
     (void)d; (void)e;
     janela_t *j = janela_do_processo((int)id);
     if (!j || j->widget) return ERRO_INVALIDO;
+    j->versao++;   /* D662 */
     int l = (int)(dims & 0xFFFF), a = (int)(dims >> 16);
     if (l < 40 || a < 20 || l > tela_l() || a > tela_a() || (uint32_t)(l * a) * 4 > ESPACO_JANELA)
         return ERRO_INVALIDO;

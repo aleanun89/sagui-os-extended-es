@@ -34,7 +34,7 @@ int wifi_pcie_identificar(void)
         klog("[WPCI] %s (%04x:%04x rev %02x, subsistema %04x:%04x) en %02x:%02x.%x: %s, %u cadena(s)%s, ROM: %s\n",
              c->nome, c->fabricante, c->modelo, rev, sub & 0xffff, sub >> 16, v[i].barramento, v[i].dispositivo, v[i].funcao,
              fam_texto(c->fam), c->cadeias, c->ghz5 ? ", 2,4 y 5 GHz" : ", 2,4 GHz", c->rom);
-        if (c->fam == WPCI_FAM_INTEL_IWL && iwl_confirmada(c->modelo))   /* D612 */
+        if (c->fam == WPCI_FAM_INTEL_IWL && iwl_de_serie(c->modelo))   /* D612; D516: la AX201 del U7411 */
             klog("[WPCI] Intel: driver confirmado en hardware real (wifi_iwlwifi.c, firmware %s): se enciende solo; «iwlwifi 0» en "
                  "wifi-desempenho.conf lo apaga\n", c->firmware);
         else if (c->fam == WPCI_FAM_INTEL_IWL)   /* D516 */

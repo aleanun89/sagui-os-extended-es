@@ -9,6 +9,7 @@ cada tarefa. Cada linguagem tem o seu guia com o primeiro programa passo a passo
 
 - **Nunca programou?** Comece por **Python**: é o mais fácil de ler, tem janelas simples e funciona bem no terminal. Se
   preferir blocos coloridos, experimente antes o [Jabuti](../jabuti.md).
+- **Vai programar em C++, ou quer o compilador GNU completo?** **GCC** (`gcc` e `g++`): [GCC](gcc_PT.md).
 - **Quer entender como o sistema funciona?** **C**. É a linguagem do SaguiOS: com `cc` você escreve programas de console
   e com `tcc` janelas e jogos.
 - **Quer automatizar tarefas no terminal?** **sagsh** (a linguagem do shell): roteiros que chamam os programas do sistema,
@@ -28,6 +29,7 @@ cada tarefa. Cada linguagem tem o seu guia com o primeiro programa passo a passo
 | **sagsh** | automação, roteiros do sistema | `sh guion.sh` | não | com comandos (`curl`, `ssh`) | [sagsh](sagsh_PT.md) |
 | **C** (`cc`) | programas de console rápidos | `cc a.c -o a` e `./a` | não | não tratada aqui | [C](c_PT.md) |
 | **C** (`tcc`) | janelas, jogos, erros de memória (`-b`) | `tcc -run a.c` | sim (libsagui, SDL 2, OpenGL ES) | não tratada aqui | [C](c_PT.md), [TCC](../tcc.md) |
+| **C e C++** (`gcc`, `g++`) | programas grandes, C++ e as ferramentas GNU | `gcc -o a a.c` e `./a` | não testado (use tcc) | não tratada aqui | [GCC](gcc_PT.md) |
 | **Python** | roteiros, dados, janelas, rede | `python a.py` | sim (`sagui`, tkinter) | sim (`socket`, `requests`) | [Python](python_PT.md) |
 | **Java** | programas com classes, janelas `sagui.gui` | `java A.java` | sim (`sagui.gui`) | sim (`java.net`) | [Java](java_PT.md) |
 | **Go** (TinyGo) | programas com goroutines | compilado no PC; no SaguiOS, `/apps/go/` | não | ainda não | [Go](go_PT.md) |
@@ -57,6 +59,7 @@ arquivos: [make](../make.md).
 ## Guias desta seção
 
 - [C: seu primeiro programa](c_PT.md)
+- [GCC: C e C++ com o compilador GNU](gcc_PT.md)
 - [Go com TinyGo](go_PT.md)
 - [Python com MicroPython](python_PT.md)
 - [Java com miniJVM](java_PT.md)

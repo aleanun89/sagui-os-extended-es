@@ -159,13 +159,7 @@ private copy of the file read at mapping time, so it does not share pages with t
   Linux overlayfs) and `kernel/fs/ramfs.c` (decision D379).
 - **Permissions and users.** Owner, group and `rwx` (decision D282); users and privileged calls (decision D255). The commands
   `chmod`, `chown`, `id` and `whoami` are in `userland/programas/`.
-- **XFS (read-only).** `kernel/fs/xfs.c` (decision **D446**) reads Linux XFS volumes, versions 4 and 5: superblock, allocation
-  groups, local inodes, with *extents* and with a B+ tree, and directories in their five forms (with the *hash* lookup going down
-  the tree). In v5 it checks the CRC32C sums: if an object fails it gives an I/O error and the rest of the volume keeps being
-  read. It **does not replay the journal**: when mounting it only looks at whether it was left clean and, if not, mounts anyway as
-  read-only with a warning. It is mounted with `mount -t xfs` (or by automatic detection) and is always read-only, even if
-  `-o rw` is requested. It was written from scratch from the format's public specification: the Linux code is GPL-2.0-only and
-  is not mixed with GPL v3.
+- **XFS (limited read and write).** `kernel/fs/xfs.c`, `kernel/fs/xfs_diario.c` and `kernel/fs/xfs_escrita.c` (decisions **D446** and **D623**) read Linux XFS volumes, versions 4 and 5: superblock, allocation groups, local inodes, with *extents* and with a B+ tree, and directories in their five forms (with the *hash* lookup going down the tree). In v5 they check the CRC32C sums: if an object fails it gives an I/O error and the rest of the volume keeps being read. When mounting they **replay the journal**: what was left half-done is applied (with `-o rw`, to the disk; without it, only in memory, and the disk does not change). It is mounted with `mount -t xfs` (or by automatic detection). **It writes only with `-o rw`**, and only if the volume is v5 with ftype and has nothing that writing cannot keep (reflink, rmapbt, quotas, real-time, external journal, 4 KB journal sectors, `log_incompat` or pending unlinked inodes). Otherwise it is mounted read-only and `mount` says why. It was written from scratch from the format's public specification: the Linux code is GPL-2.0-only and does not mix with GPL v3.
 
 ### 2.1 Decisions, alternatives and current limits
 
@@ -179,13 +173,9 @@ private copy of the file read at mapping time, so it does not share pages with t
 - **Decision: ext2 root and a read-only medium with a writable layer.** Decision **D379** (`SAGUI-RAIZ` and
   `kernel/fs/sobreposicao.c`).
 - **Limit: `rwx` permissions without access control lists.** Decision **D282** gives owner, group and `rwx`, not ACLs.
-- **Decision: our own XFS, read-only first.** Decision **D446** reads XFS without writing it: it is what helps most someone who
-  arrives with a Linux disk and what risks the data least. The design leaves writing ready (buffer cache with a dirty mark, a
-  single B+ tree walk).
-- **Limit: XFS is read-only and not complete.** The journal is not replayed, extended attributes are ignored, files of the
-  real-time volume are not read and a file of 4 GB or more is read up to 4 GB - 1 (the VFS counts positions in 32 bits).
-  Relative symbolic links are followed; an absolute, broken or looping one is seen as a file whose content is the target, because
-  the SaguiOS VFS has no links. Writing (phase 2 of `docs/xfs.md`) is left for later.
+- **Decision: our own XFS, read-only first and then writing.** Decision **D446** reads XFS without writing it, which risks the data least for someone who arrives with a Linux disk. Decision **D623** adds the journal and writing with `-o rw`, with the same care: if the volume has something that cannot be kept, it is mounted read-only.
+- **Limit: XFS is not complete.** Extended attributes are ignored, files of the real-time volume are not read, a file of 4 GB or more is read up to 4 GB - 1 (the VFS counts positions in 32 bits), and writing only covers the simple volumes above. Relative symbolic links are followed; an absolute, broken or looping one is seen as a file whose content is the target, because the SaguiOS VFS has no links.
+- **Limit: file names up to 127 characters.** The kernel accepts names of up to 128 bytes including the final zero (`NOME_MAX`), and the SaguiOS C library has `NAME_MAX` 127 (decision **D673**). It used to be 64. Linux disks can have longer names: SaguiOS cut them when reading them, as it did before.
 
 ## 3. Experiment in SaguiOS
 

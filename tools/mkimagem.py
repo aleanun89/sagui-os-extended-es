@@ -472,6 +472,7 @@ def main():
             if not os.path.isdir(a.apps) or not os.listdir(a.apps):
                 sys.exit(f"mkimagem: la carpeta de aplicaciones {a.apps} no existe o está vacía")
             shutil.copytree(a.apps, os.path.join(tmp_raiz.name, "apps"), dirs_exist_ok=True, symlinks=True)
+        comprobar_rutas_instalables(tmp_raiz.name)
         justo = mb_para_conteudo(tmp_raiz.name)
         # D379 (M1): en la live la raíz es de solo lectura (lo que se cambia va a la capa) y en el CD se copia
         # entera a la RAM: un margen pequeño (lo instalado lo dimensiona el instalador, no esto).
@@ -945,6 +946,24 @@ def ordens_permisos_raiz(conteudo):
         if os.path.isdir(os.path.join(conteudo, rel)):
             ordens.append(f'sif "/{rel}" mode {modo}')
     return ordens
+
+
+# El instalador copia la raíz fichero a fichero de «/sistema/serie» (RAIZ_SERIE de userland/programas/instalar.c, en
+# vivo) a «/mnt/.c» (PUNTO_CONF), y el kernel no acepta rutas de más de 127 bytes (CAMINHO_MAX).
+RUTA_INSTALABLE = 127 - len("/sistema/serie")
+
+
+def comprobar_rutas_instalables(pasta):
+    """Una imagen con rutas que el instalador no puede copiar dejaría el disco a medias: no se genera."""
+    largas = []
+    for raiz, dirs, arquivos in os.walk(pasta):
+        for n in dirs + arquivos:
+            ruta = "/" + os.path.relpath(os.path.join(raiz, n), pasta)
+            if len(os.fsencode(ruta)) > RUTA_INSTALABLE:
+                largas.append(ruta)
+    if largas:
+        sys.exit("mkimagem: %d ruta(s) de más de %d bytes, que el instalador no puede copiar:\n  %s"
+                 % (len(largas), RUTA_INSTALABLE, "\n  ".join(sorted(largas)[:10])))
 
 
 def mb_para_conteudo(pasta):

@@ -49,6 +49,8 @@ static void enviar_chat(void) {
 }
 
 int ui_red_chat_activo(void) { return campo_foco == CAMPO_CHAT && app.screen == SC_GAME; }
+/* D665: hay un campo de texto con el foco (en Android, para sacar el teclado en pantalla) */
+int ui_red_campo_activo(void) { return campo_foco != 0 && (app.screen == SC_MP || app.screen == SC_SALA || app.screen == SC_GAME); }
 static int unir_por_ip(void);
 
 /* teclas especiales en los campos; devuelve 1 si las usó */

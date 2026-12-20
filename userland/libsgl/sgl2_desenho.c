@@ -124,6 +124,9 @@ void sgl2_amostrar(void *ctx, int amost, int alvo, int op, float coord[4][4], in
         for (int v = 0; v < 4; v++) { out[0][v] = out[1][v] = out[2][v] = 0; out[3][v] = 1; }
         return;
     }
+    /* revisión (D677): una textura de profundidad muestreada por la CPU tampoco puede tener su Z en la GPU (tex_gpu solo lo ve
+     * en los dibujos que llegan a mirar las texturas para la GPU; los puntos o un destino que no va a la GPU no llegan) */
+    if (t->niv[0][0].z && (t->z_gpu || !t->z_amostrada)) { t->z_amostrada = 1; t->z_gpu = 0; }
     float s[4], tt[4]; int face[4] = { 0, 0, 0, 0 };
     if (k) for (int v = 0; v < 4; v++) face[v] = cubo_cara(coord[0][v], coord[1][v], coord[2][v], &s[v], &tt[v]);
     else for (int v = 0; v < 4; v++) { s[v] = coord[0][v]; tt[v] = coord[1][v]; }
@@ -542,14 +545,14 @@ static int atrib_preparar(ds_t *d)
     for (int l = 0; l < S2_MAX_ATRIB; l++) {
         at_fonte_t *f = &d->at[l];
         s2_atrib_t *a = &c->at[l];
-        f->atual = c->atual[l]; f->ptr = NULL; f->lim = NULL; f->div = c->at[l].div; f->inst = c->inst_atual;
+        f->atual = c->atual[l]; f->ptr = NULL; f->lim = NULL; f->div = c->at[l].div; f->inst = c->inst_atual; f->buf = NULL;
         if (!a->ativo) continue;
         int bytes = a->tipo == GL_FLOAT || a->tipo == GL_FIXED ? 4 : a->tipo == GL_SHORT || a->tipo == GL_UNSIGNED_SHORT ? 2 : 1;
         f->tam = a->tam; f->tipo = a->tipo; f->norm = a->norm; f->passo = a->passo ? a->passo : a->tam * bytes;
         if (a->buf) {
             s2_buf_t *b = sgl2_buf(a->buf);
             if (!b || !b->dados) continue;
-            f->ptr = b->dados + (unsigned long)a->ptr; f->lim = b->dados + b->tam;
+            f->ptr = b->dados + (unsigned long)a->ptr; f->lim = b->dados + b->tam; f->buf = b;
         } else {
             if (!a->ptr) continue;
             f->ptr = a->ptr;
@@ -650,7 +653,27 @@ void sgl2_desenhar(sgl2_ctx_t *c, GLenum modo, GLint primeiro, GLsizei n, GLenum
      * lleva, un error), sigue la CPU como siempre y antes lee lo que la GPU tuviera pendiente. */
     /* D639b: un dibujo instanciado también va a la GPU, instancia a instancia: los atributos con divisor pasan a valor constante
      * (sgl2_gpu_desenhar los lee del elemento inst / div). Con sgl2_gpu_inst_modo(0) vuelve a la CPU (la GPU no lleva divisores). */
-    if (n > 0 && (!c->inst_usa || sgl2_inst_gpu) && sgl2_gpu_desenhar(c, modo, primeiro, n, tipo_idx, idx)) return;
+    int grande = 0;      /* revisión: el aviso de «grande», solo del intento de ahora (no de uno anterior) */
+    if (n > 0 && (!c->inst_usa || sgl2_inst_gpu)) {
+        if (sgl2_gpu_desenhar(c, modo, primeiro, n, tipo_idx, idx)) return;
+        grande = sgl2_gpu_grande;
+        sgl2_gpu_grande = 0;
+    }
+    /* D677: demasiado grande para un dibujo de la GPU (las mallas grandes de Luanti): en dos mitades de primitivas enteras, y
+     * cada una vuelve a empezar (a la GPU, o partida otra vez, o la CPU solo con esa mitad). Acaba: sgl2_gpu_desenhar solo avisa
+     * con 6 o más vértices de triángulos (4 de líneas) y cada mitad tiene menos que el dibujo entero. */
+    if (n > 0 && grande) {
+        int u = modo == GL_TRIANGLES ? 3 : 2, m = n / u / 2 * u;
+        int tam_i = tipo_idx == GL_UNSIGNED_BYTE ? 1 : tipo_idx == GL_UNSIGNED_SHORT ? 2 : 4;
+        if (tipo_idx) {
+            sgl2_desenhar(c, modo, primeiro, m, tipo_idx, idx);
+            sgl2_desenhar(c, modo, primeiro, n - m, tipo_idx, (const char *)idx + (size_t)m * tam_i);
+        } else {
+            sgl2_desenhar(c, modo, primeiro, m, tipo_idx, idx);
+            sgl2_desenhar(c, modo, primeiro + m, n - m, tipo_idx, idx);
+        }
+        return;
+    }
     if (n <= 0 || !preparar(&d, c)) return;
     /* índices */
     const void *ip = idx;
@@ -704,6 +727,7 @@ void sgl2_limpar(sgl2_ctx_t *c, GLbitfield m)
      * CPU se limpian igualmente: no se sincronizan nunca con los de la GPU, y un dibujo que vuelva a la CPU después (una
      * textura con mipmaps que el driver no lleva, esténcil sin soporte...) los usaría con lo del cuadro anterior (visto
      * en el 745 G3: el cubo de es20demo y la prueba de esténcil de es20ext salían distintos de la CPU). */
+    sgl2_ztex_limpeza(c, m);        /* D677: un Z en textura que se limpia entero cada cuadro puede pasar a la GPU */
     int gpu = sgl2_gpu_limpar(c, m);
     if (gpu) {
         m &= ~(GLbitfield)GL_COLOR_BUFFER_BIT;

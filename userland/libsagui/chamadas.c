@@ -22,6 +22,29 @@ int  ler(int fd, void *b, unsigned n) { return chamar(SIS_LER, (unsigned)fd, (un
 int  escrever(int fd, const void *b, unsigned n) { return chamar(SIS_ESCREVER, (unsigned)fd, (unsigned)b, n); }
 int  fechar(int fd)                   { return chamar(SIS_FECHAR, (unsigned)fd, 0, 0); }
 int  posicionar(int fd, int d, int o) { return chamar(SIS_POSICIONAR, (unsigned)fd, (unsigned)d, (unsigned)o); }
+/* D659: posición absoluta de 0 a 4 GB-64K (el kernel toma el desplazamiento con signo: más de 2 GB va en
+ * dos pasos) y el tamaño de un fichero abierto. Una posición de 2 GB o más vuelve como int negativo: vale
+ * si coincide con la pedida (los errores son negativos pequeños). */
+#define POS_LONGA_MAX 0xFFFEFFFFu
+int posicionar_longo(int fd, unsigned pos)
+{
+    if (pos > POS_LONGA_MAX) return ERRO_INVALIDO;
+    if (pos <= 0x7FFFFFFFu) { int r = posicionar(fd, (int)pos, POS_INICIO); return r < 0 ? r : 0; }
+    int r = posicionar(fd, 0x7FFFFFFF, POS_INICIO);
+    if (r < 0) return r;
+    r = posicionar(fd, (int)(pos - 0x7FFFFFFFu), POS_ATUAL);
+    return (unsigned)r == pos ? 0 : (r < 0 && (unsigned)r > POS_LONGA_MAX ? r : ERRO_INVALIDO);
+}
+long long tamanho_fd(int fd)
+{
+    int r = posicionar(fd, 0, POS_ATUAL);
+    if (r < 0 && (unsigned)r > POS_LONGA_MAX) return -1;
+    unsigned atual = (unsigned)r;
+    int f = posicionar(fd, 0, POS_FIM);
+    posicionar_longo(fd, atual);
+    if (f < 0 && (unsigned)f > POS_LONGA_MAX) return -1;
+    return (long long)(unsigned)f;
+}
 int  info_arquivo(const char *c, info_arquivo_t *i) { return chamar(SIS_INFO_ARQUIVO, (unsigned)c, (unsigned)i, 0); }
 int  criar_pasta(const char *c)       { return chamar(SIS_CRIAR_PASTA, (unsigned)c, 0, 0); }
 int  remover_pasta(const char *c)     { return chamar(SIS_REMOVER_PASTA, (unsigned)c, 0, 0); }
@@ -261,6 +284,10 @@ int  esperar_pid(int pid, int *estado, int opcoes)
 int  sinal_op(int op, unsigned a, unsigned b, unsigned c) { return chamar4(SIS_SINAL, (unsigned)op, a, b, c); }
 int  sondar(sondagem_t *v, unsigned n, int ms) { return chamar(SIS_SONDAR, (unsigned)v, n, (unsigned)ms); }
 int  descritor_op(int fd, int op, unsigned arg) { return chamar(SIS_DESCRITOR, (unsigned)fd, (unsigned)op, arg); }
+/* D648: la ruta de una carpeta abierta (ABRIR_PASTA), las parejas de sockets y las cuentas de recursos. */
+int  descritor_caminho(int fd, char *b, unsigned n) { return chamar4(SIS_DESCRITOR, (unsigned)fd, DESC_CAMINHO, (unsigned)b, n); }
+int  par_op(int op, unsigned a, unsigned b) { return chamar(SIS_PAR, (unsigned)op, a, b); }
+int  uso_recursos(int quem, uso_recursos_t *u) { return chamar(SIS_USO, (unsigned)quem, (unsigned)u, sizeof *u); }
 
 /* D485: el puente de las unidades de red (cuatro argumentos además de la operación: EDI) y el llavero. */
 int ponte_op(int op, unsigned a, unsigned b, unsigned c, unsigned d)

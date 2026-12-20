@@ -11,6 +11,7 @@ Criterio (/testes/posix, en C con la libc común):
   3. 200 fork seguidos sin perder memoria.
   4. fork con hilos (al hijo solo el que llama; también desde un hilo) y un hilo que suma sin perder
      ninguna escritura mientras se hace fork una y otra vez (TLB de las demás CPU).
+     Y (D675) cuatro hilos con ficheros propios (descriptores), el reloj monótono y bind() UDP al puerto 0.
   5. Tuberías padre-hijo (100 KB).
   6. Señales: tratador con siginfo, máscara y pendientes, SIGCHLD, SIGSEGV/SIGFPE/SIGILL atrapadas con
      siglongjmp, muerte por señal en waitpid, kill, SIGPIPE, alarm/pause, EINTR y SA_RESTART,

@@ -656,6 +656,10 @@ void _Unwind_SetIP(struct _Unwind_Context *ctx, uintptr_t valor) { ctx->r[R_EIP]
 uintptr_t _Unwind_GetLanguageSpecificData(struct _Unwind_Context *ctx) { return ctx->lsda; }
 uintptr_t _Unwind_GetRegionStart(struct _Unwind_Context *ctx) { return ctx->inicio_func; }
 uintptr_t _Unwind_GetCFA(struct _Unwind_Context *ctx) { return ctx->cfa; }
+/* D671: las bases de las codificaciones DW_EH_PE_textrel y _datarel. Las pide la personalidad de la
+ * libsupc++ de GCC; el código del SaguiOS es estático y sin PIC, y esas codificaciones no aparecen. */
+uintptr_t _Unwind_GetTextRelBase(struct _Unwind_Context *ctx) { (void)ctx; return 0; }
+uintptr_t _Unwind_GetDataRelBase(struct _Unwind_Context *ctx) { (void)ctx; return 0; }
 
 void _Unwind_DeleteException(struct _Unwind_Exception *exc)
 {

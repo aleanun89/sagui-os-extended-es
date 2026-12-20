@@ -108,6 +108,7 @@ int32_t sis_esperar_pid(uint32_t upid, uint32_t ptr_estado, uint32_t opcoes, uin
         if (p->estado == P_ZUMBI && !grupo_na_cpu(p)) {   /* D165, D167: ninguna CPU sobre su pila */
             int r = p->pid;
             if (estado) *estado = espera_estado(p);
+            uso_somar_filho(eu, p);   /* D648 */
             processo_liberar(p);
             return r;
         }

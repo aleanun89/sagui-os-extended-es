@@ -1,0 +1,12 @@
+OpenRCT2 v0.5.8 en el SaguiOS (D671)
+====================================
+
+OpenRCT2 es la reimplementación libre (GPL-3.0-or-later) del motor de RollerCoaster Tycoon 2.
+Esta carpeta (/apps/openrct2) trae sus datos libres: los gráficos propios (g2.dat, fonts.dat,
+palettes.dat, tracks.dat), los textos en inglés y español, las descripciones de los objetos, las
+secuencias del título, y los sonidos y la música libres (CC-BY-4.0, CC-BY-SA-4.0 y MIT;
+créditos en doc/contributors.md y en https://github.com/OpenRCT2).
+
+Para jugar hacen falta los datos del RollerCoaster Tycoon 2 original, que son comerciales y no
+vienen con el sistema. Se copian, desde la instalación del juego o desde el CD, a /jogos/RCT2
+(con las carpetas Data, ObjData, Scenarios y Tracks). Ayuda: «ayuda openrct2».

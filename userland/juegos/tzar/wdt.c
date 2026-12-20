@@ -20,8 +20,11 @@ static char erro[256];
 
 const char *tz_erro(void) { return erro; }
 
+unsigned tz_nfalhas;   /* D667: cuántas veces se llamó a tz_falha (el mundo mira si un comando falló) */
+
 int tz_falha(const char *fmt, ...)
 {
+	tz_nfalhas++;
 	va_list a;
 	va_start(a, fmt);
 	vsnprintf(erro, sizeof erro, fmt, a);

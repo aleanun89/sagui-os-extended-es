@@ -140,6 +140,7 @@ int32_t tcp_situacao(tcp_t *c);       /* 0 conectada, 1 conectando, <0 erro */
 tcp_t  *tcp_tirar_da_fila(tcp_t *escuta);   /* NULL = ninguém esperando */
 /* ler/escrever devolvem SIS_REPETIR quando teriam de esperar (canal: a conexão) */
 int32_t tcp_ler(tcp_t *c, char *destino, uint32_t n);
+int32_t tcp_espiar(tcp_t *c, char *destino, uint32_t n);   /* D648: como tcp_ler, sin sacar nada (MSG_PEEK) */
 int32_t tcp_escrever(tcp_t *c, const char *origem, uint32_t n);
 int32_t tcp_disponivel(tcp_t *c);
 void    rede_atividade(void);          /* socket.c: algo llegó a algún socket (D117) */
@@ -163,6 +164,8 @@ int32_t socket_disponivel(socket_t *s);
 void    socket_fechar(socket_t *s);
 void    socket_nao_bloquear(socket_t *s, bool sim);   /* D401: O_NONBLOCK */
 uint32_t socket_sondar(socket_t *s);                  /* D401: SONDA_* para poll */
+int      socket_tipo(const socket_t *s);              /* D648: SOCK_* */
+int32_t  socket_espiar(socket_t *s, char *buf, uint32_t n);   /* D648: mirar sin sacar (TCP y UDP) */
 int32_t rede_info(uint32_t tipo, uint32_t ptr, uint32_t n);
 
 /* arquivos.c: um descritor novo para um socket (ou erro). */

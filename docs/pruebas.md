@@ -389,6 +389,7 @@ pruebas que los necesitan dependen de esos datos; las de juegos libres o de demo
 | `h235_gnuboy`, `h322_mgba`, `h321_emuladores`, `h294_dosbox` | Game Boy, GBA, emuladores de consolas y DOSBox con la Recreativa. |
 | `h389_aoen`, `h398_aoen_multinucleo`, `h415_aoen_islas_diplomacia`, `h431_aoen_audio`, `h436_aoen_gpu`, `h461_aoen_multijugador` | AoEN: RTS, varios núcleos, islas, audio, dibujo por GPU y multijugador en red local. |
 | `h374_freeciv`, `h377_openttd_paquete`, `h417_tzar`, `h444_brumacanto` | Freeciv, OpenTTD como paquete aparte, Tzar y Brumacanto (vóxeles). |
+| `h660_micropolis` | Micropolis (D660): huellas del motor, sprites, licencias y ciudad en QEMU con capturas `H660-*`. |
 | `h152_jclic`, `h379_jabuti` | Visor de JClic y el repositorio de actividades; Jabuti (bloques para niños). |
 | `h459_apps_portables`, `h459b_apps_portables`, `h459c_visualpythons_portable`, `h324_apps_fuera`, `h458_ffmpeg` | Las aplicaciones portables; FFmpeg 8.1.3 en `/apps`. |
 | `h477_valkey` | Valkey 8.0.2 dentro de SaguiOS. |

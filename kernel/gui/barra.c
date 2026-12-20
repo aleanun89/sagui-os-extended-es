@@ -23,6 +23,7 @@
  * Muestra la hora local de la zona del sistema (D080): el cambio al horario
  * de verano aparece solo, sin reiniciar. */
 #include "aparencia.h"
+#include "cristal.h"
 #include "gui.h"
 #include "bootinfo.h"   /* D617: cabecalho_boot (¿disco instalado?) */
 #include "idioma.h"
@@ -1393,8 +1394,14 @@ void barra_desenhar(superficie_t *s)
     b.cy0 = s->cy0 - y0 < 0 ? 0 : s->cy0 - y0;
     b.cy1 = s->cy1 - y0 > g.alt ? g.alt : s->cy1 - y0;
     if (b.cy1 <= b.cy0) return;
-    s = &b;
-    sup_retangulo(s, 0, 0, lay.L, g.alt, COR_BARRA);
+    if (cristal_ativo()) {   /* D662: la barra de cristal: lo de detrás (escritorio y ventanas) desenfocado y teñido */
+        cristal_tinte_t t = { COR_BARRA, 176, 56, 0 };
+        cristal_pintar(s, CRISTAL_HUECO_BARRA, 0xBA77Au, 0, y0, lay.L, g.alt, janelas_qtd_ordem(), &t);
+        s = &b;
+    } else {
+        s = &b;
+        sup_retangulo(s, 0, 0, lay.L, g.alt, COR_BARRA);
+    }
     sup_retangulo(s, 0, cfg[BC_POSICION] == BC_POS_ABAJO ? 0 : g.alt - 1, lay.L, 1, COR_LINHA);
     desenhar_inicio(s);
     for (int i = 0; i < lay.nbt; i++) desenhar_tarefa(s, &lay.bt[i]);
@@ -1525,6 +1532,10 @@ static const programa_t programas[] = {
     { N_("Cube (pantalla completa)"), "/apps/bin/cube", "--pantalla-completa", "cube-cheia", G_JUEGOS, &arte_mini_cube, false },   /* D543 */
     { N_("Cube: descargar los datos originales"), "/apps/bin/cube", "--descargar", "cube-descargar", G_JUEGOS, &arte_mini_cube, false },   /* D543 (ampliación): la oferta sale solo la primera vez; esto la deja a mano */
     { N_("Brumacanto"),              "/apps/bin/brumacanto",  NULL, "brumacanto",  G_JUEGOS,     &arte_mini_brumacanto, false },   /* D444: juego de vóxeles con OpenGL ES 1.1 (MIT); en /apps, sólo si está */
+    { N_("Micropolis"),              "/apps/bin/micropolis",  NULL, "micropolis",  G_JUEGOS,     &arte_mini_micropolis, false },
+#ifndef SAGUI_SEM_GPL   /* OpenRCT2 es GPL: ni el nombre ni su icono en la variante sin GPL (h81) */
+    { N_("OpenRCT2"),                "/apps/bin/openrct2",    NULL, "openrct2",    G_JUEGOS,     &arte_mini_recreativa, false },   /* D671: parques de atracciones; necesita los datos del RCT2 en /jogos/RCT2; en /apps, solo si esta */
+#endif
     { N_("raylib: ejemplos"),        "/apps/bin/raylib",      NULL, "raylib",      G_PROGRAMACION, &arte_mini_raylib, false },   /* D639: la biblioteca de juegos (zlib) y sus ejemplos oficiales; el lanzador está en /apps, sólo si está */
     { N_("rFXGen (efectos de sonido)"), "/apps/bin/rfxgen",   NULL, "rfxgen",     G_MULTIMEDIA, &arte_mini_musica, false },   /* D639: generador de efectos de sonido hecho con raylib y raygui (zlib); en /apps, sólo si está */
     { N_("Capibara: editor"),        "/apps/bin/capibara-editor", NULL, "capibara-editor", G_PROGRAMACION, &arte_mini_capibara_editor, false },   /* D460: el editor del motor de juegos Capibara; en /apps, sólo si está */
@@ -1542,6 +1553,7 @@ static const programa_t programas[] = {
     { N_("Quake (pantalla completa)"), "/apps/bin/quake", "--pantalla-completa", "quake-cheia", G_JUEGOS, &arte_mini_quake, false },   /* D229 */
     { N_("DOOM"),                    "/apps/bin/chocolate-doom", NULL, "doom", G_JUEGOS,   &arte_mini_doom, false },   /* D383: Chocolate Doom; usa el WAD original de /jogos/DOOM o Freedoom */
     { N_("Freedoom"),                "/apps/bin/chocolate-doom", "--freedoom", "freedoom", G_JUEGOS, &arte_mini_doom, false },   /* D383: DOOM con el contenido libre Freedoom */
+    { N_("Luanti"),                  "/apps/bin/luanti",      NULL, "luanti",      G_JUEGOS,     &arte_mini_luanti, false },   /* D675: motor de juegos de bloques (LGPL-2.1); en /apps, solo si esta (imagenes privadas) */
     { N_("Tzar"),                    "/apps/bin/tzar",        NULL, "tzar",        G_JUEGOS,     &arte_mini_tzar, false },   /* D417: Tzar, port en C de ReTzar; datos del juego en /jogos/TZAR */
     { N_("Game Boy (GNUBoy)"),       "/apps/bin/gnuboy", NULL, "gnuboy",      G_JUEGOS,     &arte_mini_gnuboy, false },    /* D235: SDL2-GNUBoy, en /apps; sólo si está */
     { N_("Recreativa (juegos y consolas)"), "/apps/bin/recreativa", NULL, "recreativa", G_JUEGOS, &arte_mini_recreativa, false },   /* D294: el lanzador de juegos de DOS, en /apps; sólo si está */
@@ -1571,6 +1583,35 @@ static const programa_t programas[] = {
     { N_("Escritorio remoto (VNC)"), "/bin/vnc",         NULL, "vnc",         G_INTERNET,   &arte_mini_pantalla, false },  /* D254: cliente VNC (097); sin icono propio todavía */
 };
 #define QTD_PROGRAMAS (int)(sizeof programas / sizeof programas[0])
+
+/* D672: el grupo Juegos ya no cabía (el registro del menú lo cortaba y la lista no se podía leer):
+ * se clasifica en categorías, que son submenús dentro de Juegos (Inicio > Juegos > Estrategia > AoEN).
+ * Por el nombre del proceso, como los preferidos; un juego que no está aquí va a «Otros juegos». */
+enum { CJ_ESTRATEGIA, CJ_ACCION, CJ_CLASICOS, CJ_EMULADORES, CJ_OTROS, QTD_CAT_JUEGOS };
+static const char *const nome_cat_juego[QTD_CAT_JUEGOS] = { N_("Estrategia y simulación"), N_("Acción y aventura"),
+                                                             N_("Clásicos y puzles"), N_("Emuladores y consolas"), N_("Otros juegos") };
+static const struct { const char *processo; int cat; } cat_juegos[] = {
+    { "aoen", CJ_ESTRATEGIA }, { "micropolis", CJ_ESTRATEGIA },
+    { "cube", CJ_ACCION }, { "cube-cheia", CJ_ACCION }, { "cube-descargar", CJ_ACCION },
+    { "brumacanto", CJ_ACCION }, { "sagui3d", CJ_ACCION }, { "capibara", CJ_ACCION }, { "capibara-escuadron", CJ_ACCION },
+    { "banana", CJ_CLASICOS }, { "spider", CJ_CLASICOS }, { "buscaminas", CJ_CLASICOS }, { "snake", CJ_CLASICOS },
+    { "chip8", CJ_EMULADORES }, { "python", CJ_EMULADORES },   /* «python»: ROM de CHIP-8 (bajar) */
+#ifndef SAGUI_SEM_GPL   /* D184: los nombres de los juegos GPL ni siquiera en el kernel sin GPL (h81) */
+    { "openrct2", CJ_ESTRATEGIA },
+    { "tzar", CJ_ESTRATEGIA }, { "conquer", CJ_ESTRATEGIA }, { "freeciv", CJ_ESTRATEGIA }, { "openttd", CJ_ESTRATEGIA },
+    { "luanti", CJ_ACCION },
+    { "quake", CJ_ACCION }, { "quake-cheia", CJ_ACCION }, { "doom", CJ_ACCION }, { "freedoom", CJ_ACCION },
+    { "opentyrian", CJ_ACCION }, { "opentyrian-cheia", CJ_ACCION }, { "openjazz", CJ_ACCION }, { "openjazz-cheia", CJ_ACCION },
+    { "gnuboy", CJ_EMULADORES }, { "recreativa", CJ_EMULADORES }, { "dosbox", CJ_EMULADORES }, { "dosbox-cheia", CJ_EMULADORES },
+#endif
+};
+
+static int categoria_juego(const programa_t *p)
+{
+    for (int i = 0; i < (int)(sizeof cat_juegos / sizeof cat_juegos[0]); i++)
+        if (txt_compara(cat_juegos[i].processo, p->processo) == 0) return cat_juegos[i].cat;
+    return CJ_OTROS;
+}
 #define MAIS_USADOS 4
 
 /* D180: el OpenTyrian es GPL y no va en la variante sin GPL (D109): sin
@@ -1909,8 +1950,23 @@ static bool abrir_inicio_lista(bool classico, bool teclado)
     for (int g2 = 0; g2 < QTD_GRUPOS; g2++) {
         snformatar(t, sizeof t, ">%s", _(nome_grupo[g2]));
         menu_lista_linha(ml, t, MENU_NADA, NULL);
-        for (int i = 0; i < QTD_PROGRAMAS; i++)
-            if (programas[i].grupo == g2 && programa_disponivel(&programas[i])) menu_lista_linha(ml, _(programas[i].nome), A_PROGRAMA + i, programas[i].icone);
+        if (g2 == G_JUEGOS) {   /* D672: un submenú por categoría, solo las que tienen algún juego */
+            for (int c = 0; c < QTD_CAT_JUEGOS; c++) {
+                bool alguno = false;
+                for (int i = 0; i < QTD_PROGRAMAS && !alguno; i++)
+                    alguno = programas[i].grupo == g2 && categoria_juego(&programas[i]) == c && programa_disponivel(&programas[i]);
+                if (!alguno) continue;
+                snformatar(t, sizeof t, ">%s", _(nome_cat_juego[c]));
+                menu_lista_linha(ml, t, MENU_NADA, NULL);
+                for (int i = 0; i < QTD_PROGRAMAS; i++)
+                    if (programas[i].grupo == g2 && categoria_juego(&programas[i]) == c && programa_disponivel(&programas[i]))
+                        menu_lista_linha(ml, _(programas[i].nome), A_PROGRAMA + i, programas[i].icone);
+                menu_lista_linha(ml, "<", MENU_NADA, NULL);
+            }
+        } else {
+            for (int i = 0; i < QTD_PROGRAMAS; i++)
+                if (programas[i].grupo == g2 && programa_disponivel(&programas[i])) menu_lista_linha(ml, _(programas[i].nome), A_PROGRAMA + i, programas[i].icone);
+        }
         menu_lista_linha(ml, "<", MENU_NADA, NULL);
     }
     vps_cargar();
@@ -2080,8 +2136,9 @@ static bool abrir_inicio_painel(int estilo, bool teclado)
     int top[10], n = mais_usados_n(top, 10);
     for (int i = 0; i < n; i++) { pitem(_(programas[top[i]].nome), A_PROGRAMA + top[i], programas[top[i]].icone, IG_FREQ); txt_copia_n(pitens[npitens - 1].proc, programas[top[i]].processo, IDATOS_CLAVE); }
     for (int g2 = 0; g2 < QTD_GRUPOS; g2++)
+        for (int c = 0; c < (g2 == G_JUEGOS ? QTD_CAT_JUEGOS : 1); c++)   /* D672: los juegos, ordenados por categoría */
         for (int i = 0; i < QTD_PROGRAMAS; i++)
-            if (programas[i].grupo == g2 && programa_disponivel(&programas[i])) {
+            if (programas[i].grupo == g2 && (g2 != G_JUEGOS || categoria_juego(&programas[i]) == c) && programa_disponivel(&programas[i])) {
                 pitem(_(programas[i].nome), A_PROGRAMA + i, programas[i].icone, g2);
                 txt_copia_n(pitens[npitens - 1].proc, programas[i].processo, IDATOS_CLAVE);
             }

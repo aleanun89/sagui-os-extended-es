@@ -119,8 +119,7 @@ Algunos detalles verificables:
   arranque (`kconfig`, de `kernel/nucleo/kconf.c`).
 - **Límite: cada formato de arranque se mantiene a mano.** La herramienta `tools/mkimagem.py` escribe la cabecera; un
   cambio de disposición de memoria obliga a tocar cargador, cabecera y kernel a la vez.
-- **Límite: el arranque de 2 TB.** Las particiones MBR llegan a 2 TB; el arranque UEFI con GPT es el camino para discos
-  mayores (teoría del apartado 1.2, no probado en esta versión con esos discos).
+- **Límite: el arranque de 2 TB.** Las particiones MBR llegan a 2 TB; el arranque UEFI con GPT es el camino para discos mayores. Un equipo real (un HP EliteBook 745 G3) arranca desde un disco GPT instalado por UEFI (decisión **D620**); los discos de más de 2 TB no están probados.
 
 ## 3. Experimento en SaguiOS
 

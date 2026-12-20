@@ -45,6 +45,7 @@ int tz_opcoes_ler(TzOpcoes *o, const char *ruta)
 		else if (!strcmp(l, "interfaz")) o->interface = limitar(v, 0, 3);
 		else if (!strcmp(l, "panel_derecha")) o->painel_direita = v != 0;
 		else if (!strcmp(l, "cursor_juego")) o->cursor_jogo = v != 0;
+		else if (!strcmp(l, "trucos")) o->trucos = v != 0;
 		else if (!strcmp(l, "volumen_sonido")) o->volume_som = limitar(v, 0, 100);
 		else if (!strcmp(l, "volumen_musica")) o->volume_musica = limitar(v, 0, 100);
 	}
@@ -58,8 +59,8 @@ int tz_opcoes_gravar(const TzOpcoes *o, const char *ruta)
 	if (!f) return -1;
 	fprintf(f, "# Tzar en SaguiOS: opciones (se cambian en el menú Opciones)\n");
 	fprintf(f, "pantalla_completa=%d\nresolucion=%d\nescalado=%d\nsuave=%d\ninterfaz=%d\npanel_derecha=%d\ncursor_juego=%d\n"
-	        "volumen_sonido=%d\nvolumen_musica=%d\n", o->tela_cheia, o->resolucao, o->escala, o->suave, o->interface,
-	        o->painel_direita, o->cursor_jogo, o->volume_som, o->volume_musica);
+	        "volumen_sonido=%d\nvolumen_musica=%d\ntrucos=%d\n", o->tela_cheia, o->resolucao, o->escala, o->suave, o->interface,
+	        o->painel_direita, o->cursor_jogo, o->volume_som, o->volume_musica, o->trucos);
 	if (o->aleat[0]) fprintf(f, "aleatorio=%s\n", o->aleat);
 	fclose(f);
 	return 0;
@@ -106,6 +107,21 @@ void tz_modo_calcular(const TzOpcoes *o, int ow, int oh, TzModo *m)
 {
 	int cw, ch;
 	int r = o->resolucao > 0 && o->resolucao < TZ_NRESOLUCOES ? o->resolucao : 0;
+#ifdef __ANDROID__
+	/* D668: en el móvil la pantalla tiene muchos píxeles y es pequeña: el lienzo, de 640 de alto (al menos 600) y con la
+	 * forma de la pantalla, se amplía hasta llenarla (sin bandas); la interfaz x n de las opciones lo hace más pequeño aún */
+	if (!r && oh > 0) {
+		TzOpcoes a = *o;
+		ch = o->interface > 0 ? oh / (o->interface + 1) : 640;
+		if (ch < MIN_H) ch = MIN_H;
+		if (ch > oh) ch = oh < MIN_H ? MIN_H : oh;
+		cw = (int)((long long)ow * ch / oh);
+		if (cw < MIN_W) cw = MIN_W;
+		a.escala = TZ_ESC_AJUSTAR;
+		tz_modo_destino(&a, cw, ch, ow, oh, m);
+		return;
+	}
+#endif
 	if (!r) {
 		/* la de la pantalla: la interfaz x n dibuja a 1/n y se amplía (automática: el mayor n hasta 3 que deja 800x600) */
 		int k = o->interface;

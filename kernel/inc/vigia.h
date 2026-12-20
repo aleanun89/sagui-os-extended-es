@@ -45,6 +45,7 @@ void vigia_sair(vigia_t *v);                    /* se llama sola al salir (clean
 bool vigia_pisada(void);                        /* una pila pisada sin aviso desde la última vez (y lo olvida) */
 void vigia_explicar(const quadro_t *q);         /* pantalla roja de la excepción 1: qué vigía saltó */
 bool vigia_ativa(void);                         /* false: la CPU no avisa (la autoprueba falló o no corrió) */
+void vigia_relatar(void);                       /* D678: los avisos que apuntó la excepción 1, al registro (desde un proceso) */
 
 #define VIGIA_MARCO()                                                                    \
     vigia_t _vigia __attribute__((cleanup(vigia_sair)));                                  \

@@ -114,8 +114,7 @@ Alguns detalhes verificáveis:
 - **Decisão: opções do núcleo que valem ao reiniciar.** A decisão **D353** guarda configuração para o próximo boot (`kconfig`, de `kernel/nucleo/kconf.c`).
 - **Limite: cada formato de boot é mantido à mão.** A ferramenta `tools/mkimagem.py` escreve o cabeçalho; uma mudança no layout de memória obriga
   a alterar carregador, cabeçalho e núcleo ao mesmo tempo.
-- **Limite: boot com mais de 2 TB.** As partições MBR chegam a 2 TB; o boot UEFI com GPT é o caminho para discos maiores (teoria na seção 1.2,
-  não testado nesta versão nesses discos).
+- **Limite: boot com mais de 2 TB.** As partições MBR chegam a 2 TB; o boot UEFI com GPT é o caminho para discos maiores. Um equipamento real (um HP EliteBook 745 G3) inicia a partir de um disco GPT instalado por UEFI (decisão **D620**); os discos de mais de 2 TB não foram testados.
 
 ## 3. Experimento no SaguiOS
 

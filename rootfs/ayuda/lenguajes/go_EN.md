@@ -26,7 +26,7 @@ The examples are in `/apps/go/`. In the Terminal:
 Go programs behave like any other command: they accept arguments, write to the screen, read from the keyboard and
 return an exit code (`echo $?` shows the last one).
 
-List of examples and what they teach (the sources are in `userland/go/ejemplos/`):
+List of examples and what they teach (the examples are in `/apps/go/`):
 
 | Example | What it teaches |
 |---------|-----------------|
@@ -74,12 +74,11 @@ func main() {
 ```
 
 Compile it as the example is compiled (with the path of your folder), move the resulting file to SaguiOS by any
-means you have (for example, `scp` over SSH: see [SSH](../../../docs/ssh.md)) and run it from its folder:
+means you have (for example, `scp` over SSH) and run it from its folder:
 
     ./saludo Tito
 
-The `/apps/go/` examples arrive on the system with `make`; your own program does not have to be there. The details of
-the installation are in [docs/go.md](../../../docs/go.md).
+The `/apps/go/` examples arrive on the system with `make`; your own program does not have to be there.
 
 ## The basics of the language
 

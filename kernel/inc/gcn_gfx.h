@@ -36,6 +36,10 @@ typedef struct gcn_gfx_mem3d {
     /* La pantalla visible (para presentar sin volver a la RAM, D432): BGRX lineal en el MC. tela_larg 0: no se sabe. */
     uint64_t tela_mc;
     uint32_t tela_passo_px, tela_larg, tela_alt;
+    /* D677: la zona grande (solo APU): x_bytes en el MC desde x_mc, que la CPU ve por la RAM física x_fis. Sin ventana fija:
+     * el driver la mapea por trozos cuando la necesita (subir texturas, copiar un destino). x_bytes 0: no hay. */
+    uint64_t x_mc, x_fis;
+    uint32_t x_bytes;
 } gcn_gfx_mem3d_t;
 
 typedef struct {

@@ -23,15 +23,19 @@ static const char *meses_curtos[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", 
 static const char *meses_longos[] = { "January", "February", "March", "April", "May", "June", "July",
                                       "August", "September", "October", "November", "December" };
 
-/* El reloj monótono en 64 bits: tempo_ms() da la vuelta cada 2^32 ms. */
+/* El reloj monótono en 64 bits: tempo_ms() da la vuelta cada 2^32 ms. Lo consultan todos los hilos a la vez (D675): un hilo que
+ * se quedó parado entre leer tempo_ms() y apuntarlo trae una hora un poco anterior a la apuntada, y eso no es una vuelta (antes
+ * lo parecía y el reloj saltaba 49,7 días). Por eso el total se cambia de una vez con cmpxchg8b, y un retraso de hasta un minuto
+ * devuelve el total ya visto. Sin cerrojo: clock_gettime() se puede llamar desde un tratador de señal. */
 static unsigned long long monotono_ms(void)
 {
-    static unsigned ultimo;
-    static unsigned long long voltas;
-    unsigned agora = tempo_ms();
-    if (agora < ultimo) voltas += 1ull << 32;
-    ultimo = agora;
-    return voltas + agora;
+    static unsigned long long total;
+    for (;;) {
+        unsigned long long visto = __sync_val_compare_and_swap(&total, 0ull, 0ull);
+        unsigned passou = tempo_ms() - (unsigned)visto;
+        if (passou == 0 || passou > 0xFFFFFFFFu - 60000u) return visto;
+        if (__sync_bool_compare_and_swap(&total, visto, visto + passou)) return visto + passou;
+    }
 }
 
 time_t time(time_t *t)
@@ -43,8 +47,8 @@ time_t time(time_t *t)
 
 /* El instante en que empezó el programa: lo toma un constructor (inicio.asm
  * llama a los de .init_array antes de principal) o, si no lo hubo, la primera
- * consulta. El SaguiOS no cuenta el tiempo de CPU de cada proceso: clock(),
- * times() y getrusage() dan el tiempo real desde ese instante (carencia). */
+ * consulta. clock() da el tiempo real desde ese instante, no el de CPU: los juegos portados lo usan de reloj. El de
+ * CPU, en times() y getrusage() (recursos.c, D648). */
 static unsigned long long ms_inicio;
 static int com_inicio;
 
@@ -62,24 +66,8 @@ static unsigned long long ms_programa(void)
 
 clock_t clock(void) { return (clock_t)(ms_programa() & 0x7FFFFFFF); }
 
-clock_t times(struct tms *t)
-{
-    unsigned long long cs = ms_programa() / 10;
-    if (t) { t->tms_utime = (clock_t)cs; t->tms_stime = t->tms_cutime = t->tms_cstime = 0; }
-    return (clock_t)((monotono_ms() / 10) & 0x7FFFFFFF);
-}
+/* times, getrusage, getpriority y statvfs: recursos.c (D648). */
 
-int getrusage(int quem, struct rusage *r)
-{
-    if (!r) { errno = EFAULT; return -1; }
-    memset(r, 0, sizeof *r);
-    if (quem == RUSAGE_SELF) {
-        unsigned long long ms = ms_programa();
-        r->ru_utime.tv_sec = (time_t)(ms / 1000);
-        r->ru_utime.tv_usec = (suseconds_t)(ms % 1000) * 1000;
-    }
-    return 0;
-}
 double difftime(time_t a, time_t b) { return (double)a - (double)b; }
 void tzset(void) { }
 
@@ -117,8 +105,25 @@ int clock_gettime(clockid_t relogio, struct timespec *ts)
 
 int nanosleep(const struct timespec *pedido, struct timespec *resto)
 {
+    if (!pedido || pedido->tv_sec < 0 || pedido->tv_nsec < 0 || pedido->tv_nsec >= 1000000000L) {
+        errno = EINVAL;
+        return -1;
+    }
+    /* D671: el pedido se lee ANTES de tocar resto, porque pueden ser el
+     * mismo (std::this_thread::sleep_for de la libstdc++ llama a
+     * nanosleep(&ts, &ts)); antes se ponía resto a cero primero y la pausa
+     * quedaba en nada. Se redondea hacia arriba al milisegundo y se repite
+     * dormir() hasta que el reloj monótono diga que pasó el tiempo. */
+    unsigned long long pedir = (unsigned long long)pedido->tv_sec * 1000ull
+                             + (unsigned long long)((pedido->tv_nsec + 999999L) / 1000000L);
     if (resto) { resto->tv_sec = 0; resto->tv_nsec = 0; }
-    dormir((unsigned)(pedido->tv_sec * 1000 + pedido->tv_nsec / 1000000));
+    unsigned long long fim = monotono_ms() + pedir;
+    for (;;) {
+        unsigned long long agora = monotono_ms();
+        if (agora >= fim) break;
+        unsigned long long falta = fim - agora;
+        dormir(falta > 0x7fffffffull ? 0x7fffffffu : (unsigned)falta);
+    }
     return 0;
 }
 

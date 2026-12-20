@@ -455,7 +455,7 @@ if [ "$NOTAS" = 1 ]; then
                   saguios-persistente-fat32-smp.img*) d="pendrive con /home persistente en FAT32, con todos los procesadores" ;;
                   saguios-persistente-fat32.img*) d="pendrive con /home persistente en FAT32 (también se lee desde Windows)" ;;
                   saguios-particiones.img*) d="disco con /home, /tmp y /logs en particiones (D120)" ;;
-                  saguios-completo.img) d="imagen con todo el sistema y las aplicaciones en la RAM (el ramdisk de siempre, sin Freeciv ni OpenTTD), para los PC cuya controladora de disco no localiza el disco de arranque (D324); pide unos 64 MB más de RAM" ;;
+                  saguios-completo.img) d="imagen con todo el sistema y las aplicaciones en la RAM (el ramdisk de siempre, sin Freeciv, OpenTTD, DOOM, OpenRCT2, Luanti, GCC ni CMake), para los PC cuya controladora de disco no localiza el disco de arranque (D324); pide unos 64 MB más de RAM" ;;
                   saguios-sin-gpl.img) d="variante sin código GPL (sin ports GPL de terceros: OpenTyrian, NetSurf, OpenJazz..., D109/D258)" ;;
                   *) d="" ;;
               esac

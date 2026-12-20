@@ -56,6 +56,8 @@ def compilar_prova():
         objs.append(o)
     subprocess.run([sys.executable, os.path.join(RAIZ, "tools", "js2h.py"), os.path.join(Q, "qjs_dom.js"),
                     os.path.join(OBJ, "qjs_dom.h"), "qjs_dom_js"], check=True)
+    subprocess.run([sys.executable, os.path.join(RAIZ, "tools", "js2h.py"), os.path.join(Q, "qjs_extra.js"),
+                    os.path.join(OBJ, "qjs_extra.h"), "qjs_extra_js"], check=True)   # APIs extra (cipo-web-real.md)
     for src, o, extra in [(os.path.join(Q, "qjs_bridge.c"), "ponte.o", ["-DQJS_ANFITRIAO", "-I" + OBJ]),
                           (os.path.join(ANF, "prova.c"), "prova.o", [])]:
         subprocess.run(cc + extra + ["-I" + ANF, "-I" + Q, "-c", src, "-o", os.path.join(OBJ, o)], check=True, env=env)

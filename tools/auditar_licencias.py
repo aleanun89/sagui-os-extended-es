@@ -88,12 +88,14 @@ GPL_AISLADA = "kernel/terceros/linux/"
 # userland/web/terceros/ffmpeg-h264-tablas/ (LGPL-2.1+) y userland/web/terceros/faad2-huffman/
 # (GPL-2.0+) son las tablas del H.264 y del AAC del reproductor de vídeo (D276): fuera de la
 # variante sin GPL (el MP4 no se decodifica en ella: video_mp4.c y el Makefile lo respetan).
+# userland/terceros/micropolis/ es Micropolis (motor en C y cliente SDL 2), GPL-3.0 con los términos adicionales de EA (D660).
+# userland/terceros/luanti/ es el pegamento de Luanti (D675): LGPL-2.1 o posterior lo que se incluye en sus fuentes, GPL-3.0 o posterior el resto.
 # userland/juegos/tzar/ es el visor de Tzar, con lectores traducidos a C de ReTzar (GPL-3.0-or-later, D417): fuera
 # de la variante sin GPL como los demás ports.
 GPL_AISLADAS = (GPL_AISLADA, "userland/juegos/tzar/", "userland/terceros/opentyrian/", "userland/terceros/netsurf/", "userland/terceros/gprolog/",
                 "userland/terceros/openjazz/", "userland/terceros/conquer/", "userland/terceros/quake/",
                 "userland/terceros/gnuboy/", "userland/terceros/dosbox/", "userland/terceros/mgba/", "userland/terceros/shine/",
-                "userland/terceros/laines/", "userland/terceros/gearsystem/",
+                "userland/terceros/laines/", "userland/terceros/gearsystem/", "userland/terceros/micropolis/", "userland/terceros/luanti/",
                 "userland/web/terceros/ffmpeg-h264-tablas/",
                 "userland/web/terceros/faad2-huffman/")
 RE_SPDX = re.compile(r"^\s*(?://|/\*|\*|#|;)\s*SPDX-License-Identifier:\s*(.+?)\s*(?:\*/)?\s*$")
@@ -322,6 +324,14 @@ def comprobar_arbol(archivos, rutas):
         for l in open(lista, encoding="utf-8"):
             l = l.split("#", 1)[0].strip()
             if l:
+                excluidas.append(l.strip("/"))
+    # Lo que bajan los guiones de tools/ (fuentes de Luanti, gcc, OpenRCT2...) está en .gitignore con
+    # ruta anclada: tampoco existe en el árbol público, aunque terceros.md diga dónde lo deja el guion.
+    ignorado = os.path.join(RAIZ, ".gitignore")
+    if os.path.exists(ignorado):
+        for l in open(ignorado, encoding="utf-8"):
+            l = l.split("#", 1)[0].strip()
+            if l.startswith("/") and not any(c in l for c in "*?[!"):
                 excluidas.append(l.strip("/"))
     for r in rutas:
         # D261: lo que se descarga (fuentes de NetSurf, jogo/ de GNUBoy) y el r8169 no están en el

@@ -25,8 +25,9 @@
 #define ULLONG_MAX 18446744073709551615ULL
 #define SSIZE_MAX  INT_MAX
 /* Rutas: el VFS del SaguiOS no fija un máximo global; los nombres de una
- * entrada de carpeta son de NOME_MAX (64) bytes. */
+ * entrada de carpeta son de NOME_MAX (128) bytes (64 hasta la D673). */
 #define PATH_MAX   1024
-#define NAME_MAX   63
-#define IOV_MAX    16
+#define NAME_MAX   127
+#define IOV_MAX    1024   /* D648: el de <sys/uio.h>, que es el que cumplen readv y writev */
+#define _POSIX_PATH_MAX 256
 #endif

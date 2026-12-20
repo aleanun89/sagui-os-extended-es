@@ -30,6 +30,7 @@ void serial_texto(const char *s);
 /* kprintf escribe en la pantalla y en el serial; klog solo en el serial (log de pruebas). */
 void kprintf(const char *fmt, ...);
 void klog(const char *fmt, ...);
+void klog_texto(const char *s);   /* D672: sin formato ni límite de largo */
 uint32_t console_log_copiar(char *dst, uint32_t max);   /* fin del log del kernel (INFO_LOG, D076) */
 int  formatar(char *dst, size_t max, const char *fmt, va_list ap);
 int  snformatar(char *dst, size_t max, const char *fmt, ...);

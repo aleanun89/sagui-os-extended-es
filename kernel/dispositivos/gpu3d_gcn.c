@@ -41,6 +41,9 @@
 #include "texto.h"
 #include "video.h"
 #include "sistema.h"   /* usuario_ok (D642) */
+#include "paginacao.h" /* D677: la ventana móvil de la zona grande */
+#include "wc.h"
+#include "crc32c.h"
 
 #define VB_BYTES     (1024u * 1024u)
 #define SH_TROZOS    64u       /* 2 VS fijos, 24 del VS de v3 (D640) y 38 variantes del PS */
@@ -75,6 +78,10 @@ static uint32_t n_entregas, n_desenhos, n_esperas, n_ler, us_max_espera;
 /* D638 (medidas en el 745 G3): las cuentas desde la última «acel2d gcn cuentas» y la traza de las llamadas. */
 static uint32_t n_apres_mal;             /* presentaciones con píxeles distintos */
 static bool apres_ativa;                /* presentar directo: apagado de serie (D638: corrompió la pantalla del 745 G3) */
+/* D685: presentar directo un recurso v4 (el framebuffer por defecto de SaguiGL 2.0), de serie; lo quitan «acel2d gcn
+ * presentar-no», «inicio 28ffc 400000» y la comprobación de la copia si la pantalla no tiene lo copiado */
+static bool apres_v4_nao, apres_v4_mal;
+#define DEP_SEM_APRES_V4 0x400000u
 static struct { uint32_t desenhos, vertices, estados, entregas, esperas, us_espera, tex, tex_kb, us_tex, ler, us_ler, us_ler_valla, apres, us_apres, limpar;
                 uint32_t desenhos3, vertices3, transf3, subidas3, kb3; } ct;
 static int traza;
@@ -104,6 +111,10 @@ static uint32_t v4_ger = 1;                /* sube con cada espera: un destino d
 static bool estado_v4;                     /* la GPU tiene el estado de un dibujo v4: v1-v3 reponen lo suyo (g4v4_sair) */
 static void v4_zerar(void);
 static void v4_detalle(const char *fase);
+static void v4_historia(const char *por);  /* D677: los últimos dibujos v4, al registro (si una valla no llega) */
+static uint32_t v4_livre_grande(void);     /* D677: lo libre de la zona grande (bytes) */
+static bool kc_sujo;                       /* D677: tras una espera, la caché escalar (K$) puede tener datos de antes del anillo de v4 */
+#define DEP_V4_SINC_TUDO 0x200000u         /* D677: cada dibujo v4 esperado (para dar con el que cuelga la GPU; lento) */
 static uint32_t v3_dibujos, v3_vertices, v3_transf, v3_subidas, v3_kb, v3_montes, v3_vs_gerados, v3_sinc;
 #define TRAZA(...) do { if (traza > 0) { traza--; klog("[GPU3D] gcn: 3d traza: " __VA_ARGS__); } } while (0)
 static uint32_t us_de(uint64_t t0) { uint32_t khz = hw_tsc_khz(); return khz ? (uint32_t)((prazo_tsc() - t0) * 1000u / khz) : 0; }
@@ -166,6 +177,43 @@ static void soltar(g3d_buffer_t *b)
     g3d_buffer_soltar(b->gpu - mem.mc < mem.lei_bytes ? &arena_v : &arena_g, b);
 }
 
+/* ------------------------------------------------------------------ D677: la zona grande, por una ventana móvil
+ * La zona grande (mem.x_*: casi toda la memoria robada, solo APU) no tiene ventana fija en el kernel (las ventanas son
+ * 128 MB para todo, D049): la CPU la ve por su dirección física de RAM a través de JX_BYTES de ventana que se vuelven a
+ * mapear en cada uso (y se invalida el TLB de esta CPU: otra CPU pudo moverla desde la última vez; con el cerrojo
+ * general solo una a la vez está aquí). Para escribir, WC si la PAT lo da (si no, sin caché); para leer, con caché
+ * (WB), y quien lee hace CLFLUSH antes y después (la GPU escribe sin pasar por la caché de la CPU, D618). */
+#define JX_BYTES   (4u << 20)
+#define JX_TROZO   (JX_BYTES - 4096u)      /* lo más que se pide de una vez (el principio puede no ir alineado a página) */
+static uint32_t jx_virt, n_jx_pags;
+
+static volatile uint8_t *jx_ver(uint64_t mc, uint32_t bytes, bool escrita)
+{
+    if (!mem.x_bytes || !bytes || mc < mem.x_mc || mc - mem.x_mc > mem.x_bytes || bytes > mem.x_bytes - (uint32_t)(mc - mem.x_mc)) return NULL;
+    if (!jx_virt) jx_virt = janela_reservar(JX_BYTES);
+    if (!jx_virt) return NULL;
+    uint64_t fis = mem.x_fis + (mc - mem.x_mc);
+    uint32_t ini = (uint32_t)fis & 0xFFFu, pags = (ini + bytes + 0xFFFu) >> 12;
+    if (pags > (JX_BYTES >> 12)) return NULL;
+    uint32_t tipo = !escrita ? 0u : wc_ativo() && wc_via()[0] == 'P' ? PG_PWT : PG_PCD | PG_PWT;
+    for (uint32_t i = 0; i < pags; i++) {
+        janela_soltar(jx_virt + i * 4096u);           /* quita lo de antes e invalida el TLB de esta CPU */
+        janela_pagina(jx_virt + i * 4096u, (fis & ~(uint64_t)0xFFFu) + (uint64_t)i * 4096u, tipo);
+    }
+    n_jx_pags += pags;
+    return (volatile uint8_t *)(jx_virt + ini);
+}
+
+/* Sin líneas de la caché de la CPU en [p, p + bytes) (antes de leer lo que escribió la GPU, y después, para no dejar
+ * nada con caché de una página que luego se escribe por WC). */
+static void jx_vaciar(volatile const uint8_t *p, uint32_t bytes)
+{
+    uint32_t a = (uint32_t)p & ~63u, fim = (uint32_t)p + bytes;
+    __asm__ volatile("mfence" ::: "memory");
+    for (; a < fim; a += 64u) __asm__ volatile("clflush (%0)" :: "r"(a) : "memory");
+    __asm__ volatile("mfence" ::: "memory");
+}
+
 /* ------------------------------------------------------------------ entregas y vallas */
 
 static void lote_novo(void) { gcn_pm4_iniciar(&lt, lote, LOTE_DW - GCN_GFX_3D_VALLA_DW); }
@@ -173,6 +221,7 @@ static void lote_novo(void) { gcn_pm4_iniciar(&lt, lote, LOTE_DW - GCN_GFX_3D_VA
 static int falhou(const char *que)
 {
     klog("[GPU3D] gcn: 3d: %s: se apaga el 3D (%u entregas, %u dibujos)\n", que, n_entregas, n_desenhos);
+    v4_historia(que);          /* D677: qué iba en las entregas que no terminaron */
     gcn_gfx_3d_fallo(que);     /* registros, diagnóstico del CP y anillo parado; sin efecto si ya lo estaba */
     ligado = false;
     tem_alvo = false;
@@ -227,6 +276,7 @@ static int terminar(uint32_t ms)
     v3_pend = false;
     v4_pos = 0;                /* D642: el anillo de v4 */
     v4_ger++;
+    kc_sujo = true;            /* D677: lo siguiente del anillo de v4 va a direcciones que la K$ pudo guardar */
     return G3D_OK;
 }
 
@@ -382,8 +432,8 @@ static void gcn_detalle(const char *fase)
 
 static void gcn_memoria(uint32_t *total_kb, uint32_t *livre_kb)
 {
-    *total_kb = mem.bytes >> 10;
-    *livre_kb = ligado ? (uint32_t)((g3d_arena_livre(&arena_v) + g3d_arena_livre(&arena_g)) >> 10) : 0;
+    *total_kb = (mem.bytes >> 10) + (mem.x_bytes >> 10);        /* D677: con la zona grande */
+    *livre_kb = ligado ? (uint32_t)((g3d_arena_livre(&arena_v) + g3d_arena_livre(&arena_g)) >> 10) + (v4_livre_grande() >> 10) : 0;
 }
 
 /* ------------------------------------------------------------------ destino, texturas y dibujos */
@@ -618,9 +668,15 @@ static void gcn_vistas(g3d_vista_t *c, g3d_vista_t *z)
 static const char *apres_porque = "sin mirar";
 static uint32_t apres_n;
 
+static bool tela_serve_v4(void);
 static bool tela_serve(void)
 {
     if (!apres_ativa) { apres_porque = "apagado de serie en este driver («acel2d gcn presentar-si» y «gpu3d apagar; gpu3d encender» para probarlo)"; return false; }
+    return tela_serve_v4();
+}
+/* D685: lo que pide la pantalla para ser destino de color (sin mirar si v1 lo tiene permitido) */
+static bool tela_serve_v4(void)
+{
     if (!ligado) { apres_porque = "el 3D no esta encendido"; return false; }
     if (!mem.tela_larg || !mem.tela_alt || (mem.tela_passo_px & 63u) || mem.tela_larg > mem.tela_passo_px || (mem.tela_mc & 0xFFu) || mem.tela_alt > 8192u) {
         apres_porque = "la pantalla no es lineal con el paso multiplo de 64 pixeles"; return false;
@@ -632,6 +688,7 @@ static bool tela_serve(void)
     return true;
 }
 
+static int v4_apresentar(const g3d_apres_t *p);    /* D685: en gpu3d_gcn_v4.inc */
 static int gcn_apresentar(const g3d_apres_t *p)
 {
     bool serve = tela_serve();
@@ -641,6 +698,7 @@ static int gcn_apresentar(const g3d_apres_t *p)
         return serve ? G3D_OK : G3D_NAO;
     }
     if (!ligado) return G3D_FALHA;
+    if (p->v4rec) return v4_apresentar(p);          /* D685 */
     if (!serve || !tem_alvo || v4_dcor) return G3D_NAO;
     int src = -1;
     if (p->vaga >= 0) {
@@ -1117,7 +1175,10 @@ bool gpu3d_gcn_medidas(int op)
     if (op == 2) { traza = 300; klog("[GPU3D] gcn: 3d traza: las 300 llamadas siguientes\n"); return true; }
     if (op == 4 || op == 5) {
         apres_ativa = op == 4;
-        klog("[GPU3D] gcn: 3d presentar directo (D432): %s; vale desde el proximo «gpu3d encender»\n", apres_ativa ? "PERMITIDO (prueba)" : "apagado");
+        apres_v4_nao = op == 5;        /* D685: también el de v4 (ese vale ya, sin volver a encender) */
+        if (op == 4) apres_v4_mal = false;
+        klog("[GPU3D] gcn: 3d presentar directo (D432): %s; vale desde el proximo «gpu3d encender» (el de v4, D685: %s, ya)\n",
+             apres_ativa ? "PERMITIDO (prueba)" : "apagado", apres_v4_nao ? "apagado" : "permitido");
         return true;
     }
     gcn_gfx_3d_log("cuentas");

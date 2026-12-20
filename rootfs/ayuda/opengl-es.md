@@ -1,7 +1,7 @@
 # OpenGL ES 1.1 y EGL
 
 SaguiOS trae **OpenGL ES 1.1** completo (perfil Common) con **EGL 1.4**, sobre SaguiGL: por software y, si el
-driver de la tarjeta lo sabe hacer, por la GPU (D425). Los programas escritos para OpenGL ES 1.1 compilan sin
+driver de la tarjeta lo sabe hacer, por la GPU. Los programas escritos para OpenGL ES 1.1 compilan sin
 tocarlos con las cabeceras estándar:
 
     #include <GLES/gl.h>

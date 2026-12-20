@@ -30,7 +30,9 @@
  *   4. reinicio conjunto de MAC y PHY con sus esperas (LAN_INIT_DONE);
  *   5. la MAC: la de RAL/RAH (la carga el hardware desde la NVM, que en el
  *      I219 está en la flash SPI del PCH); si el reinicio no la deja, la que
- *      había antes (la de la BIOS). La flash no se toca nunca;
+ *      había antes (la de la BIOS). La flash SPI solo se LEE (2026-12-20,
+ *      autorizado por el mantenedor), para la configuración del PHY que pide la
+ *      NVM; nunca se escribe ni se borra;
  *   6. las erratas que dependen de la velocidad (TIPG, EMI, reloj del PLL,
  *      registro 776/20) se aplican al subir el enlace.
  * Sin ME/AMT, sin WoL, sin EEE, sin interrupciones (el I219 del Fujitsu no
@@ -48,7 +50,9 @@
 #include "texto.h"
 #include "e1000e_logica.h"
 
-#define N_RX   64                 /* RDLEN múltiplo de 128 bytes */
+/* 256 descriptores de RX (una página): a 1000 Mb/s, con la tarea de la red vaciando el anillo a cada tic (10 ms), 64 se
+ * llenaban en menos de 1 ms de ráfaga y se perdían tramas (U7411, 2026-12-20: subida a la máquina a 0,4 MB/s). */
+#define N_RX   256                /* RDLEN múltiplo de 128 bytes */
 #define N_TX   32
 #define BUF    2048
 
@@ -81,9 +85,24 @@ static struct {
     uint32_t ms_ulp, ms_lanphypc, ms_lan_init, ms_mestre;
     const char *ulp, *phy;
     bool vaciado, forzou_smbus, lanphypc, phy_reiniciado, lcd_por_software;
+    uint16_t oem_antes, oem_depois;   /* bits OEM del PHY antes y después (D0), si se tocaron */
 } arranque;
+/* La configuración del PHY desde la NVM (LCD por software), leída de la flash SPI en solo lectura (2026-12-20). */
+#define LCD_GUARDADAS 24
+static struct {
+    bool tentado, lido;
+    const char *erro;
+    int banco;
+    uint32_t palavras_banco, inicio, entradas, escritas, saltadas, falhas_flash;
+    uint16_t smb_antes, smb_depois;
+    uint32_t reg[LCD_GUARDADAS];
+    uint16_t val[LCD_GUARDADAS];
+    uint32_t guardadas;
+} lcd;
 static struct {
     uint32_t rx_bien, tx_bien, tx_cheia, rx_erro, mdio_falhas, swflag_falhas, tx_parado, enlaces;
+    uint32_t perdidas_mpc, sem_buffer_rnbc;   /* tramas perdidas por falta de sitio (MPC) y sin descriptor libre (RNBC) */
+    uint32_t reintento_d0a;   /* U7411: se reautonegoció sin los bits de fuera de D0a */
 } diag;
 
 static inline uint32_t le(uint32_t r) { return *(volatile uint32_t *)(regs + r); }
@@ -405,11 +424,142 @@ static bool preparar_phy_pch(void)
     return true;
 }
 
+/* ------------------------------------------------------------ NVM en la flash SPI (solo lectura) y configuración del PHY */
+
+/* Un ciclo de LECTURA de 4 bytes de la región GbE de la flash (dirección en bytes dentro de la región). Como em(4)
+ * (e1000_read_flash_data32_ich8lan): preparar (borrar error y acceso denegado, esperar a que no haya un ciclo en curso,
+ * marcar «terminado»), poner el control (4 bytes, ciclo 0 = leer), la dirección, «adelante» y esperar «terminado» sin
+ * error; hasta 10 intentos si hay error. Nunca otro tipo de ciclo: la flash no se escribe ni se borra. */
+static bool flash_leitura32(uint32_t byte, uint32_t *dado)
+{
+    if (byte > 0x00FFFFFFu) return false;
+    for (int intento = 0; intento < 10; intento++) {
+        esperar_us(1);
+        uint32_t st = le(E1E_FLASH_HSFSTS) & 0xFFFFu;
+        if (!(st & E1E_HSFSTS_FLDESVALID)) { lcd.erro = "descriptor de la flash no valido"; return false; }
+        st |= E1E_HSFSTS_FLCERR | E1E_HSFSTS_DAEL;
+        escreve(E1E_FLASH_HSFSTS, st & 0xFFFFu);
+        if (st & E1E_HSFSTS_FLCINPROG) {
+            if (!esperar_reg(E1E_FLASH_HSFSTS, E1E_HSFSTS_FLCINPROG, 0, 500, 0)) { lcd.erro = "la flash esta ocupada"; return false; }
+            st = le(E1E_FLASH_HSFSTS) & 0xFFFFu;
+        }
+        escreve(E1E_FLASH_HSFSTS, (st | E1E_HSFSTS_FLCDONE) & 0xFFFFu);
+        uint32_t ctl = (le(E1E_FLASH_HSFSTS) >> 16) & ~0x0306u;   /* sin cuenta ni tipo de ciclo */
+        ctl |= E1E_HSFCTL_4_BYTES;                                /* 4 bytes; tipo 0 = LEER */
+        escreve(E1E_FLASH_HSFSTS, ctl << 16);
+        escreve(E1E_FLASH_FADDR, byte);
+        ctl = (le(E1E_FLASH_HSFSTS) >> 16) & ~0x0006u;           /* el tipo sigue siendo 0 (leer) */
+        escreve(E1E_FLASH_HSFSTS, (ctl | E1E_HSFCTL_FLCGO) << 16);
+        uint32_t v = 0;
+        esperar_reg(E1E_FLASH_HSFSTS, E1E_HSFSTS_FLCDONE, E1E_HSFSTS_FLCDONE, 500, &v);
+        if ((v & E1E_HSFSTS_FLCDONE) && !(v & E1E_HSFSTS_FLCERR)) { *dado = le(E1E_FLASH_FDATA0); return true; }
+        lcd.falhas_flash++;
+        if (!(v & E1E_HSFSTS_FLCERR)) { lcd.erro = "el ciclo de lectura de la flash no termino"; return false; }
+    }
+    lcd.erro = "la flash da error al leer (10 intentos)";
+    return false;
+}
+
+/* Una palabra de la NVM (banco ya elegido): se lee la palabra doble alineada y se toma su mitad. */
+static bool nvm_palavra(uint32_t palavra, uint16_t *v)
+{
+    uint32_t p = (lcd.banco > 0 ? lcd.palavras_banco : 0) + palavra, d;
+    if (!flash_leitura32((p & ~1u) * 2u, &d)) return false;
+    *v = (uint16_t)((p & 1u) ? d >> 16 : d);
+    return true;
+}
+
+/* El banco válido de la NVM (e1000_valid_nvm_bank_detect_ich8lan de em(4) para SPT+: la firma de la palabra 0x13). */
+static bool nvm_banco(void)
+{
+    lcd.palavras_banco = e1000e_nvm_banco_palavras(le(E1E_STRAP));
+    for (int b = 0; b < 2; b++) {
+        lcd.banco = b;
+        uint16_t w;
+        if (!nvm_palavra(E1E_NVM_PALAVRA_ASSINATURA, &w)) { lcd.banco = -1; return false; }
+        if (e1000e_nvm_assinatura_ok(w)) return true;
+    }
+    lcd.banco = -1;
+    lcd.erro = "ningun banco de la NVM tiene la firma valida";
+    return false;
+}
+
+/* Registros de depuración del PHY (páginas 1-767): dirección 2, registro 16 = número (& 0x3F, como em(4)), 17 = dato. */
+static bool phy_depuracao_escreve_l(uint32_t r, uint16_t valor)
+{
+    if (!mdic(e1000e_mdic_escrever(2, 16, (uint16_t)(r & 0x3Fu)), 16, 0)) return false;
+    return mdic(e1000e_mdic_escrever(2, 17, valor), 17, 0);
+}
+
+/* e1000_sw_lcd_config_ich8lan de em(4), con el semáforo cogido: si la NVM lo pide, la dirección SMBus y los LED en el PHY
+ * y luego la región extendida de configuración, leída de la flash SPI (solo lectura). Si algo de la flash falla, no se
+ * escribe nada en el PHY a partir de ahí. Las entradas de la página 800 (despertar) se saltan y se cuentan. */
+static void lcd_configurar_l(void)
+{
+    if (!(le(E1E_FEXTNVM) & E1E_FEXTNVM_SW_CONFIG_ICH8M)) return;
+    uint32_t ext = le(E1E_EXTCNF_CTRL), n = E1E_EXTCNF_SIZE_ENTRADAS(le(E1E_EXTCNF_SIZE));
+    lcd.tentado = true;
+    lcd.erro = 0;
+    lcd.entradas = n;
+    lcd.inicio = e1000e_lcd_palavra_inicial(ext);
+    lcd.escritas = lcd.saltadas = lcd.guardadas = 0;
+    if (!n) { lcd.erro = "la region extendida esta vacia (EXTCNF_SIZE 0)"; return; }
+    uint16_t v;
+    uint32_t strap = le(E1E_STRAP);
+    if (phy_le_l(E1E_HV_SMB_ADDR, &v)) {
+        lcd.smb_antes = v;
+        lcd.smb_depois = e1000e_smb_addr(v, strap);
+        phy_escreve_l(E1E_HV_SMB_ADDR, lcd.smb_depois);
+    }
+    phy_escreve_l(E1E_HV_LED_CONFIG, (uint16_t)le(E1E_LEDCTL));
+    if (lcd.banco < 0 || !lcd.lido) {
+        if (!nvm_banco()) { klog("[E1000E] NVM: %s: sin configuracion del PHY desde la NVM\n", lcd.erro ? lcd.erro : "?"); return; }
+        lcd.lido = true;
+    }
+    uint32_t pagina = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint16_t dado, end;
+        if (!nvm_palavra(lcd.inicio + i * 2, &dado) || !nvm_palavra(lcd.inicio + i * 2 + 1, &end)) {
+            klog("[E1000E] NVM: %s en la entrada %u de %u: se para\n", lcd.erro ? lcd.erro : "fallo de lectura", i, n);
+            return;
+        }
+        uint32_t r;
+        if (!e1000e_lcd_entrada(dado, end, &pagina, &r)) continue;
+        if (lcd.guardadas < LCD_GUARDADAS) { lcd.reg[lcd.guardadas] = r; lcd.val[lcd.guardadas] = dado; lcd.guardadas++; }
+        bool ok;
+        if (e1000e_phy_pagina_despertar(r)) { lcd.saltadas++; continue; }
+        else if (e1000e_phy_pagina_depuracao(r)) ok = phy_depuracao_escreve_l(r, dado);
+        else ok = phy_escreve_l(r, dado);
+        if (ok) lcd.escritas++; else lcd.saltadas++;
+    }
+    klog("[E1000E] NVM: banco %d (%u palabras), region extendida en la palabra 0x%x: %u entradas, %u escritas en el PHY, %u saltadas; "
+         "SMBus %04x -> %04x\n", lcd.banco, lcd.palavras_banco, lcd.inicio, n, lcd.escritas, lcd.saltadas, lcd.smb_antes, lcd.smb_depois);
+}
+
+/* Los bits OEM del PHY para D0 (e1000_oem_bits_config_ich8lan de em(4), d0 = true), con el semáforo cogido: solo si la NVM
+ * pide la configuración por software; sin LPLU ni «sin gigabit» salvo que PHY_CTRL los pida para D0, y reiniciando la
+ * autonegociación si el ME deja reiniciar el PHY (an). */
+static void oem_d0_l(bool an)
+{
+    if (!(le(E1E_FEXTNVM) & E1E_FEXTNVM_SW_CONFIG_ICH8M)) return;
+    uint16_t o;
+    uint32_t pc = le(E1E_PHY_CTRL);
+    if (!phy_le_l(E1E_HV_OEM_BITS, &o)) { klog("[E1000E] bits OEM del PHY: no se pudieron leer\n"); return; }
+    uint16_t n = e1000e_oem_d0(o, pc, an);
+    bool ok = phy_escreve_l(E1E_HV_OEM_BITS, n);
+    arranque.oem_antes = o;
+    arranque.oem_depois = n;
+    klog("[E1000E] bits OEM del PHY (D0): %04x -> %04x (PHY_CTRL %08x; LPLU %s, gigabit %s)%s\n", o, n, pc,
+         (o & E1E_HV_OEM_LPLU) ? "quitado" : "no estaba", (o & E1E_HV_OEM_GBE_DIS) ? "permitido" : "ya permitido",
+         ok ? "" : ": NO SE PUDO ESCRIBIR");
+}
+
 /* ------------------------------------------------------------ anillos */
 
 static void preparar_anillos(void)
 {
     memset(rx, 0, PAGINA);
+    memset(tx, 0, PAGINA);
     for (int i = 0; i < N_RX; i++) *(uint32_t *)(rx + i * 16) = (uint32_t)(rx_buf + i * BUF);
     for (int i = 0; i < N_TX; i++) tx[i * 16 + 12] = E1E_TXD_STA_DD;   /* todos libres */
     rx_prox = tx_prox = 0;
@@ -518,16 +668,16 @@ static void reiniciar_mac(void)
                 esperar_ms(10);
                 /* borrar el aviso de despertar del anfitrión que deja el reinicio */
                 uint16_t v;
+                /* Como e1000_post_phy_reset_ich8lan de em(4): el aviso de despertar, la configuración del PHY desde la
+                 * NVM (si la pide) y los bits OEM de D0. */
+                arranque.lcd_por_software = (le(E1E_FEXTNVM) & E1E_FEXTNVM_SW_CONFIG_ICH8M) != 0;
                 if (swflag_pegar()) {
                     if (phy_le_l(E1E_BM_PORT_GEN_CFG, &v)) phy_escreve_l(E1E_BM_PORT_GEN_CFG, (uint16_t)(v & ~E1E_BM_WUC_HOST_WU_BIT));
+                    lcd_configurar_l();
+                    oem_d0_l(true);
                     swflag_soltar();
                 }
             }
-            /* Si la NVM pide que el driver configure el PHY (región extendida y bits OEM), lo dice: no está hecho. */
-            arranque.lcd_por_software = (le(E1E_FEXTNVM) & E1E_FEXTNVM_SW_CONFIG_ICH8M) != 0;
-            if (arranque.lcd_por_software)
-                klog("[E1000E] aviso: la NVM pide configurar el PHY por software (FEXTNVM %08x); este driver no lo hace\n",
-                     le(E1E_FEXTNVM));
         }
     } else {
         escreve(E1E_CTRL, c | E1E_CTRL_RST);
@@ -612,9 +762,13 @@ static void programar(void)
     avisou_parado = false;
 }
 
-static void autonegociar(void)
+static void autonegociar(bool oem)
 {
+    /* PCH con «LCD por software» (FEXTNVM bit 27): los bits OEM ya se pusieron tras el reinicio del PHY; en el reintento
+     * (oem) otra vez. Fuera del semáforo: reinicio_bloqueado() espera. */
+    bool an = oem && pch && !reinicio_bloqueado();
     if (!swflag_pegar()) return;
+    if (oem && pch) oem_d0_l(an);
     phy_escreve_l(E1E_MII_ANAR, e1000e_anar());
     uint16_t g;
     if (phy_le_l(E1E_MII_GTCR, &g)) phy_escreve_l(E1E_MII_GTCR, e1000e_gtcr(g));
@@ -659,6 +813,8 @@ static bool enviar(const void *quadro, uint32_t n)
  * se mueve en 3 s, se avisa una vez con los registros (no se reinicia solo). */
 static void vigiar(void)
 {
+    diag.perdidas_mpc += le(E1E_MPC);        /* contadores que se borran al leerlos */
+    diag.sem_buffer_rnbc += le(E1E_RNBC);
     e1000e_enlace_t e = e1000e_enlace_de_status(le(E1E_STATUS));
     if (e.enlace != enlace.enlace || e.velocidade != enlace.velocidade || e.completo != enlace.completo) {
         enlace = e;
@@ -666,6 +822,24 @@ static void vigiar(void)
         if (e.enlace) klog("[E1000E] enlace: %u Mb/s %s\n", e.velocidade, e.completo ? "full-duplex" : "half-duplex");
         else klog("[E1000E] enlace: caido\n");
         erratas_enlace();
+        static bool tentou_d0a;
+        uint32_t pc = pch ? le(E1E_PHY_CTRL) : 0;
+        uint32_t vb = bios.lido ? e1000e_enlace_de_status(bios.status).velocidade : 0;
+        if (pch && e.enlace && !tentou_d0a && e1000e_reintentar_sem_nond0a(e.velocidade, vb, pc)) {
+            tentou_d0a = true;
+            uint16_t anar = 0, gtcr = 0, oem = 0;
+            if (swflag_pegar()) {
+                phy_le_l(E1E_MII_ANAR, &anar);
+                phy_le_l(E1E_MII_GTCR, &gtcr);
+                phy_le_l(E1E_HV_OEM_BITS, &oem);
+                swflag_soltar();
+            }
+            klog("[E1000E] enlace a %u Mb/s y la UEFI lo tenia a %u: PHY_CTRL %08x (ANAR %04x GTCR %04x OEM %04x); se quitan LPLU y "
+                 "«sin gigabit» de fuera de D0a y se autonegocia otra vez (una vez)\n", e.velocidade, vb, pc, anar, gtcr, oem);
+            escreve(E1E_PHY_CTRL, pc & ~(E1E_PHY_CTRL_NOND0A_LPLU | E1E_PHY_CTRL_NOND0A_GBE));
+            autonegociar(true);
+            diag.reintento_d0a = 1;
+        }
     }
     uint32_t tdh = le(E1E_TDH);
     bool pendente = tdh != tx_prox;
@@ -732,11 +906,42 @@ static void diagnostico(char *s, uint32_t max)
             arranque.phy ? arranque.phy : "-", arranque.forzou_smbus ? ", SMBus forzado" : "",
             arranque.lanphypc ? ", LANPHYPC" : "", arranque.phy_reiniciado ? ", PHY reiniciado" : "", arranque.ms_lan_init,
             arranque.vaciado ? ", anillos vaciados" : "", arranque.lcd_por_software ? ", LCD por software PEDIDO" : "");
+    if (pch && (arranque.oem_antes || arranque.oem_depois))   /* U7411, 2026-12-20: LPLU y «sin gigabit» daban 10 Mb/s */
+        POE("PHY: bits OEM %04x -> %04x (LPLU %s, gigabit %s)\n", arranque.oem_antes, arranque.oem_depois,
+            (arranque.oem_depois & E1E_HV_OEM_LPLU) ? "SI" : "no", (arranque.oem_depois & E1E_HV_OEM_GBE_DIS) ? "APAGADO" : "permitido");
+    if (pch && lcd.tentado) {
+        POE("NVM: %s; banco %d, %u entradas en la palabra 0x%x, %u escritas, %u saltadas, fallos de flash %u; SMBus %04x -> %04x\n",
+            lcd.erro ? lcd.erro : "bien", lcd.banco, lcd.entradas, lcd.inicio, lcd.escritas, lcd.saltadas, lcd.falhas_flash,
+            lcd.smb_antes, lcd.smb_depois);
+        if (lcd.guardadas) {
+            POE("NVM->PHY:");
+            for (uint32_t i = 0; i < lcd.guardadas; i++) POE(" %u/%u=%04x", E1E_PHY_PAGINA(lcd.reg[i]), E1E_PHY_NUM(lcd.reg[i]), lcd.val[i]);
+            POE("\n");
+        }
+    }
+    if (pch && swflag_nosso == 0 && swflag_pegar()) {   /* el estado del PHY ahora (U7411: ¿quién limita la velocidad?) */
+        uint16_t oem = 0xFFFF, smb = 0xFFFF, pm = 0xFFFF, cv = 0xFFFF, ulp = 0xFFFF, anar = 0xFFFF, gtcr = 0xFFFF, st2 = 0xFFFF, c18 = 0xFFFF;
+        phy_le_l(E1E_HV_OEM_BITS, &oem);
+        phy_le_l(E1E_HV_SMB_ADDR, &smb);
+        phy_le_l(E1E_HV_PM_CTRL, &pm);
+        phy_le_l(E1E_CV_SMB_CTRL, &cv);
+        phy_le_l(E1E_ULP_CONFIG1, &ulp);
+        phy_le_l(E1E_MII_ANAR, &anar);
+        phy_le_l(E1E_MII_GTCR, &gtcr);
+        phy_le_l(E1E_PHY_REG(0, 26), &st2);   /* estado 2 del PHY de las 82577 y posteriores (velocidad resuelta) */
+        phy_le_l(E1E_PHY_REG(0, 18), &c18);   /* control 2 (MDI/MDIX) */
+        swflag_soltar();
+        POE("PHY ahora: OEM %04x SMB %04x PM_CTRL %04x CV_SMB %04x ULP1 %04x ANAR %04x GTCR %04x ST2 %04x CTRL2 %04x\n", oem, smb, pm,
+            cv, ulp, anar, gtcr, st2, c18);
+    }
     POE("Anillos: RX %u (RDH %u RDT %u), TX %u (TDH %u TDT %u)\n", rx_prox, le(E1E_RDH), le(E1E_RDT), tx_prox, le(E1E_TDH),
         le(E1E_TDT));
+    if (diag.reintento_d0a) POE("Enlace: reautonegociado sin LPLU ni «sin gigabit» de fuera de D0a (PHY_CTRL)\n");
     POE("Driver: RX %u, TX %u (llena %u), RX con error %u, MDIO %u, semaforo %u, envio atascado %u, cambios de enlace %u\n",
         diag.rx_bien, diag.tx_bien, diag.tx_cheia, diag.rx_erro, diag.mdio_falhas, diag.swflag_falhas, diag.tx_parado,
         diag.enlaces);
+    POE("RX perdidas en la tarjeta: sin sitio (MPC) %u, sin descriptor libre (RNBC) %u (anillo de %u)\n", diag.perdidas_mpc,
+        diag.sem_buffer_rnbc, N_RX);
     int_restaura(i0);
 #undef POE
 }
@@ -781,12 +986,12 @@ static void ler_estado_bios(const pci_disp_t *d)
 static bool alocar_memoria(void)
 {
     if (rx) return true;
-    uint32_t desc = memfisica_alocar();
+    uint32_t desc = memfisica_alocar(), desc_tx = memfisica_alocar();   /* una página para cada anillo */
     uint32_t brx = memfisica_alocar_seguidas(N_RX * BUF / PAGINA);
     uint32_t btx = memfisica_alocar_seguidas(N_TX * BUF / PAGINA);
-    if (!desc || !brx || !btx) { klog("[E1000E] sin memoria para los anillos\n"); return false; }
+    if (!desc || !desc_tx || !brx || !btx) { klog("[E1000E] sin memoria para los anillos\n"); return false; }
     rx = (uint8_t *)desc;
-    tx = rx + N_RX * 16;
+    tx = (uint8_t *)desc_tx;
     rx_buf = (uint8_t *)brx;
     tx_buf = (uint8_t *)btx;
     return true;
@@ -853,7 +1058,7 @@ static bool ligar(placa_t *p, const pci_disp_t *d)
         if (phy_le(E1E_MII_PHYID1, &a) && phy_le(E1E_MII_PHYID2, &b)) { phy_id1 = a; phy_id2 = b; }
     }
     programar();
-    autonegociar();
+    autonegociar(false);
     enlace = e1000e_enlace_de_status(0);
     proximo_sondeo = relogio_tiques();
     ligada = true;

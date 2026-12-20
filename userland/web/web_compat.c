@@ -4,7 +4,7 @@
  * "cipo-web" (ver userland/web/ORIGEM.md). Ele foi escrito contra um sagui.h
  * diferente do nosso. O que falta esta aqui:
  *
- *   - web_imagem_decodificar: decodifica PNG ou JPEG em pixels ARGB (o motor
+ *   - web_imagem_decodificar: decodifica PNG, JPEG, GIF ou WebP em pixels ARGB (o motor
  *     usa isso para desenhar imagens num <canvas> e no SVG). A nossa imagem.h
  *     tem imagem_decodificar, mas com outra assinatura e em 0x00RRGGBB, por
  *     isso aqui se faz a traducao.
@@ -22,19 +22,14 @@ bool web_imagem_decodificar(const uint8_t *d, unsigned n, uint32_t **px, int *l,
     imagem_t img;
     if (!px || !l || !a) return false;
     *px = NULL; *l = 0; *a = 0;
-    if (imagem_decodificar(d, (int)n, &img) != 0 && imagem_ler_jpeg(d, (int)n, &img) != 0)
-        return false;
-    uint32_t *saida = (uint32_t *)aloca((size_t)img.larg * (size_t)img.alt * sizeof(uint32_t));
-    if (!saida) { imagem_liberar(&img); return false; }
-    /* A nossa imagem_t usa 0x00RRGGBB; o Canvas 2D usa ARGB sem pre-multiplicar.
-     * A transparencia do PNG ja vem misturada com branco ao ler, por isso o
-     * alfa e sempre opaco. */
-    for (int i = 0; i < img.larg * img.alt; i++)
-        saida[i] = 0xFF000000u | (img.px[i] & 0x00FFFFFFu);
-    *px = saida;
+    /* D681: ARGB sin premultiplicar, como el Canvas 2D; el PNG y el WebP conservan su alfa (antes se
+     * mezclaba con blanco y un logotipo transparente salía en una caja blanca sobre un fondo oscuro).
+     * El búfer de la imagen pasa tal cual a quien llama: sin copia (antes la imagen ocupaba el doble
+     * mientras se convertía). */
+    if (imagem_decodificar_alfa(d, (int)n, &img) != 0) return false;
+    *px = img.px;
     *l = img.larg;
     *a = img.alt;
-    imagem_liberar(&img);
     return true;
 }
 

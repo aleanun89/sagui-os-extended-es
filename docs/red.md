@@ -84,28 +84,34 @@ USB solo se usaba sin tarjeta PCI.
   Ethernet USB (`ure`) trae una sola transferencia por tic. Eso es de la v8.5.5.3 (IRQ/MSI,
   varias lecturas USB en vuelo).
 
-## TCP (D046, D437)
+## TCP (D046, D437, D679)
 
-| | Antes (hasta la 8.5.5.1) | Desde la 8.5.5.2 (D437) |
-|---|---|---|
-| Anillo de recepción (ventana) | 32 KB | 128 KB (32 KB si no hay memoria seguida) |
-| Anillo de envío | 16 KB | 64 KB (16 KB si no hay memoria) |
-| Escala de ventana (RFC 7323) | no | sí: escala 2, solo si el otro lado también la ofrece |
-| ACK | uno por segmento | retrasado: uno cada dos segmentos llenos o a los 40 ms |
-| Tarjeta llena al enviar | el segmento se perdía y salía al vencer el RTO (≥ 200 ms) | el envío espera al siguiente ACK o tic |
+| | Hasta la 8.5.5.1 | 8.5.5.2 (D437) | Desde la 8.5.9.3 (D679) |
+|---|---|---|---|
+| Anillo de recepción (ventana) | 32 KB | 128 KB | 512 KB con más de 128 MB de memoria baja libre, 256 KB con más de 32 MB, 128 KB si no (mitad si no hay memoria seguida, hasta 32 KB) |
+| Anillo de envío | 16 KB | 64 KB | la mitad del de recepción |
+| Escala de ventana (RFC 7323) | no | escala 2 | la del anillo (4 con 512 KB), solo si el otro lado también la ofrece |
+| ACK | uno por segmento | retrasado: uno cada dos segmentos llenos o a los 40 ms | igual; inmediato también al llenar un hueco |
+| Fuera de orden | se tira | se tira | se guarda en su sitio del anillo y se anuncia con SACK (RFC 2018) |
+| Control de congestión | no | no | NewReno (RFC 5681/6582), ventana inicial de 10 segmentos (RFC 6928) |
+| Pérdidas al enviar | go-back-N | go-back-N | con SACK, solo los huecos (RFC 6675); sin SACK, NewReno |
+| Marcas de tiempo (RFC 7323) | no | no | sí, si el otro lado las ofrece: RTT tras reenvíos y PAWS |
+| Tarjeta llena al enviar | el segmento salía al vencer el RTO | el envío espera al siguiente ACK o tic | igual |
 
-- **Escala de ventana**: el SYN lleva MSS, NOP y escala 2; el SYN+ACK solo la lleva si el SYN
-  del otro lado la trajo. Sin la opción de los dos lados no hay escala y la ventana anunciada se
-  queda en 64 KB como mucho (el slirp de QEMU es así). La ventana del SYN nunca va escalada.
+- **Opciones del SYN**: MSS, SACK permitido, marcas de tiempo y escala (20 bytes, como Linux). El
+  SYN+ACK solo lleva las que traía el SYN del otro lado. Sin la opción de los dos lados no hay
+  escala y la ventana anunciada se queda en 64 KB como mucho (el slirp de QEMU es así: no tiene
+  escala, SACK ni marcas de tiempo). La ventana del SYN nunca va escalada.
 - **ACK retrasado**: solo para un segmento lleno (el mayor visto, a partir de 536 bytes), nuevo,
   en orden, que cupo entero y sin FIN, y como mucho uno pendiente. Lo pequeño (SSH interactivo,
-  el final de una respuesta), lo repetido o fuera de orden, el FIN y el SYN llevan el ACK en el
-  acto. Cualquier segmento que salga (datos, ventana) lleva el ACK y quita el pendiente.
+  el final de una respuesta), lo repetido o fuera de orden, lo que llena un hueco, el FIN y el SYN
+  llevan el ACK en el acto. Cualquier segmento que salga (datos, ventana) lleva el ACK.
 - **Envío detenido**: `ip_enviar` sigue devolviendo `true` cuando la trama «sale» al cable; el TCP
   pregunta a `rede_envio_recusado()` si la tarjeta no tenía hueco (la cola del `lo` o del túnel
   llena ya hacía devolver `false` a `ip_enviar`) y, en los dos casos, no da el segmento por enviado.
-- Sigue sin haber control de congestión, SACK ni cola de segmentos fuera de orden (un segmento
-  fuera de orden se tira y el ACK repetido hace reenviar al otro lado).
+- **RTO** (RFC 6298): RTT en milisegundos por el TSC (los tiques son de 10 ms), también el del
+  SYN; con marcas de tiempo, también de los segmentos reenviados. Mínimo 200 ms, máximo 10 s.
+- Sin «keep-alive», TIME-WAIT, CUBIC, RACK ni «pacing».
 
 ## Medir
 
@@ -115,8 +121,16 @@ USB solo se usaba sin tarjeta PCI.
   `[REDE] rx N KB/s, tx M KB/s; T tramas en V vueltas (media, hasta X por vuelta; tope 64: K veces)`
   (con «, por sondeo» si no hay IRQ). Una media cerca de 1 trama por vuelta con mucho tráfico
   quiere decir que la tarjeta entrega de una en una.
+- Las conexiones con pérdidas dejan al cerrarse (las 8 primeras)
+  `[REDE] TCP ip:puerto fin: N KB recibidos (F segmentos fuera de orden), M KB enviados, R reenvíos, T RTO, C recuperaciones; cwnd W KB, RTT X ms`.
 - En QEMU: `tests/h437_velocidad_red.py` (con `SAGUI_VAZAO_MEDIR=1` solo mide y saca la tabla) y
-  el programa `/testes/vazao baixar|subir|escutar`.
+  el programa `/testes/vazao baixar|subir|muchas|escutar`.
+- **Con retardo y pérdida, contra el TCP de Linux** (D679): `tests/h677_tcp_perdida.py`. Sin sudo:
+  se mete en un espacio de nombres de usuario y de red (`unshare -rn`), crea una `tap0` para el QEMU
+  y pone `tc netem` en los dos sentidos (el de subida por un `ifb0`). Perfiles «local», «50ms» y
+  «50ms+1%» (25 ms por sentido, 50 Mb/s, 1 % de pérdida por sentido); con `SAGUI_H677_MEDIR=1` solo
+  mide, `SAGUI_H677_PERFILES=50ms+1%` elige perfiles y `SAGUI_H677_REPETIR=n` repite. La tabla
+  trae, del lado de Linux (TCP_INFO), los segmentos que tuvo que reenviar y las opciones negociadas.
 
 ## Broadcom BCM5762 (`bge`, D611): qué mirar en el registro
 

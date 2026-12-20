@@ -41,6 +41,7 @@
 #include "sagui.h"
 #include "gui.h"
 #include "mandos.h"
+#include "escala.h"   /* D682 */
 
 #include <stdarg.h>
 
@@ -645,6 +646,10 @@ struct SDL_Window {
     int dx, dy, dl, da;
     int *tcol, *tfila, tcol_n, tfila_n;
     int primeiro_quadro;
+    /* D682: escala de presentación en % (0 = no: el lienzo es del tamaño de la ventana o de sagui_sdl2_escala). Con ella
+     * el lienzo (lo que ve el programa) es la ventana del sistema dividida por pct/100 y la SDL lo amplía al presentar. */
+    int pct;
+    int jl_jan, ja_jan;     /* la ventana del sistema, la última vez que no iba a pantalla completa */
     /* D247: lo último que se mandó a la ventana, para enviar solo lo que cambia. */
     uint32_t *ant;          /* copia del lienzo tal como se presentó (l x a) */
     size_t ant_n;
@@ -665,7 +670,10 @@ static void preparar_escala(SDL_Window *w)
 {
     int l = w->l, a = w->a;
     int esc = sagui_sdl2_escala < 1 ? 1 : sagui_sdl2_escala;
-    if (!w->em_cheia && w->jl == l * esc && w->ja == a * esc) {
+    if (w->pct > 100) {
+        /* D682: el lienzo llena la ventana (escala.h: entera = k x k exactos, fraccionaria = estirado) */
+        sdlesc_destino(w->pct, l, a, w->jl, w->ja, &w->dl, &w->da);
+    } else if (!w->em_cheia && w->jl == l * esc && w->ja == a * esc) {
         w->dl = w->jl; w->da = w->ja;
     } else {
         /* 320x200 y 640x400 son 16:10 con píxeles cuadrados, pero la VGA los
@@ -874,6 +882,8 @@ static int lienzo_novo(SDL_Window *w, int l, int a)
     return 0;
 }
 
+static void titulo_latin1(char *t);   /* D675: más abajo, con SDL_SetWindowTitle */
+
 SDL_Window *SDL_CreateWindow(const char *titulo, int x, int y, int l, int a, Uint32 flags)
 {
     (void)x; (void)y;
@@ -894,6 +904,7 @@ SDL_Window *SDL_CreateWindow(const char *titulo, int x, int y, int l, int a, Uin
     int jl = l * esc, ja = a * esc;
     if (jl > JANELA_LARG_MAX || ja > JANELA_ALT_MAX) { jl = l; ja = a; }   /* no cabe ampliada */
     sagui_sdl_strlcpy(w->titulo, titulo ? titulo : sagui_sdl2_nome, sizeof w->titulo);
+    titulo_latin1(w->titulo);
     w->id = criar_janela(w->titulo, jl, ja, &w->px);
     if (w->id < 0 || !w->px) {
         free(w->tela);
@@ -903,6 +914,8 @@ SDL_Window *SDL_CreateWindow(const char *titulo, int x, int y, int l, int a, Uin
     }
     w->jl = jl;
     w->ja = ja;
+    w->jl_jan = jl;
+    w->ja_jan = ja;
     w->flags = (flags & ~(SDL_WINDOW_FULLSCREEN_DESKTOP)) | SDL_WINDOW_SHOWN | SDL_WINDOW_INPUT_FOCUS | SDL_WINDOW_MOUSE_FOCUS;
     janela = w;
     estilo_janela(w->id, ESTILO_BASE, 0, 0);   /* F11 del kernel; el Esc llega al programa */
@@ -938,10 +951,37 @@ int sagui_sdl2_janela_nativa(SDL_Window *w, int *id, uint32_t **px, int *l, int 
     return 0;
 }
 
+/* D675: la SDL recibe los títulos en UTF-8 y el kernel pinta Latin-1. Los programas propios ya los dan en Latin-1 (se compilan
+ * con -fexec-charset=ISO-8859-1), y un texto Latin-1 con acentos casi nunca es UTF-8 válido: por eso solo se convierte lo que
+ * es UTF-8 válido con algún carácter de dos bytes entre U+0080 y U+00FF (lo que no cabe en Latin-1 queda como «?»). */
+static void titulo_latin1(char *t)
+{
+    const unsigned char *u = (const unsigned char *)t;
+    int multi = 0;
+    for (size_t i = 0; u[i];) {
+        unsigned c = u[i], n = c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 0;
+        if (!n || (n == 2 && c < 0xC2)) return;
+        for (unsigned k = 1; k < n; k++)
+            if ((u[i + k] & 0xC0) != 0x80) return;
+        if (n > 1) multi = 1;
+        i += n;
+    }
+    if (!multi) return;
+    size_t k = 0;
+    for (size_t i = 0; u[i];) {
+        unsigned c = u[i];
+        if (c < 0x80) { t[k++] = (char)c; i++; }
+        else if ((c & 0xE0) == 0xC0) { unsigned v = ((c & 0x1F) << 6) | (u[i + 1] & 0x3F); t[k++] = v <= 0xFF ? (char)v : '?'; i += 2; }
+        else { t[k++] = '?'; i += (c & 0xF0) == 0xE0 ? 3 : 4; }
+    }
+    t[k] = 0;
+}
+
 void SDL_SetWindowTitle(SDL_Window *w, const char *t)
 {
     if (!w || !t) return;
     sagui_sdl_strlcpy(w->titulo, t, sizeof w->titulo);
+    titulo_latin1(w->titulo);
     titulo_janela(w->id, w->titulo);
 }
 const char *SDL_GetWindowTitle(SDL_Window *w) { return w ? w->titulo : ""; }
@@ -954,14 +994,80 @@ void SDL_GetWindowSize(SDL_Window *w, int *l, int *a)
 
 void SDL_SetWindowSize(SDL_Window *w, int l, int a)
 {
-    if (!w || l <= 0 || a <= 0 || (l == w->l && a == w->a)) return;
+    if (!w || l <= 0 || a <= 0) return;
+    if (w->pct > 100) {
+        /* D682: con la escala de presentación, l x a es el tamaño de la ventana del sistema (lo que cree el programa que
+         * es la pantalla); el lienzo es ese tamaño entre la escala. A pantalla completa manda la pantalla. */
+        if (w->em_cheia) {   /* a pantalla completa solo se apunta el tamaño de la ventana para cuando se salga (como sin escala) */
+            w->jl_jan = l; w->ja_jan = a;
+        } else if (l != w->jl || a != w->ja) {
+            uint32_t *px = NULL;
+            if (redimensionar_janela(w->id, l, a, &px) >= 0 && px) { w->px = px; w->jl = l; w->ja = a; w->jl_jan = l; w->ja_jan = a; }
+        }
+        int ln, an;
+        sdlesc_lienzo(w->pct, w->jl, w->ja, &ln, &an);
+        if (ln != w->l || an != w->a) {
+            if (lienzo_novo(w, ln, an) < 0) return;
+            preparar_escala(w);
+        }
+        return;
+    }
+    if (l == w->l && a == w->a) return;
     if (lienzo_novo(w, l, a) < 0) return;
     if (!w->em_cheia) {
         int esc = sagui_sdl2_escala < 1 ? 1 : sagui_sdl2_escala;
         uint32_t *px = NULL;
         if (redimensionar_janela(w->id, l * esc, a * esc, &px) >= 0 && px) { w->px = px; w->jl = l * esc; w->ja = a * esc; }
+        w->jl_jan = w->jl; w->ja_jan = w->ja;
     }
     preparar_escala(w);
+}
+
+/* D682: la escala de presentación. El programa dibuja en un lienzo menor y la SDL lo amplía (vecino más próximo) al
+ * presentar: con 200 % el lienzo es la mitad de la ventana del sistema en cada lado (un cuarto de píxeles que pintar y
+ * subir) y solo se amplía lo que cambió, con la ruta rápida del x2. pct = 100 (o menos) la quita; 101 a 400 la pone. Cambia
+ * el lienzo (SDL_GetWindowSize pasa a dar el nuevo) pero no manda eventos: quien la llama vuelve a leer el tamaño. */
+int sagui_sdl2_escala_presentacion(SDL_Window *w, int pct)
+{
+    if (!w) return -1;
+    if (pct < 101) pct = 0;
+    if (pct > 400) pct = 400;
+    if (pct == w->pct) return 0;
+    int antes = w->pct;
+    w->pct = pct;
+    if (pct > 100) {
+        int ln, an;
+        sdlesc_lienzo(pct, w->jl, w->ja, &ln, &an);
+        if ((ln != w->l || an != w->a) && lienzo_novo(w, ln, an) < 0) { w->pct = antes; return -1; }
+    } else if (antes > 100) {   /* de vuelta a 1:1: el lienzo es la ventana del sistema (entre sagui_sdl2_escala) */
+        int esc = sagui_sdl2_escala < 1 ? 1 : sagui_sdl2_escala;
+        if ((w->jl / esc != w->l || w->ja / esc != w->a) && lienzo_novo(w, w->jl / esc, w->ja / esc) < 0) { w->pct = antes; return -1; }
+    }
+    preparar_escala(w);
+    registrar("[%s] escala de presentacion %d%%: lienzo %dx%d en ventana %dx%d", sagui_sdl2_nome, pct ? pct : 100, w->l, w->a, w->jl, w->ja);
+    return 0;
+}
+
+/* D682: el tamaño de la ventana del sistema (SDL_GetWindowSize da el del lienzo, que con la escala de presentación es menor). */
+void sagui_sdl2_tamanio_ventana(SDL_Window *w, int *l, int *a)
+{
+    if (l) *l = w ? w->jl : 0;
+    if (a) *a = w ? w->ja : 0;
+}
+
+/* D682: el tamaño de la pantalla del sistema (la 0), para elegir una escala por defecto; 0 x 0 si no se sabe. */
+void sagui_sdl2_tamanio_pantalla(int *l, int *a)
+{
+    info_telas_t t;
+    int ll = 0, aa = 0;
+    memset(&t, 0, sizeof t);
+    if (telas_sis(TELAS_OP_INFO, (unsigned)&t, sizeof t) > 0) {
+        unsigned p = t.principal < TELAS_NUM_MAX && t.principal < t.qtd ? t.principal : 0;
+        ll = (int)t.t[p].largura;
+        aa = (int)t.t[p].altura;
+    }
+    if (l) *l = ll;
+    if (a) *a = aa;
 }
 
 void SDL_SetWindowMinimumSize(SDL_Window *w, int l, int a) { (void)w; (void)l; (void)a; }
@@ -980,7 +1086,9 @@ int SDL_SetWindowFullscreen(SDL_Window *w, Uint32 flags)
     if (!w->em_cheia) {
         /* Al salir, la ventana vuelve a su tamaño. */
         int esc = sagui_sdl2_escala < 1 ? 1 : sagui_sdl2_escala;
-        if (w->jl != w->l * esc || w->ja != w->a * esc) ao_redimensionar(w, w->l * esc, w->a * esc, JAN_ESTADO_NORMAL);
+        if (w->pct > 100) {   /* D682: vuelve la ventana del sistema de antes y el lienzo la sigue */
+            if (w->jl_jan > 0 && (w->jl != w->jl_jan || w->ja != w->ja_jan)) ao_redimensionar(w, w->jl_jan, w->ja_jan, JAN_ESTADO_NORMAL);
+        } else if (w->jl != w->l * esc || w->ja != w->a * esc) ao_redimensionar(w, w->l * esc, w->a * esc, JAN_ESTADO_NORMAL);
     }
     return w->em_cheia == quer ? 0 : SDL_SetError("el sistema no cambió la pantalla completa");
 }
@@ -2173,9 +2281,13 @@ static void enfileirar(const SDL_Event *ev);
 
 /* El SaguiOS no mueve el ratón del sistema: se apunta la posición pedida
  * y se encola el movimiento, que es lo que leen los programas (D156). */
+static int rato_relativo;
 void SDL_WarpMouseInWindow(SDL_Window *w, int x, int y)
 {
     (void)w;
+    /* D675: con el ratón relativo solo se apunta, sin movimiento, como la SDL 2 (desde la 2.0.22): un juego que centra el puntero
+     * al empezar (Luanti) giraba la vista de golpe. */
+    if (rato_relativo) { rato_x = x; rato_y = y; return; }
     SDL_Event ev;
     memset(&ev, 0, sizeof ev);
     ev.type = SDL_MOUSEMOTION;
@@ -2194,7 +2306,6 @@ void SDL_WarpMouseInWindow(SDL_Window *w, int x, int y)
  * sigue con el absoluto. */
 /* D543: el ratón relativo es la captura del kernel (D242, como la SDL 1.2 de Quake): congela y oculta el
  * puntero y manda desplazamientos crudos (EV_MOVER_CRU) que aquí salen como SDL_MOUSEMOTION con xrel/yrel. */
-static int rato_relativo;
 int SDL_SetRelativeMouseMode(SDL_bool ativo)
 {
     if (!janela) return SDL_SetError("sin ventana");
@@ -2367,6 +2478,23 @@ const char *SDL_GetKeyName(SDL_Keycode k)
     if (!(k & SDLK_SCANCODE_MASK) && k > 32 && k < 127) { b[0] = (char)toupper(k); b[1] = 0; return b; }
     return SDL_GetScancodeName(SDL_GetScancodeFromKey(k));
 }
+
+/* D671: lo contrario de SDL_GetKeyName, sin distinguir mayúsculas: un carácter es su código; si no,
+ * se busca el nombre entre los de los códigos de rastreo. */
+SDL_Keycode SDL_GetKeyFromName(const char *nome)
+{
+    if (!nome || !*nome) return SDLK_UNKNOWN;
+    if (!nome[1] && (unsigned char)nome[0] > 32 && (unsigned char)nome[0] < 127)
+        return (SDL_Keycode)tolower((unsigned char)nome[0]);
+    for (int sc = 1; sc < SDL_NUM_SCANCODES; sc++) {
+        const char *n = SDL_GetScancodeName((SDL_Scancode)sc);
+        if (n && *n && !strcasecmp(n, nome)) return SDL_GetKeyFromScancode((SDL_Scancode)sc);
+    }
+    return SDLK_UNKNOWN;
+}
+void SDL_SetTextInputRect(const SDL_Rect *r) { (void)r; }
+int SDL_FlashWindow(SDL_Window *w, SDL_FlashOperation op) { (void)w; (void)op; return 0; }
+int SDL_RenderSetVSync(SDL_Renderer *r, int vsync) { (void)r; (void)vsync; return 0; }
 
 const Uint8 *SDL_GetKeyboardState(int *n) { if (n) *n = SDL_NUM_SCANCODES; return estado_teclas; }
 SDL_Keymod SDL_GetModState(void) { return (SDL_Keymod)mods_atual; }
@@ -2556,13 +2684,25 @@ static void ao_redimensionar(SDL_Window *w, int l, int a, int estado)
         w->px = px; w->jl = l; w->ja = a;
     }
     w->em_cheia = cheia;
+    if (!cheia) { w->jl_jan = w->jl; w->ja_jan = w->ja; }
+    int lienzo_mudou = 0;
+    if (w->pct > 100) {   /* D682: el lienzo sigue a la ventana: a la pantalla (o la ventana) entre la escala */
+        int ln, an;
+        sdlesc_lienzo(w->pct, w->jl, w->ja, &ln, &an);
+        if (ln != w->l || an != w->a) {
+            if (lienzo_novo(w, ln, an) < 0) return;
+            lienzo_mudou = 1;
+        }
+    }
     preparar_escala(w);
     apresentar(w);
     /* El cambio vino de fuera (F11 del kernel, maximizar): se avisa como la SDL, para que el programa
-     * (p. ej. el viewport de GL) siga el tamaño nuevo de la ventana. */
-    if (mudou) {
-        evento_janela_datos(SDL_WINDOWEVENT_SIZE_CHANGED, l, a);
-        evento_janela_datos(SDL_WINDOWEVENT_RESIZED, l, a);
+     * (p. ej. el viewport de GL) siga el tamaño nuevo de la ventana. Con la escala de presentación (D682), el
+     * programa ve el lienzo, no la ventana del sistema. */
+    if (mudou || lienzo_mudou) {
+        int pl = w->pct > 100 ? w->l : l, pa = w->pct > 100 ? w->a : a;
+        evento_janela_datos(SDL_WINDOWEVENT_SIZE_CHANGED, pl, pa);
+        evento_janela_datos(SDL_WINDOWEVENT_RESIZED, pl, pa);
     }
     evento_janela(SDL_WINDOWEVENT_EXPOSED);
     registrar("[%s] ventana %dx%d (%s)", sagui_sdl2_nome, l, a, cheia ? "pantalla completa" : "ventana");
@@ -2625,7 +2765,8 @@ static void tratar_evento(evento_t *pe)
     case EV_MOVER_CRU: {   /* D543: desplazamiento crudo con el ratón capturado */
         int dx = e.x, dy = e.y;
         int esc = sagui_sdl2_escala < 1 ? 1 : sagui_sdl2_escala;
-        if (esc > 1) { dx /= esc; dy /= esc; }
+        if (janela && janela->pct > 100) { dx = (int)((long long)dx * 100 / janela->pct); dy = (int)((long long)dy * 100 / janela->pct); }   /* D682 */
+        else if (esc > 1) { dx /= esc; dy /= esc; }
         ev.type = SDL_MOUSEMOTION;
         ev.motion.windowID = 1;
         ev.motion.state = rato_botoes;
@@ -3246,7 +3387,7 @@ struct SDL_Joystick {
     estado_mando_t est;
     int      ligado;             /* sigue conectado */
 };
-struct SDL_GameController { SDL_Joystick *j; };
+struct _SDL_GameController { SDL_Joystick *j; };
 
 static info_mando_t joy_lista[JOY_MAX];
 static int joy_n;

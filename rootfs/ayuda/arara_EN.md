@@ -45,7 +45,7 @@ The **Arrange** menu has **bring to front** and **send to back**, **align** (lef
 
 ## The shape and icon gallery
 
-After the four classic palettes, the library selector offers the **gallery** (D538): *Basic shapes*, *Flowchart (more)*, *UML*, *BPMN*, *Network and infrastructure*, *Floor plans*,
+After the four classic palettes, the library selector offers the **gallery**: *Basic shapes*, *Flowchart (more)*, *UML*, *BPMN*, *Network and infrastructure*, *Floor plans*,
 *Electrical and electronic*, *Org chart (more)* and *Mind maps* (SaguiOS' own shapes) and, when installed, the *Tabler*, *Lucide* and *Material Symbols* icons and the Openclipart
 *Illustrations*. The last entry, *Search in all galleries*, searches them all at once.
 

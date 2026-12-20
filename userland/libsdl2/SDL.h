@@ -208,6 +208,7 @@ static inline SDL_bool SDL_PointInRect(const SDL_Point *p, const SDL_Rect *r)
 #define SDL_BITSPERPIXEL(X)  (((X) >> 8) & 0xFF)
 #define SDL_BYTESPERPIXEL(X) ((X) & 0xFF)
 #define SDL_ISPIXELFORMAT_INDEXED(f) (SDL_PIXELTYPE(f) >= SDL_PIXELTYPE_INDEX1 && SDL_PIXELTYPE(f) <= SDL_PIXELTYPE_INDEX8)
+#define SDL_ISPIXELFORMAT_FOURCC(f) ((f) && SDL_PIXELFLAG(f) != 1)   /* D671: los YUV; aquí no hay */
 #define SDL_ISPIXELFORMAT_ALPHA(f) (SDL_PIXELTYPE(f) == SDL_PIXELTYPE_PACKED32 && \
     (SDL_PIXELORDER(f) == SDL_PACKEDORDER_ARGB || SDL_PIXELORDER(f) == SDL_PACKEDORDER_RGBA || \
      SDL_PIXELORDER(f) == SDL_PACKEDORDER_ABGR || SDL_PIXELORDER(f) == SDL_PACKEDORDER_BGRA))
@@ -357,6 +358,10 @@ typedef struct SDL_Window SDL_Window;
 #define SDL_WINDOW_ALLOW_HIGHDPI      0x00002000u
 #define SDL_WINDOWPOS_UNDEFINED 0x1FFF0000
 #define SDL_WINDOWPOS_CENTERED  0x2FFF0000
+#define SDL_WINDOWPOS_UNDEFINED_DISPLAY(X) (SDL_WINDOWPOS_UNDEFINED | (X))   /* D671: una sola pantalla */
+#define SDL_WINDOWPOS_CENTERED_DISPLAY(X)  (SDL_WINDOWPOS_CENTERED | (X))
+/* D671: pedir atención a la ventana (OpenRCT2). Sin efecto: la ventana ya se ve en el SaguiOS. */
+typedef enum { SDL_FLASH_CANCEL, SDL_FLASH_BRIEFLY, SDL_FLASH_UNTIL_FOCUSED } SDL_FlashOperation;
 SDL_Window *SDL_CreateWindow(const char *titulo, int x, int y, int largura, int altura, Uint32 flags);
 void   SDL_DestroyWindow(SDL_Window *w);
 void   SDL_SetWindowTitle(SDL_Window *w, const char *titulo);
@@ -375,6 +380,7 @@ SDL_bool SDL_GetWindowGrab(SDL_Window *w);
 void   SDL_ShowWindow(SDL_Window *w);
 void   SDL_HideWindow(SDL_Window *w);
 void   SDL_RaiseWindow(SDL_Window *w);
+int    SDL_FlashWindow(SDL_Window *w, SDL_FlashOperation op);   /* D671: sin efecto, 0 */
 void   SDL_SetWindowIcon(SDL_Window *w, SDL_Surface *icone);
 void   SDL_SetWindowResizable(SDL_Window *w, SDL_bool sim);
 SDL_Surface *SDL_GetWindowSurface(SDL_Window *w);
@@ -402,6 +408,12 @@ void SDL_EnableScreenSaver(void);
 extern const char *sagui_sdl2_nome;
 extern int sagui_sdl2_cheia_inicial;
 extern int sagui_sdl2_escala;
+/* D682: escala de presentación de una ventana (pct en %; 100 = ninguna): el programa dibuja en un lienzo de la ventana del
+ * sistema entre pct/100 y la SDL lo amplía al presentar. sagui_sdl2_tamanio_pantalla da el tamaño de la pantalla (0 x 0 si no se sabe). */
+struct SDL_Window;
+int sagui_sdl2_escala_presentacion(struct SDL_Window *w, int pct);
+void sagui_sdl2_tamanio_pantalla(int *l, int *a);
+void sagui_sdl2_tamanio_ventana(struct SDL_Window *w, int *l, int *a);   /* la ventana del sistema (SDL_GetWindowSize da el lienzo) */
 extern int sagui_sdl2_medir;   /* D247: escribe el tiempo de cada fase por cuadro */
 extern int sagui_sdl2_gpu;     /* D288: renderizador por GPU: 0 solo con SDL_RENDERER_ACCELERATED, 1 siempre, -1 nunca (o SAGUI_SDL2_GPU=0/1) */
 /* D432: cuadros que este renderizador presentó directamente en la pantalla por la GPU y cuadros que, con la
@@ -449,6 +461,7 @@ int  SDL_RenderCopy(SDL_Renderer *r, SDL_Texture *t, const SDL_Rect *origem, con
 int  SDL_RenderCopyEx(SDL_Renderer *r, SDL_Texture *t, const SDL_Rect *origem, const SDL_Rect *destino,
                       double angulo, const SDL_Point *centro, SDL_RendererFlip espelho);
 void SDL_RenderPresent(SDL_Renderer *r);
+int  SDL_RenderSetVSync(SDL_Renderer *r, int vsync);   /* D671: la presentación ya va a su ritmo; 0 */
 int  SDL_SetRenderTarget(SDL_Renderer *r, SDL_Texture *t);
 int  SDL_RenderReadPixels(SDL_Renderer *r, const SDL_Rect *rect, Uint32 formato, void *pixels, int pitch);
 SDL_Texture *SDL_CreateTexture(SDL_Renderer *r, Uint32 formato, int acesso, int largura, int altura);
@@ -530,7 +543,8 @@ typedef enum {
     SDL_SCANCODE_KP_2 = 90, SDL_SCANCODE_KP_3 = 91, SDL_SCANCODE_KP_4 = 92, SDL_SCANCODE_KP_5 = 93,
     SDL_SCANCODE_KP_6 = 94, SDL_SCANCODE_KP_7 = 95, SDL_SCANCODE_KP_8 = 96, SDL_SCANCODE_KP_9 = 97,
     SDL_SCANCODE_KP_0 = 98, SDL_SCANCODE_KP_PERIOD = 99, SDL_SCANCODE_NONUSBACKSLASH = 100,
-    SDL_SCANCODE_APPLICATION = 101, SDL_SCANCODE_SELECT = 119, SDL_SCANCODE_SYSREQ = 154, SDL_SCANCODE_CLEAR = 156, SDL_SCANCODE_PRIOR = 157,
+    SDL_SCANCODE_APPLICATION = 101, SDL_SCANCODE_EXECUTE = 116, SDL_SCANCODE_HELP = 117, SDL_SCANCODE_MENU = 118,
+    SDL_SCANCODE_SELECT = 119, SDL_SCANCODE_SYSREQ = 154, SDL_SCANCODE_CLEAR = 156, SDL_SCANCODE_PRIOR = 157,
     SDL_SCANCODE_LCTRL = 224, SDL_SCANCODE_LSHIFT = 225, SDL_SCANCODE_LALT = 226, SDL_SCANCODE_LGUI = 227,
     SDL_SCANCODE_RCTRL = 228, SDL_SCANCODE_RSHIFT = 229, SDL_SCANCODE_RALT = 230, SDL_SCANCODE_RGUI = 231,
     SDL_NUM_SCANCODES = 512
@@ -582,7 +596,12 @@ enum {
     SDLK_LCTRL = SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_LCTRL), SDLK_LSHIFT = SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_LSHIFT),
     SDLK_LALT = SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_LALT), SDLK_LGUI = SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_LGUI),
     SDLK_RCTRL = SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_RCTRL), SDLK_RSHIFT = SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_RSHIFT),
-    SDLK_RALT = SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_RALT), SDLK_RGUI = SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_RGUI)
+    SDLK_RALT = SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_RALT), SDLK_RGUI = SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_RGUI),
+    /* D671: las que nombra OpenRCT2 (el teclado del SaguiOS no las da, pero existen en la SDL 2). */
+    SDLK_APPLICATION = SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_APPLICATION),
+    SDLK_EXECUTE = SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_EXECUTE), SDLK_HELP = SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_HELP),
+    SDLK_MENU = SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_MENU), SDLK_SELECT = SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_SELECT),
+    SDLK_CLEAR = SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_CLEAR)
 };
 
 typedef enum {
@@ -606,8 +625,10 @@ void SDL_SetModState(SDL_Keymod m);
 SDL_Keycode SDL_GetKeyFromScancode(SDL_Scancode s);
 SDL_Scancode SDL_GetScancodeFromKey(SDL_Keycode k);
 const char *SDL_GetKeyName(SDL_Keycode k);
+SDL_Keycode SDL_GetKeyFromName(const char *nome);   /* D671: lo contrario de SDL_GetKeyName (SDLK_UNKNOWN si no) */
 const char *SDL_GetScancodeName(SDL_Scancode s);
 void SDL_StartTextInput(void);
+void SDL_SetTextInputRect(const SDL_Rect *r);       /* D671: sin efecto (no hay métodos de entrada con ventana) */
 void SDL_StopTextInput(void);
 SDL_bool SDL_IsTextInputActive(void);
 
@@ -625,6 +646,7 @@ typedef enum {
     SDL_CONTROLLERAXISMOTION = 0x650, SDL_CONTROLLERBUTTONDOWN, SDL_CONTROLLERBUTTONUP,
     SDL_CONTROLLERDEVICEADDED, SDL_CONTROLLERDEVICEREMOVED, SDL_CONTROLLERDEVICEREMAPPED,
     SDL_FINGERDOWN = 0x700, SDL_FINGERUP, SDL_FINGERMOTION,
+    SDL_DOLLARGESTURE = 0x800, SDL_DOLLARRECORD, SDL_MULTIGESTURE,
     SDL_CLIPBOARDUPDATE = 0x900,
     SDL_DROPFILE = 0x1000,
     SDL_AUDIODEVICEADDED = 0x1100, SDL_AUDIODEVICEREMOVED,
@@ -657,6 +679,13 @@ typedef struct SDL_TextInputEvent {
     Uint32 type, timestamp, windowID;
     char text[SDL_TEXTINPUTEVENT_TEXT_SIZE];
 } SDL_TextInputEvent;
+/* D671: la composición de un método de entrada (SDL_TEXTEDITING). El SaguiOS no la produce. */
+#define SDL_TEXTEDITINGEVENT_TEXT_SIZE 32
+typedef struct SDL_TextEditingEvent {
+    Uint32 type, timestamp, windowID;
+    char text[SDL_TEXTEDITINGEVENT_TEXT_SIZE];
+    Sint32 start, length;
+} SDL_TextEditingEvent;
 typedef struct SDL_MouseMotionEvent {
     Uint32 type, timestamp, windowID, which, state;
     Sint32 x, y, xrel, yrel;
@@ -717,6 +746,11 @@ typedef long long SDL_TouchID;
 typedef long long SDL_FingerID;
 typedef struct SDL_TouchFingerEvent { Uint32 type, timestamp; SDL_TouchID touchId; SDL_FingerID fingerId;
     float x, y, dx, dy, pressure; } SDL_TouchFingerEvent;
+/* D671: gestos con varios dedos (SDL_MULTIGESTURE). El SaguiOS no los produce. */
+typedef struct SDL_MultiGestureEvent { Uint32 type, timestamp; SDL_TouchID touchId;
+    float dTheta, dDist, x, y; Uint16 numFingers, padding; } SDL_MultiGestureEvent;
+#define SDL_TOUCH_MOUSEID ((Uint32)-1)
+#define SDL_MOUSE_TOUCHID ((Sint64)-1)
 typedef union SDL_Event {
     Uint32 type;
     SDL_CommonEvent common;
@@ -737,6 +771,8 @@ typedef union SDL_Event {
     SDL_UserEvent user;
     SDL_DropEvent drop;
     SDL_TouchFingerEvent tfinger;
+    SDL_TextEditingEvent edit;
+    SDL_MultiGestureEvent mgesture;
     Uint8 padding[56];
 } SDL_Event;
 
@@ -829,7 +865,7 @@ const char *SDL_GetCurrentAudioDriver(void);
  * conocido; los demás, con uno genérico (botones 1-4 = A B X Y, 5-6 hombros, 7-8 gatillos,
  * 9 Back, 10 Start; ejes 1-2 stick izquierdo, 3-4 derecho; hat 1 = cruceta). */
 typedef struct SDL_Joystick SDL_Joystick;
-typedef struct SDL_GameController SDL_GameController;
+typedef struct _SDL_GameController SDL_GameController;   /* el nombre de la SDL 2 de verdad (OpenRCT2 la declara así) */
 typedef enum {
     SDL_CONTROLLER_AXIS_INVALID = -1, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY,
     SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, SDL_CONTROLLER_AXIS_TRIGGERLEFT,
@@ -1015,8 +1051,8 @@ SDL_JoystickGUID SDL_JoystickGetGUIDFromString(const char *texto);
 #include "SDL_rwops.h"
 
 /* ---- D425: contexto OpenGL ES 1 (SaguiGL por EGL, userland/libsdl2/sdl2_gl.c) ----
- * Solo OpenGL ES 1.x (SDL_GL_CONTEXT_PROFILE_ES con versión 1; sin perfil también es ES 1).
- * Hay que enlazar además la SaguiGL: SDL2GL_OBJ y SGL_OBJ en el Makefile, o con tcc
+ * OpenGL ES 1.x (SDL_GL_CONTEXT_PROFILE_ES con versión 1; sin perfil también es ES 1) y, desde la D675, ES 2.0 (versión 2).
+ * Hay que enlazar además la SaguiGL: SDL2GL_OBJ y SGL_OBJ (con ES 2.0, SGL2_OBJ) en el Makefile, o con tcc
  * «-lSDL2 -lGLESv1_CM -lEGL». */
 typedef void *SDL_GLContext;
 typedef enum {
